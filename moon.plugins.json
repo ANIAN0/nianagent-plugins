@@ -12,6 +12,7 @@
     "plugins/git-repos",
     "plugins/opencli",
     "plugins/android-control",
-    "plugins/desktop-control"
+    "plugins/desktop-control",
+    "plugins/project-manager"
   ]
 }

@@ -1,0 +1,2243 @@
+{
+  "name": "project-manager",
+  "displayName": "项目管理",
+  "description": "统一管理项目目录登记，查看并配置项目的 Skills、MCP 与 AGENTS.md。",
+  "version": "0.2.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build:app": "node ../../scripts/build-plugin-app.mjs project-manager"
+  },
+  "devDependencies": {
+    "@moon/workbench-shared": "workspace:*",
+    "proper-lockfile": "4.1.2",
+    "smol-toml": "1.9.1"
+  },
+  "moon": {
+    "id": "project-manager",
+    "apiVersion": 1,
+    "hostRange": "^1",
+    "app": "app.mjs",
+    "appRuntime": "on-demand-process",
+    "configurationSchema": {
+      "type": "object",
+      "properties": {},
+      "required": [],
+      "additionalProperties": false
+    },
+    "defaultConfiguration": {},
+    "contributions": [
+      {
+        "id": "manager",
+        "kind": "page",
+        "title": "项目管理",
+        "version": 1,
+        "remote": false
+      }
+    ],
+    "effects": [
+      "登记与管理本地项目目录清单",
+      "读取已登记项目的 Skills、MCP 与 AGENTS.md 配置及绑定状态",
+      "按确认的预览更新项目文件"
+    ],
+    "operations": {
+      "inheritedMcp": {
+        "title": "读取个人服务来源",
+        "input": {
+          "type": "object",
+          "properties": {
+            "projectId": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            }
+          },
+          "required": [
+            "projectId"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "properties": {
+                "items": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "name": {
+                        "type": "string"
+                      },
+                      "path": {
+                        "type": "string"
+                      },
+                      "client": {
+                        "type": "string",
+                        "enum": [
+                          "Moon / Pi",
+                          "Codex",
+                          "Claude Code",
+                          "Antigravity"
+                        ]
+                      },
+                      "scope": {
+                        "enum": [
+                          "personal",
+                          "project"
+                        ]
+                      },
+                      "state": {
+                        "const": "unverified"
+                      }
+                    },
+                    "required": [
+                      "name",
+                      "path",
+                      "client",
+                      "scope",
+                      "state"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "error": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "items",
+                "error"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "documentationOutput": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "properties": {
+                "items": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "name": {
+                        "type": "string"
+                      },
+                      "path": {
+                        "type": "string"
+                      },
+                      "client": {
+                        "type": "string",
+                        "enum": [
+                          "Moon / Pi",
+                          "Codex",
+                          "Claude Code",
+                          "Antigravity"
+                        ]
+                      },
+                      "scope": {
+                        "enum": [
+                          "personal",
+                          "project"
+                        ]
+                      },
+                      "state": {
+                        "const": "unverified"
+                      }
+                    },
+                    "required": [
+                      "name",
+                      "path",
+                      "client",
+                      "scope",
+                      "state"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "error": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "items",
+                "error"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "effect": "仅返回名称、客户端及来源文件。",
+        "module": "项目管理",
+        "remote": false,
+        "example": {},
+        "condition": "本机项目管理插件已启用。",
+        "errors": "项目不可访问、资源不可用或预览已失效。"
+      },
+      "importMcp": {
+        "title": "从项目配置登记服务定义",
+        "input": {
+          "type": "object",
+          "properties": {
+            "projectId": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            "target": {
+              "type": "string",
+              "enum": [
+                "Moon / Pi",
+                "Codex",
+                "Claude Code",
+                "Antigravity"
+              ]
+            },
+            "entryName": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{1,128}$"
+            }
+          },
+          "required": [
+            "projectId",
+            "target",
+            "entryName"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "documentationOutput": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "effect": "登记可转换的基本定义。",
+        "module": "项目管理",
+        "remote": false,
+        "example": {},
+        "condition": "本机项目管理插件已启用。",
+        "errors": "项目不可访问、资源不可用或预览已失效。"
+      },
+      "listSkills": {
+        "title": "列出 Skill 库",
+        "input": {
+          "type": "object",
+          "properties": {
+            "projectId": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            }
+          },
+          "required": [
+            "projectId"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 128
+                  },
+                  "name": {
+                    "type": "string"
+                  },
+                  "slug": {
+                    "type": "string"
+                  },
+                  "version": {
+                    "type": "integer"
+                  },
+                  "source": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "id",
+                  "name",
+                  "slug",
+                  "version",
+                  "source"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "documentationOutput": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 128
+                  },
+                  "name": {
+                    "type": "string"
+                  },
+                  "slug": {
+                    "type": "string"
+                  },
+                  "version": {
+                    "type": "integer"
+                  },
+                  "source": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "id",
+                  "name",
+                  "slug",
+                  "version",
+                  "source"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "effect": "从 Skill 工作台读取。",
+        "module": "项目管理",
+        "remote": false,
+        "example": {},
+        "condition": "本机项目管理插件已启用。",
+        "errors": "项目不可访问、资源不可用或预览已失效。"
+      },
+      "listDefinitions": {
+        "title": "读取 MCP 定义库",
+        "input": {
+          "type": "object",
+          "properties": {},
+          "required": [],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128
+              }
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "documentationOutput": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128
+              }
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "effect": "列出被动定义。",
+        "module": "项目管理",
+        "remote": false,
+        "example": {},
+        "condition": "本机项目管理插件已启用。",
+        "errors": "项目不可访问、资源不可用或预览已失效。"
+      },
+      "readDefinition": {
+        "title": "读取服务定义",
+        "input": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{1,128}$"
+            }
+          },
+          "required": [
+            "name"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9_-]{1,128}$"
+                },
+                "command": {
+                  "type": "string"
+                },
+                "url": {
+                  "type": "string"
+                },
+                "args": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "envRefs": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "string"
+                  }
+                },
+                "headerRefs": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "string"
+                  }
+                },
+                "revision": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "name",
+                "command",
+                "url",
+                "args",
+                "envRefs",
+                "headerRefs",
+                "revision"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "documentationOutput": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9_-]{1,128}$"
+                },
+                "command": {
+                  "type": "string"
+                },
+                "url": {
+                  "type": "string"
+                },
+                "args": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "envRefs": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "string"
+                  }
+                },
+                "headerRefs": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "string"
+                  }
+                },
+                "revision": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "name",
+                "command",
+                "url",
+                "args",
+                "envRefs",
+                "headerRefs",
+                "revision"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "effect": "读取定义与凭据引用。",
+        "module": "项目管理",
+        "remote": false,
+        "example": {},
+        "condition": "本机项目管理插件已启用。",
+        "errors": "项目不可访问、资源不可用或预览已失效。"
+      },
+      "saveDefinition": {
+        "title": "登记 MCP 定义",
+        "input": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{1,128}$"
+            },
+            "command": {
+              "type": "string"
+            },
+            "args": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "url": {
+              "type": "string"
+            },
+            "envRefs": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128
+              }
+            },
+            "headerRefs": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128
+              }
+            },
+            "expectedRevision": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          "required": [
+            "name",
+            "command",
+            "args",
+            "url"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "documentationOutput": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "effect": "写入定义库，不启用个人服务。",
+        "module": "项目管理",
+        "remote": false,
+        "example": {},
+        "condition": "本机项目管理插件已启用。",
+        "errors": "项目不可访问、资源不可用或预览已失效。"
+      },
+      "projectTrust": {
+        "title": "查看或更新 Pi 项目信任",
+        "input": {
+          "type": "object",
+          "properties": {
+            "projectId": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            "trusted": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "projectId"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "documentationOutput": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "effect": "显式确认后更新 Pi 信任记录。",
+        "module": "项目管理",
+        "remote": false,
+        "example": {},
+        "condition": "本机项目管理插件已启用。",
+        "errors": "项目不可访问、资源不可用或预览已失效。"
+      },
+      "verifyMcp": {
+        "title": "验证项目 MCP",
+        "input": {
+          "type": "object",
+          "properties": {
+            "projectId": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            "entryName": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            }
+          },
+          "required": [
+            "projectId",
+            "entryName"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "properties": {
+                "state": {
+                  "type": "string"
+                },
+                "testedAt": {
+                  "type": "string"
+                },
+                "error": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "state",
+                "testedAt",
+                "error"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "documentationOutput": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "properties": {
+                "state": {
+                  "type": "string"
+                },
+                "testedAt": {
+                  "type": "string"
+                },
+                "error": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "state",
+                "testedAt",
+                "error"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "effect": "验证已信任的 Pi 项目服务并记录工具目录。",
+        "module": "项目管理",
+        "remote": false,
+        "example": {},
+        "condition": "本机项目管理插件已启用。",
+        "errors": "项目不可访问、资源不可用或预览已失效。"
+      },
+      "listProjects": {
+        "title": "列出项目",
+        "input": {
+          "type": "object",
+          "properties": {
+            "query": {
+              "type": "string"
+            }
+          },
+          "required": [],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 128
+                  },
+                  "name": {
+                    "type": "string"
+                  },
+                  "path": {
+                    "type": "string"
+                  },
+                  "sources": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "aliases": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "available": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "id",
+                  "name",
+                  "path",
+                  "sources",
+                  "aliases",
+                  "available"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "documentationOutput": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 128
+                  },
+                  "name": {
+                    "type": "string"
+                  },
+                  "path": {
+                    "type": "string"
+                  },
+                  "sources": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "aliases": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "available": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "id",
+                  "name",
+                  "path",
+                  "sources",
+                  "aliases",
+                  "available"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "effect": "合并手动登记目录与聊天工作区。",
+        "module": "项目管理",
+        "remote": false,
+        "example": {},
+        "condition": "本机项目管理插件已启用。",
+        "errors": "项目不可访问、资源不可用或预览已失效。"
+      },
+      "chooseDirectory": {
+        "title": "通过系统目录选择器登记目录",
+        "input": {
+          "type": "object",
+          "properties": {},
+          "required": [],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "properties": {
+                "cancelled": {
+                  "type": "boolean"
+                },
+                "path": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "cancelled",
+                "path"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "documentationOutput": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "properties": {
+                "cancelled": {
+                  "type": "boolean"
+                },
+                "path": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "cancelled",
+                "path"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "effect": "经宿主选择器登记项目目录。",
+        "module": "项目管理",
+        "remote": false,
+        "example": {},
+        "condition": "本机项目管理插件已启用。",
+        "errors": "项目不可访问、资源不可用或预览已失效。"
+      },
+      "addDirectory": {
+        "title": "按路径登记项目目录",
+        "input": {
+          "type": "object",
+          "properties": {
+            "path": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 4096
+            }
+          },
+          "required": [
+            "path"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "properties": {
+                "path": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "path"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "documentationOutput": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "properties": {
+                "path": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "path"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "effect": "校验绝对路径为可读目录后登记到项目清单。",
+        "module": "项目管理",
+        "remote": false,
+        "example": {},
+        "condition": "本机项目管理插件已启用。",
+        "errors": "项目不可访问、资源不可用或预览已失效。"
+      },
+      "unregister": {
+        "title": "取消登记",
+        "input": {
+          "type": "object",
+          "properties": {
+            "projectId": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            }
+          },
+          "required": [
+            "projectId"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "properties": {
+                "removed": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "removed"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "documentationOutput": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "properties": {
+                "removed": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "removed"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "effect": "移除手动来源。",
+        "module": "项目管理",
+        "remote": false,
+        "example": {},
+        "condition": "本机项目管理插件已启用。",
+        "errors": "项目不可访问、资源不可用或预览已失效。"
+      },
+      "inspectProject": {
+        "title": "读取项目配置",
+        "input": {
+          "type": "object",
+          "properties": {
+            "projectId": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            }
+          },
+          "required": [
+            "projectId"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "properties": {
+                "revision": {
+                  "type": "string",
+                  "pattern": "^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$"
+                },
+                "skills": {
+                  "type": "object",
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "name": {
+                            "type": "string"
+                          },
+                          "path": {
+                            "type": "string"
+                          },
+                          "libraryId": {
+                            "type": "string"
+                          },
+                          "resolved": {
+                            "type": "string"
+                          },
+                          "location": {
+                            "type": "string"
+                          },
+                          "state": {
+                            "type": "string",
+                            "enum": [
+                              "missing",
+                              "redirected",
+                              "copy",
+                              "unknownLink",
+                              "local",
+                              "sharedLink",
+                              "source",
+                              "missingManifest",
+                              "broken",
+                              "unreadable"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "name",
+                          "path",
+                          "resolved",
+                          "location",
+                          "state"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "items",
+                    "error"
+                  ],
+                  "additionalProperties": false
+                },
+                "mcp": {
+                  "type": "object",
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "name": {
+                            "type": "string"
+                          },
+                          "path": {
+                            "type": "string"
+                          },
+                          "client": {
+                            "type": "string",
+                            "enum": [
+                              "Moon / Pi",
+                              "Codex",
+                              "Claude Code",
+                              "Antigravity"
+                            ]
+                          },
+                          "scope": {
+                            "enum": [
+                              "personal",
+                              "project"
+                            ]
+                          },
+                          "state": {
+                            "const": "unverified"
+                          }
+                        },
+                        "required": [
+                          "name",
+                          "path",
+                          "client",
+                          "scope",
+                          "state"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "items",
+                    "error"
+                  ],
+                  "additionalProperties": false
+                },
+                "agents": {
+                  "type": "object",
+                  "properties": {
+                    "content": {
+                      "type": "string"
+                    },
+                    "exists": {
+                      "type": "boolean"
+                    },
+                    "error": {
+                      "type": "string"
+                    },
+                    "binding": {
+                      "type": "object",
+                      "properties": {
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "synced",
+                            "outdated",
+                            "drifted",
+                            "unbound",
+                            "missing",
+                            "unavailable"
+                          ]
+                        },
+                        "templateId": {
+                          "type": "string"
+                        },
+                        "templateName": {
+                          "type": "string"
+                        },
+                        "snippetIds": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 128
+                          }
+                        }
+                      },
+                      "required": [
+                        "status",
+                        "templateId",
+                        "templateName",
+                        "snippetIds"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "libraryError": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "content",
+                    "exists",
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "required": [
+                "revision",
+                "skills",
+                "mcp",
+                "agents"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "documentationOutput": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "properties": {
+                "revision": {
+                  "type": "string",
+                  "pattern": "^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$"
+                },
+                "skills": {
+                  "type": "object",
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "name": {
+                            "type": "string"
+                          },
+                          "path": {
+                            "type": "string"
+                          },
+                          "libraryId": {
+                            "type": "string"
+                          },
+                          "resolved": {
+                            "type": "string"
+                          },
+                          "location": {
+                            "type": "string"
+                          },
+                          "state": {
+                            "type": "string",
+                            "enum": [
+                              "missing",
+                              "redirected",
+                              "copy",
+                              "unknownLink",
+                              "local",
+                              "sharedLink",
+                              "source",
+                              "missingManifest",
+                              "broken",
+                              "unreadable"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "name",
+                          "path",
+                          "resolved",
+                          "location",
+                          "state"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "items",
+                    "error"
+                  ],
+                  "additionalProperties": false
+                },
+                "mcp": {
+                  "type": "object",
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "name": {
+                            "type": "string"
+                          },
+                          "path": {
+                            "type": "string"
+                          },
+                          "client": {
+                            "type": "string",
+                            "enum": [
+                              "Moon / Pi",
+                              "Codex",
+                              "Claude Code",
+                              "Antigravity"
+                            ]
+                          },
+                          "scope": {
+                            "enum": [
+                              "personal",
+                              "project"
+                            ]
+                          },
+                          "state": {
+                            "const": "unverified"
+                          }
+                        },
+                        "required": [
+                          "name",
+                          "path",
+                          "client",
+                          "scope",
+                          "state"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "items",
+                    "error"
+                  ],
+                  "additionalProperties": false
+                },
+                "agents": {
+                  "type": "object",
+                  "properties": {
+                    "content": {
+                      "type": "string"
+                    },
+                    "exists": {
+                      "type": "boolean"
+                    },
+                    "error": {
+                      "type": "string"
+                    },
+                    "binding": {
+                      "type": "object",
+                      "properties": {
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "synced",
+                            "outdated",
+                            "drifted",
+                            "unbound",
+                            "missing",
+                            "unavailable"
+                          ]
+                        },
+                        "templateId": {
+                          "type": "string"
+                        },
+                        "templateName": {
+                          "type": "string"
+                        },
+                        "snippetIds": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 128
+                          }
+                        }
+                      },
+                      "required": [
+                        "status",
+                        "templateId",
+                        "templateName",
+                        "snippetIds"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "libraryError": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "content",
+                    "exists",
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "required": [
+                "revision",
+                "skills",
+                "mcp",
+                "agents"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "effect": "读取磁盘配置与 AGENTS.md 绑定状态，不执行项目服务。",
+        "module": "项目管理",
+        "remote": false,
+        "example": {},
+        "condition": "本机项目管理插件已启用。",
+        "errors": "项目不可访问、资源不可用或预览已失效。"
+      },
+      "listLibrary": {
+        "title": "读取可用片段与模板库",
+        "input": {
+          "type": "object",
+          "properties": {
+            "projectId": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            }
+          },
+          "required": [
+            "projectId"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "properties": {
+                "snippets": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 128
+                      },
+                      "name": {
+                        "type": "string"
+                      },
+                      "content": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "name",
+                      "content"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "templates": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 128
+                      },
+                      "name": {
+                        "type": "string"
+                      },
+                      "snippetIds": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 128
+                        }
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "name",
+                      "snippetIds"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "binding": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "synced",
+                        "outdated",
+                        "drifted",
+                        "unbound",
+                        "missing",
+                        "unavailable"
+                      ]
+                    },
+                    "templateId": {
+                      "type": "string"
+                    },
+                    "templateName": {
+                      "type": "string"
+                    },
+                    "snippetIds": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 128
+                      }
+                    }
+                  },
+                  "required": [
+                    "status",
+                    "templateId",
+                    "templateName",
+                    "snippetIds"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "required": [
+                "snippets",
+                "templates",
+                "binding"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "documentationOutput": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "properties": {
+                "snippets": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 128
+                      },
+                      "name": {
+                        "type": "string"
+                      },
+                      "content": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "name",
+                      "content"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "templates": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 128
+                      },
+                      "name": {
+                        "type": "string"
+                      },
+                      "snippetIds": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 128
+                        }
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "name",
+                      "snippetIds"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "binding": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "synced",
+                        "outdated",
+                        "drifted",
+                        "unbound",
+                        "missing",
+                        "unavailable"
+                      ]
+                    },
+                    "templateId": {
+                      "type": "string"
+                    },
+                    "templateName": {
+                      "type": "string"
+                    },
+                    "snippetIds": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 128
+                      }
+                    }
+                  },
+                  "required": [
+                    "status",
+                    "templateId",
+                    "templateName",
+                    "snippetIds"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "required": [
+                "snippets",
+                "templates",
+                "binding"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "effect": "从 AGENTS.md 管理只读消费片段库、模板库与当前项目绑定状态。",
+        "module": "项目管理",
+        "remote": false,
+        "example": {},
+        "condition": "本机项目管理插件已启用。",
+        "errors": "项目不可访问、资源不可用或预览已失效。"
+      },
+      "previewChange": {
+        "title": "预览项目修改",
+        "input": {
+          "type": "object",
+          "properties": {
+            "projectId": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            "expectedRevision": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$"
+            },
+            "change": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "const": "mcp.cleanup"
+                    },
+                    "entryName": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z0-9_-]{1,128}$"
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "entryName"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "const": "skill.bind"
+                    },
+                    "libraryId": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 128
+                    },
+                    "location": {
+                      "type": "string",
+                      "enum": [
+                        ".agents/skills",
+                        ".claude/skills"
+                      ]
+                    },
+                    "mode": {
+                      "type": "string",
+                      "enum": [
+                        "source",
+                        "link",
+                        "unlink",
+                        "publish",
+                        "takeover"
+                      ]
+                    },
+                    "decisions": {
+                      "type": "object",
+                      "additionalProperties": {
+                        "type": "string",
+                        "enum": [
+                          "local",
+                          "library"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "libraryId",
+                    "location",
+                    "mode"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "const": "mcp.update"
+                    },
+                    "definitionId": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 128
+                    },
+                    "target": {
+                      "type": "string",
+                      "enum": [
+                        "Moon / Pi",
+                        "Codex",
+                        "Claude Code",
+                        "Antigravity"
+                      ]
+                    },
+                    "entryName": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z0-9_-]{1,128}$"
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "definitionId",
+                    "target",
+                    "entryName"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "const": "mcp.bind"
+                    },
+                    "definitionId": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 128
+                    },
+                    "targets": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "enum": [
+                          "Moon / Pi",
+                          "Codex",
+                          "Claude Code",
+                          "Antigravity"
+                        ]
+                      },
+                      "minItems": 1,
+                      "uniqueItems": true
+                    },
+                    "entryName": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z0-9_-]{1,128}$"
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "definitionId",
+                    "targets",
+                    "entryName"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "const": "mcp.remove"
+                    },
+                    "target": {
+                      "type": "string",
+                      "enum": [
+                        "Moon / Pi",
+                        "Codex",
+                        "Claude Code",
+                        "Antigravity"
+                      ]
+                    },
+                    "entryName": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z0-9_-]{1,128}$"
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "target",
+                    "entryName"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "const": "agents.edit"
+                    },
+                    "content": {
+                      "type": "string",
+                      "maxLength": 500000
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "content"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "const": "agents.compose"
+                    },
+                    "templateId": {
+                      "type": "string",
+                      "maxLength": 128
+                    },
+                    "snippetIds": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 128
+                      },
+                      "uniqueItems": true
+                    },
+                    "resolution": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "snippetIds"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "const": "agents.sync"
+                    }
+                  },
+                  "required": [
+                    "kind"
+                  ],
+                  "additionalProperties": false
+                }
+              ]
+            }
+          },
+          "required": [
+            "projectId",
+            "expectedRevision",
+            "change"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "previewId": {
+                      "type": "string",
+                      "pattern": "^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$"
+                    },
+                    "diff": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "previewId",
+                    "diff"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "conflicts": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  "required": [
+                    "conflicts"
+                  ],
+                  "additionalProperties": false
+                }
+              ]
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "documentationOutput": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "previewId": {
+                      "type": "string",
+                      "pattern": "^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$"
+                    },
+                    "diff": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "previewId",
+                    "diff"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "conflicts": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  "required": [
+                    "conflicts"
+                  ],
+                  "additionalProperties": false
+                }
+              ]
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "effect": "记录修改前提并返回差异，未提交的预览保留 30 分钟。",
+        "module": "项目管理",
+        "remote": false,
+        "example": {},
+        "condition": "本机项目管理插件已启用。",
+        "errors": "项目不可访问、资源不可用或预览已失效。"
+      },
+      "applyChange": {
+        "title": "应用预览",
+        "input": {
+          "type": "object",
+          "properties": {
+            "previewId": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$"
+            },
+            "requestId": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$"
+            }
+          },
+          "required": [
+            "previewId",
+            "requestId"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "properties": {
+                "outcome": {
+                  "type": "string"
+                },
+                "reason": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "outcome",
+                "reason"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "documentationOutput": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "properties": {
+                "outcome": {
+                  "type": "string"
+                },
+                "reason": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "outcome",
+                "reason"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "effect": "重核磁盘并提交原预览。",
+        "module": "项目管理",
+        "remote": false,
+        "example": {},
+        "condition": "本机项目管理插件已启用。",
+        "errors": "项目不可访问、资源不可用或预览已失效。"
+      },
+      "getReceipt": {
+        "title": "查询操作回执",
+        "input": {
+          "type": "object",
+          "properties": {
+            "requestId": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$"
+            }
+          },
+          "required": [
+            "requestId"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "properties": {
+                "outcome": {
+                  "type": "string"
+                },
+                "reason": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "outcome",
+                "reason"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "documentationOutput": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "properties": {
+                "outcome": {
+                  "type": "string"
+                },
+                "reason": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "outcome",
+                "reason"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "effect": "查询最近 30 天的操作回执。",
+        "module": "项目管理",
+        "remote": false,
+        "example": {},
+        "condition": "本机项目管理插件已启用。",
+        "errors": "项目不可访问、资源不可用或预览已失效。"
+      }
+    }
+  }
+}
