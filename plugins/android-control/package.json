@@ -1,0 +1,38 @@
+{
+  "name": "android-control",
+  "displayName": "安卓控制",
+  "version": "0.1.0",
+  "private": true,
+  "description": "基于 scrcpy 与 ADB 控制安卓设备，支持原生低延迟投屏、scrcpy-server 轻量控制通道、UI 控件树观察与安全策略守卫。",
+  "type": "module",
+  "scripts": {
+    "build:web": "vite build --config vite.config.ts",
+    "dev:web": "vite build --config vite.config.ts --watch"
+  },
+  "devDependencies": {
+    "@moon/plugin-sdk": "file:../../.moon-sdk/moon-plugin-sdk-1.2.0.tgz",
+    "@tailwindcss/vite": "4.3.3",
+    "lucide-react": "1.49.0",
+    "react": "19.3.0",
+    "react-dom": "19.3.0",
+    "tailwindcss": "4.3.3",
+    "vite": "8.3.1"
+  },
+  "moon": {
+    "apiVersion": 1,
+    "hostRange": "^1",
+    "webSdkMinor": 2,
+    "id": "android-control",
+    "web": "index.mjs",
+    "frontendOnly": true,
+    "contributions": [
+      {
+        "id": "android",
+        "kind": "page",
+        "title": "安卓控制",
+        "version": 1,
+        "remote": false
+      }
+    ]
+  }
+}

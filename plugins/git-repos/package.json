@@ -1,0 +1,38 @@
+{
+  "name": "git-repos",
+  "displayName": "本地 Git 仓库",
+  "version": "0.1.0",
+  "private": true,
+  "description": "扫描并索引本机 Git 仓库路径，支持自定义标签与备注，方便 Agent 按标签或关键词直接查找并阅读本地参考代码，支持经 MCP 网关对外共享。",
+  "type": "module",
+  "scripts": {
+    "build:web": "vite build --config vite.config.ts",
+    "dev:web": "vite build --config vite.config.ts --watch"
+  },
+  "devDependencies": {
+    "@moon/plugin-sdk": "file:../../.moon-sdk/moon-plugin-sdk-1.2.0.tgz",
+    "@tailwindcss/vite": "4.3.3",
+    "lucide-react": "1.49.0",
+    "react": "19.3.0",
+    "react-dom": "19.3.0",
+    "tailwindcss": "4.3.3",
+    "vite": "8.3.1"
+  },
+  "moon": {
+    "apiVersion": 1,
+    "hostRange": "^1",
+    "webSdkMinor": 2,
+    "id": "git-repos",
+    "web": "index.mjs",
+    "frontendOnly": true,
+    "contributions": [
+      {
+        "id": "repos",
+        "kind": "page",
+        "title": "本地 Git 仓库",
+        "version": 1,
+        "remote": false
+      }
+    ]
+  }
+}

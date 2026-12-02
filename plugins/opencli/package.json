@@ -1,0 +1,38 @@
+{
+  "name": "opencli",
+  "displayName": "OpenCLI",
+  "version": "0.2.0",
+  "private": true,
+  "description": "让Agent调用网站命令和通用浏览器操作，复用已有浏览器登录环境。",
+  "type": "module",
+  "scripts": {
+    "build:web": "vite build --config vite.config.ts",
+    "dev:web": "vite build --config vite.config.ts --watch"
+  },
+  "devDependencies": {
+    "@moon/plugin-sdk": "file:../../.moon-sdk/moon-plugin-sdk-1.2.0.tgz",
+    "@tailwindcss/vite": "4.3.3",
+    "lucide-react": "1.49.0",
+    "react": "19.3.0",
+    "react-dom": "19.3.0",
+    "tailwindcss": "4.3.3",
+    "vite": "8.3.1"
+  },
+  "moon": {
+    "apiVersion": 1,
+    "hostRange": "^1",
+    "webSdkMinor": 2,
+    "id": "opencli",
+    "web": "index.mjs",
+    "frontendOnly": true,
+    "contributions": [
+      {
+        "id": "browser",
+        "kind": "page",
+        "title": "浏览器连接",
+        "version": 1,
+        "remote": false
+      }
+    ]
+  }
+}

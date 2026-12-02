@@ -15,4 +15,6 @@ pnpm --filter moon-example-note build:web
 pnpm release:artifact example-note
 ```
 
-构建制品和对应的 JSON 清单位于 `.dev/releases`。发布者在对应 GitHub Release 同时上传两份文件，标签为 `<插件 ID>-v<版本>`。Moon 可以从完整解压目录安装或经 `.inbox` 投递。SDK 的固定下载位置在 `moon-sdk.json`。
+Web 制品使用 `build:web`。AGENTS.md 管理后台使用 `pnpm --filter agents-md build:app`，然后执行 `pnpm release:artifact agents-md`。共享工作台使用 `pnpm --filter @moon/workbench build`，它的标签还包含平台和架构。
+
+构建制品和对应的 JSON 清单位于 `.dev/releases`。发布者在对应 GitHub Release 同时上传两份文件，插件标签为 `<插件 ID>-v<版本>`。Moon 可以从完整解压目录安装或经 `.inbox` 投递。SDK 的固定下载位置在 `moon-sdk.json`。

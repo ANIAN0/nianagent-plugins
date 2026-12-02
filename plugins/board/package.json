@@ -1,0 +1,38 @@
+{
+  "name": "board",
+  "displayName": "Board",
+  "version": "0.1.0",
+  "private": true,
+  "description": "基于 @vercel/board/backend-local 的本机多 Agent 异步协作消息板与任务租约总线，支持经 MCP 网关对外共享。",
+  "type": "module",
+  "scripts": {
+    "build:web": "vite build --config vite.config.ts",
+    "dev:web": "vite build --config vite.config.ts --watch"
+  },
+  "devDependencies": {
+    "@moon/plugin-sdk": "file:../../.moon-sdk/moon-plugin-sdk-1.2.0.tgz",
+    "@tailwindcss/vite": "4.3.3",
+    "lucide-react": "1.49.0",
+    "react": "19.3.0",
+    "react-dom": "19.3.0",
+    "tailwindcss": "4.3.3",
+    "vite": "8.3.1"
+  },
+  "moon": {
+    "apiVersion": 1,
+    "hostRange": "^1",
+    "webSdkMinor": 2,
+    "id": "board",
+    "web": "index.mjs",
+    "frontendOnly": true,
+    "contributions": [
+      {
+        "id": "service",
+        "kind": "page",
+        "title": "Board 消息板",
+        "version": 1,
+        "remote": false
+      }
+    ]
+  }
+}

@@ -24,7 +24,7 @@ function processOutput(command, args) {
   if (result.status !== 0) throw new Error(result.stderr.trim() || `${command} 未完成。`)
   return result.stdout.trim()
 }
-if (processOutput("git", ["status", "--porcelain", "--", relative(root, source), "pnpm-lock.yaml", "moon-sdk.json", "scripts/package-plugin.mjs", "scripts/build-plugin-app.mjs"]))
+if (processOutput("git", ["status", "--porcelain", "--", relative(root, source), "pnpm-lock.yaml", "package.json", "pnpm-workspace.yaml", "moon-sdk.json", "moon.plugins.json", "packages/plugin-style", "packages/workbench-shared", "scripts/package-plugin.mjs", "scripts/build-plugin-app.mjs"]))
   throw new Error("请先提交本插件和发布配置，再从该提交构建制品。")
 const sourceCommit = processOutput("git", ["rev-parse", "HEAD"])
 const origin = processOutput("git", ["remote", "get-url", "origin"]).replace(/\.git$/, "")

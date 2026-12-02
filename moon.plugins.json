@@ -4,6 +4,14 @@
     "plugins/notes-workbench",
     "plugins/skill-workbench",
     "plugins/session-workbench",
-    "plugins/agents-md"
+    "plugins/agents-md",
+    "plugins/board",
+    "plugins/filebrowser",
+    "plugins/memos",
+    "plugins/keydex",
+    "plugins/git-repos",
+    "plugins/opencli",
+    "plugins/android-control",
+    "plugins/desktop-control"
   ]
 }
