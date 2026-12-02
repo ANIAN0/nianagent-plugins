@@ -3,4 +3,7 @@ packages:
   - packages/*
   - plugins/*
 
+allowBuilds:
+  unrs-resolver: false
+
 injectWorkspacePackages: true
