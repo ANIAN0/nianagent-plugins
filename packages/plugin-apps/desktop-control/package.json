@@ -1,0 +1,1487 @@
+{
+  "name": "@moon/desktop-control-app",
+  "displayName": "桌面控制",
+  "version": "0.1.1",
+  "private": true,
+  "description": "基于 agent-desktop 通过 OS 无障碍树读取与操作桌面应用，支持读写分离、策略守卫与隔离会话追踪。",
+  "type": "module",
+  "scripts": {
+    "build:app": "node ../../../scripts/build-plugin-app.mjs desktop-control"
+  },
+  "devDependencies": {
+    "@moon/plugin-app-kit": "workspace:*"
+  },
+  "moon": {
+    "id": "desktop-control",
+    "apiVersion": 1,
+    "defaultConfiguration": {
+      "readOnly": false,
+      "allowHeaded": false,
+      "allowClipboard": false,
+      "allowAppLifecycle": true,
+      "cursorOverlay": true,
+      "recordTrace": true,
+      "recordScreenshots": false
+    },
+    "configurationSchema": {
+      "type": "object",
+      "properties": {
+        "readOnly": {
+          "type": "boolean",
+          "title": "只读模式",
+          "description": "仅允许观察与查询，禁止所有点击、输入、窗口控制与剪贴板写入。"
+        },
+        "allowHeaded": {
+          "type": "boolean",
+          "title": "允许物理键鼠输入",
+          "description": "默认仅允许无障碍语义操作（headless）；开启后才允许 --headed 物理键鼠操作。"
+        },
+        "allowClipboard": {
+          "type": "boolean",
+          "title": "允许访问剪贴板",
+          "description": "开启后允许读取、写入和清空系统剪贴板。"
+        },
+        "allowAppLifecycle": {
+          "type": "boolean",
+          "title": "允许启动与关闭应用",
+          "description": "允许调用 launch 和 close-app（始终禁止 --force 强杀）。"
+        },
+        "cursorOverlay": {
+          "type": "boolean",
+          "title": "操作光标提示",
+          "description": "在 headless 语义操作时绘制虚拟光标与点击波纹。"
+        },
+        "recordTrace": {
+          "type": "boolean",
+          "title": "记录操作追踪",
+          "description": "为托管会话开启自动脱敏的操作追踪记录。"
+        },
+        "recordScreenshots": {
+          "type": "boolean",
+          "title": "追踪附带操作前后截图",
+          "description": "开启追踪时保存操作前后未脱敏 PNG 截图，仅在排查复杂问题时按需开启。"
+        }
+      },
+      "required": [
+        "readOnly",
+        "allowHeaded",
+        "allowClipboard",
+        "allowAppLifecycle",
+        "cursorOverlay",
+        "recordTrace",
+        "recordScreenshots"
+      ],
+      "additionalProperties": false
+    },
+    "contributions": [
+      {
+        "id": "desktop",
+        "kind": "page",
+        "title": "桌面控制",
+        "version": 1,
+        "remote": false
+      }
+    ],
+    "effects": [
+      "通过 agent-desktop CLI 读取桌面窗口无障碍树并执行受控的桌面交互操作",
+      "按聊天会话在插件私有数据目录（AGENT_DESKTOP_HOME）中隔离快照、光标配置与脱敏追踪",
+      "经用户在 MCP 服务授权后，向已认证的客户端共享所选观察或交互工具",
+      "按用户主动操作安装、升级或卸载全局 agent-desktop CLI"
+    ],
+    "hostRange": "^1",
+    "app": "app.mjs",
+    "appRuntime": "on-demand-process",
+    "operations": {
+      "status": {
+        "title": "读取桌面控制状态",
+        "input": {
+          "type": "object",
+          "properties": {},
+          "required": [],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "additionalProperties": true
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "documentationOutput": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "properties": {
+                "installation": {
+                  "type": "object",
+                  "properties": {
+                    "state": {
+                      "type": "string",
+                      "description": "安装检测状态",
+                      "enum": [
+                        "installed",
+                        "not-installed",
+                        "unavailable"
+                      ]
+                    },
+                    "source": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "description": "安装来源",
+                          "enum": [
+                            "npm",
+                            "path"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "version": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "description": "已安装版本"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "path": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "description": "包目录"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "cliPath": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "description": "CLI 入口路径"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "license": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "description": "许可证"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "npmPath": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "description": "npm 程序路径"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "nodePath": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "description": "Node 程序路径"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "usable": {
+                      "type": "boolean",
+                      "description": "当前安装是否可调用"
+                    },
+                    "launcherFallback": {
+                      "type": "boolean",
+                      "description": "是否直接使用 npm 包内的备用原生入口"
+                    },
+                    "issue": {
+                      "type": "string",
+                      "description": "安装诊断"
+                    },
+                    "latestVersion": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "description": "已检测的最新版本"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "latestIssue": {
+                      "type": "string",
+                      "description": "版本检查诊断"
+                    }
+                  },
+                  "required": [
+                    "state",
+                    "source",
+                    "version",
+                    "path",
+                    "cliPath",
+                    "license",
+                    "npmPath",
+                    "nodePath",
+                    "usable",
+                    "launcherFallback",
+                    "issue",
+                    "latestVersion",
+                    "latestIssue"
+                  ],
+                  "additionalProperties": false
+                },
+                "environment": {
+                  "type": "object",
+                  "properties": {
+                    "platform": {
+                      "type": "string",
+                      "description": "当前操作系统平台"
+                    },
+                    "ok": {
+                      "type": "boolean",
+                      "description": "运行环境与无障碍总线是否就绪"
+                    },
+                    "supportedSurfaces": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "description": "支持的无障碍表面"
+                      }
+                    },
+                    "permissions": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "accessibility": {
+                              "type": "object",
+                              "properties": {
+                                "state": {
+                                  "type": "string",
+                                  "description": "权限状态",
+                                  "enum": [
+                                    "granted",
+                                    "denied",
+                                    "not_required",
+                                    "unknown"
+                                  ]
+                                },
+                                "suggestion": {
+                                  "type": "string",
+                                  "description": "修复建议"
+                                }
+                              },
+                              "required": [
+                                "state"
+                              ],
+                              "additionalProperties": false
+                            },
+                            "screen_recording": {
+                              "type": "object",
+                              "properties": {
+                                "state": {
+                                  "type": "string",
+                                  "description": "权限状态",
+                                  "enum": [
+                                    "granted",
+                                    "denied",
+                                    "not_required",
+                                    "unknown"
+                                  ]
+                                },
+                                "suggestion": {
+                                  "type": "string",
+                                  "description": "修复建议"
+                                }
+                              },
+                              "required": [
+                                "state"
+                              ],
+                              "additionalProperties": false
+                            },
+                            "automation": {
+                              "type": "object",
+                              "properties": {
+                                "state": {
+                                  "type": "string",
+                                  "description": "权限状态",
+                                  "enum": [
+                                    "granted",
+                                    "denied",
+                                    "not_required",
+                                    "unknown"
+                                  ]
+                                },
+                                "suggestion": {
+                                  "type": "string",
+                                  "description": "修复建议"
+                                }
+                              },
+                              "required": [
+                                "state"
+                              ],
+                              "additionalProperties": false
+                            }
+                          },
+                          "required": [
+                            "accessibility",
+                            "screen_recording",
+                            "automation"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "stateRoot": {
+                      "type": "string",
+                      "description": "Moon 托管的 AGENT_DESKTOP_HOME 目录"
+                    },
+                    "issue": {
+                      "type": "string",
+                      "description": "环境诊断"
+                    }
+                  },
+                  "required": [
+                    "platform",
+                    "ok",
+                    "supportedSurfaces",
+                    "permissions",
+                    "stateRoot",
+                    "issue"
+                  ],
+                  "additionalProperties": false
+                },
+                "sessions": {
+                  "type": "object",
+                  "properties": {
+                    "activeCount": {
+                      "type": "integer",
+                      "description": "活跃托管会话数"
+                    },
+                    "endedCount": {
+                      "type": "integer",
+                      "description": "已结束托管会话数"
+                    },
+                    "latestSessionId": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "description": "默认导出的会话 ID，无追踪时为最近会话"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "latestTraceAvailable": {
+                      "type": "boolean",
+                      "description": "默认会话是否可导出追踪"
+                    }
+                  },
+                  "required": [
+                    "activeCount",
+                    "endedCount",
+                    "latestSessionId",
+                    "latestTraceAvailable"
+                  ],
+                  "additionalProperties": false
+                },
+                "operation": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "description": "本次管理任务标识"
+                        },
+                        "action": {
+                          "type": "string",
+                          "description": "管理动作",
+                          "enum": [
+                            "install",
+                            "upgrade",
+                            "uninstall"
+                          ]
+                        },
+                        "state": {
+                          "type": "string",
+                          "description": "任务状态；unknown 表示中断后结果需核对",
+                          "enum": [
+                            "running",
+                            "succeeded",
+                            "failed",
+                            "unknown"
+                          ]
+                        },
+                        "phase": {
+                          "type": "string",
+                          "description": "当前进度说明"
+                        },
+                        "startedAt": {
+                          "type": "string",
+                          "description": "开始时间 ISO 8601"
+                        },
+                        "endedAt": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "description": "结束时间 ISO 8601"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "beforeVersion": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "description": "操作前版本"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "targetVersion": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "description": "目标版本"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "error": {
+                          "type": "string",
+                          "description": "失败原因；成功时为空"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "action",
+                        "state",
+                        "phase",
+                        "startedAt",
+                        "endedAt",
+                        "beforeVersion",
+                        "targetVersion",
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "issue": {
+                  "type": "string",
+                  "description": "当前业务状态或诊断"
+                }
+              },
+              "required": [
+                "installation",
+                "environment",
+                "sessions",
+                "operation",
+                "issue"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "module": "桌面控制",
+        "remote": false,
+        "effect": "检测 agent-desktop CLI 安装、OS 权限、支持表面及托管会话统计。",
+        "example": {},
+        "condition": "桌面控制插件已启用；管理操作仅由本机用户主动触发。",
+        "errors": "返回实际安装、权限、命令拦截或系统调用失败原因。"
+      },
+      "install": {
+        "title": "安装官方 agent-desktop CLI",
+        "input": {
+          "type": "object",
+          "properties": {},
+          "required": [],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "additionalProperties": true
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "documentationOutput": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "properties": {
+                "operation": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "description": "本次管理任务标识"
+                    },
+                    "action": {
+                      "type": "string",
+                      "description": "管理动作",
+                      "enum": [
+                        "install",
+                        "upgrade",
+                        "uninstall"
+                      ]
+                    },
+                    "state": {
+                      "type": "string",
+                      "description": "任务状态；unknown 表示中断后结果需核对",
+                      "enum": [
+                        "running",
+                        "succeeded",
+                        "failed",
+                        "unknown"
+                      ]
+                    },
+                    "phase": {
+                      "type": "string",
+                      "description": "当前进度说明"
+                    },
+                    "startedAt": {
+                      "type": "string",
+                      "description": "开始时间 ISO 8601"
+                    },
+                    "endedAt": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "description": "结束时间 ISO 8601"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "beforeVersion": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "description": "操作前版本"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "targetVersion": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "description": "目标版本"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "error": {
+                      "type": "string",
+                      "description": "失败原因；成功时为空"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "action",
+                    "state",
+                    "phase",
+                    "startedAt",
+                    "endedAt",
+                    "beforeVersion",
+                    "targetVersion",
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "required": [
+                "operation"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "module": "桌面控制",
+        "remote": false,
+        "effect": "启动异步 CLI 管理任务并立即返回任务状态。",
+        "example": {},
+        "condition": "桌面控制插件已启用；管理操作仅由本机用户主动触发。",
+        "errors": "返回实际安装、权限、命令拦截或系统调用失败原因。"
+      },
+      "upgrade": {
+        "title": "升级官方 agent-desktop CLI",
+        "input": {
+          "type": "object",
+          "properties": {},
+          "required": [],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "additionalProperties": true
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "documentationOutput": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "properties": {
+                "operation": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "description": "本次管理任务标识"
+                    },
+                    "action": {
+                      "type": "string",
+                      "description": "管理动作",
+                      "enum": [
+                        "install",
+                        "upgrade",
+                        "uninstall"
+                      ]
+                    },
+                    "state": {
+                      "type": "string",
+                      "description": "任务状态；unknown 表示中断后结果需核对",
+                      "enum": [
+                        "running",
+                        "succeeded",
+                        "failed",
+                        "unknown"
+                      ]
+                    },
+                    "phase": {
+                      "type": "string",
+                      "description": "当前进度说明"
+                    },
+                    "startedAt": {
+                      "type": "string",
+                      "description": "开始时间 ISO 8601"
+                    },
+                    "endedAt": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "description": "结束时间 ISO 8601"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "beforeVersion": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "description": "操作前版本"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "targetVersion": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "description": "目标版本"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "error": {
+                      "type": "string",
+                      "description": "失败原因；成功时为空"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "action",
+                    "state",
+                    "phase",
+                    "startedAt",
+                    "endedAt",
+                    "beforeVersion",
+                    "targetVersion",
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "required": [
+                "operation"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "module": "桌面控制",
+        "remote": false,
+        "effect": "启动异步 CLI 管理任务并立即返回任务状态。",
+        "example": {},
+        "condition": "桌面控制插件已启用；管理操作仅由本机用户主动触发。",
+        "errors": "返回实际安装、权限、命令拦截或系统调用失败原因。"
+      },
+      "uninstall": {
+        "title": "卸载官方 agent-desktop CLI",
+        "input": {
+          "type": "object",
+          "properties": {},
+          "required": [],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "additionalProperties": true
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "documentationOutput": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "properties": {
+                "operation": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "description": "本次管理任务标识"
+                    },
+                    "action": {
+                      "type": "string",
+                      "description": "管理动作",
+                      "enum": [
+                        "install",
+                        "upgrade",
+                        "uninstall"
+                      ]
+                    },
+                    "state": {
+                      "type": "string",
+                      "description": "任务状态；unknown 表示中断后结果需核对",
+                      "enum": [
+                        "running",
+                        "succeeded",
+                        "failed",
+                        "unknown"
+                      ]
+                    },
+                    "phase": {
+                      "type": "string",
+                      "description": "当前进度说明"
+                    },
+                    "startedAt": {
+                      "type": "string",
+                      "description": "开始时间 ISO 8601"
+                    },
+                    "endedAt": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "description": "结束时间 ISO 8601"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "beforeVersion": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "description": "操作前版本"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "targetVersion": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "description": "目标版本"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "error": {
+                      "type": "string",
+                      "description": "失败原因；成功时为空"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "action",
+                    "state",
+                    "phase",
+                    "startedAt",
+                    "endedAt",
+                    "beforeVersion",
+                    "targetVersion",
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "required": [
+                "operation"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "module": "桌面控制",
+        "remote": false,
+        "effect": "启动异步 CLI 管理任务并立即返回任务状态。",
+        "example": {},
+        "condition": "桌面控制插件已启用；管理操作仅由本机用户主动触发。",
+        "errors": "返回实际安装、权限、命令拦截或系统调用失败原因。"
+      },
+      "probe-windows": {
+        "title": "检测可见桌面窗口",
+        "input": {
+          "type": "object",
+          "properties": {},
+          "required": [],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "additionalProperties": true
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "documentationOutput": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "properties": {
+                "ok": {
+                  "type": "boolean",
+                  "description": "探测是否成功"
+                },
+                "windowCount": {
+                  "type": "integer",
+                  "description": "可见窗口数"
+                },
+                "appCount": {
+                  "type": "integer",
+                  "description": "运行中 GUI 应用数"
+                },
+                "checkedAt": {
+                  "type": "string",
+                  "description": "检测时间 ISO 8601"
+                },
+                "issue": {
+                  "type": "string",
+                  "description": "探测失败说明"
+                }
+              },
+              "required": [
+                "ok",
+                "windowCount",
+                "appCount",
+                "checkedAt",
+                "issue"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "module": "桌面控制",
+        "remote": false,
+        "effect": "执行只读 list-windows 与 list-apps 验证无障碍树可读性。",
+        "example": {},
+        "condition": "桌面控制插件已启用；管理操作仅由本机用户主动触发。",
+        "errors": "返回实际安装、权限、命令拦截或系统调用失败原因。"
+      },
+      "request-permissions": {
+        "title": "请求系统辅助功能权限",
+        "input": {
+          "type": "object",
+          "properties": {},
+          "required": [],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "additionalProperties": true
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "documentationOutput": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "properties": {
+                "accessibility": {
+                  "type": "object",
+                  "properties": {
+                    "state": {
+                      "type": "string",
+                      "description": "权限状态",
+                      "enum": [
+                        "granted",
+                        "denied",
+                        "not_required",
+                        "unknown"
+                      ]
+                    },
+                    "suggestion": {
+                      "type": "string",
+                      "description": "修复建议"
+                    }
+                  },
+                  "required": [
+                    "state"
+                  ],
+                  "additionalProperties": false
+                },
+                "screen_recording": {
+                  "type": "object",
+                  "properties": {
+                    "state": {
+                      "type": "string",
+                      "description": "权限状态",
+                      "enum": [
+                        "granted",
+                        "denied",
+                        "not_required",
+                        "unknown"
+                      ]
+                    },
+                    "suggestion": {
+                      "type": "string",
+                      "description": "修复建议"
+                    }
+                  },
+                  "required": [
+                    "state"
+                  ],
+                  "additionalProperties": false
+                },
+                "automation": {
+                  "type": "object",
+                  "properties": {
+                    "state": {
+                      "type": "string",
+                      "description": "权限状态",
+                      "enum": [
+                        "granted",
+                        "denied",
+                        "not_required",
+                        "unknown"
+                      ]
+                    },
+                    "suggestion": {
+                      "type": "string",
+                      "description": "修复建议"
+                    }
+                  },
+                  "required": [
+                    "state"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "required": [
+                "accessibility",
+                "screen_recording",
+                "automation"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "module": "桌面控制",
+        "remote": false,
+        "effect": "在 macOS 上触发系统授权提示；其他平台拒绝。",
+        "example": {},
+        "condition": "桌面控制插件已启用；管理操作仅由本机用户主动触发。",
+        "errors": "返回实际安装、权限、命令拦截或系统调用失败原因。"
+      },
+      "guide-permissions": {
+        "title": "打开系统权限设置引导",
+        "input": {
+          "type": "object",
+          "properties": {},
+          "required": [],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "additionalProperties": true
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "documentationOutput": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "properties": {
+                "accessibility": {
+                  "type": "object",
+                  "properties": {
+                    "state": {
+                      "type": "string",
+                      "description": "权限状态",
+                      "enum": [
+                        "granted",
+                        "denied",
+                        "not_required",
+                        "unknown"
+                      ]
+                    },
+                    "suggestion": {
+                      "type": "string",
+                      "description": "修复建议"
+                    }
+                  },
+                  "required": [
+                    "state"
+                  ],
+                  "additionalProperties": false
+                },
+                "screen_recording": {
+                  "type": "object",
+                  "properties": {
+                    "state": {
+                      "type": "string",
+                      "description": "权限状态",
+                      "enum": [
+                        "granted",
+                        "denied",
+                        "not_required",
+                        "unknown"
+                      ]
+                    },
+                    "suggestion": {
+                      "type": "string",
+                      "description": "修复建议"
+                    }
+                  },
+                  "required": [
+                    "state"
+                  ],
+                  "additionalProperties": false
+                },
+                "automation": {
+                  "type": "object",
+                  "properties": {
+                    "state": {
+                      "type": "string",
+                      "description": "权限状态",
+                      "enum": [
+                        "granted",
+                        "denied",
+                        "not_required",
+                        "unknown"
+                      ]
+                    },
+                    "suggestion": {
+                      "type": "string",
+                      "description": "修复建议"
+                    }
+                  },
+                  "required": [
+                    "state"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "required": [
+                "accessibility",
+                "screen_recording",
+                "automation"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "module": "桌面控制",
+        "remote": false,
+        "effect": "在 macOS 上打开系统设置引导页；其他平台返回不支持说明。",
+        "example": {},
+        "condition": "桌面控制插件已启用；管理操作仅由本机用户主动触发。",
+        "errors": "返回实际安装、权限、命令拦截或系统调用失败原因。"
+      },
+      "export-trace": {
+        "title": "导出托管会话操作追踪",
+        "input": {
+          "type": "object",
+          "properties": {
+            "sessionId": {
+              "type": "string",
+              "description": "可选会话 ID，省略时导出最近有追踪的会话"
+            }
+          },
+          "required": [],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "additionalProperties": true
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "documentationOutput": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "properties": {
+                "sessionId": {
+                  "type": "string",
+                  "description": "导出的会话 ID"
+                },
+                "path": {
+                  "type": "string",
+                  "description": "HTML 追踪文件路径"
+                }
+              },
+              "required": [
+                "sessionId",
+                "path"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "module": "桌面控制",
+        "remote": false,
+        "effect": "调用 agent-desktop trace export 生成单文件 HTML 追踪报告。",
+        "example": {},
+        "condition": "桌面控制插件已启用；管理操作仅由本机用户主动触发。",
+        "errors": "返回实际安装、权限、命令拦截或系统调用失败原因。"
+      },
+      "gc-sessions": {
+        "title": "清理已结束的托管会话",
+        "input": {
+          "type": "object",
+          "properties": {},
+          "required": [],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "additionalProperties": true
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "documentationOutput": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "properties": {
+                "removedCount": {
+                  "type": "integer",
+                  "description": "清理的会话数量"
+                }
+              },
+              "required": [
+                "removedCount"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "module": "桌面控制",
+        "remote": false,
+        "effect": "仅清理 Moon 私有 AGENT_DESKTOP_HOME 下已结束的会话与追踪。",
+        "example": {},
+        "condition": "桌面控制插件已启用；管理操作仅由本机用户主动触发。",
+        "errors": "返回实际安装、权限、命令拦截或系统调用失败原因。"
+      },
+      "tool_desktop_observe": {
+        "input": {
+          "type": "object",
+          "properties": {
+            "arguments": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 64,
+              "items": {
+                "type": "string",
+                "maxLength": 65536
+              },
+              "description": "agent-desktop 只读观测命令 argv，例如 [\"status\"]、[\"list-windows\"]、[\"snapshot\", \"--app\", \"Notepad\", \"-i\", \"--compact\"]、[\"screenshot\", \"--app\", \"Notepad\"]、[\"skills\", \"get\", \"desktop\"]。宿主自动注入 --session，勿传 --session。"
+            }
+          },
+          "required": [
+            "arguments"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "content": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            },
+            "details": {
+              "type": "object"
+            },
+            "structuredContent": {
+              "type": "object"
+            },
+            "isError": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "content"
+          ],
+          "additionalProperties": false
+        },
+        "readOnly": true,
+        "toolOnly": true
+      },
+      "tool_desktop_act": {
+        "input": {
+          "type": "object",
+          "properties": {
+            "arguments": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 64,
+              "items": {
+                "type": "string",
+                "maxLength": 65536
+              },
+              "description": "agent-desktop 桌面交互命令 argv，例如 [\"click\", \"@s8f3k2p9:e8\"]、[\"set-value\", \"@s8f3k2p9:e9\", \"hello\"]、[\"wait\", \"--window\", \"保存\"]。宿主自动注入 --session 与策略守卫。"
+            },
+            "stdinText": {
+              "type": "string",
+              "maxLength": 131072,
+              "description": "可选。当命令包含 --stdin（如 type --stdin / set-value --stdin / clipboard-set --stdin）时通过标准输入管道传入的文本，避免明文出现在进程命令行参数中。"
+            }
+          },
+          "required": [
+            "arguments"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "content": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            },
+            "details": {
+              "type": "object"
+            },
+            "structuredContent": {
+              "type": "object"
+            },
+            "isError": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "content"
+          ],
+          "additionalProperties": false
+        },
+        "readOnly": false,
+        "toolOnly": true
+      },
+      "endChatSession": {
+        "input": {
+          "type": "object",
+          "properties": {},
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {},
+          "additionalProperties": false
+        },
+        "toolOnly": true
+      }
+    },
+    "piTools": [
+      {
+        "name": "desktop_observe",
+        "label": "桌面观察（只读）",
+        "description": "只读观察桌面窗口与无障碍树（snapshot / find / get / is / screenshot / list-apps / list-windows / list-surfaces / status / permissions / skills）。首次使用建议先调用 [\"skills\", \"get\", \"desktop\"] 与 [\"skills\", \"get\", \"platform\"] 了解引用与重试规范。",
+        "annotations": {
+          "readOnlyHint": true
+        },
+        "resource": "desktop",
+        "shareable": true,
+        "effect": "read",
+        "operation": "tool_desktop_observe"
+      },
+      {
+        "name": "desktop_act",
+        "label": "桌面控制（交互）",
+        "description": "对桌面应用执行受控交互（click / set-value / type / press / scroll / launch / focus-window / wait / batch 等）。受插件安全策略（只读模式、--headed 物理输入、剪贴板、应用启停）守卫。输入敏感文本时优先传 stdinText 并配合 --stdin。",
+        "annotations": {
+          "readOnlyHint": false,
+          "destructiveHint": true
+        },
+        "resource": "desktop",
+        "shareable": true,
+        "effect": "write",
+        "operation": "tool_desktop_act"
+      }
+    ],
+    "appCloseMs": 4000
+  }
+}

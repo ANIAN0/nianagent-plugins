@@ -1,4 +1,4 @@
-const resultSchema = {
+export const resultSchema = {
   type: "object",
   properties: {
     content: { type: "array", items: { type: "object" } },
@@ -44,7 +44,10 @@ export function exposeApplicationTools(application) {
     operations: {
       ...application.operations,
       ...Object.fromEntries(
-        application.tools.map((tool) => [operationName(tool.name), { execute: tool.execute }]),
+        (application.tools || application.sharedTools).map((tool) => [
+          operationName(tool.name),
+          { execute: tool.execute },
+        ]),
       ),
     },
   };

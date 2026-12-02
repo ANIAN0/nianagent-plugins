@@ -1,0 +1,718 @@
+{
+  "name": "@moon/file-workbench-app",
+  "displayName": "文件",
+  "version": "0.2.0",
+  "private": true,
+  "description": "查看当前文件、引用选区与交付文件链接。手动修改在外部编辑器完成。",
+  "type": "module",
+  "scripts": {
+    "build:app": "node ../../../scripts/build-plugin-app.mjs file-workbench"
+  },
+  "devDependencies": {
+    "@moon/plugin-app-kit": "workspace:*"
+  },
+  "moon": {
+    "id": "file-workbench",
+    "apiVersion": 1,
+    "hostRange": "^1",
+    "app": "app.mjs",
+    "appRuntime": "on-demand-process",
+    "contributions": [
+      {
+        "id": "editor",
+        "kind": "page",
+        "title": "外部编辑器",
+        "version": 1,
+        "remote": false
+      },
+      {
+        "id": "files",
+        "kind": "session-tab",
+        "title": "文件",
+        "version": 1,
+        "remote": true
+      },
+      {
+        "id": "preview",
+        "kind": "session-tab",
+        "title": "文件预览",
+        "version": 1,
+        "remote": true
+      },
+      {
+        "id": "changes",
+        "kind": "session-tab",
+        "title": "变更",
+        "version": 1,
+        "remote": true
+      },
+      {
+        "id": "file-link",
+        "kind": "delivery",
+        "title": "交付文件",
+        "version": 1,
+        "remote": true
+      },
+      {
+        "id": "file-change",
+        "kind": "delivery",
+        "title": "变更文件",
+        "version": 1,
+        "remote": true
+      }
+    ],
+    "configurationSchema": {
+      "type": "object",
+      "properties": {
+        "editorPath": {
+          "type": "string",
+          "title": "外部编辑器程序路径",
+          "description": "可留空使用系统关联程序；桌面窗口可选择已安装VS Code、VSCodium、Cursor、Windsurf、Zed或Sublime Text。"
+        }
+      },
+      "required": [
+        "editorPath"
+      ],
+      "additionalProperties": false
+    },
+    "defaultConfiguration": {
+      "editorPath": ""
+    },
+    "effects": [
+      "读取会话工作区目录、文件与Git差异",
+      "引用选区与文件路径到当前草稿",
+      "按用户操作下载文件或调用本机外部编辑器",
+      "请求打开文件标签，记录明确交付与成功文件变更"
+    ],
+    "operations": {
+      "git": {
+        "title": "读取Git当前状态",
+        "input": {
+          "type": "object",
+          "properties": {},
+          "required": [],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "additionalProperties": true
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "example": {},
+        "scope": "session",
+        "remote": true,
+        "module": "文件工作栏",
+        "effect": "只读当前整仓Git状态；不推断会话操作，不暂存或写文件。",
+        "condition": "文件插件已启用，提供现有sessionId。宿主核对会话和工作目录；相对路径以会话cwd解析，目录树限cwd，单文件按实际路径读取。主动取消结束本次等待/读取。Git命令每次输出最多4MiB，执行等待最多15秒。",
+        "errors": "插件停用或代次变化、会话失效、来源不可读或改变、文件格式/大小/位置超限返回明确错误；git初次仓库定位失败在value中说明不可用，后续状态/差异读取失败仍拒绝。只读可重新读取，材料准备失败不表示消息已发送。"
+      },
+      "gitDiff": {
+        "title": "读取所选Git差异",
+        "input": {
+          "type": "object",
+          "properties": {
+            "path": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 4096
+            },
+            "stage": {
+              "type": "string",
+              "enum": [
+                "staged",
+                "unstaged",
+                "untracked"
+              ]
+            }
+          },
+          "required": [
+            "path",
+            "stage"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "additionalProperties": true
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "example": {
+          "path": "H:/工作目录/README.md",
+          "stage": "unstaged"
+        },
+        "scope": "session",
+        "remote": true,
+        "module": "文件工作栏",
+        "effect": "只读当前所选路径及Git来源的patch。",
+        "condition": "文件插件已启用，提供现有sessionId。宿主核对会话和工作目录；相对路径以会话cwd解析，目录树限cwd，单文件按实际路径读取。主动取消结束本次等待/读取。先调用git，再将目标entries.path绝对路径和stage原样填入；不会按相对路径猜测另一条变更。Git命令每次输出最多4MiB，执行等待最多15秒。",
+        "errors": "插件停用或代次变化、会话失效、来源不可读或改变、文件格式/大小/位置超限返回明确错误；git初次仓库定位失败在value中说明不可用，后续状态/差异读取失败仍拒绝。只读可重新读取，材料准备失败不表示消息已发送。"
+      },
+      "tree": {
+        "title": "读取当前目录树",
+        "input": {
+          "type": "object",
+          "properties": {
+            "path": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 4096
+            }
+          },
+          "required": [],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "additionalProperties": true
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "example": {
+          "path": "."
+        },
+        "scope": "session",
+        "remote": true,
+        "module": "文件工作栏",
+        "effect": "只读一层实际目录，返回entries和truncated；最多2000项。",
+        "condition": "文件插件已启用，提供现有sessionId。宿主核对会话和工作目录；相对路径以会话cwd解析，目录树限cwd，单文件按实际路径读取。主动取消结束本次等待/读取。",
+        "errors": "插件停用或代次变化、会话失效、来源不可读或改变、文件格式/大小/位置超限返回明确错误；git初次仓库定位失败在value中说明不可用，后续状态/差异读取失败仍拒绝。只读可重新读取，材料准备失败不表示消息已发送。"
+      },
+      "info": {
+        "title": "读取当前文件信息",
+        "input": {
+          "type": "object",
+          "properties": {
+            "path": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 4096
+            }
+          },
+          "required": [
+            "path"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "additionalProperties": true
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "example": {
+          "path": "README.md"
+        },
+        "scope": "session",
+        "remote": true,
+        "module": "文件工作栏",
+        "effect": "只读实际路径、格式、字节数和版本；不保存历史全文。",
+        "condition": "文件插件已启用，提供现有sessionId。宿主核对会话和工作目录；相对路径以会话cwd解析，目录树限cwd，单文件按实际路径读取。主动取消结束本次等待/读取。",
+        "errors": "插件停用或代次变化、会话失效、来源不可读或改变、文件格式/大小/位置超限返回明确错误；git初次仓库定位失败在value中说明不可用，后续状态/差异读取失败仍拒绝。只读可重新读取，材料准备失败不表示消息已发送。"
+      },
+      "text": {
+        "title": "读取当前文本页",
+        "input": {
+          "type": "object",
+          "properties": {
+            "path": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 4096
+            },
+            "offset": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "line": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "atLine": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "expected": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "path"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "additionalProperties": true
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "example": {
+          "path": "README.md"
+        },
+        "scope": "session",
+        "remote": true,
+        "module": "文件工作栏",
+        "effect": "只读当前源码页，返回content/offset/next/line/nextLine/complete；每页最多2MiB和5000行，CRLF/CR/LF均计一行。",
+        "condition": "文件插件已启用，提供现有sessionId。宿主核对会话和工作目录；相对路径以会话cwd解析，目录树限cwd，单文件按实际路径读取。主动取消结束本次等待/读取。expected可校验原读取版本；atLine按实际换行定位，不与另一版本拼页。",
+        "errors": "插件停用或代次变化、会话失效、来源不可读或改变、文件格式/大小/位置超限返回明确错误；git初次仓库定位失败在value中说明不可用，后续状态/差异读取失败仍拒绝。只读可重新读取，材料准备失败不表示消息已发送。"
+      },
+      "bytes": {
+        "title": "读取当前文件字节窗口",
+        "input": {
+          "type": "object",
+          "properties": {
+            "path": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 4096
+            },
+            "offset": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "expected": {
+              "type": "string"
+            },
+            "purpose": {
+              "type": "string",
+              "enum": [
+                "preview",
+                "download"
+              ]
+            }
+          },
+          "required": [
+            "path"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "additionalProperties": true
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "example": {
+          "path": "README.md",
+          "purpose": "download"
+        },
+        "scope": "session",
+        "remote": true,
+        "module": "文件工作栏",
+        "effect": "只读base64字节窗口，返回offset/next/complete/version；每窗口最多2MiB。图片/PDF预览及远程完整下载限32MiB；本机原生导出仍读取原文件。",
+        "condition": "文件插件已启用，提供现有sessionId。宿主核对会话和工作目录；相对路径以会话cwd解析，目录树限cwd，单文件按实际路径读取。主动取消结束本次等待/读取。后续窗口携带expected；来源变化时拒绝拼接。",
+        "errors": "插件停用或代次变化、会话失效、来源不可读或改变、文件格式/大小/位置超限返回明确错误；git初次仓库定位失败在value中说明不可用，后续状态/差异读取失败仍拒绝。只读可重新读取，材料准备失败不表示消息已发送。"
+      },
+      "state": {
+        "title": "读取当前文件版本",
+        "input": {
+          "type": "object",
+          "properties": {
+            "path": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 4096
+            }
+          },
+          "required": [
+            "path"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "additionalProperties": true
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "example": {
+          "path": "README.md"
+        },
+        "scope": "session",
+        "remote": true,
+        "module": "文件工作栏",
+        "effect": "只读当前路径和版本，供可见文件更新观察。",
+        "condition": "文件插件已启用，提供现有sessionId。宿主核对会话和工作目录；相对路径以会话cwd解析，目录树限cwd，单文件按实际路径读取。主动取消结束本次等待/读取。",
+        "errors": "插件停用或代次变化、会话失效、来源不可读或改变、文件格式/大小/位置超限返回明确错误；git初次仓库定位失败在value中说明不可用，后续状态/差异读取失败仍拒绝。只读可重新读取，材料准备失败不表示消息已发送。"
+      },
+      "reference": {
+        "title": "准备当前路径引用",
+        "input": {
+          "type": "object",
+          "properties": {
+            "path": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 4096
+            }
+          },
+          "required": [
+            "path"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "additionalProperties": true
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "example": {
+          "path": "README.md"
+        },
+        "scope": "session",
+        "remote": true,
+        "module": "文件工作栏",
+        "effect": "准备既有材料缓存记录，返回material；只引用路径，不采用或发送消息。已知上传路径关联原上传归属。",
+        "condition": "文件插件已启用，提供现有sessionId。宿主核对会话和工作目录；相对路径以会话cwd解析，目录树限cwd，单文件按实际路径读取。主动取消结束本次等待/读取。",
+        "errors": "插件停用或代次变化、会话失效、来源不可读或改变、文件格式/大小/位置超限返回明确错误；git初次仓库定位失败在value中说明不可用，后续状态/差异读取失败仍拒绝。只读可重新读取，材料准备失败不表示消息已发送。"
+      },
+      "selection": {
+        "title": "准备实际选区引用",
+        "input": {
+          "type": "object",
+          "properties": {
+            "path": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 4096
+            },
+            "text": {
+              "type": "string",
+              "minLength": 1
+            },
+            "selectionKind": {
+              "type": "string",
+              "enum": [
+                "source",
+                "markdown",
+                "pdf"
+              ]
+            },
+            "lineStart": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "lineEnd": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "columnStart": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "columnEnd": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "pageStart": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "pageEnd": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          "required": [
+            "path",
+            "text",
+            "selectionKind"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "additionalProperties": true
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "example": {
+          "path": "README.md",
+          "text": "Moon",
+          "selectionKind": "source",
+          "lineStart": 1,
+          "lineEnd": 1,
+          "columnStart": 1,
+          "columnEnd": 5
+        },
+        "scope": "session",
+        "remote": true,
+        "module": "文件工作栏",
+        "effect": "在原材料缓存保存这次实际选区文字和范围，返回material；不保存文件全文版本，也不发送消息。",
+        "condition": "文件插件已启用，提供现有sessionId。宿主核对会话和工作目录；相对路径以会话cwd解析，目录树限cwd，单文件按实际路径读取。主动取消结束本次等待/读取。选区最多2MiB。source须实际行列，pdf须实际起止页；前端传实际选区，后端不推断未选内容。",
+        "errors": "插件停用或代次变化、会话失效、来源不可读或改变、文件格式/大小/位置超限返回明确错误；git初次仓库定位失败在value中说明不可用，后续状态/差异读取失败仍拒绝。只读可重新读取，材料准备失败不表示消息已发送。"
+      },
+      "view": {
+        "title": "更新可见文件消费者",
+        "input": {
+          "type": "object",
+          "properties": {
+            "token": {
+              "type": "string"
+            },
+            "generation": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "active": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "token",
+            "generation",
+            "active"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "additionalProperties": true
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "example": {
+          "token": "catalog-view",
+          "generation": 1,
+          "active": false
+        },
+        "scope": "session",
+        "remote": true,
+        "module": "文件工作栏",
+        "effect": "更新当前客户端/会话的短期可见租约，并消费匹配的打开请求；不持久化用户数据。",
+        "condition": "文件插件已启用，提供现有sessionId。宿主核对会话和工作目录；相对路径以会话cwd解析，目录树限cwd，单文件按实际路径读取。主动取消结束本次等待/读取。租约15秒，打开请求5秒/最多8项。旧token/代次不能替换当前消费者；active=false只结束匹配者。",
+        "errors": "插件停用或代次变化、会话失效、来源不可读或改变、文件格式/大小/位置超限返回明确错误；git初次仓库定位失败在value中说明不可用，后续状态/差异读取失败仍拒绝。只读可重新读取，材料准备失败不表示消息已发送。"
+      },
+      "tool_open_file": {
+        "input": {
+          "type": "object",
+          "properties": {
+            "path": {
+              "type": "string",
+              "minLength": 1,
+              "description": "当前会话相对路径或明确文件绝对路径"
+            }
+          },
+          "required": [
+            "path"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "content": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            },
+            "details": {
+              "type": "object"
+            },
+            "structuredContent": {
+              "type": "object"
+            },
+            "isError": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "content"
+          ],
+          "additionalProperties": false
+        },
+        "readOnly": true,
+        "toolOnly": true
+      },
+      "tool_send_file_link": {
+        "input": {
+          "type": "object",
+          "properties": {
+            "path": {
+              "type": "string",
+              "minLength": 1,
+              "description": "当前会话相对路径或明确文件绝对路径"
+            }
+          },
+          "required": [
+            "path"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "content": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            },
+            "details": {
+              "type": "object"
+            },
+            "structuredContent": {
+              "type": "object"
+            },
+            "isError": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "content"
+          ],
+          "additionalProperties": false
+        },
+        "readOnly": true,
+        "toolOnly": true
+      },
+      "captureTarget": {
+        "input": {
+          "type": "object",
+          "properties": {
+            "sessionId": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "sessionId"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "token": {
+                      "type": "string"
+                    },
+                    "generation": {
+                      "type": "integer",
+                      "minimum": 1
+                    }
+                  },
+                  "required": [
+                    "token",
+                    "generation"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "readOnly": true,
+        "toolOnly": true
+      }
+    },
+    "piTools": [
+      {
+        "name": "open_file",
+        "label": "打开文件",
+        "description": "请求发起客户端在仍查看当前会话时打开当前文件预览。返回请求事实，不代表客户端实际打开；不覆盖展开或重播历史。",
+        "annotations": {
+          "readOnlyHint": true
+        },
+        "resource": "file",
+        "effect": "read",
+        "operation": "tool_open_file"
+      },
+      {
+        "name": "send_file_link",
+        "label": "交付文件链接",
+        "description": "明确将文件交付给用户，在本轮末尾的文件清单展示。查看、引用或下载时读取当前文件，不保存整文件历史快照。",
+        "annotations": {
+          "readOnlyHint": true
+        },
+        "resource": "file",
+        "effect": "read",
+        "operation": "tool_send_file_link"
+      }
+    ]
+  }
+}

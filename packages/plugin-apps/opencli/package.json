@@ -1,0 +1,1770 @@
+{
+  "name": "@moon/opencli-app",
+  "displayName": "OpenCLI",
+  "version": "0.2.1",
+  "private": true,
+  "description": "让Agent调用网站命令和通用浏览器操作，复用已有浏览器登录环境。",
+  "type": "module",
+  "scripts": {
+    "build:app": "node ../../../scripts/build-plugin-app.mjs opencli"
+  },
+  "devDependencies": {
+    "@moon/plugin-app-kit": "workspace:*"
+  },
+  "moon": {
+    "id": "opencli",
+    "apiVersion": 1,
+    "defaultConfiguration": {
+      "profile": "",
+      "background": false
+    },
+    "configurationSchema": {
+      "type": "object",
+      "properties": {
+        "profile": {
+          "type": "string",
+          "title": "Browser Bridge连接ID或别名",
+          "description": "选择实际在线连接；失联不会自动换浏览器。"
+        },
+        "background": {
+          "type": "boolean",
+          "title": "使用上游后台窗口模式"
+        }
+      },
+      "required": [
+        "profile",
+        "background"
+      ],
+      "additionalProperties": false
+    },
+    "contributions": [
+      {
+        "id": "browser",
+        "kind": "page",
+        "title": "浏览器连接",
+        "version": 1,
+        "remote": false
+      }
+    ],
+    "effects": [
+      "执行OpenCLI网站命令，读取、下载或操作网站内容",
+      "通过Browser Bridge使用已登录浏览器，打开网页、点击、填写及截图",
+      "按用户操作安装或升级全局OpenCLI、启动或停止后台进程"
+    ],
+    "hostRange": "^1",
+    "app": "app.mjs",
+    "appRuntime": "on-demand-process",
+    "operations": {
+      "install": {
+        "title": "安装官方 OpenCLI",
+        "input": {
+          "type": "object",
+          "properties": {
+            "expectedDaemonPid": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "expectedDaemonVersion": {
+              "type": "string",
+              "maxLength": 100
+            }
+          },
+          "required": [],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "additionalProperties": true
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "documentationOutput": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "properties": {
+                "operation": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "description": "本次管理任务标识"
+                    },
+                    "action": {
+                      "type": "string",
+                      "description": "管理动作",
+                      "enum": [
+                        "install",
+                        "uninstall",
+                        "upgrade",
+                        "start",
+                        "stop"
+                      ]
+                    },
+                    "state": {
+                      "type": "string",
+                      "description": "任务状态；unknown 表示中断后结果需核对",
+                      "enum": [
+                        "running",
+                        "succeeded",
+                        "failed",
+                        "unknown"
+                      ]
+                    },
+                    "phase": {
+                      "type": "string",
+                      "description": "当前进度说明"
+                    },
+                    "startedAt": {
+                      "type": "string",
+                      "description": "开始时间 ISO 8601"
+                    },
+                    "endedAt": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "description": "结束时间 ISO 8601"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "beforeVersion": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "description": "操作前版本"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "targetVersion": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "description": "目标版本"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "error": {
+                      "type": "string",
+                      "description": "失败原因；成功时为空"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "action",
+                    "state",
+                    "phase",
+                    "startedAt",
+                    "endedAt",
+                    "beforeVersion",
+                    "targetVersion",
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "required": [
+                "operation"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "module": "OpenCLI 浏览器",
+        "remote": false,
+        "effect": "开始管理任务并立即返回任务身份；全局安装/后台可能影响其他使用者，卸载保留配置。",
+        "example": {},
+        "condition": "OpenCLI 应用插件已启用；操作复用官方全局安装和 Browser Bridge，管理只由本机主动触发。后台与浏览器环境配置由宿主管理。",
+        "errors": "返回实际安装、连接、任务占用或资源释放失败原因；管理中断后读取 status 核对，未自动重做。"
+      },
+      "uninstall": {
+        "title": "卸载官方 OpenCLI",
+        "input": {
+          "type": "object",
+          "properties": {
+            "expectedDaemonPid": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "expectedDaemonVersion": {
+              "type": "string",
+              "maxLength": 100
+            }
+          },
+          "required": [],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "additionalProperties": true
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "documentationOutput": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "properties": {
+                "operation": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "description": "本次管理任务标识"
+                    },
+                    "action": {
+                      "type": "string",
+                      "description": "管理动作",
+                      "enum": [
+                        "install",
+                        "uninstall",
+                        "upgrade",
+                        "start",
+                        "stop"
+                      ]
+                    },
+                    "state": {
+                      "type": "string",
+                      "description": "任务状态；unknown 表示中断后结果需核对",
+                      "enum": [
+                        "running",
+                        "succeeded",
+                        "failed",
+                        "unknown"
+                      ]
+                    },
+                    "phase": {
+                      "type": "string",
+                      "description": "当前进度说明"
+                    },
+                    "startedAt": {
+                      "type": "string",
+                      "description": "开始时间 ISO 8601"
+                    },
+                    "endedAt": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "description": "结束时间 ISO 8601"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "beforeVersion": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "description": "操作前版本"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "targetVersion": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "description": "目标版本"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "error": {
+                      "type": "string",
+                      "description": "失败原因；成功时为空"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "action",
+                    "state",
+                    "phase",
+                    "startedAt",
+                    "endedAt",
+                    "beforeVersion",
+                    "targetVersion",
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "required": [
+                "operation"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "module": "OpenCLI 浏览器",
+        "remote": false,
+        "effect": "开始管理任务并立即返回任务身份；全局安装/后台可能影响其他使用者，卸载保留配置。",
+        "example": {},
+        "condition": "OpenCLI 应用插件已启用；操作复用官方全局安装和 Browser Bridge，管理只由本机主动触发。后台与浏览器环境配置由宿主管理。",
+        "errors": "返回实际安装、连接、任务占用或资源释放失败原因；管理中断后读取 status 核对，未自动重做。"
+      },
+      "upgrade": {
+        "title": "升级官方 OpenCLI",
+        "input": {
+          "type": "object",
+          "properties": {
+            "expectedDaemonPid": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "expectedDaemonVersion": {
+              "type": "string",
+              "maxLength": 100
+            }
+          },
+          "required": [],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "additionalProperties": true
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "documentationOutput": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "properties": {
+                "operation": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "description": "本次管理任务标识"
+                    },
+                    "action": {
+                      "type": "string",
+                      "description": "管理动作",
+                      "enum": [
+                        "install",
+                        "uninstall",
+                        "upgrade",
+                        "start",
+                        "stop"
+                      ]
+                    },
+                    "state": {
+                      "type": "string",
+                      "description": "任务状态；unknown 表示中断后结果需核对",
+                      "enum": [
+                        "running",
+                        "succeeded",
+                        "failed",
+                        "unknown"
+                      ]
+                    },
+                    "phase": {
+                      "type": "string",
+                      "description": "当前进度说明"
+                    },
+                    "startedAt": {
+                      "type": "string",
+                      "description": "开始时间 ISO 8601"
+                    },
+                    "endedAt": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "description": "结束时间 ISO 8601"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "beforeVersion": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "description": "操作前版本"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "targetVersion": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "description": "目标版本"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "error": {
+                      "type": "string",
+                      "description": "失败原因；成功时为空"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "action",
+                    "state",
+                    "phase",
+                    "startedAt",
+                    "endedAt",
+                    "beforeVersion",
+                    "targetVersion",
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "required": [
+                "operation"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "module": "OpenCLI 浏览器",
+        "remote": false,
+        "effect": "开始管理任务并立即返回任务身份；全局安装/后台可能影响其他使用者，卸载保留配置。",
+        "example": {},
+        "condition": "OpenCLI 应用插件已启用；操作复用官方全局安装和 Browser Bridge，管理只由本机主动触发。后台与浏览器环境配置由宿主管理。",
+        "errors": "返回实际安装、连接、任务占用或资源释放失败原因；管理中断后读取 status 核对，未自动重做。"
+      },
+      "start": {
+        "title": "启动官方后台",
+        "input": {
+          "type": "object",
+          "properties": {
+            "expectedDaemonPid": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "expectedDaemonVersion": {
+              "type": "string",
+              "maxLength": 100
+            }
+          },
+          "required": [],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "additionalProperties": true
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "documentationOutput": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "properties": {
+                "operation": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "description": "本次管理任务标识"
+                    },
+                    "action": {
+                      "type": "string",
+                      "description": "管理动作",
+                      "enum": [
+                        "install",
+                        "uninstall",
+                        "upgrade",
+                        "start",
+                        "stop"
+                      ]
+                    },
+                    "state": {
+                      "type": "string",
+                      "description": "任务状态；unknown 表示中断后结果需核对",
+                      "enum": [
+                        "running",
+                        "succeeded",
+                        "failed",
+                        "unknown"
+                      ]
+                    },
+                    "phase": {
+                      "type": "string",
+                      "description": "当前进度说明"
+                    },
+                    "startedAt": {
+                      "type": "string",
+                      "description": "开始时间 ISO 8601"
+                    },
+                    "endedAt": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "description": "结束时间 ISO 8601"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "beforeVersion": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "description": "操作前版本"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "targetVersion": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "description": "目标版本"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "error": {
+                      "type": "string",
+                      "description": "失败原因；成功时为空"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "action",
+                    "state",
+                    "phase",
+                    "startedAt",
+                    "endedAt",
+                    "beforeVersion",
+                    "targetVersion",
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "required": [
+                "operation"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "module": "OpenCLI 浏览器",
+        "remote": false,
+        "effect": "开始管理任务并立即返回任务身份；全局安装/后台可能影响其他使用者，卸载保留配置。",
+        "example": {},
+        "condition": "OpenCLI 应用插件已启用；操作复用官方全局安装和 Browser Bridge，管理只由本机主动触发。后台与浏览器环境配置由宿主管理。",
+        "errors": "返回实际安装、连接、任务占用或资源释放失败原因；管理中断后读取 status 核对，未自动重做。"
+      },
+      "stop": {
+        "title": "停止官方后台",
+        "input": {
+          "type": "object",
+          "properties": {
+            "expectedDaemonPid": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "expectedDaemonVersion": {
+              "type": "string",
+              "maxLength": 100
+            }
+          },
+          "required": [],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "additionalProperties": true
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "documentationOutput": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "properties": {
+                "operation": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "description": "本次管理任务标识"
+                    },
+                    "action": {
+                      "type": "string",
+                      "description": "管理动作",
+                      "enum": [
+                        "install",
+                        "uninstall",
+                        "upgrade",
+                        "start",
+                        "stop"
+                      ]
+                    },
+                    "state": {
+                      "type": "string",
+                      "description": "任务状态；unknown 表示中断后结果需核对",
+                      "enum": [
+                        "running",
+                        "succeeded",
+                        "failed",
+                        "unknown"
+                      ]
+                    },
+                    "phase": {
+                      "type": "string",
+                      "description": "当前进度说明"
+                    },
+                    "startedAt": {
+                      "type": "string",
+                      "description": "开始时间 ISO 8601"
+                    },
+                    "endedAt": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "description": "结束时间 ISO 8601"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "beforeVersion": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "description": "操作前版本"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "targetVersion": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "description": "目标版本"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "error": {
+                      "type": "string",
+                      "description": "失败原因；成功时为空"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "action",
+                    "state",
+                    "phase",
+                    "startedAt",
+                    "endedAt",
+                    "beforeVersion",
+                    "targetVersion",
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "required": [
+                "operation"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "module": "OpenCLI 浏览器",
+        "remote": false,
+        "effect": "开始管理任务并立即返回任务身份；全局安装/后台可能影响其他使用者，卸载保留配置。",
+        "example": {},
+        "condition": "OpenCLI 应用插件已启用；操作复用官方全局安装和 Browser Bridge，管理只由本机主动触发。后台与浏览器环境配置由宿主管理。",
+        "errors": "返回实际安装、连接、任务占用或资源释放失败原因；管理中断后读取 status 核对，未自动重做。"
+      },
+      "status": {
+        "title": "读取安装、后台与任务状态",
+        "input": {
+          "type": "object",
+          "properties": {},
+          "required": [],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "additionalProperties": true
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "documentationOutput": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "properties": {
+                "installation": {
+                  "type": "object",
+                  "properties": {
+                    "state": {
+                      "type": "string",
+                      "description": "安装检测状态",
+                      "enum": [
+                        "installed",
+                        "not-installed",
+                        "unavailable"
+                      ]
+                    },
+                    "source": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "description": "安装来源；external 表示来自外部兼容引用",
+                          "enum": [
+                            "npm-global",
+                            "external"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "version": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "description": "全局安装版本"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "path": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "description": "官方包目录"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "cliPath": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "description": "CLI 入口"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "daemonPath": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "description": "后台入口"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "license": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "description": "官方许可证"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "npmPath": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "description": "npm 程序路径"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "nodePath": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "description": "Node 程序路径"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "latestVersion": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "description": "已检测的最新版本"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "usable": {
+                      "type": "boolean",
+                      "description": "当前安装是否可调用"
+                    },
+                    "issue": {
+                      "type": "string",
+                      "description": "安装诊断"
+                    },
+                    "latestIssue": {
+                      "type": "string",
+                      "description": "版本检查诊断"
+                    }
+                  },
+                  "required": [
+                    "state",
+                    "source",
+                    "version",
+                    "path",
+                    "cliPath",
+                    "daemonPath",
+                    "license",
+                    "npmPath",
+                    "nodePath",
+                    "latestVersion",
+                    "usable",
+                    "issue",
+                    "latestIssue"
+                  ],
+                  "additionalProperties": false
+                },
+                "daemon": {
+                  "type": "object",
+                  "properties": {
+                    "state": {
+                      "type": "string",
+                      "description": "后台实际检测状态",
+                      "enum": [
+                        "running",
+                        "stopped",
+                        "unknown"
+                      ]
+                    },
+                    "pid": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "description": "后台进程号"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "version": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "description": "运行中后台版本"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "owned": {
+                      "type": "boolean",
+                      "description": "是否为当前 Moon 启动的后台"
+                    }
+                  },
+                  "required": [
+                    "state",
+                    "pid",
+                    "version",
+                    "owned"
+                  ],
+                  "additionalProperties": false
+                },
+                "bridge": {
+                  "type": "object",
+                  "properties": {
+                    "connected": {
+                      "type": "boolean",
+                      "description": "至少一个 Browser Bridge 已连接"
+                    },
+                    "profileRequired": {
+                      "type": "boolean",
+                      "description": "需要显式选择连接"
+                    },
+                    "profiles": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "contextId": {
+                            "type": "string",
+                            "description": "官方 Browser Bridge 连接标识"
+                          },
+                          "extensionVersion": {
+                            "type": "string",
+                            "description": "扩展版本；由官方状态提供时返回"
+                          },
+                          "aliases": {
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "description": "官方配置中的连接别名"
+                            }
+                          }
+                        },
+                        "required": [
+                          "contextId",
+                          "aliases"
+                        ],
+                        "additionalProperties": true,
+                        "description": "官方profiles条目展开透传，Moon补充aliases；这里列出已知字段，保留外部版本的额外字段。"
+                      }
+                    }
+                  },
+                  "required": [
+                    "connected",
+                    "profileRequired",
+                    "profiles"
+                  ],
+                  "additionalProperties": false
+                },
+                "operation": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "description": "本次管理任务标识"
+                        },
+                        "action": {
+                          "type": "string",
+                          "description": "管理动作",
+                          "enum": [
+                            "install",
+                            "uninstall",
+                            "upgrade",
+                            "start",
+                            "stop"
+                          ]
+                        },
+                        "state": {
+                          "type": "string",
+                          "description": "任务状态；unknown 表示中断后结果需核对",
+                          "enum": [
+                            "running",
+                            "succeeded",
+                            "failed",
+                            "unknown"
+                          ]
+                        },
+                        "phase": {
+                          "type": "string",
+                          "description": "当前进度说明"
+                        },
+                        "startedAt": {
+                          "type": "string",
+                          "description": "开始时间 ISO 8601"
+                        },
+                        "endedAt": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "description": "结束时间 ISO 8601"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "beforeVersion": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "description": "操作前版本"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "targetVersion": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "description": "目标版本"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "error": {
+                          "type": "string",
+                          "description": "失败原因；成功时为空"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "action",
+                        "state",
+                        "phase",
+                        "startedAt",
+                        "endedAt",
+                        "beforeVersion",
+                        "targetVersion",
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "browserSupport": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "supported": {
+                          "type": "boolean",
+                          "description": "官方版本是否支持 Moon 所需接口"
+                        },
+                        "issue": {
+                          "type": "string",
+                          "description": "不支持原因"
+                        }
+                      },
+                      "required": [
+                        "supported",
+                        "issue"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "version": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "description": "当前安装版本"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "status": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "additionalProperties": true,
+                      "description": "官方 /status 原始响应，版本由外部 OpenCLI 决定；Moon 只识别 pid、daemonVersion、extensionConnected、profiles、contextId、profileRequired、profileDisconnected，额外字段原样保留。"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "issue": {
+                  "type": "string",
+                  "description": "当前业务状态或诊断"
+                }
+              },
+              "required": [
+                "installation",
+                "daemon",
+                "bridge",
+                "operation",
+                "browserSupport",
+                "version",
+                "status",
+                "issue"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "module": "OpenCLI 浏览器",
+        "remote": false,
+        "effect": "读取真实全局安装、官方后台与连接状态，不安装或停止后台。",
+        "example": {},
+        "condition": "OpenCLI 应用插件已启用；操作复用官方全局安装和 Browser Bridge，管理只由本机主动触发。后台与浏览器环境配置由宿主管理。",
+        "errors": "返回实际安装、连接、任务占用或资源释放失败原因；管理中断后读取 status 核对，未自动重做。"
+      },
+      "connect": {
+        "title": "连接或启动官方后台",
+        "input": {
+          "type": "object",
+          "properties": {},
+          "required": [],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "additionalProperties": true
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "documentationOutput": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "properties": {
+                "installation": {
+                  "type": "object",
+                  "properties": {
+                    "state": {
+                      "type": "string",
+                      "description": "安装检测状态",
+                      "enum": [
+                        "installed",
+                        "not-installed",
+                        "unavailable"
+                      ]
+                    },
+                    "source": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "description": "安装来源；external 表示来自外部兼容引用",
+                          "enum": [
+                            "npm-global",
+                            "external"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "version": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "description": "全局安装版本"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "path": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "description": "官方包目录"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "cliPath": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "description": "CLI 入口"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "daemonPath": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "description": "后台入口"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "license": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "description": "官方许可证"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "npmPath": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "description": "npm 程序路径"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "nodePath": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "description": "Node 程序路径"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "latestVersion": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "description": "已检测的最新版本"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "usable": {
+                      "type": "boolean",
+                      "description": "当前安装是否可调用"
+                    },
+                    "issue": {
+                      "type": "string",
+                      "description": "安装诊断"
+                    },
+                    "latestIssue": {
+                      "type": "string",
+                      "description": "版本检查诊断"
+                    }
+                  },
+                  "required": [
+                    "state",
+                    "source",
+                    "version",
+                    "path",
+                    "cliPath",
+                    "daemonPath",
+                    "license",
+                    "npmPath",
+                    "nodePath",
+                    "latestVersion",
+                    "usable",
+                    "issue",
+                    "latestIssue"
+                  ],
+                  "additionalProperties": false
+                },
+                "daemon": {
+                  "type": "object",
+                  "properties": {
+                    "state": {
+                      "type": "string",
+                      "description": "后台实际检测状态",
+                      "enum": [
+                        "running",
+                        "stopped",
+                        "unknown"
+                      ]
+                    },
+                    "pid": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "description": "后台进程号"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "version": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "description": "运行中后台版本"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "owned": {
+                      "type": "boolean",
+                      "description": "是否为当前 Moon 启动的后台"
+                    }
+                  },
+                  "required": [
+                    "state",
+                    "pid",
+                    "version",
+                    "owned"
+                  ],
+                  "additionalProperties": false
+                },
+                "bridge": {
+                  "type": "object",
+                  "properties": {
+                    "connected": {
+                      "type": "boolean",
+                      "description": "至少一个 Browser Bridge 已连接"
+                    },
+                    "profileRequired": {
+                      "type": "boolean",
+                      "description": "需要显式选择连接"
+                    },
+                    "profiles": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "contextId": {
+                            "type": "string",
+                            "description": "官方 Browser Bridge 连接标识"
+                          },
+                          "extensionVersion": {
+                            "type": "string",
+                            "description": "扩展版本；由官方状态提供时返回"
+                          },
+                          "aliases": {
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "description": "官方配置中的连接别名"
+                            }
+                          }
+                        },
+                        "required": [
+                          "contextId",
+                          "aliases"
+                        ],
+                        "additionalProperties": true,
+                        "description": "官方profiles条目展开透传，Moon补充aliases；这里列出已知字段，保留外部版本的额外字段。"
+                      }
+                    }
+                  },
+                  "required": [
+                    "connected",
+                    "profileRequired",
+                    "profiles"
+                  ],
+                  "additionalProperties": false
+                },
+                "operation": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "description": "本次管理任务标识"
+                        },
+                        "action": {
+                          "type": "string",
+                          "description": "管理动作",
+                          "enum": [
+                            "install",
+                            "uninstall",
+                            "upgrade",
+                            "start",
+                            "stop"
+                          ]
+                        },
+                        "state": {
+                          "type": "string",
+                          "description": "任务状态；unknown 表示中断后结果需核对",
+                          "enum": [
+                            "running",
+                            "succeeded",
+                            "failed",
+                            "unknown"
+                          ]
+                        },
+                        "phase": {
+                          "type": "string",
+                          "description": "当前进度说明"
+                        },
+                        "startedAt": {
+                          "type": "string",
+                          "description": "开始时间 ISO 8601"
+                        },
+                        "endedAt": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "description": "结束时间 ISO 8601"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "beforeVersion": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "description": "操作前版本"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "targetVersion": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "description": "目标版本"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "error": {
+                          "type": "string",
+                          "description": "失败原因；成功时为空"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "action",
+                        "state",
+                        "phase",
+                        "startedAt",
+                        "endedAt",
+                        "beforeVersion",
+                        "targetVersion",
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "browserSupport": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "supported": {
+                          "type": "boolean",
+                          "description": "官方版本是否支持 Moon 所需接口"
+                        },
+                        "issue": {
+                          "type": "string",
+                          "description": "不支持原因"
+                        }
+                      },
+                      "required": [
+                        "supported",
+                        "issue"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "version": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "description": "当前安装版本"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "status": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "additionalProperties": true,
+                      "description": "官方 /status 原始响应，版本由外部 OpenCLI 决定；Moon 只识别 pid、daemonVersion、extensionConnected、profiles、contextId、profileRequired、profileDisconnected，额外字段原样保留。"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "issue": {
+                  "type": "string",
+                  "description": "当前业务状态或诊断"
+                }
+              },
+              "required": [
+                "installation",
+                "daemon",
+                "bridge",
+                "operation",
+                "browserSupport",
+                "version",
+                "status",
+                "issue"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "module": "OpenCLI 浏览器",
+        "remote": false,
+        "effect": "复用可识别后台，或启动当前安装版本；返回安装、连接及任务状态。",
+        "example": {},
+        "condition": "OpenCLI 应用插件已启用；操作复用官方全局安装和 Browser Bridge，管理只由本机主动触发。后台与浏览器环境配置由宿主管理。",
+        "errors": "返回实际安装、连接、任务占用或资源释放失败原因；管理中断后读取 status 核对，未自动重做。"
+      },
+      "tool_opencli": {
+        "input": {
+          "type": "object",
+          "properties": {
+            "arguments": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 64,
+              "items": {
+                "type": "string",
+                "maxLength": 65536
+              },
+              "description": "Moon内部简写argv，例如browser state、browser open https://example.com、browser screenshot；Moon自动注入当前聊天的原生session，不传--session或--profile。"
+            }
+          },
+          "required": [
+            "arguments"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "content": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            },
+            "details": {
+              "type": "object"
+            },
+            "structuredContent": {
+              "type": "object"
+            },
+            "isError": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "content"
+          ],
+          "additionalProperties": false
+        },
+        "readOnly": false,
+        "toolOnly": true
+      },
+      "tool_run": {
+        "input": {
+          "type": "object",
+          "properties": {
+            "arguments": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 64,
+              "items": {
+                "type": "string",
+                "maxLength": 65536
+              },
+              "description": "OpenCLI 原生命令 argv 数组，浏览器使用 --session 和 --tab；profile 使用插件配置。"
+            }
+          },
+          "required": [
+            "arguments"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "content": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            },
+            "details": {
+              "type": "object"
+            },
+            "structuredContent": {
+              "type": "object"
+            },
+            "isError": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "content"
+          ],
+          "additionalProperties": false
+        },
+        "readOnly": false,
+        "toolOnly": true
+      }
+    },
+    "piTools": [
+      {
+        "name": "opencli",
+        "label": "OpenCLI",
+        "description": "调用官方OpenCLI网站命令与浏览器操作，可读取、下载、点击、填表、执行脚本或关闭页面，具有写入影响。用list发现命令，用具体命令--help读取参数。Moon为内部聊天注入原生session与已配置profile；浏览器参数为browser <command>，保留--tab。安装和后台管理从插件详情操作。",
+        "annotations": {
+          "readOnlyHint": false
+        },
+        "resource": "browser",
+        "effect": "write",
+        "operation": "tool_opencli"
+      },
+      {
+        "name": "run",
+        "description": "运行官方 OpenCLI 原生 argv。可读取、下载，也可点击、填表、执行脚本、打开或关闭网站页面，具有写入影响；客户端自行审批。浏览器命令使用 browser <command> --session <name>，保留原生 --tab；用具体命令 --help 核对参数。外部调用自行选择原生 session，Moon 不注入、不创建业务上下文、不在断连或停用时关闭外部页面。profile 沿用插件配置。全局安装、后台和连接管理在 Moon 插件详情。",
+        "annotations": {
+          "readOnlyHint": false,
+          "destructiveHint": true,
+          "openWorldHint": true
+        },
+        "resource": "browser",
+        "shareable": true,
+        "pi": false,
+        "effect": "write",
+        "operation": "tool_run"
+      }
+    ],
+    "appCloseMs": 4000
+  }
+}

@@ -1,0 +1,1890 @@
+{
+  "name": "@moon/android-control-app",
+  "displayName": "安卓控制",
+  "version": "0.1.1",
+  "private": true,
+  "description": "基于 scrcpy 与 ADB 控制安卓设备，支持原生低延迟投屏、scrcpy-server 轻量控制通道、UI 控件树观察与安全策略守卫。",
+  "type": "module",
+  "scripts": {
+    "build:app": "node ../../../scripts/build-plugin-app.mjs android-control"
+  },
+  "devDependencies": {
+    "@moon/plugin-app-kit": "workspace:*"
+  },
+  "moon": {
+    "id": "android-control",
+    "apiVersion": 1,
+    "defaultConfiguration": {
+      "scrcpyPath": "",
+      "defaultSerial": "",
+      "readOnly": false,
+      "allowClipboard": false,
+      "allowAppLifecycle": true,
+      "allowApkInstall": false,
+      "allowFileTransfer": false,
+      "mirrorMaxSize": 1080,
+      "mirrorScreenOff": false,
+      "mirrorStayAwake": true,
+      "mirrorReadOnly": false
+    },
+    "configurationSchema": {
+      "type": "object",
+      "properties": {
+        "scrcpyPath": {
+          "type": "string",
+          "title": "自定义 scrcpy 路径",
+          "description": "可选的 scrcpy 目录或可执行文件路径；留空时自动从系统 PATH 与常见包管理器目录检测。"
+        },
+        "defaultSerial": {
+          "type": "string",
+          "title": "默认设备序列号",
+          "description": "多台设备同时在线时使用的默认设备；仅有一台在线设备时自动选中。"
+        },
+        "readOnly": {
+          "type": "boolean",
+          "title": "只读模式",
+          "description": "仅允许观察与截图，禁止所有触控、输入、按键、应用启停、剪贴板写入与文件传输。"
+        },
+        "allowClipboard": {
+          "type": "boolean",
+          "title": "允许访问剪贴板",
+          "description": "开启后允许读取与写入手机剪贴板。"
+        },
+        "allowAppLifecycle": {
+          "type": "boolean",
+          "title": "允许启动与停止应用",
+          "description": "开启后允许调用 launch-app 与 stop-app。"
+        },
+        "allowApkInstall": {
+          "type": "boolean",
+          "title": "允许安装与卸载 APK",
+          "description": "开启后允许向设备安装或卸载应用包。"
+        },
+        "allowFileTransfer": {
+          "type": "boolean",
+          "title": "允许文件传输",
+          "description": "开启后允许向设备推送或从设备拉取文件。"
+        },
+        "mirrorMaxSize": {
+          "type": "integer",
+          "title": "投屏最大边长",
+          "description": "原生 scrcpy 窗口的最大分辨率边长（0 表示原始分辨率）。"
+        },
+        "mirrorScreenOff": {
+          "type": "boolean",
+          "title": "投屏时关闭手机屏幕",
+          "description": "启动投屏时自动熄灭设备物理屏幕（--turn-screen-off）。"
+        },
+        "mirrorStayAwake": {
+          "type": "boolean",
+          "title": "投屏期间保持唤醒",
+          "description": "投屏期间阻止设备自动休眠（--stay-awake）。"
+        },
+        "mirrorReadOnly": {
+          "type": "boolean",
+          "title": "投屏窗口默认只读",
+          "description": "拉起原生 scrcpy 窗口时禁用键鼠控制（--no-control）。"
+        }
+      },
+      "required": [
+        "scrcpyPath",
+        "defaultSerial",
+        "readOnly",
+        "allowClipboard",
+        "allowAppLifecycle",
+        "allowApkInstall",
+        "allowFileTransfer",
+        "mirrorMaxSize",
+        "mirrorScreenOff",
+        "mirrorStayAwake",
+        "mirrorReadOnly"
+      ],
+      "additionalProperties": false
+    },
+    "contributions": [
+      {
+        "id": "android",
+        "kind": "page",
+        "title": "安卓控制",
+        "version": 1,
+        "remote": false
+      }
+    ],
+    "effects": [
+      "通过 ADB 读取安卓设备屏幕截图、UI 无障碍控件树、设备信息与已安装应用列表",
+      "通过 scrcpy-server 轻量控制通道向设备注入触控、滑动、按键与文本输入",
+      "按用户或代理请求拉起并托管官方原生 scrcpy 投屏窗口",
+      "按用户主动操作通过系统包管理器安装、升级或卸载 scrcpy"
+    ],
+    "hostRange": "^1",
+    "app": "app.mjs",
+    "appRuntime": "on-demand-process",
+    "operations": {
+      "status": {
+        "title": "读取安卓控制状态",
+        "input": {
+          "type": "object",
+          "properties": {},
+          "required": [],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "additionalProperties": true
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "documentationOutput": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "properties": {
+                "installation": {
+                  "type": "object",
+                  "properties": {
+                    "state": {
+                      "type": "string",
+                      "description": "运行环境检测状态",
+                      "enum": [
+                        "ready",
+                        "partial",
+                        "not-installed",
+                        "unavailable"
+                      ]
+                    },
+                    "source": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "description": "发现来源",
+                          "enum": [
+                            "custom",
+                            "path",
+                            "package-manager"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "packageManager": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "description": "可用的系统包管理器",
+                          "enum": [
+                            "winget",
+                            "scoop",
+                            "choco",
+                            "brew"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "scrcpyVersion": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "description": "scrcpy 版本"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "adbVersion": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "description": "ADB 版本"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "scrcpyPath": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "description": "scrcpy 可执行文件路径"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "adbPath": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "description": "adb 可执行文件路径"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "serverPath": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "description": "scrcpy-server 路径"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "usable": {
+                      "type": "boolean",
+                      "description": "scrcpy/adb 是否可执行"
+                    },
+                    "canMirror": {
+                      "type": "boolean",
+                      "description": "是否具备原生投屏与 scrcpy-server 控制能力"
+                    },
+                    "issue": {
+                      "type": "string",
+                      "description": "环境诊断"
+                    }
+                  },
+                  "required": [
+                    "state",
+                    "source",
+                    "packageManager",
+                    "scrcpyVersion",
+                    "adbVersion",
+                    "scrcpyPath",
+                    "adbPath",
+                    "serverPath",
+                    "usable",
+                    "canMirror",
+                    "issue"
+                  ],
+                  "additionalProperties": false
+                },
+                "devices": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "serial": {
+                        "type": "string",
+                        "description": "设备序列号或 IP:端口"
+                      },
+                      "state": {
+                        "type": "string",
+                        "description": "ADB 设备状态",
+                        "enum": [
+                          "device",
+                          "unauthorized",
+                          "offline",
+                          "unknown"
+                        ]
+                      },
+                      "transport": {
+                        "type": "string",
+                        "description": "连接类型",
+                        "enum": [
+                          "usb",
+                          "tcpip"
+                        ]
+                      },
+                      "model": {
+                        "type": "string",
+                        "description": "设备型号"
+                      },
+                      "androidVersion": {
+                        "type": "string",
+                        "description": "Android 系统版本"
+                      },
+                      "isDefault": {
+                        "type": "boolean",
+                        "description": "是否为当前默认目标设备"
+                      },
+                      "mirroring": {
+                        "type": "boolean",
+                        "description": "是否正在投屏"
+                      },
+                      "mirrorPid": {
+                        "anyOf": [
+                          {
+                            "type": "integer",
+                            "description": "投屏进程 PID"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "issue": {
+                        "type": "string",
+                        "description": "设备连接或权限诊断提示"
+                      }
+                    },
+                    "required": [
+                      "serial",
+                      "state",
+                      "transport",
+                      "model",
+                      "androidVersion",
+                      "isDefault",
+                      "mirroring",
+                      "mirrorPid",
+                      "issue"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "defaultSerial": {
+                  "type": "string",
+                  "description": "当前配置的默认设备序列号"
+                },
+                "operation": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "description": "本次管理任务标识"
+                        },
+                        "action": {
+                          "type": "string",
+                          "description": "管理动作",
+                          "enum": [
+                            "install",
+                            "upgrade",
+                            "uninstall"
+                          ]
+                        },
+                        "state": {
+                          "type": "string",
+                          "description": "任务状态；unknown 表示中断后结果需核对",
+                          "enum": [
+                            "running",
+                            "succeeded",
+                            "failed",
+                            "cancelled",
+                            "unknown"
+                          ]
+                        },
+                        "phase": {
+                          "type": "string",
+                          "description": "当前进度说明"
+                        },
+                        "startedAt": {
+                          "type": "string",
+                          "description": "开始时间 ISO 8601"
+                        },
+                        "endedAt": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "description": "结束时间 ISO 8601"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "beforeVersion": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "description": "操作前版本"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "targetVersion": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "description": "目标版本"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "error": {
+                          "type": "string",
+                          "description": "失败原因；成功时为空"
+                        },
+                        "logs": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "description": "实时输出日志行"
+                          },
+                          "description": "最近输出日志"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "action",
+                        "state",
+                        "phase",
+                        "startedAt",
+                        "endedAt",
+                        "beforeVersion",
+                        "targetVersion",
+                        "error",
+                        "logs"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "issue": {
+                  "type": "string",
+                  "description": "当前业务状态或诊断"
+                }
+              },
+              "required": [
+                "installation",
+                "devices",
+                "defaultSerial",
+                "operation",
+                "issue"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "module": "安卓控制",
+        "remote": false,
+        "effect": "检测 scrcpy 与 adb 环境、列出当前已连接设备及投屏状态。",
+        "example": {},
+        "condition": "安卓控制插件已启用；管理操作仅由本机用户主动触发。",
+        "errors": "返回实际依赖检测、ADB 连接、设备授权或策略拦截失败原因。"
+      },
+      "install": {
+        "title": "安装官方 scrcpy 与 ADB",
+        "input": {
+          "type": "object",
+          "properties": {},
+          "required": [],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "additionalProperties": true
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "documentationOutput": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "properties": {
+                "operation": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "description": "本次管理任务标识"
+                    },
+                    "action": {
+                      "type": "string",
+                      "description": "管理动作",
+                      "enum": [
+                        "install",
+                        "upgrade",
+                        "uninstall"
+                      ]
+                    },
+                    "state": {
+                      "type": "string",
+                      "description": "任务状态；unknown 表示中断后结果需核对",
+                      "enum": [
+                        "running",
+                        "succeeded",
+                        "failed",
+                        "cancelled",
+                        "unknown"
+                      ]
+                    },
+                    "phase": {
+                      "type": "string",
+                      "description": "当前进度说明"
+                    },
+                    "startedAt": {
+                      "type": "string",
+                      "description": "开始时间 ISO 8601"
+                    },
+                    "endedAt": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "description": "结束时间 ISO 8601"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "beforeVersion": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "description": "操作前版本"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "targetVersion": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "description": "目标版本"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "error": {
+                      "type": "string",
+                      "description": "失败原因；成功时为空"
+                    },
+                    "logs": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "description": "实时输出日志行"
+                      },
+                      "description": "最近输出日志"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "action",
+                    "state",
+                    "phase",
+                    "startedAt",
+                    "endedAt",
+                    "beforeVersion",
+                    "targetVersion",
+                    "error",
+                    "logs"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "required": [
+                "operation"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "module": "安卓控制",
+        "remote": false,
+        "effect": "调用系统包管理器启动异步管理任务并立即返回任务状态。",
+        "example": {},
+        "condition": "安卓控制插件已启用；管理操作仅由本机用户主动触发。",
+        "errors": "返回实际依赖检测、ADB 连接、设备授权或策略拦截失败原因。"
+      },
+      "upgrade": {
+        "title": "升级官方 scrcpy 与 ADB",
+        "input": {
+          "type": "object",
+          "properties": {},
+          "required": [],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "additionalProperties": true
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "documentationOutput": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "properties": {
+                "operation": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "description": "本次管理任务标识"
+                    },
+                    "action": {
+                      "type": "string",
+                      "description": "管理动作",
+                      "enum": [
+                        "install",
+                        "upgrade",
+                        "uninstall"
+                      ]
+                    },
+                    "state": {
+                      "type": "string",
+                      "description": "任务状态；unknown 表示中断后结果需核对",
+                      "enum": [
+                        "running",
+                        "succeeded",
+                        "failed",
+                        "cancelled",
+                        "unknown"
+                      ]
+                    },
+                    "phase": {
+                      "type": "string",
+                      "description": "当前进度说明"
+                    },
+                    "startedAt": {
+                      "type": "string",
+                      "description": "开始时间 ISO 8601"
+                    },
+                    "endedAt": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "description": "结束时间 ISO 8601"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "beforeVersion": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "description": "操作前版本"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "targetVersion": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "description": "目标版本"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "error": {
+                      "type": "string",
+                      "description": "失败原因；成功时为空"
+                    },
+                    "logs": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "description": "实时输出日志行"
+                      },
+                      "description": "最近输出日志"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "action",
+                    "state",
+                    "phase",
+                    "startedAt",
+                    "endedAt",
+                    "beforeVersion",
+                    "targetVersion",
+                    "error",
+                    "logs"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "required": [
+                "operation"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "module": "安卓控制",
+        "remote": false,
+        "effect": "调用系统包管理器启动异步管理任务并立即返回任务状态。",
+        "example": {},
+        "condition": "安卓控制插件已启用；管理操作仅由本机用户主动触发。",
+        "errors": "返回实际依赖检测、ADB 连接、设备授权或策略拦截失败原因。"
+      },
+      "uninstall": {
+        "title": "卸载官方 scrcpy",
+        "input": {
+          "type": "object",
+          "properties": {},
+          "required": [],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "additionalProperties": true
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "documentationOutput": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "properties": {
+                "operation": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "description": "本次管理任务标识"
+                    },
+                    "action": {
+                      "type": "string",
+                      "description": "管理动作",
+                      "enum": [
+                        "install",
+                        "upgrade",
+                        "uninstall"
+                      ]
+                    },
+                    "state": {
+                      "type": "string",
+                      "description": "任务状态；unknown 表示中断后结果需核对",
+                      "enum": [
+                        "running",
+                        "succeeded",
+                        "failed",
+                        "cancelled",
+                        "unknown"
+                      ]
+                    },
+                    "phase": {
+                      "type": "string",
+                      "description": "当前进度说明"
+                    },
+                    "startedAt": {
+                      "type": "string",
+                      "description": "开始时间 ISO 8601"
+                    },
+                    "endedAt": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "description": "结束时间 ISO 8601"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "beforeVersion": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "description": "操作前版本"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "targetVersion": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "description": "目标版本"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "error": {
+                      "type": "string",
+                      "description": "失败原因；成功时为空"
+                    },
+                    "logs": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "description": "实时输出日志行"
+                      },
+                      "description": "最近输出日志"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "action",
+                    "state",
+                    "phase",
+                    "startedAt",
+                    "endedAt",
+                    "beforeVersion",
+                    "targetVersion",
+                    "error",
+                    "logs"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "required": [
+                "operation"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "module": "安卓控制",
+        "remote": false,
+        "effect": "调用系统包管理器启动异步管理任务并立即返回任务状态。",
+        "example": {},
+        "condition": "安卓控制插件已启用；管理操作仅由本机用户主动触发。",
+        "errors": "返回实际依赖检测、ADB 连接、设备授权或策略拦截失败原因。"
+      },
+      "cancel-manage": {
+        "title": "取消当前管理任务",
+        "input": {
+          "type": "object",
+          "properties": {},
+          "required": [],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "additionalProperties": true
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "documentationOutput": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "properties": {
+                "cancelled": {
+                  "type": "boolean",
+                  "description": "是否已发送取消信号"
+                },
+                "operation": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "description": "本次管理任务标识"
+                        },
+                        "action": {
+                          "type": "string",
+                          "description": "管理动作",
+                          "enum": [
+                            "install",
+                            "upgrade",
+                            "uninstall"
+                          ]
+                        },
+                        "state": {
+                          "type": "string",
+                          "description": "任务状态；unknown 表示中断后结果需核对",
+                          "enum": [
+                            "running",
+                            "succeeded",
+                            "failed",
+                            "cancelled",
+                            "unknown"
+                          ]
+                        },
+                        "phase": {
+                          "type": "string",
+                          "description": "当前进度说明"
+                        },
+                        "startedAt": {
+                          "type": "string",
+                          "description": "开始时间 ISO 8601"
+                        },
+                        "endedAt": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "description": "结束时间 ISO 8601"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "beforeVersion": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "description": "操作前版本"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "targetVersion": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "description": "目标版本"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "error": {
+                          "type": "string",
+                          "description": "失败原因；成功时为空"
+                        },
+                        "logs": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "description": "实时输出日志行"
+                          },
+                          "description": "最近输出日志"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "action",
+                        "state",
+                        "phase",
+                        "startedAt",
+                        "endedAt",
+                        "beforeVersion",
+                        "targetVersion",
+                        "error",
+                        "logs"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "cancelled",
+                "operation"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "module": "安卓控制",
+        "remote": false,
+        "effect": "中止正在进行的安装、升级或卸载子进程。",
+        "example": {},
+        "condition": "安卓控制插件已启用；管理操作仅由本机用户主动触发。",
+        "errors": "返回实际依赖检测、ADB 连接、设备授权或策略拦截失败原因。"
+      },
+      "refresh-devices": {
+        "title": "刷新安卓设备列表",
+        "input": {
+          "type": "object",
+          "properties": {},
+          "required": [],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "additionalProperties": true
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "documentationOutput": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "properties": {
+                "devices": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "serial": {
+                        "type": "string",
+                        "description": "设备序列号或 IP:端口"
+                      },
+                      "state": {
+                        "type": "string",
+                        "description": "ADB 设备状态",
+                        "enum": [
+                          "device",
+                          "unauthorized",
+                          "offline",
+                          "unknown"
+                        ]
+                      },
+                      "transport": {
+                        "type": "string",
+                        "description": "连接类型",
+                        "enum": [
+                          "usb",
+                          "tcpip"
+                        ]
+                      },
+                      "model": {
+                        "type": "string",
+                        "description": "设备型号"
+                      },
+                      "androidVersion": {
+                        "type": "string",
+                        "description": "Android 系统版本"
+                      },
+                      "isDefault": {
+                        "type": "boolean",
+                        "description": "是否为当前默认目标设备"
+                      },
+                      "mirroring": {
+                        "type": "boolean",
+                        "description": "是否正在投屏"
+                      },
+                      "mirrorPid": {
+                        "anyOf": [
+                          {
+                            "type": "integer",
+                            "description": "投屏进程 PID"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "issue": {
+                        "type": "string",
+                        "description": "设备连接或权限诊断提示"
+                      }
+                    },
+                    "required": [
+                      "serial",
+                      "state",
+                      "transport",
+                      "model",
+                      "androidVersion",
+                      "isDefault",
+                      "mirroring",
+                      "mirrorPid",
+                      "issue"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
+              },
+              "required": [
+                "devices"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "module": "安卓控制",
+        "remote": false,
+        "effect": "重新枚举 ADB 在线设备并更新设备属性。",
+        "example": {},
+        "condition": "安卓控制插件已启用；管理操作仅由本机用户主动触发。",
+        "errors": "返回实际依赖检测、ADB 连接、设备授权或策略拦截失败原因。"
+      },
+      "connect-wireless": {
+        "title": "连接无线 ADB 设备",
+        "input": {
+          "type": "object",
+          "properties": {
+            "address": {
+              "type": "string",
+              "description": "设备 IP:端口，默认端口 5555"
+            }
+          },
+          "required": [
+            "address"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "additionalProperties": true
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "documentationOutput": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "properties": {
+                "ok": {
+                  "type": "boolean",
+                  "description": "是否连接成功"
+                },
+                "serial": {
+                  "type": "string",
+                  "description": "设备标识"
+                },
+                "message": {
+                  "type": "string",
+                  "description": "结果说明"
+                }
+              },
+              "required": [
+                "ok",
+                "serial",
+                "message"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "module": "安卓控制",
+        "remote": false,
+        "effect": "执行 adb connect 建立无线 TCP/IP 连接。",
+        "example": {},
+        "condition": "安卓控制插件已启用；管理操作仅由本机用户主动触发。",
+        "errors": "返回实际依赖检测、ADB 连接、设备授权或策略拦截失败原因。"
+      },
+      "pair-wireless": {
+        "title": "无线调试配对",
+        "input": {
+          "type": "object",
+          "properties": {
+            "address": {
+              "type": "string",
+              "description": "配对界面显示的 IP:端口"
+            },
+            "pairingCode": {
+              "type": "string",
+              "description": "6 位无线配对码"
+            }
+          },
+          "required": [
+            "address",
+            "pairingCode"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "additionalProperties": true
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "documentationOutput": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "properties": {
+                "ok": {
+                  "type": "boolean",
+                  "description": "是否配对成功"
+                },
+                "message": {
+                  "type": "string",
+                  "description": "结果说明"
+                }
+              },
+              "required": [
+                "ok",
+                "message"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "module": "安卓控制",
+        "remote": false,
+        "effect": "执行 Android 11+ adb pair 完成无线调试配对。",
+        "example": {},
+        "condition": "安卓控制插件已启用；管理操作仅由本机用户主动触发。",
+        "errors": "返回实际依赖检测、ADB 连接、设备授权或策略拦截失败原因。"
+      },
+      "enable-tcpip": {
+        "title": "USB 设备一键转无线",
+        "input": {
+          "type": "object",
+          "properties": {
+            "serial": {
+              "type": "string",
+              "description": "USB 设备序列号"
+            },
+            "port": {
+              "type": "integer",
+              "description": "TCP/IP 端口"
+            }
+          },
+          "required": [
+            "serial"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "additionalProperties": true
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "documentationOutput": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "properties": {
+                "ok": {
+                  "type": "boolean",
+                  "description": "是否成功"
+                },
+                "address": {
+                  "type": "string",
+                  "description": "无线连接地址"
+                }
+              },
+              "required": [
+                "ok",
+                "address"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "module": "安卓控制",
+        "remote": false,
+        "effect": "读取设备 Wi-Fi IP，开启 adb tcpip 并自动连接。",
+        "example": {},
+        "condition": "安卓控制插件已启用；管理操作仅由本机用户主动触发。",
+        "errors": "返回实际依赖检测、ADB 连接、设备授权或策略拦截失败原因。"
+      },
+      "disconnect-wireless": {
+        "title": "断开无线设备",
+        "input": {
+          "type": "object",
+          "properties": {
+            "serial": {
+              "type": "string",
+              "description": "无线设备 IP:端口"
+            }
+          },
+          "required": [
+            "serial"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "additionalProperties": true
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "documentationOutput": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "properties": {
+                "ok": {
+                  "type": "boolean",
+                  "description": "是否成功"
+                }
+              },
+              "required": [
+                "ok"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "module": "安卓控制",
+        "remote": false,
+        "effect": "执行 adb disconnect 断开指定无线设备。",
+        "example": {},
+        "condition": "安卓控制插件已启用；管理操作仅由本机用户主动触发。",
+        "errors": "返回实际依赖检测、ADB 连接、设备授权或策略拦截失败原因。"
+      },
+      "start-mirror": {
+        "title": "启动原生 scrcpy 投屏",
+        "input": {
+          "type": "object",
+          "properties": {
+            "serial": {
+              "type": "string",
+              "description": "目标设备序列号"
+            },
+            "virtualDisplay": {
+              "type": "string",
+              "description": "可选虚拟屏规格，如 1080x2400"
+            },
+            "startApp": {
+              "type": "string",
+              "description": "可选启动应用包名"
+            }
+          },
+          "required": [],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "additionalProperties": true
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "documentationOutput": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "properties": {
+                "serial": {
+                  "type": "string",
+                  "description": "设备序列号"
+                },
+                "pid": {
+                  "type": "integer",
+                  "description": "投屏进程 PID"
+                },
+                "mode": {
+                  "type": "string",
+                  "description": "投屏模式"
+                }
+              },
+              "required": [
+                "serial",
+                "pid",
+                "mode"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "module": "安卓控制",
+        "remote": false,
+        "effect": "拉起并托管官方原生 scrcpy 窗口。",
+        "example": {},
+        "condition": "安卓控制插件已启用；管理操作仅由本机用户主动触发。",
+        "errors": "返回实际依赖检测、ADB 连接、设备授权或策略拦截失败原因。"
+      },
+      "stop-mirror": {
+        "title": "停止原生 scrcpy 投屏",
+        "input": {
+          "type": "object",
+          "properties": {
+            "serial": {
+              "type": "string",
+              "description": "目标设备序列号"
+            }
+          },
+          "required": [
+            "serial"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "additionalProperties": true
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "documentationOutput": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "properties": {
+                "ok": {
+                  "type": "boolean",
+                  "description": "是否成功"
+                }
+              },
+              "required": [
+                "ok"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "module": "安卓控制",
+        "remote": false,
+        "effect": "结束指定设备的托管 scrcpy 投屏窗口。",
+        "example": {},
+        "condition": "安卓控制插件已启用；管理操作仅由本机用户主动触发。",
+        "errors": "返回实际依赖检测、ADB 连接、设备授权或策略拦截失败原因。"
+      },
+      "probe-device": {
+        "title": "只读连通性测试",
+        "input": {
+          "type": "object",
+          "properties": {
+            "serial": {
+              "type": "string",
+              "description": "目标设备序列号"
+            }
+          },
+          "required": [],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "additionalProperties": true
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "documentationOutput": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "properties": {
+                "ok": {
+                  "type": "boolean",
+                  "description": "设备观察链路是否可用"
+                },
+                "serial": {
+                  "type": "string",
+                  "description": "设备序列号"
+                },
+                "model": {
+                  "type": "string",
+                  "description": "设备型号"
+                },
+                "resolution": {
+                  "type": "string",
+                  "description": "屏幕分辨率"
+                },
+                "uiNodeCount": {
+                  "type": "integer",
+                  "description": "解析到的可交互控件数"
+                },
+                "checkedAt": {
+                  "type": "string",
+                  "description": "检测时间 ISO 8601"
+                },
+                "issue": {
+                  "type": "string",
+                  "description": "诊断信息"
+                }
+              },
+              "required": [
+                "ok",
+                "serial",
+                "model",
+                "resolution",
+                "uiNodeCount",
+                "checkedAt",
+                "issue"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "module": "安卓控制",
+        "remote": false,
+        "effect": "执行一次只读截图与 UI 控件树解析验证连通性。",
+        "example": {},
+        "condition": "安卓控制插件已启用；管理操作仅由本机用户主动触发。",
+        "errors": "返回实际依赖检测、ADB 连接、设备授权或策略拦截失败原因。"
+      },
+      "tool_android_observe": {
+        "input": {
+          "type": "object",
+          "properties": {
+            "action": {
+              "type": "string",
+              "enum": [
+                "list-devices",
+                "device-info",
+                "screenshot",
+                "ui-tree",
+                "list-apps"
+              ],
+              "description": "只读观察动作：list-devices / device-info / screenshot / ui-tree / list-apps。"
+            },
+            "serial": {
+              "type": "string",
+              "description": "可选目标设备序列号；未指定时自动使用默认设备或唯一在线设备。"
+            },
+            "includeNonInteractive": {
+              "type": "boolean",
+              "description": "ui-tree 可选：是否包含无交互文本容器节点，默认 false。"
+            },
+            "includeSystem": {
+              "type": "boolean",
+              "description": "list-apps 可选：是否包含系统应用，默认 false。"
+            },
+            "query": {
+              "type": "string",
+              "description": "list-apps 可选：按包名关键词过滤。"
+            }
+          },
+          "required": [
+            "action"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "content": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            },
+            "details": {
+              "type": "object"
+            },
+            "structuredContent": {
+              "type": "object"
+            },
+            "isError": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "content"
+          ],
+          "additionalProperties": false
+        },
+        "readOnly": true,
+        "toolOnly": true
+      },
+      "tool_android_act": {
+        "input": {
+          "type": "object",
+          "properties": {
+            "action": {
+              "type": "string",
+              "enum": [
+                "tap",
+                "long-press",
+                "swipe",
+                "scroll",
+                "input-text",
+                "key",
+                "wake",
+                "sleep",
+                "expand-notifications",
+                "collapse-panels",
+                "rotate",
+                "launch-app",
+                "stop-app",
+                "clipboard-get",
+                "clipboard-set",
+                "install-apk",
+                "push-file",
+                "pull-file",
+                "open-mirror",
+                "close-mirror"
+              ],
+              "description": "设备交互动作：tap / long-press / swipe / scroll / input-text / key / wake / sleep / expand-notifications / collapse-panels / rotate / launch-app / stop-app / clipboard-get / clipboard-set / install-apk / push-file / pull-file / open-mirror / close-mirror。"
+            },
+            "serial": {
+              "type": "string",
+              "description": "可选目标设备序列号；未指定时自动使用默认设备或唯一在线设备。"
+            },
+            "ref": {
+              "type": "string",
+              "description": "tap / long-press 可选：来自 ui-tree 的控件引用，例如 @e3。"
+            },
+            "x": {
+              "type": "number",
+              "description": "横坐标像素值。"
+            },
+            "y": {
+              "type": "number",
+              "description": "纵坐标像素值。"
+            },
+            "x2": {
+              "type": "number",
+              "description": "swipe 终点横坐标。"
+            },
+            "y2": {
+              "type": "number",
+              "description": "swipe 终点纵坐标。"
+            },
+            "durationMs": {
+              "type": "number",
+              "description": "swipe / long-press 持续时间（毫秒）。"
+            },
+            "direction": {
+              "type": "string",
+              "enum": [
+                "up",
+                "down",
+                "left",
+                "right"
+              ],
+              "description": "scroll 滚动方向。"
+            },
+            "amount": {
+              "type": "number",
+              "description": "scroll 滚动幅度（1~16，默认 4）。"
+            },
+            "text": {
+              "type": "string",
+              "maxLength": 65536,
+              "description": "input-text 或 clipboard-set 的文本内容（支持中文与 Unicode）。"
+            },
+            "paste": {
+              "type": "boolean",
+              "description": "clipboard-set 可选：写入剪贴板后是否立即触发粘贴。"
+            },
+            "key": {
+              "type": "string",
+              "enum": [
+                "back",
+                "home",
+                "recents",
+                "enter",
+                "delete",
+                "power",
+                "volume-up",
+                "volume-down",
+                "tab",
+                "escape",
+                "space"
+              ],
+              "description": "key 动作的按键名称。"
+            },
+            "packageName": {
+              "type": "string",
+              "description": "launch-app / stop-app / open-mirror 的应用包名。"
+            },
+            "localPath": {
+              "type": "string",
+              "description": "install-apk / push-file / pull-file 的本机文件路径。"
+            },
+            "remotePath": {
+              "type": "string",
+              "description": "push-file / pull-file 的设备端路径（如 /sdcard/Download/a.txt）。"
+            },
+            "virtualDisplay": {
+              "type": "string",
+              "description": "open-mirror 可选：新建虚拟屏尺寸，如 1080x2400。"
+            }
+          },
+          "required": [
+            "action"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "content": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            },
+            "details": {
+              "type": "object"
+            },
+            "structuredContent": {
+              "type": "object"
+            },
+            "isError": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "content"
+          ],
+          "additionalProperties": false
+        },
+        "readOnly": false,
+        "toolOnly": true
+      }
+    },
+    "piTools": [
+      {
+        "name": "android_observe",
+        "label": "安卓观察（只读）",
+        "description": "只读观察安卓设备：列出设备(list-devices)、读取设备与前台应用信息(device-info)、屏幕截图(screenshot)、解析可交互无障碍控件树(ui-tree，返回 @e1/@e2 引用与坐标)及应用列表(list-apps)。",
+        "annotations": {
+          "readOnlyHint": true
+        },
+        "resource": "android",
+        "effect": "read",
+        "operation": "tool_android_observe"
+      },
+      {
+        "name": "android_act",
+        "label": "安卓控制（交互）",
+        "description": "通过 scrcpy-server 轻量控制通道与 ADB 操作安卓设备：点击(tap，支持 @eN 引用或坐标)、长按(long-press)、滑动(swipe)、滚动(scroll)、输入中文/文本(input-text)、按键(key)、亮/息屏(wake/sleep)、通知栏、启停应用、剪贴板、文件传输以及拉起原生投屏窗口(open-mirror)供人工接管。",
+        "annotations": {
+          "readOnlyHint": false
+        },
+        "resource": "android",
+        "effect": "write",
+        "operation": "tool_android_act"
+      }
+    ],
+    "appCloseMs": 4000
+  }
+}

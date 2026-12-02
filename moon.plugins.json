@@ -20,6 +20,10 @@
     "packages/plugin-apps/filebrowser",
     "packages/plugin-apps/memos",
     "packages/plugin-apps/keydex",
-    "packages/plugin-apps/git-repos"
+    "packages/plugin-apps/git-repos",
+    "packages/plugin-apps/android-control",
+    "packages/plugin-apps/desktop-control",
+    "packages/plugin-apps/opencli",
+    "packages/plugin-apps/file-workbench"
   ]
 }

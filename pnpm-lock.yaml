@@ -91,6 +91,12 @@ importers:
 
   packages/plugin-app-kit: {}
 
+  packages/plugin-apps/android-control:
+    devDependencies:
+      '@moon/plugin-app-kit':
+        specifier: workspace:*
+        version: link:../../plugin-app-kit
+
   packages/plugin-apps/board:
     devDependencies:
       '@moon/plugin-app-kit':
@@ -99,6 +105,18 @@ importers:
       '@vercel/board':
         specifier: 0.54.1
         version: 0.54.1
+
+  packages/plugin-apps/desktop-control:
+    devDependencies:
+      '@moon/plugin-app-kit':
+        specifier: workspace:*
+        version: link:../../plugin-app-kit
+
+  packages/plugin-apps/file-workbench:
+    devDependencies:
+      '@moon/plugin-app-kit':
+        specifier: workspace:*
+        version: link:../../plugin-app-kit
 
   packages/plugin-apps/filebrowser:
     devDependencies:
@@ -125,6 +143,12 @@ importers:
         version: link:../../plugin-app-kit
 
   packages/plugin-apps/memos:
+    devDependencies:
+      '@moon/plugin-app-kit':
+        specifier: workspace:*
+        version: link:../../plugin-app-kit
+
+  packages/plugin-apps/opencli:
     devDependencies:
       '@moon/plugin-app-kit':
         specifier: workspace:*
