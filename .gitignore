@@ -1,0 +1,8 @@
+node_modules/
+.moon-sdk/
+.moon-builds/
+.moon-ready.json
+.moon-build-error.json
+.next/
+.dev/
+*.tsbuildinfo

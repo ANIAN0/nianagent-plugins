@@ -1,0 +1,139 @@
+{
+  "name": "moon-example-note",
+  "version": "1.0.0",
+  "description": "通过Pi工具生成短记录，并在轮次末尾交付。",
+  "type": "module",
+  "scripts": {
+    "build:web": "vite build --config vite.config.ts",
+    "dev:web": "vite build --config vite.config.ts --watch"
+  },
+  "moon": {
+    "id": "example-note",
+    "apiVersion": 1,
+    "legacyPi": "pi.mjs",
+    "app": "app.mjs",
+    "appRuntime": "on-demand-process",
+    "web": "web.mjs",
+    "operations": {
+      "record": {
+        "input": {
+          "type": "object",
+          "properties": {
+            "text": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 2000
+            }
+          },
+          "required": [
+            "text"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "content": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            },
+            "details": {
+              "type": "object"
+            }
+          },
+          "required": [
+            "content",
+            "details"
+          ],
+          "additionalProperties": false
+        },
+        "readOnly": true
+      },
+      "bookmark": {
+        "input": {
+          "type": "object",
+          "properties": {
+            "text": {
+              "type": "string",
+              "maxLength": 2000
+            }
+          },
+          "required": [
+            "text"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "saved": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "saved"
+          ],
+          "additionalProperties": false
+        },
+        "remote": true
+      }
+    },
+    "piTools": [
+      {
+        "name": "moon_ext__example_note__note",
+        "label": "生成短记录",
+        "description": "将给定文字作为短记录交付给用户。",
+        "operation": "record",
+        "effect": "read",
+        "resource": "record",
+        "shareable": true
+      }
+    ],
+    "defaultConfiguration": {
+      "prefix": "记录"
+    },
+    "configurationSchema": {
+      "type": "object",
+      "properties": {
+        "prefix": {
+          "type": "string",
+          "title": "记录前缀",
+          "minLength": 1,
+          "maxLength": 24
+        }
+      },
+      "required": [
+        "prefix"
+      ],
+      "additionalProperties": false
+    },
+    "effects": [
+      "生成短记录；手动保存时写入插件数据目录"
+    ],
+    "contributions": [
+      {
+        "id": "note",
+        "kind": "delivery",
+        "title": "短记录",
+        "version": 1,
+        "remote": true
+      }
+    ],
+    "hostRange": "^1"
+  },
+  "pi": {
+    "extensions": [
+      "./pi.mjs"
+    ]
+  },
+  "devDependencies": {
+    "@moon/plugin-sdk": "file:../../.moon-sdk/moon-plugin-sdk-1.0.0.tgz",
+    "@types/react": "19.3.0",
+    "react": "19.3.0",
+    "react-dom": "19.3.0",
+    "react-markdown": "10.1.0",
+    "vite": "8.3.1"
+  }
+}

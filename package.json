@@ -1,0 +1,13 @@
+{
+  "name": "@moon/official-plugins",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@11.24.0",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "sdk:fetch": "node scripts/fetch-sdk.mjs",
+    "release:artifact": "node scripts/package-plugin.mjs"
+  }
+}
