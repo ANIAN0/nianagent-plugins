@@ -1,0 +1,158 @@
+.file-rail {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  min-width: 0;
+  background: var(--background);
+}
+.file-directory {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 6px 8px;
+}
+.file-tree-level .file-tree-level {
+  margin-left: 9px;
+  padding-left: 8px;
+  border-left: 1px solid var(--border);
+}
+.file-tree-entry {
+  justify-content: start;
+  gap: 6px;
+  width: 100%;
+  overflow: hidden;
+  padding-inline: 6px;
+}
+.file-tree-entry[aria-pressed="true"] {
+  background: var(--muted);
+}
+.file-tree-entry span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.file-viewer,
+.file-body {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+}
+.file-git,
+.file-changes {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+.file-change-list {
+  min-height: 60px;
+  max-height: 28%;
+  flex-shrink: 0;
+  overflow: auto;
+}
+.file-git-patch {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+.file-git-patch pre {
+  padding: 8px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.file-actions,
+.file-body-toolbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
+}
+.file-body-toolbar span {
+  font-size: 12px;
+  color: var(--muted-foreground);
+  flex: 1;
+  min-width: 0;
+}
+.file-pdf-toolbar .file-page-number {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+.file-source {
+  flex: 1;
+  min-height: 0;
+  resize: none;
+  font-family: var(--font-mono);
+  font-size: 13px;
+  line-height: 20px;
+  white-space: pre;
+  border: 0;
+  border-radius: 0;
+}
+.file-markdown {
+  flex: 1;
+  overflow: auto;
+  padding: 16px;
+  font-size: 14px;
+  line-height: 24px;
+}
+.file-markdown pre {
+  overflow: auto;
+}
+.file-markdown img {
+  max-width: 100%;
+}
+.file-page-caption,
+.file-message {
+  padding: 8px 12px;
+  font-size: 12px;
+  line-height: 20px;
+  color: var(--muted-foreground);
+  overflow-wrap: anywhere;
+}
+.file-image {
+  flex: 1;
+  overflow: auto;
+  padding: 12px;
+  display: flex;
+  align-items: start;
+  justify-content: center;
+}
+.file-image img {
+  max-width: 100%;
+  height: auto;
+}
+.file-pdf {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 12px;
+}
+.file-pdf-page {
+  position: relative;
+  width: max-content;
+  margin: 0 auto;
+  background: white;
+}
+.file-pdf-page .textLayer {
+  position: absolute;
+  inset: 0;
+}
+.file-result-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  border: 1px solid var(--border);
+  padding: 12px;
+  border-radius: 12px;
+  font-size: 13px;
+}
+.file-result-card span {
+  overflow-wrap: anywhere;
+  color: var(--muted-foreground);
+}

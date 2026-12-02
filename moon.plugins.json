@@ -13,7 +13,8 @@
     "plugins/opencli",
     "plugins/android-control",
     "plugins/desktop-control",
-    "plugins/project-manager"
+    "plugins/project-manager",
+    "plugins/file-workbench"
   ],
   "backends": [
     "packages/plugin-apps/board",
@@ -24,6 +25,8 @@
     "packages/plugin-apps/android-control",
     "packages/plugin-apps/desktop-control",
     "packages/plugin-apps/opencli",
-    "packages/plugin-apps/file-workbench"
+    "packages/plugin-apps/file-workbench",
+    "packages/plugin-apps/agents-md",
+    "packages/plugin-apps/project-manager"
   ]
 }
