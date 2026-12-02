@@ -1,0 +1,1857 @@
+{
+  "name": "@moon/memos-app",
+  "displayName": "Memos",
+  "version": "0.1.1",
+  "private": true,
+  "description": "直连自托管 Memos 服务，为 Agent 提供读写分离的备忘录、评论与附件能力，并支持经 MCP 网关对外共享。",
+  "type": "module",
+  "scripts": {
+    "build:app": "node ../../../scripts/build-plugin-app.mjs memos"
+  },
+  "devDependencies": {
+    "@moon/plugin-app-kit": "workspace:*"
+  },
+  "moon": {
+    "id": "memos",
+    "apiVersion": 1,
+    "hostRange": "^1",
+    "app": "app.mjs",
+    "appRuntime": "on-demand-process",
+    "configurationSchema": {
+      "type": "object",
+      "properties": {
+        "instanceUrl": {
+          "type": "string",
+          "title": "Memos 服务地址",
+          "description": "例如 http://localhost:5230"
+        },
+        "defaultVisibility": {
+          "type": "string",
+          "title": "默认可见性",
+          "enum": [
+            "PRIVATE",
+            "PROTECTED",
+            "PUBLIC"
+          ]
+        },
+        "defaultPageSize": {
+          "type": "integer",
+          "title": "默认每页条数",
+          "minimum": 1,
+          "maximum": 100
+        },
+        "timeoutSeconds": {
+          "type": "integer",
+          "title": "请求超时（秒）",
+          "minimum": 5,
+          "maximum": 120
+        },
+        "readOnly": {
+          "type": "boolean",
+          "title": "只读模式",
+          "description": "开启后拒绝所有创建、修改、删除及上传下载写入操作。"
+        }
+      },
+      "required": [
+        "instanceUrl",
+        "defaultVisibility",
+        "defaultPageSize",
+        "timeoutSeconds",
+        "readOnly"
+      ],
+      "additionalProperties": false
+    },
+    "defaultConfiguration": {
+      "instanceUrl": "",
+      "defaultVisibility": "PRIVATE",
+      "defaultPageSize": 20,
+      "timeoutSeconds": 30,
+      "readOnly": false
+    },
+    "contributions": [
+      {
+        "id": "service",
+        "kind": "page",
+        "title": "Memos 服务",
+        "version": 1,
+        "remote": false
+      }
+    ],
+    "effects": [
+      "通过 HTTP 访问用户配置的 Memos 服务实例，读写备忘录、评论和附件",
+      "将 Access Token 与实例地址绑定后保存在插件私有数据目录，仅本机管理页可查看",
+      "按传入的本机文件路径上传附件或将附件下载到指定本机路径",
+      "通过 Moon 对外 MCP 网关按用户授权共享语义工具"
+    ],
+    "operations": {
+      "status": {
+        "title": "读取 Memos 插件状态与工具清单",
+        "input": {
+          "type": "object",
+          "properties": {},
+          "required": [],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "properties": {
+                "configured": {
+                  "type": "boolean",
+                  "description": "是否已配置服务地址与凭据"
+                },
+                "hasCredentials": {
+                  "type": "boolean",
+                  "description": "是否已保存 Access Token"
+                },
+                "accessToken": {
+                  "type": "string",
+                  "description": "已保存的 Access Token（仅本机管理页可见）"
+                },
+                "credentialSummary": {
+                  "type": "string",
+                  "description": "脱敏后的凭据摘要"
+                },
+                "instanceUrl": {
+                  "type": "string",
+                  "description": "已配置的 Memos 实例地址"
+                },
+                "readOnly": {
+                  "type": "boolean",
+                  "description": "是否处于只读模式"
+                },
+                "connection": {
+                  "type": "object",
+                  "properties": {
+                    "state": {
+                      "type": "string",
+                      "description": "最近连接检测状态",
+                      "enum": [
+                        "unconfigured",
+                        "unknown",
+                        "connected",
+                        "error"
+                      ]
+                    },
+                    "user": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "description": "最近识别的 Memos 用户名"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "checkedAt": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "description": "最近检测时间 ISO 8601"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "error": {
+                      "type": "string",
+                      "description": "最近失败原因；正常时为空"
+                    }
+                  },
+                  "required": [
+                    "state",
+                    "user",
+                    "checkedAt",
+                    "error"
+                  ],
+                  "additionalProperties": false
+                },
+                "tools": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "name": {
+                        "type": "string",
+                        "description": "工具本地稳定标识"
+                      },
+                      "description": {
+                        "type": "string",
+                        "description": "工具说明"
+                      },
+                      "effect": {
+                        "type": "string",
+                        "description": "读写分类",
+                        "enum": [
+                          "read",
+                          "write"
+                        ]
+                      },
+                      "destructive": {
+                        "type": "boolean",
+                        "description": "是否属于破坏性操作"
+                      },
+                      "enabled": {
+                        "type": "boolean",
+                        "description": "当前模式下是否允许执行"
+                      }
+                    },
+                    "required": [
+                      "name",
+                      "description",
+                      "effect",
+                      "destructive",
+                      "enabled"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "maxItems": 64
+                }
+              },
+              "required": [
+                "configured",
+                "hasCredentials",
+                "accessToken",
+                "credentialSummary",
+                "instanceUrl",
+                "readOnly",
+                "connection",
+                "tools"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "documentationOutput": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "properties": {
+                "configured": {
+                  "type": "boolean",
+                  "description": "是否已配置服务地址与凭据"
+                },
+                "hasCredentials": {
+                  "type": "boolean",
+                  "description": "是否已保存 Access Token"
+                },
+                "accessToken": {
+                  "type": "string",
+                  "description": "已保存的 Access Token（仅本机管理页可见）"
+                },
+                "credentialSummary": {
+                  "type": "string",
+                  "description": "脱敏后的凭据摘要"
+                },
+                "instanceUrl": {
+                  "type": "string",
+                  "description": "已配置的 Memos 实例地址"
+                },
+                "readOnly": {
+                  "type": "boolean",
+                  "description": "是否处于只读模式"
+                },
+                "connection": {
+                  "type": "object",
+                  "properties": {
+                    "state": {
+                      "type": "string",
+                      "description": "最近连接检测状态",
+                      "enum": [
+                        "unconfigured",
+                        "unknown",
+                        "connected",
+                        "error"
+                      ]
+                    },
+                    "user": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "description": "最近识别的 Memos 用户名"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "checkedAt": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "description": "最近检测时间 ISO 8601"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "error": {
+                      "type": "string",
+                      "description": "最近失败原因；正常时为空"
+                    }
+                  },
+                  "required": [
+                    "state",
+                    "user",
+                    "checkedAt",
+                    "error"
+                  ],
+                  "additionalProperties": false
+                },
+                "tools": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "name": {
+                        "type": "string",
+                        "description": "工具本地稳定标识"
+                      },
+                      "description": {
+                        "type": "string",
+                        "description": "工具说明"
+                      },
+                      "effect": {
+                        "type": "string",
+                        "description": "读写分类",
+                        "enum": [
+                          "read",
+                          "write"
+                        ]
+                      },
+                      "destructive": {
+                        "type": "boolean",
+                        "description": "是否属于破坏性操作"
+                      },
+                      "enabled": {
+                        "type": "boolean",
+                        "description": "当前模式下是否允许执行"
+                      }
+                    },
+                    "required": [
+                      "name",
+                      "description",
+                      "effect",
+                      "destructive",
+                      "enabled"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "maxItems": 64
+                }
+              },
+              "required": [
+                "configured",
+                "hasCredentials",
+                "accessToken",
+                "credentialSummary",
+                "instanceUrl",
+                "readOnly",
+                "connection",
+                "tools"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "module": "Memos 插件",
+        "remote": false,
+        "effect": "读取当前配置摘要、凭据是否已保存、最近连通状态和工具列表。",
+        "example": {},
+        "condition": "Memos 插件已启用，仅本机插件详情页可管理凭据与连通性。",
+        "errors": "实例地址无效、凭据缺失或失效、版本无法识别、服务不可达、请求取消、超时或存储失败。"
+      },
+      "setCredentials": {
+        "title": "保存 Memos Access Token",
+        "input": {
+          "type": "object",
+          "properties": {
+            "accessToken": {
+              "type": "string",
+              "description": "Memos Personal Access Token",
+              "minLength": 1,
+              "maxLength": 4096
+            }
+          },
+          "required": [
+            "accessToken"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "properties": {
+                "configured": {
+                  "type": "boolean",
+                  "description": "是否已配置服务地址与凭据"
+                },
+                "hasCredentials": {
+                  "type": "boolean",
+                  "description": "是否已保存 Access Token"
+                },
+                "accessToken": {
+                  "type": "string",
+                  "description": "已保存的 Access Token（仅本机管理页可见）"
+                },
+                "credentialSummary": {
+                  "type": "string",
+                  "description": "脱敏后的凭据摘要"
+                },
+                "instanceUrl": {
+                  "type": "string",
+                  "description": "已配置的 Memos 实例地址"
+                },
+                "readOnly": {
+                  "type": "boolean",
+                  "description": "是否处于只读模式"
+                },
+                "connection": {
+                  "type": "object",
+                  "properties": {
+                    "state": {
+                      "type": "string",
+                      "description": "最近连接检测状态",
+                      "enum": [
+                        "unconfigured",
+                        "unknown",
+                        "connected",
+                        "error"
+                      ]
+                    },
+                    "user": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "description": "最近识别的 Memos 用户名"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "checkedAt": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "description": "最近检测时间 ISO 8601"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "error": {
+                      "type": "string",
+                      "description": "最近失败原因；正常时为空"
+                    }
+                  },
+                  "required": [
+                    "state",
+                    "user",
+                    "checkedAt",
+                    "error"
+                  ],
+                  "additionalProperties": false
+                },
+                "tools": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "name": {
+                        "type": "string",
+                        "description": "工具本地稳定标识"
+                      },
+                      "description": {
+                        "type": "string",
+                        "description": "工具说明"
+                      },
+                      "effect": {
+                        "type": "string",
+                        "description": "读写分类",
+                        "enum": [
+                          "read",
+                          "write"
+                        ]
+                      },
+                      "destructive": {
+                        "type": "boolean",
+                        "description": "是否属于破坏性操作"
+                      },
+                      "enabled": {
+                        "type": "boolean",
+                        "description": "当前模式下是否允许执行"
+                      }
+                    },
+                    "required": [
+                      "name",
+                      "description",
+                      "effect",
+                      "destructive",
+                      "enabled"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "maxItems": 64
+                }
+              },
+              "required": [
+                "configured",
+                "hasCredentials",
+                "accessToken",
+                "credentialSummary",
+                "instanceUrl",
+                "readOnly",
+                "connection",
+                "tools"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "documentationOutput": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "properties": {
+                "configured": {
+                  "type": "boolean",
+                  "description": "是否已配置服务地址与凭据"
+                },
+                "hasCredentials": {
+                  "type": "boolean",
+                  "description": "是否已保存 Access Token"
+                },
+                "accessToken": {
+                  "type": "string",
+                  "description": "已保存的 Access Token（仅本机管理页可见）"
+                },
+                "credentialSummary": {
+                  "type": "string",
+                  "description": "脱敏后的凭据摘要"
+                },
+                "instanceUrl": {
+                  "type": "string",
+                  "description": "已配置的 Memos 实例地址"
+                },
+                "readOnly": {
+                  "type": "boolean",
+                  "description": "是否处于只读模式"
+                },
+                "connection": {
+                  "type": "object",
+                  "properties": {
+                    "state": {
+                      "type": "string",
+                      "description": "最近连接检测状态",
+                      "enum": [
+                        "unconfigured",
+                        "unknown",
+                        "connected",
+                        "error"
+                      ]
+                    },
+                    "user": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "description": "最近识别的 Memos 用户名"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "checkedAt": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "description": "最近检测时间 ISO 8601"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "error": {
+                      "type": "string",
+                      "description": "最近失败原因；正常时为空"
+                    }
+                  },
+                  "required": [
+                    "state",
+                    "user",
+                    "checkedAt",
+                    "error"
+                  ],
+                  "additionalProperties": false
+                },
+                "tools": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "name": {
+                        "type": "string",
+                        "description": "工具本地稳定标识"
+                      },
+                      "description": {
+                        "type": "string",
+                        "description": "工具说明"
+                      },
+                      "effect": {
+                        "type": "string",
+                        "description": "读写分类",
+                        "enum": [
+                          "read",
+                          "write"
+                        ]
+                      },
+                      "destructive": {
+                        "type": "boolean",
+                        "description": "是否属于破坏性操作"
+                      },
+                      "enabled": {
+                        "type": "boolean",
+                        "description": "当前模式下是否允许执行"
+                      }
+                    },
+                    "required": [
+                      "name",
+                      "description",
+                      "effect",
+                      "destructive",
+                      "enabled"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "maxItems": 64
+                }
+              },
+              "required": [
+                "configured",
+                "hasCredentials",
+                "accessToken",
+                "credentialSummary",
+                "instanceUrl",
+                "readOnly",
+                "connection",
+                "tools"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "module": "Memos 插件",
+        "remote": false,
+        "effect": "将 Access Token 与当前实例地址绑定并原子写入插件私有目录。",
+        "example": {
+          "accessToken": "memos_pat_example"
+        },
+        "condition": "Memos 插件已启用，仅本机插件详情页可管理凭据与连通性。",
+        "errors": "实例地址无效、凭据缺失或失效、版本无法识别、服务不可达、请求取消、超时或存储失败。"
+      },
+      "clearCredentials": {
+        "title": "清除 Memos Access Token",
+        "input": {
+          "type": "object",
+          "properties": {},
+          "required": [],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "properties": {
+                "configured": {
+                  "type": "boolean",
+                  "description": "是否已配置服务地址与凭据"
+                },
+                "hasCredentials": {
+                  "type": "boolean",
+                  "description": "是否已保存 Access Token"
+                },
+                "accessToken": {
+                  "type": "string",
+                  "description": "已保存的 Access Token（仅本机管理页可见）"
+                },
+                "credentialSummary": {
+                  "type": "string",
+                  "description": "脱敏后的凭据摘要"
+                },
+                "instanceUrl": {
+                  "type": "string",
+                  "description": "已配置的 Memos 实例地址"
+                },
+                "readOnly": {
+                  "type": "boolean",
+                  "description": "是否处于只读模式"
+                },
+                "connection": {
+                  "type": "object",
+                  "properties": {
+                    "state": {
+                      "type": "string",
+                      "description": "最近连接检测状态",
+                      "enum": [
+                        "unconfigured",
+                        "unknown",
+                        "connected",
+                        "error"
+                      ]
+                    },
+                    "user": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "description": "最近识别的 Memos 用户名"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "checkedAt": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "description": "最近检测时间 ISO 8601"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "error": {
+                      "type": "string",
+                      "description": "最近失败原因；正常时为空"
+                    }
+                  },
+                  "required": [
+                    "state",
+                    "user",
+                    "checkedAt",
+                    "error"
+                  ],
+                  "additionalProperties": false
+                },
+                "tools": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "name": {
+                        "type": "string",
+                        "description": "工具本地稳定标识"
+                      },
+                      "description": {
+                        "type": "string",
+                        "description": "工具说明"
+                      },
+                      "effect": {
+                        "type": "string",
+                        "description": "读写分类",
+                        "enum": [
+                          "read",
+                          "write"
+                        ]
+                      },
+                      "destructive": {
+                        "type": "boolean",
+                        "description": "是否属于破坏性操作"
+                      },
+                      "enabled": {
+                        "type": "boolean",
+                        "description": "当前模式下是否允许执行"
+                      }
+                    },
+                    "required": [
+                      "name",
+                      "description",
+                      "effect",
+                      "destructive",
+                      "enabled"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "maxItems": 64
+                }
+              },
+              "required": [
+                "configured",
+                "hasCredentials",
+                "accessToken",
+                "credentialSummary",
+                "instanceUrl",
+                "readOnly",
+                "connection",
+                "tools"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "documentationOutput": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "properties": {
+                "configured": {
+                  "type": "boolean",
+                  "description": "是否已配置服务地址与凭据"
+                },
+                "hasCredentials": {
+                  "type": "boolean",
+                  "description": "是否已保存 Access Token"
+                },
+                "accessToken": {
+                  "type": "string",
+                  "description": "已保存的 Access Token（仅本机管理页可见）"
+                },
+                "credentialSummary": {
+                  "type": "string",
+                  "description": "脱敏后的凭据摘要"
+                },
+                "instanceUrl": {
+                  "type": "string",
+                  "description": "已配置的 Memos 实例地址"
+                },
+                "readOnly": {
+                  "type": "boolean",
+                  "description": "是否处于只读模式"
+                },
+                "connection": {
+                  "type": "object",
+                  "properties": {
+                    "state": {
+                      "type": "string",
+                      "description": "最近连接检测状态",
+                      "enum": [
+                        "unconfigured",
+                        "unknown",
+                        "connected",
+                        "error"
+                      ]
+                    },
+                    "user": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "description": "最近识别的 Memos 用户名"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "checkedAt": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "description": "最近检测时间 ISO 8601"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "error": {
+                      "type": "string",
+                      "description": "最近失败原因；正常时为空"
+                    }
+                  },
+                  "required": [
+                    "state",
+                    "user",
+                    "checkedAt",
+                    "error"
+                  ],
+                  "additionalProperties": false
+                },
+                "tools": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "name": {
+                        "type": "string",
+                        "description": "工具本地稳定标识"
+                      },
+                      "description": {
+                        "type": "string",
+                        "description": "工具说明"
+                      },
+                      "effect": {
+                        "type": "string",
+                        "description": "读写分类",
+                        "enum": [
+                          "read",
+                          "write"
+                        ]
+                      },
+                      "destructive": {
+                        "type": "boolean",
+                        "description": "是否属于破坏性操作"
+                      },
+                      "enabled": {
+                        "type": "boolean",
+                        "description": "当前模式下是否允许执行"
+                      }
+                    },
+                    "required": [
+                      "name",
+                      "description",
+                      "effect",
+                      "destructive",
+                      "enabled"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "maxItems": 64
+                }
+              },
+              "required": [
+                "configured",
+                "hasCredentials",
+                "accessToken",
+                "credentialSummary",
+                "instanceUrl",
+                "readOnly",
+                "connection",
+                "tools"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "module": "Memos 插件",
+        "remote": false,
+        "effect": "删除插件私有目录中的凭据文件并重置连接状态。",
+        "example": {},
+        "condition": "Memos 插件已启用，仅本机插件详情页可管理凭据与连通性。",
+        "errors": "实例地址无效、凭据缺失或失效、版本无法识别、服务不可达、请求取消、超时或存储失败。"
+      },
+      "testConnection": {
+        "title": "测试 Memos 服务连接与凭据",
+        "input": {
+          "type": "object",
+          "properties": {},
+          "required": [],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "properties": {
+                "ok": {
+                  "type": "boolean",
+                  "description": "连接与凭据验证是否成功"
+                },
+                "user": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "description": "识别的用户名"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "latencyMs": {
+                  "type": "integer",
+                  "description": "本次探测耗时（毫秒）",
+                  "minimum": 0
+                },
+                "error": {
+                  "type": "string",
+                  "description": "失败原因；成功时为空"
+                }
+              },
+              "required": [
+                "ok",
+                "user",
+                "latencyMs",
+                "error"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "documentationOutput": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "properties": {
+                "ok": {
+                  "type": "boolean",
+                  "description": "连接与凭据验证是否成功"
+                },
+                "user": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "description": "识别的用户名"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "latencyMs": {
+                  "type": "integer",
+                  "description": "本次探测耗时（毫秒）",
+                  "minimum": 0
+                },
+                "error": {
+                  "type": "string",
+                  "description": "失败原因；成功时为空"
+                }
+              },
+              "required": [
+                "ok",
+                "user",
+                "latencyMs",
+                "error"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "module": "Memos 插件",
+        "remote": false,
+        "effect": "读取当前实例版本与已认证用户，更新当前配置的连通状态。",
+        "example": {},
+        "condition": "Memos 插件已启用，仅本机插件详情页可管理凭据与连通性。",
+        "errors": "实例地址无效、凭据缺失或失效、版本无法识别、服务不可达、请求取消、超时或存储失败。"
+      },
+      "tool_list_memos": {
+        "input": {
+          "type": "object",
+          "properties": {
+            "pageSize": {
+              "type": "integer",
+              "description": "每页条数（1-100）",
+              "minimum": 1,
+              "maximum": 100
+            },
+            "pageToken": {
+              "type": "string",
+              "description": "分页游标"
+            },
+            "filter": {
+              "type": "string",
+              "description": "Memos CEL 过滤表达式"
+            },
+            "sort": {
+              "type": "string",
+              "description": "排序方式"
+            }
+          },
+          "required": [],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "content": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            },
+            "details": {
+              "type": "object"
+            },
+            "structuredContent": {
+              "type": "object"
+            },
+            "isError": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "content"
+          ],
+          "additionalProperties": false
+        },
+        "readOnly": true,
+        "toolOnly": true
+      },
+      "tool_search_memos": {
+        "input": {
+          "type": "object",
+          "properties": {
+            "query": {
+              "type": "string",
+              "description": "搜索关键词",
+              "minLength": 1,
+              "maxLength": 500
+            },
+            "pageSize": {
+              "type": "integer",
+              "description": "最多返回条数（1-100）",
+              "minimum": 1,
+              "maximum": 100
+            }
+          },
+          "required": [
+            "query"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "content": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            },
+            "details": {
+              "type": "object"
+            },
+            "structuredContent": {
+              "type": "object"
+            },
+            "isError": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "content"
+          ],
+          "additionalProperties": false
+        },
+        "readOnly": true,
+        "toolOnly": true
+      },
+      "tool_get_memo": {
+        "input": {
+          "type": "object",
+          "properties": {
+            "memoId": {
+              "type": "string",
+              "description": "备忘录 ID，如 123 或 memos/123",
+              "minLength": 1
+            }
+          },
+          "required": [
+            "memoId"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "content": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            },
+            "details": {
+              "type": "object"
+            },
+            "structuredContent": {
+              "type": "object"
+            },
+            "isError": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "content"
+          ],
+          "additionalProperties": false
+        },
+        "readOnly": true,
+        "toolOnly": true
+      },
+      "tool_list_comments": {
+        "input": {
+          "type": "object",
+          "properties": {
+            "memoId": {
+              "type": "string",
+              "description": "备忘录 ID，如 123 或 memos/123",
+              "minLength": 1
+            },
+            "pageSize": {
+              "type": "integer",
+              "description": "首次请求设置每页条数（1-100）",
+              "minimum": 1,
+              "maximum": 100
+            },
+            "pageToken": {
+              "type": "string",
+              "description": "上一页返回的 nextPageToken"
+            }
+          },
+          "required": [
+            "memoId"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "content": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            },
+            "details": {
+              "type": "object"
+            },
+            "structuredContent": {
+              "type": "object"
+            },
+            "isError": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "content"
+          ],
+          "additionalProperties": false
+        },
+        "readOnly": true,
+        "toolOnly": true
+      },
+      "tool_list_attachments": {
+        "input": {
+          "type": "object",
+          "properties": {
+            "pageSize": {
+              "type": "integer",
+              "description": "首次请求设置每页条数（1-100）",
+              "minimum": 1,
+              "maximum": 100
+            },
+            "pageToken": {
+              "type": "string",
+              "description": "上一页返回的 nextPageToken"
+            }
+          },
+          "required": [],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "content": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            },
+            "details": {
+              "type": "object"
+            },
+            "structuredContent": {
+              "type": "object"
+            },
+            "isError": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "content"
+          ],
+          "additionalProperties": false
+        },
+        "readOnly": true,
+        "toolOnly": true
+      },
+      "tool_create_memo": {
+        "input": {
+          "type": "object",
+          "properties": {
+            "content": {
+              "type": "string",
+              "description": "Markdown 备忘录正文",
+              "minLength": 1
+            },
+            "visibility": {
+              "type": "string",
+              "description": "可见性",
+              "enum": [
+                "PRIVATE",
+                "PROTECTED",
+                "PUBLIC"
+              ]
+            },
+            "tags": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "description": "标签名。Memos 从 Markdown 正文中的 #标签 提取标签，请使用 content。"
+              },
+              "maxItems": 32
+            }
+          },
+          "required": [
+            "content"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "content": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            },
+            "details": {
+              "type": "object"
+            },
+            "structuredContent": {
+              "type": "object"
+            },
+            "isError": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "content"
+          ],
+          "additionalProperties": false
+        },
+        "readOnly": false,
+        "toolOnly": true
+      },
+      "tool_update_memo": {
+        "input": {
+          "type": "object",
+          "properties": {
+            "memoId": {
+              "type": "string",
+              "description": "备忘录 ID",
+              "minLength": 1
+            },
+            "content": {
+              "type": "string",
+              "description": "更新后的正文"
+            },
+            "visibility": {
+              "type": "string",
+              "description": "更新后的可见性",
+              "enum": [
+                "PRIVATE",
+                "PROTECTED",
+                "PUBLIC"
+              ]
+            },
+            "tags": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "description": "标签名。Memos 从 Markdown 正文中的 #标签 提取标签，请使用 content。"
+              },
+              "maxItems": 32
+            }
+          },
+          "required": [
+            "memoId"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "content": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            },
+            "details": {
+              "type": "object"
+            },
+            "structuredContent": {
+              "type": "object"
+            },
+            "isError": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "content"
+          ],
+          "additionalProperties": false
+        },
+        "readOnly": false,
+        "toolOnly": true
+      },
+      "tool_delete_memo": {
+        "input": {
+          "type": "object",
+          "properties": {
+            "memoId": {
+              "type": "string",
+              "description": "备忘录 ID",
+              "minLength": 1
+            }
+          },
+          "required": [
+            "memoId"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "content": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            },
+            "details": {
+              "type": "object"
+            },
+            "structuredContent": {
+              "type": "object"
+            },
+            "isError": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "content"
+          ],
+          "additionalProperties": false
+        },
+        "readOnly": false,
+        "toolOnly": true
+      },
+      "tool_create_comment": {
+        "input": {
+          "type": "object",
+          "properties": {
+            "memoId": {
+              "type": "string",
+              "description": "备忘录 ID",
+              "minLength": 1
+            },
+            "content": {
+              "type": "string",
+              "description": "评论内容",
+              "minLength": 1
+            }
+          },
+          "required": [
+            "memoId",
+            "content"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "content": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            },
+            "details": {
+              "type": "object"
+            },
+            "structuredContent": {
+              "type": "object"
+            },
+            "isError": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "content"
+          ],
+          "additionalProperties": false
+        },
+        "readOnly": false,
+        "toolOnly": true
+      },
+      "tool_upload_attachment": {
+        "input": {
+          "type": "object",
+          "properties": {
+            "localPath": {
+              "type": "string",
+              "description": "本机文件路径（会话内可相对工作区，外部调用需绝对路径）",
+              "minLength": 1
+            }
+          },
+          "required": [
+            "localPath"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "content": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            },
+            "details": {
+              "type": "object"
+            },
+            "structuredContent": {
+              "type": "object"
+            },
+            "isError": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "content"
+          ],
+          "additionalProperties": false
+        },
+        "readOnly": false,
+        "toolOnly": true
+      },
+      "tool_download_attachment": {
+        "input": {
+          "type": "object",
+          "properties": {
+            "attachmentId": {
+              "type": "string",
+              "description": "附件 ID，如 123 或 attachments/123",
+              "minLength": 1
+            },
+            "localPath": {
+              "type": "string",
+              "description": "本机保存路径（会话内可相对工作区，外部调用需绝对路径）",
+              "minLength": 1
+            }
+          },
+          "required": [
+            "attachmentId",
+            "localPath"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "content": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            },
+            "details": {
+              "type": "object"
+            },
+            "structuredContent": {
+              "type": "object"
+            },
+            "isError": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "content"
+          ],
+          "additionalProperties": false
+        },
+        "readOnly": false,
+        "toolOnly": true
+      },
+      "tool_delete_attachment": {
+        "input": {
+          "type": "object",
+          "properties": {
+            "attachmentId": {
+              "type": "string",
+              "description": "附件 ID",
+              "minLength": 1
+            }
+          },
+          "required": [
+            "attachmentId"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "content": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            },
+            "details": {
+              "type": "object"
+            },
+            "structuredContent": {
+              "type": "object"
+            },
+            "isError": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "content"
+          ],
+          "additionalProperties": false
+        },
+        "readOnly": false,
+        "toolOnly": true
+      }
+    },
+    "piTools": [
+      {
+        "name": "moon_ext__memos__list_memos",
+        "label": "Memos · list_memos",
+        "operation": "tool_list_memos",
+        "description": "列出 Memos 备忘录，支持分页、过滤表达式与排序。",
+        "resource": "record",
+        "effect": "read",
+        "shareable": true,
+        "sharedName": "list_memos",
+        "annotations": {
+          "readOnlyHint": true,
+          "destructiveHint": false,
+          "idempotentHint": true,
+          "openWorldHint": true
+        }
+      },
+      {
+        "name": "moon_ext__memos__search_memos",
+        "label": "Memos · search_memos",
+        "operation": "tool_search_memos",
+        "description": "按关键词全文搜索 Memos 备忘录内容。",
+        "resource": "record",
+        "effect": "read",
+        "shareable": true,
+        "sharedName": "search_memos",
+        "annotations": {
+          "readOnlyHint": true,
+          "destructiveHint": false,
+          "idempotentHint": true,
+          "openWorldHint": true
+        }
+      },
+      {
+        "name": "moon_ext__memos__get_memo",
+        "label": "Memos · get_memo",
+        "operation": "tool_get_memo",
+        "description": "按 ID 读取单条 Memos 备忘录详情。",
+        "resource": "record",
+        "effect": "read",
+        "shareable": true,
+        "sharedName": "get_memo",
+        "annotations": {
+          "readOnlyHint": true,
+          "destructiveHint": false,
+          "idempotentHint": true,
+          "openWorldHint": true
+        }
+      },
+      {
+        "name": "moon_ext__memos__list_comments",
+        "label": "Memos · list_comments",
+        "operation": "tool_list_comments",
+        "description": "按页列出指定备忘录的直接评论。若有 nextPageToken，使用同一 memoId 并将其原样作为 pageToken 继续读取。",
+        "resource": "record",
+        "effect": "read",
+        "shareable": true,
+        "sharedName": "list_comments",
+        "annotations": {
+          "readOnlyHint": true,
+          "destructiveHint": false,
+          "idempotentHint": true,
+          "openWorldHint": true
+        }
+      },
+      {
+        "name": "moon_ext__memos__list_attachments",
+        "label": "Memos · list_attachments",
+        "operation": "tool_list_attachments",
+        "description": "按页列出当前凭据可见的 Memos 附件。若有 nextPageToken，将其作为 pageToken 继续读取。",
+        "resource": "record",
+        "effect": "read",
+        "shareable": true,
+        "sharedName": "list_attachments",
+        "annotations": {
+          "readOnlyHint": true,
+          "destructiveHint": false,
+          "idempotentHint": true,
+          "openWorldHint": true
+        }
+      },
+      {
+        "name": "moon_ext__memos__create_memo",
+        "label": "Memos · create_memo",
+        "operation": "tool_create_memo",
+        "description": "创建一条新的 Memos 备忘录。",
+        "resource": "record",
+        "effect": "write",
+        "shareable": true,
+        "sharedName": "create_memo",
+        "annotations": {
+          "readOnlyHint": false,
+          "destructiveHint": false,
+          "idempotentHint": false,
+          "openWorldHint": true
+        }
+      },
+      {
+        "name": "moon_ext__memos__update_memo",
+        "label": "Memos · update_memo",
+        "operation": "tool_update_memo",
+        "description": "更新已有 Memos 备忘录的正文或可见性。标签由正文中的 #标签 生成。",
+        "resource": "record",
+        "effect": "write",
+        "shareable": true,
+        "sharedName": "update_memo",
+        "annotations": {
+          "readOnlyHint": false,
+          "destructiveHint": false,
+          "idempotentHint": false,
+          "openWorldHint": true
+        }
+      },
+      {
+        "name": "moon_ext__memos__delete_memo",
+        "label": "Memos · delete_memo",
+        "operation": "tool_delete_memo",
+        "description": "永久删除指定的 Memos 备忘录（不可恢复）。",
+        "resource": "record",
+        "effect": "write",
+        "shareable": true,
+        "sharedName": "delete_memo",
+        "annotations": {
+          "readOnlyHint": false,
+          "destructiveHint": true,
+          "idempotentHint": false,
+          "openWorldHint": true
+        }
+      },
+      {
+        "name": "moon_ext__memos__create_comment",
+        "label": "Memos · create_comment",
+        "operation": "tool_create_comment",
+        "description": "在指定 Memos 备忘录下发表一条评论。",
+        "resource": "record",
+        "effect": "write",
+        "shareable": true,
+        "sharedName": "create_comment",
+        "annotations": {
+          "readOnlyHint": false,
+          "destructiveHint": false,
+          "idempotentHint": false,
+          "openWorldHint": true
+        }
+      },
+      {
+        "name": "moon_ext__memos__upload_attachment",
+        "label": "Memos · upload_attachment",
+        "operation": "tool_upload_attachment",
+        "description": "从本机路径上传文件为 Memos 附件。",
+        "resource": "record",
+        "effect": "write",
+        "shareable": true,
+        "sharedName": "upload_attachment",
+        "annotations": {
+          "readOnlyHint": false,
+          "destructiveHint": false,
+          "idempotentHint": false,
+          "openWorldHint": true
+        }
+      },
+      {
+        "name": "moon_ext__memos__download_attachment",
+        "label": "Memos · download_attachment",
+        "operation": "tool_download_attachment",
+        "description": "下载指定 Memos 附件到本机文件路径。",
+        "resource": "record",
+        "effect": "write",
+        "shareable": true,
+        "sharedName": "download_attachment",
+        "annotations": {
+          "readOnlyHint": false,
+          "destructiveHint": false,
+          "idempotentHint": false,
+          "openWorldHint": true
+        }
+      },
+      {
+        "name": "moon_ext__memos__delete_attachment",
+        "label": "Memos · delete_attachment",
+        "operation": "tool_delete_attachment",
+        "description": "永久删除指定的 Memos 附件（不可恢复）。",
+        "resource": "record",
+        "effect": "write",
+        "shareable": true,
+        "sharedName": "delete_attachment",
+        "annotations": {
+          "readOnlyHint": false,
+          "destructiveHint": true,
+          "idempotentHint": false,
+          "openWorldHint": true
+        }
+      }
+    ]
+  }
+}

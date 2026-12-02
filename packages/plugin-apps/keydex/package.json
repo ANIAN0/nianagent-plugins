@@ -1,0 +1,2466 @@
+{
+  "name": "@moon/keydex-app",
+  "displayName": "Keydex",
+  "version": "0.1.1",
+  "private": true,
+  "description": "直连本机 Keydex agent-server HTTP 接口，为 Agent 提供 PM 项目管理、知识库、协作事项与通知工具，并支持经 MCP 网关对外共享。",
+  "type": "module",
+  "scripts": {
+    "build:app": "node ../../../scripts/build-plugin-app.mjs keydex"
+  },
+  "devDependencies": {
+    "@moon/plugin-app-kit": "workspace:*"
+  },
+  "moon": {
+    "id": "keydex",
+    "apiVersion": 1,
+    "hostRange": "^1",
+    "app": "app.mjs",
+    "appRuntime": "on-demand-process",
+    "configurationSchema": {
+      "type": "object",
+      "properties": {
+        "installDir": {
+          "type": "string",
+          "title": "Keydex 安装目录",
+          "description": "用于自动识别本机运行的 Keydex agent-server 进程端口，例如 D:\\tool\\Keydex。"
+        },
+        "baseUrl": {
+          "type": "string",
+          "title": "固定服务地址（可选）",
+          "description": "留空时自动发现本机运行中的 Keydex 端口；填写时优先使用该地址，例如 http://127.0.0.1:33684。"
+        },
+        "timeoutSeconds": {
+          "type": "integer",
+          "title": "请求超时（秒）",
+          "minimum": 5,
+          "maximum": 120
+        },
+        "readOnly": {
+          "type": "boolean",
+          "title": "只读模式",
+          "description": "开启后拒绝所有创建、修改、状态流转、评论及其他写入接口调用。"
+        }
+      },
+      "required": [
+        "installDir",
+        "baseUrl",
+        "timeoutSeconds",
+        "readOnly"
+      ],
+      "additionalProperties": false
+    },
+    "defaultConfiguration": {
+      "installDir": "D:\\tool\\Keydex",
+      "baseUrl": "",
+      "timeoutSeconds": 30,
+      "readOnly": false
+    },
+    "contributions": [
+      {
+        "id": "service",
+        "kind": "page",
+        "title": "Keydex 服务",
+        "version": 1,
+        "remote": false
+      }
+    ],
+    "effects": [
+      "检测本机运行的 Keydex agent-server 进程并读取其回环监听端口",
+      "通过本机回环 HTTP 接口访问 Keydex 的 PM 项目管理、知识库、协作事项与站内通知能力",
+      "复用本机 Keydex 已登录会话，不在 Moon 中存储 Keydex 凭据",
+      "通过 Moon 对外 MCP 网关按用户授权共享语义工具"
+    ],
+    "operations": {
+      "status": {
+        "title": "读取 Keydex 插件状态与工具清单",
+        "input": {
+          "type": "object",
+          "properties": {},
+          "required": [],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "properties": {
+                "installDir": {
+                  "type": "string",
+                  "description": "配置的 Keydex 安装目录"
+                },
+                "baseUrl": {
+                  "type": "string",
+                  "description": "配置的固定覆盖地址；空表示自动发现"
+                },
+                "timeoutSeconds": {
+                  "type": "integer",
+                  "description": "请求超时（秒）",
+                  "minimum": 5,
+                  "maximum": 120
+                },
+                "readOnly": {
+                  "type": "boolean",
+                  "description": "是否处于只读模式"
+                },
+                "connection": {
+                  "type": "object",
+                  "properties": {
+                    "state": {
+                      "type": "string",
+                      "description": "最近连接检测状态",
+                      "enum": [
+                        "unknown",
+                        "connected",
+                        "error"
+                      ]
+                    },
+                    "baseUrl": {
+                      "type": "string",
+                      "description": "最近识别或使用的 Keydex 服务地址"
+                    },
+                    "source": {
+                      "type": "string",
+                      "description": "地址来源",
+                      "enum": [
+                        "none",
+                        "configured",
+                        "discovered"
+                      ]
+                    },
+                    "pid": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "description": "自动发现的 agent-server 进程 PID",
+                          "minimum": 1
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "identityUser": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "description": "Keydex 已登录用户名称"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "pmState": {
+                      "type": "string",
+                      "description": "PM 平台登录状态"
+                    },
+                    "pmUser": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "description": "PM 平台登录用户名称"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "projectCount": {
+                      "type": "integer",
+                      "description": "当前可见 PM 项目数",
+                      "minimum": 0
+                    },
+                    "projects": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "key": {
+                            "type": "string",
+                            "description": "项目标识 key"
+                          },
+                          "name": {
+                            "type": "string",
+                            "description": "项目名称"
+                          }
+                        },
+                        "required": [
+                          "key",
+                          "name"
+                        ],
+                        "additionalProperties": false
+                      },
+                      "maxItems": 100
+                    },
+                    "checkedAt": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "description": "最近检测时间 ISO 8601"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "error": {
+                      "type": "string",
+                      "description": "最近失败原因；正常时为空"
+                    }
+                  },
+                  "required": [
+                    "state",
+                    "baseUrl",
+                    "source",
+                    "pid",
+                    "identityUser",
+                    "pmState",
+                    "pmUser",
+                    "projectCount",
+                    "projects",
+                    "checkedAt",
+                    "error"
+                  ],
+                  "additionalProperties": false
+                },
+                "tools": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "name": {
+                        "type": "string",
+                        "description": "工具本地稳定标识"
+                      },
+                      "description": {
+                        "type": "string",
+                        "description": "工具说明"
+                      },
+                      "effect": {
+                        "type": "string",
+                        "description": "读写分类",
+                        "enum": [
+                          "read",
+                          "write"
+                        ]
+                      },
+                      "destructive": {
+                        "type": "boolean",
+                        "description": "是否属于破坏性操作"
+                      },
+                      "enabled": {
+                        "type": "boolean",
+                        "description": "当前模式下是否允许执行"
+                      }
+                    },
+                    "required": [
+                      "name",
+                      "description",
+                      "effect",
+                      "destructive",
+                      "enabled"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "maxItems": 64
+                }
+              },
+              "required": [
+                "installDir",
+                "baseUrl",
+                "timeoutSeconds",
+                "readOnly",
+                "connection",
+                "tools"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "documentationOutput": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "properties": {
+                "installDir": {
+                  "type": "string",
+                  "description": "配置的 Keydex 安装目录"
+                },
+                "baseUrl": {
+                  "type": "string",
+                  "description": "配置的固定覆盖地址；空表示自动发现"
+                },
+                "timeoutSeconds": {
+                  "type": "integer",
+                  "description": "请求超时（秒）",
+                  "minimum": 5,
+                  "maximum": 120
+                },
+                "readOnly": {
+                  "type": "boolean",
+                  "description": "是否处于只读模式"
+                },
+                "connection": {
+                  "type": "object",
+                  "properties": {
+                    "state": {
+                      "type": "string",
+                      "description": "最近连接检测状态",
+                      "enum": [
+                        "unknown",
+                        "connected",
+                        "error"
+                      ]
+                    },
+                    "baseUrl": {
+                      "type": "string",
+                      "description": "最近识别或使用的 Keydex 服务地址"
+                    },
+                    "source": {
+                      "type": "string",
+                      "description": "地址来源",
+                      "enum": [
+                        "none",
+                        "configured",
+                        "discovered"
+                      ]
+                    },
+                    "pid": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "description": "自动发现的 agent-server 进程 PID",
+                          "minimum": 1
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "identityUser": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "description": "Keydex 已登录用户名称"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "pmState": {
+                      "type": "string",
+                      "description": "PM 平台登录状态"
+                    },
+                    "pmUser": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "description": "PM 平台登录用户名称"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "projectCount": {
+                      "type": "integer",
+                      "description": "当前可见 PM 项目数",
+                      "minimum": 0
+                    },
+                    "projects": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "key": {
+                            "type": "string",
+                            "description": "项目标识 key"
+                          },
+                          "name": {
+                            "type": "string",
+                            "description": "项目名称"
+                          }
+                        },
+                        "required": [
+                          "key",
+                          "name"
+                        ],
+                        "additionalProperties": false
+                      },
+                      "maxItems": 100
+                    },
+                    "checkedAt": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "description": "最近检测时间 ISO 8601"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "error": {
+                      "type": "string",
+                      "description": "最近失败原因；正常时为空"
+                    }
+                  },
+                  "required": [
+                    "state",
+                    "baseUrl",
+                    "source",
+                    "pid",
+                    "identityUser",
+                    "pmState",
+                    "pmUser",
+                    "projectCount",
+                    "projects",
+                    "checkedAt",
+                    "error"
+                  ],
+                  "additionalProperties": false
+                },
+                "tools": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "name": {
+                        "type": "string",
+                        "description": "工具本地稳定标识"
+                      },
+                      "description": {
+                        "type": "string",
+                        "description": "工具说明"
+                      },
+                      "effect": {
+                        "type": "string",
+                        "description": "读写分类",
+                        "enum": [
+                          "read",
+                          "write"
+                        ]
+                      },
+                      "destructive": {
+                        "type": "boolean",
+                        "description": "是否属于破坏性操作"
+                      },
+                      "enabled": {
+                        "type": "boolean",
+                        "description": "当前模式下是否允许执行"
+                      }
+                    },
+                    "required": [
+                      "name",
+                      "description",
+                      "effect",
+                      "destructive",
+                      "enabled"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "maxItems": 64
+                }
+              },
+              "required": [
+                "installDir",
+                "baseUrl",
+                "timeoutSeconds",
+                "readOnly",
+                "connection",
+                "tools"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "module": "Keydex 插件",
+        "remote": false,
+        "effect": "读取当前配置摘要、最近连通状态、PM 项目概览与可用工具清单。",
+        "example": {},
+        "condition": "Keydex 插件已启用，仅本机插件详情页可探测连接与查看状态。",
+        "errors": "未发现运行中的 Keydex agent-server 进程、地址无效、服务不可达、请求取消或超时。"
+      },
+      "testConnection": {
+        "title": "探测本机 Keydex 服务连接",
+        "input": {
+          "type": "object",
+          "properties": {},
+          "required": [],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "properties": {
+                "ok": {
+                  "type": "boolean",
+                  "description": "本机 Keydex 服务连通性探测是否成功"
+                },
+                "baseUrl": {
+                  "type": "string",
+                  "description": "实际探测的 Keydex 服务地址"
+                },
+                "identityUser": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "description": "Keydex 登录用户"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "pmState": {
+                  "type": "string",
+                  "description": "PM 平台登录状态"
+                },
+                "pmUser": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "description": "PM 平台登录用户"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "projectCount": {
+                  "type": "integer",
+                  "description": "当前可见 PM 项目数",
+                  "minimum": 0
+                },
+                "latencyMs": {
+                  "type": "integer",
+                  "description": "本次探测耗时（毫秒）",
+                  "minimum": 0
+                },
+                "error": {
+                  "type": "string",
+                  "description": "失败原因；成功时为空"
+                }
+              },
+              "required": [
+                "ok",
+                "baseUrl",
+                "identityUser",
+                "pmState",
+                "pmUser",
+                "projectCount",
+                "latencyMs",
+                "error"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "documentationOutput": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "properties": {
+                "ok": {
+                  "type": "boolean",
+                  "description": "本机 Keydex 服务连通性探测是否成功"
+                },
+                "baseUrl": {
+                  "type": "string",
+                  "description": "实际探测的 Keydex 服务地址"
+                },
+                "identityUser": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "description": "Keydex 登录用户"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "pmState": {
+                  "type": "string",
+                  "description": "PM 平台登录状态"
+                },
+                "pmUser": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "description": "PM 平台登录用户"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "projectCount": {
+                  "type": "integer",
+                  "description": "当前可见 PM 项目数",
+                  "minimum": 0
+                },
+                "latencyMs": {
+                  "type": "integer",
+                  "description": "本次探测耗时（毫秒）",
+                  "minimum": 0
+                },
+                "error": {
+                  "type": "string",
+                  "description": "失败原因；成功时为空"
+                }
+              },
+              "required": [
+                "ok",
+                "baseUrl",
+                "identityUser",
+                "pmState",
+                "pmUser",
+                "projectCount",
+                "latencyMs",
+                "error"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "module": "Keydex 插件",
+        "remote": false,
+        "effect": "自动发现或连接配置的 Keydex agent-server 地址，检查身份与 PM 平台登录状态。",
+        "example": {},
+        "condition": "Keydex 插件已启用，仅本机插件详情页可探测连接与查看状态。",
+        "errors": "未发现运行中的 Keydex agent-server 进程、地址无效、服务不可达、请求取消或超时。"
+      },
+      "tool_get_status": {
+        "input": {
+          "type": "object",
+          "properties": {},
+          "required": [],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "content": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            },
+            "details": {
+              "type": "object"
+            },
+            "structuredContent": {
+              "type": "object"
+            },
+            "isError": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "content"
+          ],
+          "additionalProperties": false
+        },
+        "readOnly": true,
+        "toolOnly": true
+      },
+      "tool_pm_list_projects": {
+        "input": {
+          "type": "object",
+          "properties": {},
+          "required": [],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "content": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            },
+            "details": {
+              "type": "object"
+            },
+            "structuredContent": {
+              "type": "object"
+            },
+            "isError": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "content"
+          ],
+          "additionalProperties": false
+        },
+        "readOnly": true,
+        "toolOnly": true
+      },
+      "tool_pm_query_workbench": {
+        "input": {
+          "type": "object",
+          "properties": {
+            "stateCategory": {
+              "type": "string",
+              "description": "状态大类：start（待开始）、doing（进行中）、done（已完成）",
+              "enum": [
+                "start",
+                "doing",
+                "done"
+              ]
+            },
+            "keyword": {
+              "type": "string",
+              "description": "关键词模糊搜索",
+              "maxLength": 128
+            },
+            "projectKeys": {
+              "type": "array",
+              "description": "按项目 key 过滤",
+              "items": {
+                "type": "string",
+                "description": "项目 key"
+              },
+              "maxItems": 50
+            },
+            "itemTypes": {
+              "type": "array",
+              "description": "按对象类型过滤：issue / todo / risk",
+              "items": {
+                "type": "string",
+                "description": "对象类型",
+                "enum": [
+                  "issue",
+                  "todo",
+                  "risk"
+                ]
+              },
+              "maxItems": 3
+            },
+            "issueTypes": {
+              "type": "array",
+              "description": "按事项类型过滤：requirement / task / bug",
+              "items": {
+                "type": "string",
+                "description": "事项类型",
+                "enum": [
+                  "requirement",
+                  "task",
+                  "bug"
+                ]
+              },
+              "maxItems": 3
+            },
+            "priorities": {
+              "type": "array",
+              "description": "按优先级过滤：urgent / high / medium / low",
+              "items": {
+                "type": "string",
+                "description": "优先级",
+                "enum": [
+                  "urgent",
+                  "high",
+                  "medium",
+                  "low"
+                ]
+              },
+              "maxItems": 4
+            },
+            "dueDateFrom": {
+              "type": "string",
+              "description": "截止日期下界，格式 YYYY-MM-DD"
+            },
+            "dueDateTo": {
+              "type": "string",
+              "description": "截止日期上界，格式 YYYY-MM-DD"
+            },
+            "page": {
+              "type": "integer",
+              "description": "页码（从 1 开始）",
+              "minimum": 1,
+              "maximum": 1000
+            }
+          },
+          "required": [],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "content": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            },
+            "details": {
+              "type": "object"
+            },
+            "structuredContent": {
+              "type": "object"
+            },
+            "isError": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "content"
+          ],
+          "additionalProperties": false
+        },
+        "readOnly": true,
+        "toolOnly": true
+      },
+      "tool_pm_get_project_metadata": {
+        "input": {
+          "type": "object",
+          "properties": {
+            "projectKey": {
+              "type": "string",
+              "description": "项目标识 key，例如 yongcepro",
+              "minLength": 1
+            },
+            "includeMembers": {
+              "type": "boolean",
+              "description": "是否同时获取项目成员列表（默认 true）"
+            },
+            "includeFieldMetadata": {
+              "type": "boolean",
+              "description": "是否同时获取事项字段元数据（默认 false）"
+            }
+          },
+          "required": [
+            "projectKey"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "content": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            },
+            "details": {
+              "type": "object"
+            },
+            "structuredContent": {
+              "type": "object"
+            },
+            "isError": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "content"
+          ],
+          "additionalProperties": false
+        },
+        "readOnly": true,
+        "toolOnly": true
+      },
+      "tool_pm_query_issues": {
+        "input": {
+          "type": "object",
+          "properties": {
+            "projectKey": {
+              "type": "string",
+              "description": "项目标识 key，例如 yongcepro",
+              "minLength": 1
+            },
+            "keyword": {
+              "type": "string",
+              "description": "按标题或正文模糊搜索"
+            },
+            "filters": {
+              "type": "array",
+              "description": "筛选条件数组，每项为 { field, operator, value, valueEnd? }，如 field=issue_type/state_id/assignee_user_id/iteration_id/priority/labels，operator=eq/ne/in/contains/between/gte/lte。",
+              "items": {
+                "type": "object"
+              },
+              "maxItems": 20
+            },
+            "sorts": {
+              "type": "array",
+              "description": "排序规则数组，每项为 { field, direction: 'asc'|'desc' }",
+              "items": {
+                "type": "object"
+              },
+              "maxItems": 6
+            },
+            "page": {
+              "type": "integer",
+              "description": "页码（从 1 开始）",
+              "minimum": 1,
+              "maximum": 1000
+            },
+            "pageSize": {
+              "type": "integer",
+              "description": "每页条数（1-200，默认 20）",
+              "minimum": 1,
+              "maximum": 200
+            }
+          },
+          "required": [
+            "projectKey"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "content": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            },
+            "details": {
+              "type": "object"
+            },
+            "structuredContent": {
+              "type": "object"
+            },
+            "isError": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "content"
+          ],
+          "additionalProperties": false
+        },
+        "readOnly": true,
+        "toolOnly": true
+      },
+      "tool_pm_get_issue": {
+        "input": {
+          "type": "object",
+          "properties": {
+            "projectKey": {
+              "type": "string",
+              "description": "项目标识 key",
+              "minLength": 1
+            },
+            "issueId": {
+              "type": "integer",
+              "description": "事项数字 ID",
+              "minimum": 1
+            },
+            "includeComments": {
+              "type": "boolean",
+              "description": "是否附带评论列表"
+            },
+            "includeActivity": {
+              "type": "boolean",
+              "description": "是否附带活动日志"
+            }
+          },
+          "required": [
+            "projectKey",
+            "issueId"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "content": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            },
+            "details": {
+              "type": "object"
+            },
+            "structuredContent": {
+              "type": "object"
+            },
+            "isError": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "content"
+          ],
+          "additionalProperties": false
+        },
+        "readOnly": true,
+        "toolOnly": true
+      },
+      "tool_pm_query_iterations": {
+        "input": {
+          "type": "object",
+          "properties": {
+            "projectKey": {
+              "type": "string",
+              "description": "项目标识 key",
+              "minLength": 1
+            },
+            "keyword": {
+              "type": "string",
+              "description": "按迭代名称搜索"
+            },
+            "includeArchived": {
+              "type": "boolean",
+              "description": "是否包含已归档迭代（默认 false）"
+            },
+            "page": {
+              "type": "integer",
+              "description": "页码（从 1 开始）",
+              "minimum": 1,
+              "maximum": 1000
+            },
+            "pageSize": {
+              "type": "integer",
+              "description": "每页条数（1-200，默认 20）",
+              "minimum": 1,
+              "maximum": 200
+            }
+          },
+          "required": [
+            "projectKey"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "content": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            },
+            "details": {
+              "type": "object"
+            },
+            "structuredContent": {
+              "type": "object"
+            },
+            "isError": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "content"
+          ],
+          "additionalProperties": false
+        },
+        "readOnly": true,
+        "toolOnly": true
+      },
+      "tool_pm_query_docs": {
+        "input": {
+          "type": "object",
+          "properties": {
+            "projectKey": {
+              "type": "string",
+              "description": "项目标识 key",
+              "minLength": 1
+            },
+            "keyword": {
+              "type": "string",
+              "description": "按文档关键词搜索"
+            },
+            "folderId": {
+              "type": "integer",
+              "description": "目录 ID",
+              "minimum": 1
+            },
+            "tagId": {
+              "type": "integer",
+              "description": "标签 ID",
+              "minimum": 1
+            },
+            "iterationId": {
+              "type": "integer",
+              "description": "关联迭代 ID",
+              "minimum": 1
+            },
+            "page": {
+              "type": "integer",
+              "description": "页码（从 1 开始）",
+              "minimum": 1,
+              "maximum": 1000
+            },
+            "pageSize": {
+              "type": "integer",
+              "description": "每页条数（1-200，默认 20）",
+              "minimum": 1,
+              "maximum": 200
+            }
+          },
+          "required": [
+            "projectKey"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "content": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            },
+            "details": {
+              "type": "object"
+            },
+            "structuredContent": {
+              "type": "object"
+            },
+            "isError": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "content"
+          ],
+          "additionalProperties": false
+        },
+        "readOnly": true,
+        "toolOnly": true
+      },
+      "tool_pm_get_doc": {
+        "input": {
+          "type": "object",
+          "properties": {
+            "projectKey": {
+              "type": "string",
+              "description": "项目标识 key",
+              "minLength": 1
+            },
+            "docId": {
+              "type": "integer",
+              "description": "文档数字 ID",
+              "minimum": 1
+            }
+          },
+          "required": [
+            "projectKey",
+            "docId"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "content": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            },
+            "details": {
+              "type": "object"
+            },
+            "structuredContent": {
+              "type": "object"
+            },
+            "isError": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "content"
+          ],
+          "additionalProperties": false
+        },
+        "readOnly": true,
+        "toolOnly": true
+      },
+      "tool_pm_query_affairs": {
+        "input": {
+          "type": "object",
+          "properties": {
+            "projectKey": {
+              "type": "string",
+              "description": "项目标识 key",
+              "minLength": 1
+            },
+            "kind": {
+              "type": "string",
+              "description": "查询对象类型",
+              "enum": [
+                "todos",
+                "risks",
+                "meetings",
+                "releases"
+              ]
+            },
+            "keyword": {
+              "type": "string",
+              "description": "关键词搜索"
+            },
+            "iterationId": {
+              "type": "integer",
+              "description": "按迭代 ID 过滤",
+              "minimum": 1
+            },
+            "statuses": {
+              "type": "array",
+              "description": "状态数组过滤",
+              "items": {
+                "type": "string",
+                "description": "状态值"
+              },
+              "maxItems": 10
+            },
+            "status": {
+              "type": "string",
+              "description": "单个状态值过滤"
+            },
+            "priority": {
+              "type": "string",
+              "description": "待办优先级：urgent/high/medium/low",
+              "enum": [
+                "urgent",
+                "high",
+                "medium",
+                "low"
+              ]
+            },
+            "level": {
+              "type": "string",
+              "description": "风险等级：high/medium/low",
+              "enum": [
+                "high",
+                "medium",
+                "low"
+              ]
+            },
+            "assigneeUserId": {
+              "type": "integer",
+              "description": "负责人用户 ID",
+              "minimum": 1
+            },
+            "meetingType": {
+              "type": "string",
+              "description": "会议类型：晨会/评审/复盘",
+              "enum": [
+                "晨会",
+                "评审",
+                "复盘"
+              ]
+            },
+            "versionNo": {
+              "type": "string",
+              "description": "发布单版本号"
+            },
+            "issueId": {
+              "type": "integer",
+              "description": "按关联事项反查发布单",
+              "minimum": 1
+            },
+            "page": {
+              "type": "integer",
+              "description": "页码（从 1 开始）",
+              "minimum": 1,
+              "maximum": 1000
+            },
+            "pageSize": {
+              "type": "integer",
+              "description": "每页条数（1-200，默认 30）",
+              "minimum": 1,
+              "maximum": 200
+            }
+          },
+          "required": [
+            "projectKey",
+            "kind"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "content": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            },
+            "details": {
+              "type": "object"
+            },
+            "structuredContent": {
+              "type": "object"
+            },
+            "isError": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "content"
+          ],
+          "additionalProperties": false
+        },
+        "readOnly": true,
+        "toolOnly": true
+      },
+      "tool_pm_create_issue": {
+        "input": {
+          "type": "object",
+          "properties": {
+            "projectKey": {
+              "type": "string",
+              "description": "项目标识 key",
+              "minLength": 1
+            },
+            "issueType": {
+              "type": "string",
+              "description": "事项类型",
+              "enum": [
+                "requirement",
+                "task",
+                "bug"
+              ]
+            },
+            "title": {
+              "type": "string",
+              "description": "事项标题（2-100 字符）",
+              "minLength": 2,
+              "maxLength": 100
+            },
+            "iterationId": {
+              "type": "integer",
+              "description": "迭代 ID",
+              "minimum": 1
+            },
+            "priority": {
+              "type": "string",
+              "description": "优先级",
+              "enum": [
+                "urgent",
+                "high",
+                "medium",
+                "low"
+              ]
+            },
+            "parentId": {
+              "type": "integer",
+              "description": "父事项 ID",
+              "minimum": 1
+            },
+            "assigneeUserId": {
+              "type": "integer",
+              "description": "负责人用户 ID",
+              "minimum": 1
+            },
+            "contentText": {
+              "type": "string",
+              "description": "事项正文内容",
+              "maxLength": 20000
+            },
+            "endDate": {
+              "type": "string",
+              "description": "截止日期 YYYY-MM-DD"
+            },
+            "stateId": {
+              "type": "integer",
+              "description": "初始状态 ID",
+              "minimum": 1
+            },
+            "customFields": {
+              "type": "object",
+              "description": "可选自定义字段键值对象"
+            }
+          },
+          "required": [
+            "projectKey",
+            "issueType",
+            "title"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "content": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            },
+            "details": {
+              "type": "object"
+            },
+            "structuredContent": {
+              "type": "object"
+            },
+            "isError": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "content"
+          ],
+          "additionalProperties": false
+        },
+        "readOnly": false,
+        "toolOnly": true
+      },
+      "tool_pm_update_issue": {
+        "input": {
+          "type": "object",
+          "properties": {
+            "projectKey": {
+              "type": "string",
+              "description": "项目标识 key",
+              "minLength": 1
+            },
+            "issueId": {
+              "type": "integer",
+              "description": "事项数字 ID",
+              "minimum": 1
+            },
+            "title": {
+              "type": "string",
+              "description": "新标题（2-100 字符）",
+              "minLength": 2,
+              "maxLength": 100
+            },
+            "priority": {
+              "type": "string",
+              "description": "优先级",
+              "enum": [
+                "urgent",
+                "high",
+                "medium",
+                "low"
+              ]
+            },
+            "assigneeUserId": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "description": "负责人 ID",
+                  "minimum": 1
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "fixerUserId": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "description": "修复人 ID（仅 bug）",
+                  "minimum": 1
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "verifierUserId": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "description": "验证人 ID（仅 bug）",
+                  "minimum": 1
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "startDate": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "description": "开始日期 YYYY-MM-DD"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "endDate": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "description": "截止日期 YYYY-MM-DD"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "estimateHours": {
+              "anyOf": [
+                {
+                  "type": "number",
+                  "minimum": 0
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "actualHours": {
+              "anyOf": [
+                {
+                  "type": "number",
+                  "minimum": 0
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "customFields": {
+              "type": "object",
+              "description": "可选自定义字段键值对象"
+            }
+          },
+          "required": [
+            "projectKey",
+            "issueId"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "content": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            },
+            "details": {
+              "type": "object"
+            },
+            "structuredContent": {
+              "type": "object"
+            },
+            "isError": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "content"
+          ],
+          "additionalProperties": false
+        },
+        "readOnly": false,
+        "toolOnly": true
+      },
+      "tool_pm_transition_issue": {
+        "input": {
+          "type": "object",
+          "properties": {
+            "projectKey": {
+              "type": "string",
+              "description": "项目标识 key",
+              "minLength": 1
+            },
+            "issueId": {
+              "type": "integer",
+              "description": "事项数字 ID",
+              "minimum": 1
+            },
+            "toStateId": {
+              "type": "integer",
+              "description": "目标状态数字 ID（可先通过 pm_get_project_metadata 查询）",
+              "minimum": 1
+            }
+          },
+          "required": [
+            "projectKey",
+            "issueId",
+            "toStateId"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "content": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            },
+            "details": {
+              "type": "object"
+            },
+            "structuredContent": {
+              "type": "object"
+            },
+            "isError": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "content"
+          ],
+          "additionalProperties": false
+        },
+        "readOnly": false,
+        "toolOnly": true
+      },
+      "tool_pm_add_issue_comment": {
+        "input": {
+          "type": "object",
+          "properties": {
+            "projectKey": {
+              "type": "string",
+              "description": "项目标识 key",
+              "minLength": 1
+            },
+            "issueId": {
+              "type": "integer",
+              "description": "事项数字 ID",
+              "minimum": 1
+            },
+            "contentText": {
+              "type": "string",
+              "description": "评论正文",
+              "minLength": 1,
+              "maxLength": 10000
+            },
+            "parentId": {
+              "type": "integer",
+              "description": "回复的父评论 ID",
+              "minimum": 1
+            },
+            "mentionUserIds": {
+              "type": "array",
+              "description": "@ 提及的用户 ID 列表",
+              "items": {
+                "type": "integer",
+                "description": "用户 ID",
+                "minimum": 1
+              },
+              "maxItems": 50
+            }
+          },
+          "required": [
+            "projectKey",
+            "issueId",
+            "contentText"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "content": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            },
+            "details": {
+              "type": "object"
+            },
+            "structuredContent": {
+              "type": "object"
+            },
+            "isError": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "content"
+          ],
+          "additionalProperties": false
+        },
+        "readOnly": false,
+        "toolOnly": true
+      },
+      "tool_kb_list_spaces": {
+        "input": {
+          "type": "object",
+          "properties": {},
+          "required": [],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "content": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            },
+            "details": {
+              "type": "object"
+            },
+            "structuredContent": {
+              "type": "object"
+            },
+            "isError": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "content"
+          ],
+          "additionalProperties": false
+        },
+        "readOnly": true,
+        "toolOnly": true
+      },
+      "tool_kb_search": {
+        "input": {
+          "type": "object",
+          "properties": {
+            "query": {
+              "type": "string",
+              "description": "搜索关键词",
+              "minLength": 1,
+              "maxLength": 500
+            },
+            "spaceId": {
+              "type": "string",
+              "description": "可选限定空间 ID"
+            }
+          },
+          "required": [
+            "query"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "content": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            },
+            "details": {
+              "type": "object"
+            },
+            "structuredContent": {
+              "type": "object"
+            },
+            "isError": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "content"
+          ],
+          "additionalProperties": false
+        },
+        "readOnly": true,
+        "toolOnly": true
+      },
+      "tool_kb_get_tree": {
+        "input": {
+          "type": "object",
+          "properties": {
+            "spaceId": {
+              "type": "string",
+              "description": "知识库空间 ID",
+              "minLength": 1
+            }
+          },
+          "required": [
+            "spaceId"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "content": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            },
+            "details": {
+              "type": "object"
+            },
+            "structuredContent": {
+              "type": "object"
+            },
+            "isError": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "content"
+          ],
+          "additionalProperties": false
+        },
+        "readOnly": true,
+        "toolOnly": true
+      },
+      "tool_kb_read_file": {
+        "input": {
+          "type": "object",
+          "properties": {
+            "nodeId": {
+              "type": "string",
+              "description": "知识库文件节点 ID",
+              "minLength": 1
+            },
+            "offset": {
+              "type": "integer",
+              "description": "起始行偏移（默认 0）",
+              "minimum": 0
+            },
+            "limit": {
+              "type": "integer",
+              "description": "最多读取行数（1-500，默认 200）",
+              "minimum": 1,
+              "maximum": 500
+            }
+          },
+          "required": [
+            "nodeId"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "content": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            },
+            "details": {
+              "type": "object"
+            },
+            "structuredContent": {
+              "type": "object"
+            },
+            "isError": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "content"
+          ],
+          "additionalProperties": false
+        },
+        "readOnly": true,
+        "toolOnly": true
+      },
+      "tool_collaboration_query_items": {
+        "input": {
+          "type": "object",
+          "properties": {
+            "keyword": {
+              "type": "string",
+              "description": "关键词搜索"
+            },
+            "spaceKey": {
+              "type": "string",
+              "description": "协作空间标识，如 company"
+            },
+            "status": {
+              "type": "string",
+              "description": "状态过滤"
+            },
+            "page": {
+              "type": "integer",
+              "description": "页码",
+              "minimum": 1,
+              "maximum": 1000
+            },
+            "pageSize": {
+              "type": "integer",
+              "description": "每页条数（1-100）",
+              "minimum": 1,
+              "maximum": 100
+            }
+          },
+          "required": [],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "content": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            },
+            "details": {
+              "type": "object"
+            },
+            "structuredContent": {
+              "type": "object"
+            },
+            "isError": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "content"
+          ],
+          "additionalProperties": false
+        },
+        "readOnly": true,
+        "toolOnly": true
+      },
+      "tool_notice_list": {
+        "input": {
+          "type": "object",
+          "properties": {
+            "cursor": {
+              "type": "integer",
+              "description": "分页游标（默认 0）",
+              "minimum": 0
+            },
+            "limit": {
+              "type": "integer",
+              "description": "返回条数（1-100，默认 20）",
+              "minimum": 1,
+              "maximum": 100
+            },
+            "unreadOnly": {
+              "type": "boolean",
+              "description": "是否仅返回未读消息（默认 false）"
+            }
+          },
+          "required": [],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "content": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            },
+            "details": {
+              "type": "object"
+            },
+            "structuredContent": {
+              "type": "object"
+            },
+            "isError": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "content"
+          ],
+          "additionalProperties": false
+        },
+        "readOnly": true,
+        "toolOnly": true
+      },
+      "tool_api_read": {
+        "input": {
+          "type": "object",
+          "properties": {
+            "method": {
+              "type": "string",
+              "description": "HTTP 方法，默认 GET",
+              "enum": [
+                "GET",
+                "POST"
+              ]
+            },
+            "path": {
+              "type": "string",
+              "description": "以 /api/ 开头的接口路径，例如 /api/modules/project/projects/yongcepro/roles",
+              "minLength": 5
+            },
+            "query": {
+              "type": "object",
+              "description": "可选 URL 查询参数键值对象"
+            },
+            "body": {
+              "type": "object",
+              "description": "POST 查询请求体 JSON 对象"
+            }
+          },
+          "required": [
+            "path"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "content": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            },
+            "details": {
+              "type": "object"
+            },
+            "structuredContent": {
+              "type": "object"
+            },
+            "isError": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "content"
+          ],
+          "additionalProperties": false
+        },
+        "readOnly": true,
+        "toolOnly": true
+      },
+      "tool_api_write": {
+        "input": {
+          "type": "object",
+          "properties": {
+            "method": {
+              "type": "string",
+              "description": "HTTP 方法",
+              "enum": [
+                "POST",
+                "PUT",
+                "PATCH",
+                "DELETE"
+              ]
+            },
+            "path": {
+              "type": "string",
+              "description": "以 /api/ 开头的接口路径",
+              "minLength": 5
+            },
+            "query": {
+              "type": "object",
+              "description": "可选 URL 查询参数键值对象"
+            },
+            "body": {
+              "type": "object",
+              "description": "请求体 JSON 对象"
+            }
+          },
+          "required": [
+            "method",
+            "path"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "content": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            },
+            "details": {
+              "type": "object"
+            },
+            "structuredContent": {
+              "type": "object"
+            },
+            "isError": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "content"
+          ],
+          "additionalProperties": false
+        },
+        "readOnly": false,
+        "toolOnly": true
+      }
+    },
+    "piTools": [
+      {
+        "name": "moon_ext__keydex__get_status",
+        "label": "Keydex · get_status",
+        "operation": "tool_get_status",
+        "description": "检查本机 Keydex 服务连通性、当前登录身份、PM 平台登录状态及已加入的项目列表。",
+        "resource": "record",
+        "effect": "read",
+        "shareable": true,
+        "sharedName": "get_status",
+        "annotations": {
+          "readOnlyHint": true,
+          "destructiveHint": false,
+          "idempotentHint": true,
+          "openWorldHint": true
+        }
+      },
+      {
+        "name": "moon_ext__keydex__pm_list_projects",
+        "label": "Keydex · pm_list_projects",
+        "operation": "tool_pm_list_projects",
+        "description": "列出当前用户在 Keydex PM 平台已加入的所有项目（含 projectKey 与名称）。",
+        "resource": "record",
+        "effect": "read",
+        "shareable": true,
+        "sharedName": "pm_list_projects",
+        "annotations": {
+          "readOnlyHint": true,
+          "destructiveHint": false,
+          "idempotentHint": true,
+          "openWorldHint": true
+        }
+      },
+      {
+        "name": "moon_ext__keydex__pm_query_workbench",
+        "label": "Keydex · pm_query_workbench",
+        "operation": "tool_pm_query_workbench",
+        "description": "跨项目查询个人工作台中的事项、待办或风险（按 start/doing/done 状态分组）。",
+        "resource": "record",
+        "effect": "read",
+        "shareable": true,
+        "sharedName": "pm_query_workbench",
+        "annotations": {
+          "readOnlyHint": true,
+          "destructiveHint": false,
+          "idempotentHint": true,
+          "openWorldHint": true
+        }
+      },
+      {
+        "name": "moon_ext__keydex__pm_get_project_metadata",
+        "label": "Keydex · pm_get_project_metadata",
+        "operation": "tool_pm_get_project_metadata",
+        "description": "获取指定 PM 项目的状态字典、标签、迭代候选、项目成员与可选字段元数据，用于准确构造筛选或写入参数。",
+        "resource": "record",
+        "effect": "read",
+        "shareable": true,
+        "sharedName": "pm_get_project_metadata",
+        "annotations": {
+          "readOnlyHint": true,
+          "destructiveHint": false,
+          "idempotentHint": true,
+          "openWorldHint": true
+        }
+      },
+      {
+        "name": "moon_ext__keydex__pm_query_issues",
+        "label": "Keydex · pm_query_issues",
+        "operation": "tool_pm_query_issues",
+        "description": "查询指定 PM 项目下的需求、任务、缺陷列表，支持关键词、筛选条件、排序与分页。",
+        "resource": "record",
+        "effect": "read",
+        "shareable": true,
+        "sharedName": "pm_query_issues",
+        "annotations": {
+          "readOnlyHint": true,
+          "destructiveHint": false,
+          "idempotentHint": true,
+          "openWorldHint": true
+        }
+      },
+      {
+        "name": "moon_ext__keydex__pm_get_issue",
+        "label": "Keydex · pm_get_issue",
+        "operation": "tool_pm_get_issue",
+        "description": "读取指定 PM 事项的完整详情，可选附带评论与活动记录。",
+        "resource": "record",
+        "effect": "read",
+        "shareable": true,
+        "sharedName": "pm_get_issue",
+        "annotations": {
+          "readOnlyHint": true,
+          "destructiveHint": false,
+          "idempotentHint": true,
+          "openWorldHint": true
+        }
+      },
+      {
+        "name": "moon_ext__keydex__pm_query_iterations",
+        "label": "Keydex · pm_query_iterations",
+        "operation": "tool_pm_query_iterations",
+        "description": "查询指定 PM 项目的迭代列表与进度。",
+        "resource": "record",
+        "effect": "read",
+        "shareable": true,
+        "sharedName": "pm_query_iterations",
+        "annotations": {
+          "readOnlyHint": true,
+          "destructiveHint": false,
+          "idempotentHint": true,
+          "openWorldHint": true
+        }
+      },
+      {
+        "name": "moon_ext__keydex__pm_query_docs",
+        "label": "Keydex · pm_query_docs",
+        "operation": "tool_pm_query_docs",
+        "description": "查询指定 PM 项目的项目文档列表。",
+        "resource": "record",
+        "effect": "read",
+        "shareable": true,
+        "sharedName": "pm_query_docs",
+        "annotations": {
+          "readOnlyHint": true,
+          "destructiveHint": false,
+          "idempotentHint": true,
+          "openWorldHint": true
+        }
+      },
+      {
+        "name": "moon_ext__keydex__pm_get_doc",
+        "label": "Keydex · pm_get_doc",
+        "operation": "tool_pm_get_doc",
+        "description": "读取指定 PM 项目文档的详细内容。",
+        "resource": "record",
+        "effect": "read",
+        "shareable": true,
+        "sharedName": "pm_get_doc",
+        "annotations": {
+          "readOnlyHint": true,
+          "destructiveHint": false,
+          "idempotentHint": true,
+          "openWorldHint": true
+        }
+      },
+      {
+        "name": "moon_ext__keydex__pm_query_affairs",
+        "label": "Keydex · pm_query_affairs",
+        "operation": "tool_pm_query_affairs",
+        "description": "查询指定 PM 项目的待办（todos）、风险（risks）、会议（meetings）或发布单（releases）。",
+        "resource": "record",
+        "effect": "read",
+        "shareable": true,
+        "sharedName": "pm_query_affairs",
+        "annotations": {
+          "readOnlyHint": true,
+          "destructiveHint": false,
+          "idempotentHint": true,
+          "openWorldHint": true
+        }
+      },
+      {
+        "name": "moon_ext__keydex__pm_create_issue",
+        "label": "Keydex · pm_create_issue",
+        "operation": "tool_pm_create_issue",
+        "description": "在指定 PM 项目中创建新事项（需求、任务或缺陷），属于写入操作。",
+        "resource": "record",
+        "effect": "write",
+        "shareable": true,
+        "sharedName": "pm_create_issue",
+        "annotations": {
+          "readOnlyHint": false,
+          "destructiveHint": false,
+          "idempotentHint": false,
+          "openWorldHint": true
+        }
+      },
+      {
+        "name": "moon_ext__keydex__pm_update_issue",
+        "label": "Keydex · pm_update_issue",
+        "operation": "tool_pm_update_issue",
+        "description": "更新指定 PM 事项的标题、优先级、负责人、日期或工时等字段，属于写入操作。",
+        "resource": "record",
+        "effect": "write",
+        "shareable": true,
+        "sharedName": "pm_update_issue",
+        "annotations": {
+          "readOnlyHint": false,
+          "destructiveHint": false,
+          "idempotentHint": false,
+          "openWorldHint": true
+        }
+      },
+      {
+        "name": "moon_ext__keydex__pm_transition_issue",
+        "label": "Keydex · pm_transition_issue",
+        "operation": "tool_pm_transition_issue",
+        "description": "流转指定 PM 事项的状态，属于写入操作。",
+        "resource": "record",
+        "effect": "write",
+        "shareable": true,
+        "sharedName": "pm_transition_issue",
+        "annotations": {
+          "readOnlyHint": false,
+          "destructiveHint": false,
+          "idempotentHint": false,
+          "openWorldHint": true
+        }
+      },
+      {
+        "name": "moon_ext__keydex__pm_add_issue_comment",
+        "label": "Keydex · pm_add_issue_comment",
+        "operation": "tool_pm_add_issue_comment",
+        "description": "在指定 PM 事项下发表评论，属于写入操作。",
+        "resource": "record",
+        "effect": "write",
+        "shareable": true,
+        "sharedName": "pm_add_issue_comment",
+        "annotations": {
+          "readOnlyHint": false,
+          "destructiveHint": false,
+          "idempotentHint": false,
+          "openWorldHint": true
+        }
+      },
+      {
+        "name": "moon_ext__keydex__kb_list_spaces",
+        "label": "Keydex · kb_list_spaces",
+        "operation": "tool_kb_list_spaces",
+        "description": "列出当前用户在 Keydex 知识库/资料库中可见的所有空间。",
+        "resource": "record",
+        "effect": "read",
+        "shareable": true,
+        "sharedName": "kb_list_spaces",
+        "annotations": {
+          "readOnlyHint": true,
+          "destructiveHint": false,
+          "idempotentHint": true,
+          "openWorldHint": true
+        }
+      },
+      {
+        "name": "moon_ext__keydex__kb_search",
+        "label": "Keydex · kb_search",
+        "operation": "tool_kb_search",
+        "description": "按关键词搜索 Keydex 知识库/资料库中的文档与文件。",
+        "resource": "record",
+        "effect": "read",
+        "shareable": true,
+        "sharedName": "kb_search",
+        "annotations": {
+          "readOnlyHint": true,
+          "destructiveHint": false,
+          "idempotentHint": true,
+          "openWorldHint": true
+        }
+      },
+      {
+        "name": "moon_ext__keydex__kb_get_tree",
+        "label": "Keydex · kb_get_tree",
+        "operation": "tool_kb_get_tree",
+        "description": "获取指定 Keydex 知识库空间的目录与文件树结构。",
+        "resource": "record",
+        "effect": "read",
+        "shareable": true,
+        "sharedName": "kb_get_tree",
+        "annotations": {
+          "readOnlyHint": true,
+          "destructiveHint": false,
+          "idempotentHint": true,
+          "openWorldHint": true
+        }
+      },
+      {
+        "name": "moon_ext__keydex__kb_read_file",
+        "label": "Keydex · kb_read_file",
+        "operation": "tool_kb_read_file",
+        "description": "分页读取 Keydex 知识库中指定文档节点的文本内容。",
+        "resource": "record",
+        "effect": "read",
+        "shareable": true,
+        "sharedName": "kb_read_file",
+        "annotations": {
+          "readOnlyHint": true,
+          "destructiveHint": false,
+          "idempotentHint": true,
+          "openWorldHint": true
+        }
+      },
+      {
+        "name": "moon_ext__keydex__collaboration_query_items",
+        "label": "Keydex · collaboration_query_items",
+        "operation": "tool_collaboration_query_items",
+        "description": "查询 Keydex 协作空间中的协作事项列表。",
+        "resource": "record",
+        "effect": "read",
+        "shareable": true,
+        "sharedName": "collaboration_query_items",
+        "annotations": {
+          "readOnlyHint": true,
+          "destructiveHint": false,
+          "idempotentHint": true,
+          "openWorldHint": true
+        }
+      },
+      {
+        "name": "moon_ext__keydex__notice_list",
+        "label": "Keydex · notice_list",
+        "operation": "tool_notice_list",
+        "description": "读取 Keydex 站内消息通知列表与未读计数。",
+        "resource": "record",
+        "effect": "read",
+        "shareable": true,
+        "sharedName": "notice_list",
+        "annotations": {
+          "readOnlyHint": true,
+          "destructiveHint": false,
+          "idempotentHint": true,
+          "openWorldHint": true
+        }
+      },
+      {
+        "name": "moon_ext__keydex__api_read",
+        "label": "Keydex · api_read",
+        "operation": "tool_api_read",
+        "description": "调用 Keydex 本地只读 HTTP 接口（用于专用工具未覆盖的只读查询，仅允许 /api/... 的 GET 或查询型 POST）。",
+        "resource": "record",
+        "effect": "read",
+        "shareable": true,
+        "sharedName": "api_read",
+        "annotations": {
+          "readOnlyHint": true,
+          "destructiveHint": false,
+          "idempotentHint": true,
+          "openWorldHint": true
+        }
+      },
+      {
+        "name": "moon_ext__keydex__api_write",
+        "label": "Keydex · api_write",
+        "operation": "tool_api_write",
+        "description": "调用 Keydex 本地写入 HTTP 接口（用于专用工具未覆盖的写入/变更操作，允许 /api/... 的 POST/PUT/PATCH/DELETE，受只读模式限制）。",
+        "resource": "record",
+        "effect": "write",
+        "shareable": true,
+        "sharedName": "api_write",
+        "annotations": {
+          "readOnlyHint": false,
+          "destructiveHint": true,
+          "idempotentHint": false,
+          "openWorldHint": true
+        }
+      }
+    ]
+  }
+}

@@ -2,6 +2,7 @@ packages:
   - apps/*
   - packages/*
   - plugins/*
+  - packages/plugin-apps/*
 
 allowBuilds:
   unrs-resolver: false

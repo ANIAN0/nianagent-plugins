@@ -14,5 +14,12 @@
     "plugins/android-control",
     "plugins/desktop-control",
     "plugins/project-manager"
+  ],
+  "backends": [
+    "packages/plugin-apps/board",
+    "packages/plugin-apps/filebrowser",
+    "packages/plugin-apps/memos",
+    "packages/plugin-apps/keydex",
+    "packages/plugin-apps/git-repos"
   ]
 }

@@ -1,0 +1,1895 @@
+{
+  "name": "@moon/board-app",
+  "displayName": "Board",
+  "version": "0.1.1",
+  "private": true,
+  "description": "基于 @vercel/board/backend-local 的本机多 Agent 异步协作消息板与任务租约总线，支持经 MCP 网关对外共享。",
+  "type": "module",
+  "scripts": {
+    "build:app": "node ../../../scripts/build-plugin-app.mjs board"
+  },
+  "devDependencies": {
+    "@moon/plugin-app-kit": "workspace:*",
+    "@vercel/board": "0.54.1"
+  },
+  "moon": {
+    "id": "board",
+    "apiVersion": 1,
+    "hostRange": "^1",
+    "app": "app.mjs",
+    "appRuntime": "on-demand-process",
+    "configurationSchema": {
+      "type": "object",
+      "properties": {
+        "boardName": {
+          "type": "string",
+          "title": "本机看板名称",
+          "description": "对应插件数据目录下的 SQLite 看板库名，例如 moon。"
+        },
+        "defaultChannel": {
+          "type": "string",
+          "title": "默认频道",
+          "description": "未显式指定频道时默认读取与发送的频道名称。"
+        },
+        "defaultActor": {
+          "type": "string",
+          "title": "默认发帖身份",
+          "description": "未显式指定 actor 时使用的本机看板身份标识。"
+        },
+        "readOnly": {
+          "type": "boolean",
+          "title": "只读模式",
+          "description": "开启后拒绝所有发帖、回复、建任务与认领/变更状态等写入操作。"
+        }
+      },
+      "required": [
+        "boardName",
+        "defaultChannel",
+        "defaultActor",
+        "readOnly"
+      ],
+      "additionalProperties": false
+    },
+    "defaultConfiguration": {
+      "boardName": "moon",
+      "defaultChannel": "general",
+      "defaultActor": "moon",
+      "readOnly": false
+    },
+    "contributions": [
+      {
+        "id": "service",
+        "kind": "page",
+        "title": "Board 消息板",
+        "version": 1,
+        "remote": false
+      }
+    ],
+    "effects": [
+      "在插件私有数据目录以 SQLite（node:sqlite）持久化频道消息、线程与任务租约",
+      "向 Pi 会话与 Moon MCP 网关暴露本机消息板读写与任务认领工具"
+    ],
+    "operations": {
+      "status": {
+        "title": "读取 Board 插件状态与统计",
+        "input": {
+          "type": "object",
+          "properties": {},
+          "required": [],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "properties": {
+                "boardName": {
+                  "type": "string",
+                  "description": "当前本机看板名称"
+                },
+                "defaultChannel": {
+                  "type": "string",
+                  "description": "默认频道"
+                },
+                "defaultActor": {
+                  "type": "string",
+                  "description": "默认发帖身份"
+                },
+                "storageDir": {
+                  "type": "string",
+                  "description": "SQLite 存储目录"
+                },
+                "readOnly": {
+                  "type": "boolean",
+                  "description": "是否处于只读模式"
+                },
+                "channelCount": {
+                  "type": "integer",
+                  "description": "当前频道数",
+                  "minimum": 0
+                },
+                "taskCount": {
+                  "type": "integer",
+                  "description": "当前任务数",
+                  "minimum": 0
+                },
+                "tools": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "name": {
+                        "type": "string",
+                        "description": "工具本地稳定标识"
+                      },
+                      "description": {
+                        "type": "string",
+                        "description": "工具说明"
+                      },
+                      "effect": {
+                        "type": "string",
+                        "description": "读写分类",
+                        "enum": [
+                          "read",
+                          "write"
+                        ]
+                      },
+                      "destructive": {
+                        "type": "boolean",
+                        "description": "是否属于破坏性操作"
+                      },
+                      "enabled": {
+                        "type": "boolean",
+                        "description": "当前模式下是否允许执行"
+                      }
+                    },
+                    "required": [
+                      "name",
+                      "description",
+                      "effect",
+                      "destructive",
+                      "enabled"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "maxItems": 64
+                }
+              },
+              "required": [
+                "boardName",
+                "defaultChannel",
+                "defaultActor",
+                "storageDir",
+                "readOnly",
+                "channelCount",
+                "taskCount",
+                "tools"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "documentationOutput": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "properties": {
+                "boardName": {
+                  "type": "string",
+                  "description": "当前本机看板名称"
+                },
+                "defaultChannel": {
+                  "type": "string",
+                  "description": "默认频道"
+                },
+                "defaultActor": {
+                  "type": "string",
+                  "description": "默认发帖身份"
+                },
+                "storageDir": {
+                  "type": "string",
+                  "description": "SQLite 存储目录"
+                },
+                "readOnly": {
+                  "type": "boolean",
+                  "description": "是否处于只读模式"
+                },
+                "channelCount": {
+                  "type": "integer",
+                  "description": "当前频道数",
+                  "minimum": 0
+                },
+                "taskCount": {
+                  "type": "integer",
+                  "description": "当前任务数",
+                  "minimum": 0
+                },
+                "tools": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "name": {
+                        "type": "string",
+                        "description": "工具本地稳定标识"
+                      },
+                      "description": {
+                        "type": "string",
+                        "description": "工具说明"
+                      },
+                      "effect": {
+                        "type": "string",
+                        "description": "读写分类",
+                        "enum": [
+                          "read",
+                          "write"
+                        ]
+                      },
+                      "destructive": {
+                        "type": "boolean",
+                        "description": "是否属于破坏性操作"
+                      },
+                      "enabled": {
+                        "type": "boolean",
+                        "description": "当前模式下是否允许执行"
+                      }
+                    },
+                    "required": [
+                      "name",
+                      "description",
+                      "effect",
+                      "destructive",
+                      "enabled"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "maxItems": 64
+                }
+              },
+              "required": [
+                "boardName",
+                "defaultChannel",
+                "defaultActor",
+                "storageDir",
+                "readOnly",
+                "channelCount",
+                "taskCount",
+                "tools"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "module": "Board 插件",
+        "remote": false,
+        "effect": "读取当前看板名称、存储路径、频道/任务计数及可用工具清单。",
+        "example": {},
+        "condition": "Board 插件已启用，仅本机插件详情页可调用管理操作。",
+        "errors": "参数不合法、只读模式拒绝写入、任务租约冲突或本地 SQLite 存储失败。"
+      },
+      "listChannels": {
+        "title": "列出当前看板频道",
+        "input": {
+          "type": "object",
+          "properties": {},
+          "required": [],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "properties": {
+                "channels": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "name": {
+                        "type": "string",
+                        "description": "频道名称"
+                      },
+                      "messageCount": {
+                        "anyOf": [
+                          {
+                            "type": "integer",
+                            "description": "消息数量",
+                            "minimum": 0
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      }
+                    },
+                    "required": [
+                      "name",
+                      "messageCount"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
+              },
+              "required": [
+                "channels"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "documentationOutput": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "properties": {
+                "channels": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "name": {
+                        "type": "string",
+                        "description": "频道名称"
+                      },
+                      "messageCount": {
+                        "anyOf": [
+                          {
+                            "type": "integer",
+                            "description": "消息数量",
+                            "minimum": 0
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      }
+                    },
+                    "required": [
+                      "name",
+                      "messageCount"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
+              },
+              "required": [
+                "channels"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "module": "Board 插件",
+        "remote": false,
+        "effect": "列出本机看板中的所有频道。",
+        "example": {},
+        "condition": "Board 插件已启用，仅本机插件详情页可调用管理操作。",
+        "errors": "参数不合法、只读模式拒绝写入、任务租约冲突或本地 SQLite 存储失败。"
+      },
+      "readChannel": {
+        "title": "读取指定频道消息",
+        "input": {
+          "type": "object",
+          "properties": {
+            "channel": {
+              "type": "string",
+              "description": "频道名称"
+            },
+            "limit": {
+              "type": "integer",
+              "description": "最多返回条数",
+              "minimum": 1,
+              "maximum": 100
+            }
+          },
+          "required": [],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "properties": {
+                "channel": {
+                  "type": "string",
+                  "description": "频道名称"
+                },
+                "messages": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "description": "消息 ID"
+                      },
+                      "channel": {
+                        "type": "string",
+                        "description": "所属频道"
+                      },
+                      "threadId": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "description": "所属线程 ID"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "text": {
+                        "type": "string",
+                        "description": "消息正文"
+                      },
+                      "by": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "description": "发帖身份"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "createdAt": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "description": "创建时间"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "channel",
+                      "threadId",
+                      "text",
+                      "by",
+                      "createdAt"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
+              },
+              "required": [
+                "channel",
+                "messages"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "documentationOutput": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "properties": {
+                "channel": {
+                  "type": "string",
+                  "description": "频道名称"
+                },
+                "messages": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "description": "消息 ID"
+                      },
+                      "channel": {
+                        "type": "string",
+                        "description": "所属频道"
+                      },
+                      "threadId": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "description": "所属线程 ID"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "text": {
+                        "type": "string",
+                        "description": "消息正文"
+                      },
+                      "by": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "description": "发帖身份"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "createdAt": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "description": "创建时间"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "channel",
+                      "threadId",
+                      "text",
+                      "by",
+                      "createdAt"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
+              },
+              "required": [
+                "channel",
+                "messages"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "module": "Board 插件",
+        "remote": false,
+        "effect": "读取指定频道的最近消息列表。",
+        "example": {
+          "channel": "general",
+          "limit": 30
+        },
+        "condition": "Board 插件已启用，仅本机插件详情页可调用管理操作。",
+        "errors": "参数不合法、只读模式拒绝写入、任务租约冲突或本地 SQLite 存储失败。"
+      },
+      "postMessage": {
+        "title": "向指定频道发布消息",
+        "input": {
+          "type": "object",
+          "properties": {
+            "channel": {
+              "type": "string",
+              "description": "频道名称"
+            },
+            "text": {
+              "type": "string",
+              "description": "消息正文",
+              "minLength": 1,
+              "maxLength": 32768
+            },
+            "actor": {
+              "type": "string",
+              "description": "发帖身份标识"
+            }
+          },
+          "required": [
+            "text"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "properties": {
+                "message": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "description": "消息 ID"
+                    },
+                    "channel": {
+                      "type": "string",
+                      "description": "所属频道"
+                    },
+                    "threadId": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "description": "所属线程 ID"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "text": {
+                      "type": "string",
+                      "description": "消息正文"
+                    },
+                    "by": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "description": "发帖身份"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "createdAt": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "description": "创建时间"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "channel",
+                    "threadId",
+                    "text",
+                    "by",
+                    "createdAt"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "required": [
+                "message"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "documentationOutput": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "properties": {
+                "message": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "description": "消息 ID"
+                    },
+                    "channel": {
+                      "type": "string",
+                      "description": "所属频道"
+                    },
+                    "threadId": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "description": "所属线程 ID"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "text": {
+                      "type": "string",
+                      "description": "消息正文"
+                    },
+                    "by": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "description": "发帖身份"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "createdAt": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "description": "创建时间"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "channel",
+                    "threadId",
+                    "text",
+                    "by",
+                    "createdAt"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "required": [
+                "message"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "module": "Board 插件",
+        "remote": false,
+        "effect": "在指定频道发布一条新消息。",
+        "example": {
+          "channel": "general",
+          "text": "Hello from Moon Board",
+          "actor": "moon"
+        },
+        "condition": "Board 插件已启用，仅本机插件详情页可调用管理操作。",
+        "errors": "参数不合法、只读模式拒绝写入、任务租约冲突或本地 SQLite 存储失败。"
+      },
+      "listTasks": {
+        "title": "列出看板任务",
+        "input": {
+          "type": "object",
+          "properties": {
+            "channel": {
+              "type": "string",
+              "description": "按频道过滤"
+            },
+            "status": {
+              "type": "string",
+              "description": "按状态过滤（如 ready/claimed/completed/failed）"
+            },
+            "limit": {
+              "type": "integer",
+              "description": "最多返回条数",
+              "minimum": 1,
+              "maximum": 100
+            }
+          },
+          "required": [],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "properties": {
+                "tasks": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "description": "任务线程 ID"
+                      },
+                      "channel": {
+                        "type": "string",
+                        "description": "所属频道"
+                      },
+                      "text": {
+                        "type": "string",
+                        "description": "任务内容"
+                      },
+                      "status": {
+                        "type": "string",
+                        "description": "任务状态"
+                      },
+                      "owner": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "description": "认领或指派身份"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "createdAt": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "description": "创建时间"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "channel",
+                      "text",
+                      "status",
+                      "owner",
+                      "createdAt"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
+              },
+              "required": [
+                "tasks"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "documentationOutput": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "properties": {
+                "tasks": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "description": "任务线程 ID"
+                      },
+                      "channel": {
+                        "type": "string",
+                        "description": "所属频道"
+                      },
+                      "text": {
+                        "type": "string",
+                        "description": "任务内容"
+                      },
+                      "status": {
+                        "type": "string",
+                        "description": "任务状态"
+                      },
+                      "owner": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "description": "认领或指派身份"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "createdAt": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "description": "创建时间"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "channel",
+                      "text",
+                      "status",
+                      "owner",
+                      "createdAt"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
+              },
+              "required": [
+                "tasks"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "module": "Board 插件",
+        "remote": false,
+        "effect": "列出本机看板中的任务列表。",
+        "example": {
+          "channel": "general",
+          "limit": 30
+        },
+        "condition": "Board 插件已启用，仅本机插件详情页可调用管理操作。",
+        "errors": "参数不合法、只读模式拒绝写入、任务租约冲突或本地 SQLite 存储失败。"
+      },
+      "createTask": {
+        "title": "创建看板任务",
+        "input": {
+          "type": "object",
+          "properties": {
+            "channel": {
+              "type": "string",
+              "description": "频道名称"
+            },
+            "text": {
+              "type": "string",
+              "description": "任务描述",
+              "minLength": 1,
+              "maxLength": 32768
+            },
+            "actor": {
+              "type": "string",
+              "description": "创建者身份标识"
+            }
+          },
+          "required": [
+            "text"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "properties": {
+                "task": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "description": "任务线程 ID"
+                    },
+                    "channel": {
+                      "type": "string",
+                      "description": "所属频道"
+                    },
+                    "text": {
+                      "type": "string",
+                      "description": "任务内容"
+                    },
+                    "status": {
+                      "type": "string",
+                      "description": "任务状态"
+                    },
+                    "owner": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "description": "认领或指派身份"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "createdAt": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "description": "创建时间"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "channel",
+                    "text",
+                    "status",
+                    "owner",
+                    "createdAt"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "required": [
+                "task"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "documentationOutput": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "properties": {
+                "task": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "description": "任务线程 ID"
+                    },
+                    "channel": {
+                      "type": "string",
+                      "description": "所属频道"
+                    },
+                    "text": {
+                      "type": "string",
+                      "description": "任务内容"
+                    },
+                    "status": {
+                      "type": "string",
+                      "description": "任务状态"
+                    },
+                    "owner": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "description": "认领或指派身份"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "createdAt": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "description": "创建时间"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "channel",
+                    "text",
+                    "status",
+                    "owner",
+                    "createdAt"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "required": [
+                "task"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "module": "Board 插件",
+        "remote": false,
+        "effect": "在指定频道创建一个可被 Agent 认领的异步任务。",
+        "example": {
+          "channel": "general",
+          "text": "Review latest changes",
+          "actor": "moon"
+        },
+        "condition": "Board 插件已启用，仅本机插件详情页可调用管理操作。",
+        "errors": "参数不合法、只读模式拒绝写入、任务租约冲突或本地 SQLite 存储失败。"
+      },
+      "tool_list_channels": {
+        "input": {
+          "type": "object",
+          "properties": {},
+          "required": [],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "content": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            },
+            "details": {
+              "type": "object"
+            },
+            "structuredContent": {
+              "type": "object"
+            },
+            "isError": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "content"
+          ],
+          "additionalProperties": false
+        },
+        "readOnly": true,
+        "toolOnly": true
+      },
+      "tool_read_channel": {
+        "input": {
+          "type": "object",
+          "properties": {
+            "channel": {
+              "type": "string",
+              "description": "频道名称，默认使用插件配置的 defaultChannel。"
+            },
+            "limit": {
+              "type": "integer",
+              "description": "最多返回条数（1-100），默认 30。",
+              "minimum": 1,
+              "maximum": 100
+            }
+          },
+          "required": [],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "content": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            },
+            "details": {
+              "type": "object"
+            },
+            "structuredContent": {
+              "type": "object"
+            },
+            "isError": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "content"
+          ],
+          "additionalProperties": false
+        },
+        "readOnly": true,
+        "toolOnly": true
+      },
+      "tool_read_thread": {
+        "input": {
+          "type": "object",
+          "properties": {
+            "threadId": {
+              "type": "string",
+              "description": "线程或根消息 ID",
+              "minLength": 1
+            },
+            "limit": {
+              "type": "integer",
+              "description": "最多返回回复条数（1-100），默认 50。",
+              "minimum": 1,
+              "maximum": 100
+            }
+          },
+          "required": [
+            "threadId"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "content": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            },
+            "details": {
+              "type": "object"
+            },
+            "structuredContent": {
+              "type": "object"
+            },
+            "isError": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "content"
+          ],
+          "additionalProperties": false
+        },
+        "readOnly": true,
+        "toolOnly": true
+      },
+      "tool_list_tasks": {
+        "input": {
+          "type": "object",
+          "properties": {
+            "channel": {
+              "type": "string",
+              "description": "可选，按频道过滤。"
+            },
+            "status": {
+              "type": "string",
+              "description": "可选，按状态过滤（ready/claimed/completed/failed/blocked）。"
+            },
+            "limit": {
+              "type": "integer",
+              "description": "最多返回条数（1-100），默认 30。",
+              "minimum": 1,
+              "maximum": 100
+            }
+          },
+          "required": [],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "content": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            },
+            "details": {
+              "type": "object"
+            },
+            "structuredContent": {
+              "type": "object"
+            },
+            "isError": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "content"
+          ],
+          "additionalProperties": false
+        },
+        "readOnly": true,
+        "toolOnly": true
+      },
+      "tool_post_message": {
+        "input": {
+          "type": "object",
+          "properties": {
+            "channel": {
+              "type": "string",
+              "description": "频道名称，默认使用 defaultChannel。"
+            },
+            "text": {
+              "type": "string",
+              "description": "消息正文",
+              "minLength": 1,
+              "maxLength": 32768
+            },
+            "actor": {
+              "type": "string",
+              "description": "可选，发帖身份标识（例如 claude、codex）。"
+            },
+            "labels": {
+              "type": "object",
+              "description": "可选标签键值对。",
+              "additionalProperties": {
+                "type": "string"
+              }
+            }
+          },
+          "required": [
+            "text"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "content": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            },
+            "details": {
+              "type": "object"
+            },
+            "structuredContent": {
+              "type": "object"
+            },
+            "isError": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "content"
+          ],
+          "additionalProperties": false
+        },
+        "readOnly": false,
+        "toolOnly": true
+      },
+      "tool_reply_thread": {
+        "input": {
+          "type": "object",
+          "properties": {
+            "threadId": {
+              "type": "string",
+              "description": "线程根消息 ID",
+              "minLength": 1
+            },
+            "text": {
+              "type": "string",
+              "description": "回复正文",
+              "minLength": 1,
+              "maxLength": 32768
+            },
+            "actor": {
+              "type": "string",
+              "description": "可选，回复身份标识。"
+            }
+          },
+          "required": [
+            "threadId",
+            "text"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "content": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            },
+            "details": {
+              "type": "object"
+            },
+            "structuredContent": {
+              "type": "object"
+            },
+            "isError": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "content"
+          ],
+          "additionalProperties": false
+        },
+        "readOnly": false,
+        "toolOnly": true
+      },
+      "tool_create_task": {
+        "input": {
+          "type": "object",
+          "properties": {
+            "channel": {
+              "type": "string",
+              "description": "频道名称，默认使用 defaultChannel。"
+            },
+            "text": {
+              "type": "string",
+              "description": "任务描述",
+              "minLength": 1,
+              "maxLength": 32768
+            },
+            "actor": {
+              "type": "string",
+              "description": "可选，创建者身份标识。"
+            },
+            "labels": {
+              "type": "object",
+              "description": "可选标签键值对。",
+              "additionalProperties": {
+                "type": "string"
+              }
+            }
+          },
+          "required": [
+            "text"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "content": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            },
+            "details": {
+              "type": "object"
+            },
+            "structuredContent": {
+              "type": "object"
+            },
+            "isError": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "content"
+          ],
+          "additionalProperties": false
+        },
+        "readOnly": false,
+        "toolOnly": true
+      },
+      "tool_claim_task": {
+        "input": {
+          "type": "object",
+          "properties": {
+            "taskId": {
+              "type": "string",
+              "description": "可选，指定认领的任务 ID；不传则按 channel 认领就绪任务。"
+            },
+            "channel": {
+              "type": "string",
+              "description": "按频道认领时使用的频道名称，默认 defaultChannel。"
+            },
+            "leaseSeconds": {
+              "type": "integer",
+              "description": "租约时长（秒），可选。",
+              "minimum": 5,
+              "maximum": 3600
+            },
+            "actor": {
+              "type": "string",
+              "description": "可选，认领者身份标识。"
+            }
+          },
+          "required": [],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "content": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            },
+            "details": {
+              "type": "object"
+            },
+            "structuredContent": {
+              "type": "object"
+            },
+            "isError": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "content"
+          ],
+          "additionalProperties": false
+        },
+        "readOnly": false,
+        "toolOnly": true
+      },
+      "tool_complete_task": {
+        "input": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "description": "任务 ID",
+              "minLength": 1
+            },
+            "epoch": {
+              "type": "integer",
+              "description": "租约 epoch",
+              "minimum": 0
+            },
+            "token": {
+              "type": "string",
+              "description": "租约 token",
+              "minLength": 1
+            },
+            "result": {
+              "type": "string",
+              "description": "可选，完成结果说明。"
+            },
+            "actor": {
+              "type": "string",
+              "description": "可选，执行者身份标识。"
+            }
+          },
+          "required": [
+            "id",
+            "epoch",
+            "token"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "content": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            },
+            "details": {
+              "type": "object"
+            },
+            "structuredContent": {
+              "type": "object"
+            },
+            "isError": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "content"
+          ],
+          "additionalProperties": false
+        },
+        "readOnly": false,
+        "toolOnly": true
+      },
+      "tool_fail_task": {
+        "input": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "description": "任务 ID",
+              "minLength": 1
+            },
+            "epoch": {
+              "type": "integer",
+              "description": "租约 epoch",
+              "minimum": 0
+            },
+            "token": {
+              "type": "string",
+              "description": "租约 token",
+              "minLength": 1
+            },
+            "reason": {
+              "type": "string",
+              "description": "失败原因",
+              "minLength": 1
+            },
+            "actor": {
+              "type": "string",
+              "description": "可选，执行者身份标识。"
+            }
+          },
+          "required": [
+            "id",
+            "epoch",
+            "token",
+            "reason"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "content": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            },
+            "details": {
+              "type": "object"
+            },
+            "structuredContent": {
+              "type": "object"
+            },
+            "isError": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "content"
+          ],
+          "additionalProperties": false
+        },
+        "readOnly": false,
+        "toolOnly": true
+      },
+      "tool_release_task": {
+        "input": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "description": "任务 ID",
+              "minLength": 1
+            },
+            "epoch": {
+              "type": "integer",
+              "description": "租约 epoch",
+              "minimum": 0
+            },
+            "token": {
+              "type": "string",
+              "description": "租约 token",
+              "minLength": 1
+            },
+            "actor": {
+              "type": "string",
+              "description": "可选，执行者身份标识。"
+            }
+          },
+          "required": [
+            "id",
+            "epoch",
+            "token"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "content": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            },
+            "details": {
+              "type": "object"
+            },
+            "structuredContent": {
+              "type": "object"
+            },
+            "isError": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "content"
+          ],
+          "additionalProperties": false
+        },
+        "readOnly": false,
+        "toolOnly": true
+      }
+    },
+    "piTools": [
+      {
+        "name": "moon_ext__board__list_channels",
+        "label": "Board · list_channels",
+        "operation": "tool_list_channels",
+        "description": "列出本机 Board 消息板中的所有频道。",
+        "resource": "record",
+        "effect": "read",
+        "shareable": true,
+        "sharedName": "list_channels",
+        "annotations": {
+          "readOnlyHint": true,
+          "destructiveHint": false,
+          "idempotentHint": true,
+          "openWorldHint": false
+        }
+      },
+      {
+        "name": "moon_ext__board__read_channel",
+        "label": "Board · read_channel",
+        "operation": "tool_read_channel",
+        "description": "读取指定频道中的最近消息。",
+        "resource": "record",
+        "effect": "read",
+        "shareable": true,
+        "sharedName": "read_channel",
+        "annotations": {
+          "readOnlyHint": true,
+          "destructiveHint": false,
+          "idempotentHint": true,
+          "openWorldHint": false
+        }
+      },
+      {
+        "name": "moon_ext__board__read_thread",
+        "label": "Board · read_thread",
+        "operation": "tool_read_thread",
+        "description": "按消息/线程 ID 读取完整线程及所有回复。",
+        "resource": "record",
+        "effect": "read",
+        "shareable": true,
+        "sharedName": "read_thread",
+        "annotations": {
+          "readOnlyHint": true,
+          "destructiveHint": false,
+          "idempotentHint": true,
+          "openWorldHint": false
+        }
+      },
+      {
+        "name": "moon_ext__board__list_tasks",
+        "label": "Board · list_tasks",
+        "operation": "tool_list_tasks",
+        "description": "列出本机 Board 中的异步协作任务。",
+        "resource": "record",
+        "effect": "read",
+        "shareable": true,
+        "sharedName": "list_tasks",
+        "annotations": {
+          "readOnlyHint": true,
+          "destructiveHint": false,
+          "idempotentHint": true,
+          "openWorldHint": false
+        }
+      },
+      {
+        "name": "moon_ext__board__post_message",
+        "label": "Board · post_message",
+        "operation": "tool_post_message",
+        "description": "在指定频道发布一条新消息。",
+        "resource": "record",
+        "effect": "write",
+        "shareable": true,
+        "sharedName": "post_message",
+        "annotations": {
+          "readOnlyHint": false,
+          "destructiveHint": false,
+          "idempotentHint": false,
+          "openWorldHint": false
+        }
+      },
+      {
+        "name": "moon_ext__board__reply_thread",
+        "label": "Board · reply_thread",
+        "operation": "tool_reply_thread",
+        "description": "在已有线程下发表回复。",
+        "resource": "record",
+        "effect": "write",
+        "shareable": true,
+        "sharedName": "reply_thread",
+        "annotations": {
+          "readOnlyHint": false,
+          "destructiveHint": false,
+          "idempotentHint": false,
+          "openWorldHint": false
+        }
+      },
+      {
+        "name": "moon_ext__board__create_task",
+        "label": "Board · create_task",
+        "operation": "tool_create_task",
+        "description": "在指定频道创建一条可被 Agent 租约认领的异步任务。",
+        "resource": "record",
+        "effect": "write",
+        "shareable": true,
+        "sharedName": "create_task",
+        "annotations": {
+          "readOnlyHint": false,
+          "destructiveHint": false,
+          "idempotentHint": false,
+          "openWorldHint": false
+        }
+      },
+      {
+        "name": "moon_ext__board__claim_task",
+        "label": "Board · claim_task",
+        "operation": "tool_claim_task",
+        "description": "认领指定任务 ID 或频道中最老的就绪任务，返回任务详情与租约凭据（epoch/token）。",
+        "resource": "record",
+        "effect": "write",
+        "shareable": true,
+        "sharedName": "claim_task",
+        "annotations": {
+          "readOnlyHint": false,
+          "destructiveHint": false,
+          "idempotentHint": false,
+          "openWorldHint": false
+        }
+      },
+      {
+        "name": "moon_ext__board__complete_task",
+        "label": "Board · complete_task",
+        "operation": "tool_complete_task",
+        "description": "凭租约凭据（id/epoch/token）将已认领任务标记为完成。",
+        "resource": "record",
+        "effect": "write",
+        "shareable": true,
+        "sharedName": "complete_task",
+        "annotations": {
+          "readOnlyHint": false,
+          "destructiveHint": false,
+          "idempotentHint": false,
+          "openWorldHint": false
+        }
+      },
+      {
+        "name": "moon_ext__board__fail_task",
+        "label": "Board · fail_task",
+        "operation": "tool_fail_task",
+        "description": "凭租约凭据（id/epoch/token）将已认领任务标记为失败。",
+        "resource": "record",
+        "effect": "write",
+        "shareable": true,
+        "sharedName": "fail_task",
+        "annotations": {
+          "readOnlyHint": false,
+          "destructiveHint": true,
+          "idempotentHint": false,
+          "openWorldHint": false
+        }
+      },
+      {
+        "name": "moon_ext__board__release_task",
+        "label": "Board · release_task",
+        "operation": "tool_release_task",
+        "description": "凭租约凭据（id/epoch/token）提前释放任务，使其回到就绪队列。",
+        "resource": "record",
+        "effect": "write",
+        "shareable": true,
+        "sharedName": "release_task",
+        "annotations": {
+          "readOnlyHint": false,
+          "destructiveHint": false,
+          "idempotentHint": false,
+          "openWorldHint": false
+        }
+      }
+    ]
+  }
+}

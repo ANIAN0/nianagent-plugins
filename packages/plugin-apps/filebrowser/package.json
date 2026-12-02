@@ -1,0 +1,2030 @@
+{
+  "name": "@moon/filebrowser-app",
+  "displayName": "FileBrowser",
+  "version": "0.1.1",
+  "private": true,
+  "description": "连接已有的 filebrowser/filebrowser 实例，用于浏览、搜索、传输和分享文件。上游已归档并停止缺陷与安全修复，仅供既有实例兼容使用。",
+  "type": "module",
+  "scripts": {
+    "build:app": "node ../../../scripts/build-plugin-app.mjs filebrowser"
+  },
+  "devDependencies": {
+    "@moon/plugin-app-kit": "workspace:*"
+  },
+  "moon": {
+    "id": "filebrowser",
+    "apiVersion": 1,
+    "hostRange": "^1",
+    "app": "app.mjs",
+    "appRuntime": "on-demand-process",
+    "configurationSchema": {
+      "type": "object",
+      "properties": {
+        "instanceUrl": {
+          "type": "string",
+          "title": "FileBrowser 服务地址",
+          "description": "填写已有实例的完整 HTTP(S) 地址，包含部署时配置的子路径。"
+        },
+        "rootPrefix": {
+          "type": "string",
+          "title": "允许访问的远程根路径",
+          "description": "默认 /；填写如 /agent 可将 Agent 限制在该目录内。"
+        },
+        "defaultShareExpires": {
+          "type": "integer",
+          "title": "默认分享有效期数值",
+          "minimum": 1,
+          "maximum": 3650
+        },
+        "defaultShareUnit": {
+          "type": "string",
+          "title": "默认分享有效期单位",
+          "enum": [
+            "seconds",
+            "minutes",
+            "hours",
+            "days"
+          ]
+        },
+        "timeoutSeconds": {
+          "type": "integer",
+          "title": "请求超时（秒）",
+          "minimum": 5,
+          "maximum": 300
+        },
+        "readOnly": {
+          "type": "boolean",
+          "title": "只读模式",
+          "description": "开启后拒绝所有创建、修改、删除、上传、下载和分享写入操作。"
+        }
+      },
+      "required": [
+        "instanceUrl",
+        "rootPrefix",
+        "defaultShareExpires",
+        "defaultShareUnit",
+        "timeoutSeconds",
+        "readOnly"
+      ],
+      "additionalProperties": false
+    },
+    "defaultConfiguration": {
+      "instanceUrl": "",
+      "rootPrefix": "/",
+      "defaultShareExpires": 24,
+      "defaultShareUnit": "hours",
+      "timeoutSeconds": 60,
+      "readOnly": false
+    },
+    "contributions": [
+      {
+        "id": "service",
+        "kind": "page",
+        "title": "FileBrowser 服务",
+        "version": 1,
+        "remote": false
+      }
+    ],
+    "effects": [
+      "通过 HTTP 访问用户配置的 FileBrowser 服务实例，浏览、搜索、读写和分享远程文件",
+      "将登录账号与密码单独保存在插件私有数据目录，运行时自动登录并在内存缓存 JWT，不回显明文",
+      "按传入的本机文件路径上传文件或将远程文件下载到指定本机路径",
+      "通过 Moon 对外 MCP 网关按用户授权共享语义工具"
+    ],
+    "operations": {
+      "status": {
+        "title": "读取 FileBrowser 插件状态与工具清单",
+        "input": {
+          "type": "object",
+          "properties": {},
+          "required": [],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "properties": {
+                "configured": {
+                  "type": "boolean",
+                  "description": "是否已配置服务地址与凭据"
+                },
+                "hasCredentials": {
+                  "type": "boolean",
+                  "description": "是否已保存账号密码"
+                },
+                "username": {
+                  "type": "string",
+                  "description": "已保存的用户名（仅本机管理页可见）"
+                },
+                "password": {
+                  "type": "string",
+                  "description": "已保存的密码（仅本机管理页可见）"
+                },
+                "credentialSummary": {
+                  "type": "string",
+                  "description": "脱敏后的账号摘要"
+                },
+                "instanceUrl": {
+                  "type": "string",
+                  "description": "已配置的 FileBrowser 实例地址"
+                },
+                "rootPrefix": {
+                  "type": "string",
+                  "description": "远程根路径沙箱前缀"
+                },
+                "readOnly": {
+                  "type": "boolean",
+                  "description": "是否处于只读模式"
+                },
+                "connection": {
+                  "type": "object",
+                  "properties": {
+                    "state": {
+                      "type": "string",
+                      "description": "最近连接检测状态",
+                      "enum": [
+                        "unconfigured",
+                        "unknown",
+                        "connected",
+                        "error"
+                      ]
+                    },
+                    "user": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "description": "最近登录识别的用户名"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "checkedAt": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "description": "最近检测时间 ISO 8601"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "error": {
+                      "type": "string",
+                      "description": "最近失败原因；正常时为空"
+                    }
+                  },
+                  "required": [
+                    "state",
+                    "user",
+                    "checkedAt",
+                    "error"
+                  ],
+                  "additionalProperties": false
+                },
+                "tools": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "name": {
+                        "type": "string",
+                        "description": "工具本地稳定标识"
+                      },
+                      "description": {
+                        "type": "string",
+                        "description": "工具说明"
+                      },
+                      "effect": {
+                        "type": "string",
+                        "description": "读写分类",
+                        "enum": [
+                          "read",
+                          "write"
+                        ]
+                      },
+                      "destructive": {
+                        "type": "boolean",
+                        "description": "是否属于破坏性操作"
+                      },
+                      "enabled": {
+                        "type": "boolean",
+                        "description": "当前模式下是否允许执行"
+                      }
+                    },
+                    "required": [
+                      "name",
+                      "description",
+                      "effect",
+                      "destructive",
+                      "enabled"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "maxItems": 64
+                }
+              },
+              "required": [
+                "configured",
+                "hasCredentials",
+                "username",
+                "password",
+                "credentialSummary",
+                "instanceUrl",
+                "rootPrefix",
+                "readOnly",
+                "connection",
+                "tools"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "documentationOutput": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "properties": {
+                "configured": {
+                  "type": "boolean",
+                  "description": "是否已配置服务地址与凭据"
+                },
+                "hasCredentials": {
+                  "type": "boolean",
+                  "description": "是否已保存账号密码"
+                },
+                "username": {
+                  "type": "string",
+                  "description": "已保存的用户名（仅本机管理页可见）"
+                },
+                "password": {
+                  "type": "string",
+                  "description": "已保存的密码（仅本机管理页可见）"
+                },
+                "credentialSummary": {
+                  "type": "string",
+                  "description": "脱敏后的账号摘要"
+                },
+                "instanceUrl": {
+                  "type": "string",
+                  "description": "已配置的 FileBrowser 实例地址"
+                },
+                "rootPrefix": {
+                  "type": "string",
+                  "description": "远程根路径沙箱前缀"
+                },
+                "readOnly": {
+                  "type": "boolean",
+                  "description": "是否处于只读模式"
+                },
+                "connection": {
+                  "type": "object",
+                  "properties": {
+                    "state": {
+                      "type": "string",
+                      "description": "最近连接检测状态",
+                      "enum": [
+                        "unconfigured",
+                        "unknown",
+                        "connected",
+                        "error"
+                      ]
+                    },
+                    "user": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "description": "最近登录识别的用户名"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "checkedAt": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "description": "最近检测时间 ISO 8601"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "error": {
+                      "type": "string",
+                      "description": "最近失败原因；正常时为空"
+                    }
+                  },
+                  "required": [
+                    "state",
+                    "user",
+                    "checkedAt",
+                    "error"
+                  ],
+                  "additionalProperties": false
+                },
+                "tools": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "name": {
+                        "type": "string",
+                        "description": "工具本地稳定标识"
+                      },
+                      "description": {
+                        "type": "string",
+                        "description": "工具说明"
+                      },
+                      "effect": {
+                        "type": "string",
+                        "description": "读写分类",
+                        "enum": [
+                          "read",
+                          "write"
+                        ]
+                      },
+                      "destructive": {
+                        "type": "boolean",
+                        "description": "是否属于破坏性操作"
+                      },
+                      "enabled": {
+                        "type": "boolean",
+                        "description": "当前模式下是否允许执行"
+                      }
+                    },
+                    "required": [
+                      "name",
+                      "description",
+                      "effect",
+                      "destructive",
+                      "enabled"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "maxItems": 64
+                }
+              },
+              "required": [
+                "configured",
+                "hasCredentials",
+                "username",
+                "password",
+                "credentialSummary",
+                "instanceUrl",
+                "rootPrefix",
+                "readOnly",
+                "connection",
+                "tools"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "module": "FileBrowser 插件",
+        "remote": false,
+        "effect": "读取当前配置摘要、凭据是否已保存、最近连通状态和工具列表。",
+        "example": {},
+        "condition": "FileBrowser 插件已启用，仅本机插件详情页可管理凭据与连通性。",
+        "errors": "实例地址无效、账号密码缺失或错误、服务不可达、超时或存储失败。"
+      },
+      "setCredentials": {
+        "title": "保存 FileBrowser 登录凭据",
+        "input": {
+          "type": "object",
+          "properties": {
+            "username": {
+              "type": "string",
+              "description": "FileBrowser 用户名",
+              "minLength": 1,
+              "maxLength": 256
+            },
+            "password": {
+              "type": "string",
+              "description": "FileBrowser 密码",
+              "minLength": 1,
+              "maxLength": 4096
+            }
+          },
+          "required": [
+            "username",
+            "password"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "properties": {
+                "configured": {
+                  "type": "boolean",
+                  "description": "是否已配置服务地址与凭据"
+                },
+                "hasCredentials": {
+                  "type": "boolean",
+                  "description": "是否已保存账号密码"
+                },
+                "username": {
+                  "type": "string",
+                  "description": "已保存的用户名（仅本机管理页可见）"
+                },
+                "password": {
+                  "type": "string",
+                  "description": "已保存的密码（仅本机管理页可见）"
+                },
+                "credentialSummary": {
+                  "type": "string",
+                  "description": "脱敏后的账号摘要"
+                },
+                "instanceUrl": {
+                  "type": "string",
+                  "description": "已配置的 FileBrowser 实例地址"
+                },
+                "rootPrefix": {
+                  "type": "string",
+                  "description": "远程根路径沙箱前缀"
+                },
+                "readOnly": {
+                  "type": "boolean",
+                  "description": "是否处于只读模式"
+                },
+                "connection": {
+                  "type": "object",
+                  "properties": {
+                    "state": {
+                      "type": "string",
+                      "description": "最近连接检测状态",
+                      "enum": [
+                        "unconfigured",
+                        "unknown",
+                        "connected",
+                        "error"
+                      ]
+                    },
+                    "user": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "description": "最近登录识别的用户名"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "checkedAt": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "description": "最近检测时间 ISO 8601"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "error": {
+                      "type": "string",
+                      "description": "最近失败原因；正常时为空"
+                    }
+                  },
+                  "required": [
+                    "state",
+                    "user",
+                    "checkedAt",
+                    "error"
+                  ],
+                  "additionalProperties": false
+                },
+                "tools": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "name": {
+                        "type": "string",
+                        "description": "工具本地稳定标识"
+                      },
+                      "description": {
+                        "type": "string",
+                        "description": "工具说明"
+                      },
+                      "effect": {
+                        "type": "string",
+                        "description": "读写分类",
+                        "enum": [
+                          "read",
+                          "write"
+                        ]
+                      },
+                      "destructive": {
+                        "type": "boolean",
+                        "description": "是否属于破坏性操作"
+                      },
+                      "enabled": {
+                        "type": "boolean",
+                        "description": "当前模式下是否允许执行"
+                      }
+                    },
+                    "required": [
+                      "name",
+                      "description",
+                      "effect",
+                      "destructive",
+                      "enabled"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "maxItems": 64
+                }
+              },
+              "required": [
+                "configured",
+                "hasCredentials",
+                "username",
+                "password",
+                "credentialSummary",
+                "instanceUrl",
+                "rootPrefix",
+                "readOnly",
+                "connection",
+                "tools"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "documentationOutput": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "properties": {
+                "configured": {
+                  "type": "boolean",
+                  "description": "是否已配置服务地址与凭据"
+                },
+                "hasCredentials": {
+                  "type": "boolean",
+                  "description": "是否已保存账号密码"
+                },
+                "username": {
+                  "type": "string",
+                  "description": "已保存的用户名（仅本机管理页可见）"
+                },
+                "password": {
+                  "type": "string",
+                  "description": "已保存的密码（仅本机管理页可见）"
+                },
+                "credentialSummary": {
+                  "type": "string",
+                  "description": "脱敏后的账号摘要"
+                },
+                "instanceUrl": {
+                  "type": "string",
+                  "description": "已配置的 FileBrowser 实例地址"
+                },
+                "rootPrefix": {
+                  "type": "string",
+                  "description": "远程根路径沙箱前缀"
+                },
+                "readOnly": {
+                  "type": "boolean",
+                  "description": "是否处于只读模式"
+                },
+                "connection": {
+                  "type": "object",
+                  "properties": {
+                    "state": {
+                      "type": "string",
+                      "description": "最近连接检测状态",
+                      "enum": [
+                        "unconfigured",
+                        "unknown",
+                        "connected",
+                        "error"
+                      ]
+                    },
+                    "user": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "description": "最近登录识别的用户名"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "checkedAt": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "description": "最近检测时间 ISO 8601"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "error": {
+                      "type": "string",
+                      "description": "最近失败原因；正常时为空"
+                    }
+                  },
+                  "required": [
+                    "state",
+                    "user",
+                    "checkedAt",
+                    "error"
+                  ],
+                  "additionalProperties": false
+                },
+                "tools": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "name": {
+                        "type": "string",
+                        "description": "工具本地稳定标识"
+                      },
+                      "description": {
+                        "type": "string",
+                        "description": "工具说明"
+                      },
+                      "effect": {
+                        "type": "string",
+                        "description": "读写分类",
+                        "enum": [
+                          "read",
+                          "write"
+                        ]
+                      },
+                      "destructive": {
+                        "type": "boolean",
+                        "description": "是否属于破坏性操作"
+                      },
+                      "enabled": {
+                        "type": "boolean",
+                        "description": "当前模式下是否允许执行"
+                      }
+                    },
+                    "required": [
+                      "name",
+                      "description",
+                      "effect",
+                      "destructive",
+                      "enabled"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "maxItems": 64
+                }
+              },
+              "required": [
+                "configured",
+                "hasCredentials",
+                "username",
+                "password",
+                "credentialSummary",
+                "instanceUrl",
+                "rootPrefix",
+                "readOnly",
+                "connection",
+                "tools"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "module": "FileBrowser 插件",
+        "remote": false,
+        "effect": "将账号密码原子写入插件私有目录并重置内存 JWT，不回显密码明文。",
+        "example": {
+          "username": "admin",
+          "password": "example-password"
+        },
+        "condition": "FileBrowser 插件已启用，仅本机插件详情页可管理凭据与连通性。",
+        "errors": "实例地址无效、账号密码缺失或错误、服务不可达、超时或存储失败。"
+      },
+      "clearCredentials": {
+        "title": "清除 FileBrowser 登录凭据",
+        "input": {
+          "type": "object",
+          "properties": {},
+          "required": [],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "properties": {
+                "configured": {
+                  "type": "boolean",
+                  "description": "是否已配置服务地址与凭据"
+                },
+                "hasCredentials": {
+                  "type": "boolean",
+                  "description": "是否已保存账号密码"
+                },
+                "username": {
+                  "type": "string",
+                  "description": "已保存的用户名（仅本机管理页可见）"
+                },
+                "password": {
+                  "type": "string",
+                  "description": "已保存的密码（仅本机管理页可见）"
+                },
+                "credentialSummary": {
+                  "type": "string",
+                  "description": "脱敏后的账号摘要"
+                },
+                "instanceUrl": {
+                  "type": "string",
+                  "description": "已配置的 FileBrowser 实例地址"
+                },
+                "rootPrefix": {
+                  "type": "string",
+                  "description": "远程根路径沙箱前缀"
+                },
+                "readOnly": {
+                  "type": "boolean",
+                  "description": "是否处于只读模式"
+                },
+                "connection": {
+                  "type": "object",
+                  "properties": {
+                    "state": {
+                      "type": "string",
+                      "description": "最近连接检测状态",
+                      "enum": [
+                        "unconfigured",
+                        "unknown",
+                        "connected",
+                        "error"
+                      ]
+                    },
+                    "user": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "description": "最近登录识别的用户名"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "checkedAt": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "description": "最近检测时间 ISO 8601"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "error": {
+                      "type": "string",
+                      "description": "最近失败原因；正常时为空"
+                    }
+                  },
+                  "required": [
+                    "state",
+                    "user",
+                    "checkedAt",
+                    "error"
+                  ],
+                  "additionalProperties": false
+                },
+                "tools": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "name": {
+                        "type": "string",
+                        "description": "工具本地稳定标识"
+                      },
+                      "description": {
+                        "type": "string",
+                        "description": "工具说明"
+                      },
+                      "effect": {
+                        "type": "string",
+                        "description": "读写分类",
+                        "enum": [
+                          "read",
+                          "write"
+                        ]
+                      },
+                      "destructive": {
+                        "type": "boolean",
+                        "description": "是否属于破坏性操作"
+                      },
+                      "enabled": {
+                        "type": "boolean",
+                        "description": "当前模式下是否允许执行"
+                      }
+                    },
+                    "required": [
+                      "name",
+                      "description",
+                      "effect",
+                      "destructive",
+                      "enabled"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "maxItems": 64
+                }
+              },
+              "required": [
+                "configured",
+                "hasCredentials",
+                "username",
+                "password",
+                "credentialSummary",
+                "instanceUrl",
+                "rootPrefix",
+                "readOnly",
+                "connection",
+                "tools"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "documentationOutput": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "properties": {
+                "configured": {
+                  "type": "boolean",
+                  "description": "是否已配置服务地址与凭据"
+                },
+                "hasCredentials": {
+                  "type": "boolean",
+                  "description": "是否已保存账号密码"
+                },
+                "username": {
+                  "type": "string",
+                  "description": "已保存的用户名（仅本机管理页可见）"
+                },
+                "password": {
+                  "type": "string",
+                  "description": "已保存的密码（仅本机管理页可见）"
+                },
+                "credentialSummary": {
+                  "type": "string",
+                  "description": "脱敏后的账号摘要"
+                },
+                "instanceUrl": {
+                  "type": "string",
+                  "description": "已配置的 FileBrowser 实例地址"
+                },
+                "rootPrefix": {
+                  "type": "string",
+                  "description": "远程根路径沙箱前缀"
+                },
+                "readOnly": {
+                  "type": "boolean",
+                  "description": "是否处于只读模式"
+                },
+                "connection": {
+                  "type": "object",
+                  "properties": {
+                    "state": {
+                      "type": "string",
+                      "description": "最近连接检测状态",
+                      "enum": [
+                        "unconfigured",
+                        "unknown",
+                        "connected",
+                        "error"
+                      ]
+                    },
+                    "user": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "description": "最近登录识别的用户名"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "checkedAt": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "description": "最近检测时间 ISO 8601"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "error": {
+                      "type": "string",
+                      "description": "最近失败原因；正常时为空"
+                    }
+                  },
+                  "required": [
+                    "state",
+                    "user",
+                    "checkedAt",
+                    "error"
+                  ],
+                  "additionalProperties": false
+                },
+                "tools": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "name": {
+                        "type": "string",
+                        "description": "工具本地稳定标识"
+                      },
+                      "description": {
+                        "type": "string",
+                        "description": "工具说明"
+                      },
+                      "effect": {
+                        "type": "string",
+                        "description": "读写分类",
+                        "enum": [
+                          "read",
+                          "write"
+                        ]
+                      },
+                      "destructive": {
+                        "type": "boolean",
+                        "description": "是否属于破坏性操作"
+                      },
+                      "enabled": {
+                        "type": "boolean",
+                        "description": "当前模式下是否允许执行"
+                      }
+                    },
+                    "required": [
+                      "name",
+                      "description",
+                      "effect",
+                      "destructive",
+                      "enabled"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "maxItems": 64
+                }
+              },
+              "required": [
+                "configured",
+                "hasCredentials",
+                "username",
+                "password",
+                "credentialSummary",
+                "instanceUrl",
+                "rootPrefix",
+                "readOnly",
+                "connection",
+                "tools"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "module": "FileBrowser 插件",
+        "remote": false,
+        "effect": "删除插件私有目录中的凭据文件并清空内存 JWT。",
+        "example": {},
+        "condition": "FileBrowser 插件已启用，仅本机插件详情页可管理凭据与连通性。",
+        "errors": "实例地址无效、账号密码缺失或错误、服务不可达、超时或存储失败。"
+      },
+      "testConnection": {
+        "title": "测试 FileBrowser 服务连接与登录",
+        "input": {
+          "type": "object",
+          "properties": {},
+          "required": [],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "properties": {
+                "ok": {
+                  "type": "boolean",
+                  "description": "连接与登录验证是否成功"
+                },
+                "user": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "description": "登录用户名"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "latencyMs": {
+                  "type": "integer",
+                  "description": "本次探测耗时（毫秒）",
+                  "minimum": 0
+                },
+                "error": {
+                  "type": "string",
+                  "description": "失败原因；成功时为空"
+                }
+              },
+              "required": [
+                "ok",
+                "user",
+                "latencyMs",
+                "error"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "documentationOutput": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "properties": {
+                "ok": {
+                  "type": "boolean",
+                  "description": "连接与登录验证是否成功"
+                },
+                "user": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "description": "登录用户名"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "latencyMs": {
+                  "type": "integer",
+                  "description": "本次探测耗时（毫秒）",
+                  "minimum": 0
+                },
+                "error": {
+                  "type": "string",
+                  "description": "失败原因；成功时为空"
+                }
+              },
+              "required": [
+                "ok",
+                "user",
+                "latencyMs",
+                "error"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "module": "FileBrowser 插件",
+        "remote": false,
+        "effect": "使用已保存凭据登录 FileBrowser 并更新插件业务状态。测试结果不识别实例版本或文件权限。",
+        "example": {},
+        "condition": "FileBrowser 插件已启用，仅本机插件详情页可管理凭据与连通性。",
+        "errors": "实例地址无效、账号密码缺失或错误、服务不可达、超时或存储失败。"
+      },
+      "tool_list_dir": {
+        "input": {
+          "type": "object",
+          "properties": {
+            "path": {
+              "type": "string",
+              "description": "远程目录路径，默认 /"
+            }
+          },
+          "required": [],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "content": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            },
+            "details": {
+              "type": "object"
+            },
+            "structuredContent": {
+              "type": "object"
+            },
+            "isError": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "content"
+          ],
+          "additionalProperties": false
+        },
+        "readOnly": true,
+        "toolOnly": true
+      },
+      "tool_get_info": {
+        "input": {
+          "type": "object",
+          "properties": {
+            "path": {
+              "type": "string",
+              "description": "远程文件或目录路径",
+              "minLength": 1
+            }
+          },
+          "required": [
+            "path"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "content": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            },
+            "details": {
+              "type": "object"
+            },
+            "structuredContent": {
+              "type": "object"
+            },
+            "isError": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "content"
+          ],
+          "additionalProperties": false
+        },
+        "readOnly": true,
+        "toolOnly": true
+      },
+      "tool_tree": {
+        "input": {
+          "type": "object",
+          "properties": {
+            "path": {
+              "type": "string",
+              "description": "起始远程目录路径，默认 /"
+            },
+            "maxDepth": {
+              "type": "integer",
+              "description": "最大递归深度（1-6，默认 3）",
+              "minimum": 1,
+              "maximum": 6
+            },
+            "maxEntries": {
+              "type": "integer",
+              "description": "最多返回条目数（1-1000，默认 200）",
+              "minimum": 1,
+              "maximum": 1000
+            }
+          },
+          "required": [],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "content": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            },
+            "details": {
+              "type": "object"
+            },
+            "structuredContent": {
+              "type": "object"
+            },
+            "isError": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "content"
+          ],
+          "additionalProperties": false
+        },
+        "readOnly": true,
+        "toolOnly": true
+      },
+      "tool_read_text_file": {
+        "input": {
+          "type": "object",
+          "properties": {
+            "path": {
+              "type": "string",
+              "description": "远程文本文件路径",
+              "minLength": 1
+            }
+          },
+          "required": [
+            "path"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "content": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            },
+            "details": {
+              "type": "object"
+            },
+            "structuredContent": {
+              "type": "object"
+            },
+            "isError": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "content"
+          ],
+          "additionalProperties": false
+        },
+        "readOnly": true,
+        "toolOnly": true
+      },
+      "tool_search_files": {
+        "input": {
+          "type": "object",
+          "properties": {
+            "query": {
+              "type": "string",
+              "description": "搜索关键词",
+              "minLength": 1,
+              "maxLength": 500
+            },
+            "path": {
+              "type": "string",
+              "description": "起始搜索目录，默认 /"
+            },
+            "limit": {
+              "type": "integer",
+              "description": "最多返回结果数（1-200，默认 50）",
+              "minimum": 1,
+              "maximum": 200
+            }
+          },
+          "required": [
+            "query"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "content": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            },
+            "details": {
+              "type": "object"
+            },
+            "structuredContent": {
+              "type": "object"
+            },
+            "isError": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "content"
+          ],
+          "additionalProperties": false
+        },
+        "readOnly": true,
+        "toolOnly": true
+      },
+      "tool_list_shares": {
+        "input": {
+          "type": "object",
+          "properties": {
+            "path": {
+              "type": "string",
+              "description": "可选：按远程路径过滤分享"
+            }
+          },
+          "required": [],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "content": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            },
+            "details": {
+              "type": "object"
+            },
+            "structuredContent": {
+              "type": "object"
+            },
+            "isError": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "content"
+          ],
+          "additionalProperties": false
+        },
+        "readOnly": true,
+        "toolOnly": true
+      },
+      "tool_mkdir": {
+        "input": {
+          "type": "object",
+          "properties": {
+            "path": {
+              "type": "string",
+              "description": "要创建的远程目录路径",
+              "minLength": 1
+            }
+          },
+          "required": [
+            "path"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "content": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            },
+            "details": {
+              "type": "object"
+            },
+            "structuredContent": {
+              "type": "object"
+            },
+            "isError": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "content"
+          ],
+          "additionalProperties": false
+        },
+        "readOnly": false,
+        "toolOnly": true
+      },
+      "tool_upload_file": {
+        "input": {
+          "type": "object",
+          "properties": {
+            "localPath": {
+              "type": "string",
+              "description": "本机源文件路径（会话内可相对工作区，外部调用需绝对路径）",
+              "minLength": 1
+            },
+            "remotePath": {
+              "type": "string",
+              "description": "目标远程文件路径",
+              "minLength": 1
+            },
+            "override": {
+              "type": "boolean",
+              "description": "目标已存在时是否覆盖，默认 false"
+            }
+          },
+          "required": [
+            "localPath",
+            "remotePath"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "content": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            },
+            "details": {
+              "type": "object"
+            },
+            "structuredContent": {
+              "type": "object"
+            },
+            "isError": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "content"
+          ],
+          "additionalProperties": false
+        },
+        "readOnly": false,
+        "toolOnly": true
+      },
+      "tool_download_file": {
+        "input": {
+          "type": "object",
+          "properties": {
+            "remotePath": {
+              "type": "string",
+              "description": "远程源文件路径",
+              "minLength": 1
+            },
+            "localPath": {
+              "type": "string",
+              "description": "本机保存路径（会话内可相对工作区，外部调用需绝对路径）",
+              "minLength": 1
+            }
+          },
+          "required": [
+            "remotePath",
+            "localPath"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "content": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            },
+            "details": {
+              "type": "object"
+            },
+            "structuredContent": {
+              "type": "object"
+            },
+            "isError": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "content"
+          ],
+          "additionalProperties": false
+        },
+        "readOnly": false,
+        "toolOnly": true
+      },
+      "tool_move_path": {
+        "input": {
+          "type": "object",
+          "properties": {
+            "src": {
+              "type": "string",
+              "description": "源远程路径",
+              "minLength": 1
+            },
+            "dst": {
+              "type": "string",
+              "description": "目标远程路径",
+              "minLength": 1
+            }
+          },
+          "required": [
+            "src",
+            "dst"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "content": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            },
+            "details": {
+              "type": "object"
+            },
+            "structuredContent": {
+              "type": "object"
+            },
+            "isError": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "content"
+          ],
+          "additionalProperties": false
+        },
+        "readOnly": false,
+        "toolOnly": true
+      },
+      "tool_copy_path": {
+        "input": {
+          "type": "object",
+          "properties": {
+            "src": {
+              "type": "string",
+              "description": "源远程路径",
+              "minLength": 1
+            },
+            "dst": {
+              "type": "string",
+              "description": "目标远程路径",
+              "minLength": 1
+            }
+          },
+          "required": [
+            "src",
+            "dst"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "content": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            },
+            "details": {
+              "type": "object"
+            },
+            "structuredContent": {
+              "type": "object"
+            },
+            "isError": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "content"
+          ],
+          "additionalProperties": false
+        },
+        "readOnly": false,
+        "toolOnly": true
+      },
+      "tool_delete_path": {
+        "input": {
+          "type": "object",
+          "properties": {
+            "path": {
+              "type": "string",
+              "description": "要删除的远程路径",
+              "minLength": 1
+            }
+          },
+          "required": [
+            "path"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "content": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            },
+            "details": {
+              "type": "object"
+            },
+            "structuredContent": {
+              "type": "object"
+            },
+            "isError": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "content"
+          ],
+          "additionalProperties": false
+        },
+        "readOnly": false,
+        "toolOnly": true
+      },
+      "tool_create_share": {
+        "input": {
+          "type": "object",
+          "properties": {
+            "path": {
+              "type": "string",
+              "description": "要分享的远程路径",
+              "minLength": 1
+            },
+            "expires": {
+              "type": "integer",
+              "description": "有效期数值（默认使用插件配置）",
+              "minimum": 1,
+              "maximum": 3650
+            },
+            "unit": {
+              "type": "string",
+              "description": "有效期单位",
+              "enum": [
+                "seconds",
+                "minutes",
+                "hours",
+                "days"
+              ]
+            },
+            "password": {
+              "type": "string",
+              "description": "可选：分享提取密码"
+            }
+          },
+          "required": [
+            "path"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "content": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            },
+            "details": {
+              "type": "object"
+            },
+            "structuredContent": {
+              "type": "object"
+            },
+            "isError": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "content"
+          ],
+          "additionalProperties": false
+        },
+        "readOnly": false,
+        "toolOnly": true
+      },
+      "tool_delete_share": {
+        "input": {
+          "type": "object",
+          "properties": {
+            "hash": {
+              "type": "string",
+              "description": "分享链接 hash",
+              "minLength": 1
+            }
+          },
+          "required": [
+            "hash"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "content": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            },
+            "details": {
+              "type": "object"
+            },
+            "structuredContent": {
+              "type": "object"
+            },
+            "isError": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "content"
+          ],
+          "additionalProperties": false
+        },
+        "readOnly": false,
+        "toolOnly": true
+      }
+    },
+    "piTools": [
+      {
+        "name": "moon_ext__filebrowser__list_dir",
+        "label": "FileBrowser · list_dir",
+        "operation": "tool_list_dir",
+        "description": "列出 FileBrowser 远程目录中的文件与子目录。",
+        "resource": "file",
+        "effect": "read",
+        "shareable": true,
+        "sharedName": "list_dir",
+        "annotations": {
+          "readOnlyHint": true,
+          "destructiveHint": false,
+          "idempotentHint": true,
+          "openWorldHint": true
+        }
+      },
+      {
+        "name": "moon_ext__filebrowser__get_info",
+        "label": "FileBrowser · get_info",
+        "operation": "tool_get_info",
+        "description": "获取 FileBrowser 远程文件或目录的元数据与 SHA-256 校验值。",
+        "resource": "file",
+        "effect": "read",
+        "shareable": true,
+        "sharedName": "get_info",
+        "annotations": {
+          "readOnlyHint": true,
+          "destructiveHint": false,
+          "idempotentHint": true,
+          "openWorldHint": true
+        }
+      },
+      {
+        "name": "moon_ext__filebrowser__tree",
+        "label": "FileBrowser · tree",
+        "operation": "tool_tree",
+        "description": "递归列出 FileBrowser 远程目录树结构（带深度与条目上限）。",
+        "resource": "file",
+        "effect": "read",
+        "shareable": true,
+        "sharedName": "tree",
+        "annotations": {
+          "readOnlyHint": true,
+          "destructiveHint": false,
+          "idempotentHint": true,
+          "openWorldHint": true
+        }
+      },
+      {
+        "name": "moon_ext__filebrowser__read_text_file",
+        "label": "FileBrowser · read_text_file",
+        "operation": "tool_read_text_file",
+        "description": "直接读取 FileBrowser 上不超过 256 KiB 的远程纯文本文件内容，免去先下载到本地。",
+        "resource": "file",
+        "effect": "read",
+        "shareable": true,
+        "sharedName": "read_text_file",
+        "annotations": {
+          "readOnlyHint": true,
+          "destructiveHint": false,
+          "idempotentHint": true,
+          "openWorldHint": true
+        }
+      },
+      {
+        "name": "moon_ext__filebrowser__search_files",
+        "label": "FileBrowser · search_files",
+        "operation": "tool_search_files",
+        "description": "在指定远程目录下按关键词搜索文件与目录。",
+        "resource": "file",
+        "effect": "read",
+        "shareable": true,
+        "sharedName": "search_files",
+        "annotations": {
+          "readOnlyHint": true,
+          "destructiveHint": false,
+          "idempotentHint": true,
+          "openWorldHint": true
+        }
+      },
+      {
+        "name": "moon_ext__filebrowser__list_shares",
+        "label": "FileBrowser · list_shares",
+        "operation": "tool_list_shares",
+        "description": "列出 FileBrowser 当前所有分享链接，或指定路径的分享记录。",
+        "resource": "file",
+        "effect": "read",
+        "shareable": true,
+        "sharedName": "list_shares",
+        "annotations": {
+          "readOnlyHint": true,
+          "destructiveHint": false,
+          "idempotentHint": true,
+          "openWorldHint": true
+        }
+      },
+      {
+        "name": "moon_ext__filebrowser__mkdir",
+        "label": "FileBrowser · mkdir",
+        "operation": "tool_mkdir",
+        "description": "在 FileBrowser 上创建新的远程目录。",
+        "resource": "file",
+        "effect": "write",
+        "shareable": true,
+        "sharedName": "mkdir",
+        "annotations": {
+          "readOnlyHint": false,
+          "destructiveHint": false,
+          "idempotentHint": false,
+          "openWorldHint": true
+        }
+      },
+      {
+        "name": "moon_ext__filebrowser__upload_file",
+        "label": "FileBrowser · upload_file",
+        "operation": "tool_upload_file",
+        "description": "将本机文件上传到 FileBrowser 指定远程路径。",
+        "resource": "file",
+        "effect": "write",
+        "shareable": true,
+        "sharedName": "upload_file",
+        "annotations": {
+          "readOnlyHint": false,
+          "destructiveHint": false,
+          "idempotentHint": false,
+          "openWorldHint": true
+        }
+      },
+      {
+        "name": "moon_ext__filebrowser__download_file",
+        "label": "FileBrowser · download_file",
+        "operation": "tool_download_file",
+        "description": "将 FileBrowser 远程文件下载到本机指定路径，传输完成后才覆盖可写的常规文件。",
+        "resource": "file",
+        "effect": "write",
+        "shareable": true,
+        "sharedName": "download_file",
+        "annotations": {
+          "readOnlyHint": false,
+          "destructiveHint": false,
+          "idempotentHint": false,
+          "openWorldHint": true
+        }
+      },
+      {
+        "name": "moon_ext__filebrowser__move_path",
+        "label": "FileBrowser · move_path",
+        "operation": "tool_move_path",
+        "description": "移动或重命名 FileBrowser 远程文件/目录。",
+        "resource": "file",
+        "effect": "write",
+        "shareable": true,
+        "sharedName": "move_path",
+        "annotations": {
+          "readOnlyHint": false,
+          "destructiveHint": false,
+          "idempotentHint": false,
+          "openWorldHint": true
+        }
+      },
+      {
+        "name": "moon_ext__filebrowser__copy_path",
+        "label": "FileBrowser · copy_path",
+        "operation": "tool_copy_path",
+        "description": "复制 FileBrowser 远程文件/目录到新路径。",
+        "resource": "file",
+        "effect": "write",
+        "shareable": true,
+        "sharedName": "copy_path",
+        "annotations": {
+          "readOnlyHint": false,
+          "destructiveHint": false,
+          "idempotentHint": false,
+          "openWorldHint": true
+        }
+      },
+      {
+        "name": "moon_ext__filebrowser__delete_path",
+        "label": "FileBrowser · delete_path",
+        "operation": "tool_delete_path",
+        "description": "永久删除 FileBrowser 远程文件或目录（不可恢复，禁止删除根目录）。",
+        "resource": "file",
+        "effect": "write",
+        "shareable": true,
+        "sharedName": "delete_path",
+        "annotations": {
+          "readOnlyHint": false,
+          "destructiveHint": true,
+          "idempotentHint": false,
+          "openWorldHint": true
+        }
+      },
+      {
+        "name": "moon_ext__filebrowser__create_share",
+        "label": "FileBrowser · create_share",
+        "operation": "tool_create_share",
+        "description": "为 FileBrowser 远程文件或目录创建外链分享。",
+        "resource": "file",
+        "effect": "write",
+        "shareable": true,
+        "sharedName": "create_share",
+        "annotations": {
+          "readOnlyHint": false,
+          "destructiveHint": false,
+          "idempotentHint": false,
+          "openWorldHint": true
+        }
+      },
+      {
+        "name": "moon_ext__filebrowser__delete_share",
+        "label": "FileBrowser · delete_share",
+        "operation": "tool_delete_share",
+        "description": "撤销并删除指定的 FileBrowser 分享链接。",
+        "resource": "file",
+        "effect": "write",
+        "shareable": true,
+        "sharedName": "delete_share",
+        "annotations": {
+          "readOnlyHint": false,
+          "destructiveHint": true,
+          "idempotentHint": false,
+          "openWorldHint": true
+        }
+      }
+    ]
+  }
+}

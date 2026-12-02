@@ -1,0 +1,3959 @@
+{
+  "name": "@moon/git-repos-app",
+  "displayName": "本地 Git 仓库",
+  "version": "0.1.1",
+  "private": true,
+  "description": "扫描并索引本机 Git 仓库路径，支持自定义标签与备注，方便 Agent 按标签或关键词直接查找并阅读本地参考代码，支持经 MCP 网关对外共享。",
+  "type": "module",
+  "scripts": {
+    "build:app": "node ../../../scripts/build-plugin-app.mjs git-repos"
+  },
+  "devDependencies": {
+    "@moon/plugin-app-kit": "workspace:*",
+    "@moon/workbench-shared": "workspace:*",
+    "proper-lockfile": "4.1.2"
+  },
+  "moon": {
+    "id": "git-repos",
+    "apiVersion": 1,
+    "hostRange": "^1",
+    "app": "app.mjs",
+    "appRuntime": "on-demand-process",
+    "configurationSchema": {
+      "type": "object",
+      "properties": {
+        "defaultScanDepth": {
+          "type": "integer",
+          "title": "默认扫描深度",
+          "description": "添加扫描根目录时默认向下递归的最大目录层级（1-6）。",
+          "minimum": 1,
+          "maximum": 6
+        },
+        "readOnly": {
+          "type": "boolean",
+          "title": "只读模式",
+          "description": "开启后禁止 Agent 工具添加目录、触发扫描或修改标签备注，仅允许查询仓库与标签。"
+        }
+      },
+      "required": [
+        "defaultScanDepth",
+        "readOnly"
+      ],
+      "additionalProperties": false
+    },
+    "defaultConfiguration": {
+      "defaultScanDepth": 3,
+      "readOnly": false
+    },
+    "contributions": [
+      {
+        "id": "repos",
+        "kind": "page",
+        "title": "本地 Git 仓库",
+        "version": 1,
+        "remote": false
+      }
+    ],
+    "effects": [
+      "检查更新时获取当前分支的上游提交；用户选择拉取后可快进当前分支和工作区",
+      "按用户配置的根目录或单个路径只读扫描本机 Git 仓库（仅读取 .git/HEAD 与 .git/config，不修改仓库内容）",
+      "委托本机 GitHub CLI（gh repo clone）拉取用户指定的仓库到本地目录（不覆盖已有目录）",
+      "将扫描根目录、仓库路径索引、标签与备注保存在插件私有目录 catalog.json",
+      "为 Pi 会话提供按标签、关键词查询本地仓库路径及管理标签的工具",
+      "通过 Moon 对外 MCP 网关按用户授权共享仓库查询与标签管理工具"
+    ],
+    "operations": {
+      "status": {
+        "title": "读取本地 Git 仓库索引与插件状态",
+        "input": {
+          "type": "object",
+          "properties": {},
+          "required": [],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "properties": {
+                "tasks": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "description": "任务 ID"
+                      },
+                      "kind": {
+                        "type": "string",
+                        "description": "操作类型",
+                        "enum": [
+                          "clone",
+                          "check",
+                          "pull"
+                        ]
+                      },
+                      "path": {
+                        "type": "string",
+                        "description": "目标路径"
+                      },
+                      "repoId": {
+                        "type": "string",
+                        "description": "仓库 ID"
+                      },
+                      "running": {
+                        "type": "boolean",
+                        "description": "运行中"
+                      },
+                      "message": {
+                        "type": "string",
+                        "description": "操作结果"
+                      },
+                      "branch": {
+                        "type": "string",
+                        "description": "检查的分支"
+                      },
+                      "upstream": {
+                        "type": "string",
+                        "description": "跟踪分支"
+                      },
+                      "behind": {
+                        "type": "integer",
+                        "description": "落后提交数",
+                        "minimum": 0
+                      },
+                      "ahead": {
+                        "type": "integer",
+                        "description": "领先提交数",
+                        "minimum": 0
+                      },
+                      "canPull": {
+                        "type": "boolean",
+                        "description": "可快进"
+                      },
+                      "checkedAt": {
+                        "type": "string",
+                        "description": "最近成功检查时间"
+                      },
+                      "recover": {
+                        "type": "boolean",
+                        "description": "允许补登记已下载目录"
+                      },
+                      "tags": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "description": "标签"
+                        }
+                      },
+                      "note": {
+                        "type": "string",
+                        "description": "备注"
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "kind",
+                      "path",
+                      "repoId",
+                      "running",
+                      "message",
+                      "branch",
+                      "upstream",
+                      "behind",
+                      "ahead",
+                      "canPull",
+                      "checkedAt",
+                      "recover",
+                      "tags",
+                      "note"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "defaultScanDepth": {
+                  "type": "integer",
+                  "description": "默认扫描深度",
+                  "minimum": 1,
+                  "maximum": 6
+                },
+                "readOnly": {
+                  "type": "boolean",
+                  "description": "是否处于只读模式"
+                },
+                "ghAvailable": {
+                  "type": "boolean",
+                  "description": "本机是否已安装 GitHub CLI（gh）"
+                },
+                "ghAuthenticated": {
+                  "type": "boolean",
+                  "description": "本机 GitHub CLI 是否已登录"
+                },
+                "ghVersion": {
+                  "type": "string",
+                  "description": "本机 gh 版本说明；未安装时为空"
+                },
+                "lastScannedAt": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "description": "最近扫描时间 ISO 8601"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "roots": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "description": "扫描根目录唯一标识"
+                      },
+                      "path": {
+                        "type": "string",
+                        "description": "扫描根目录绝对路径"
+                      },
+                      "maxDepth": {
+                        "type": "integer",
+                        "description": "最大向下扫描深度",
+                        "minimum": 1,
+                        "maximum": 6
+                      },
+                      "addedAt": {
+                        "type": "string",
+                        "description": "添加时间 ISO 8601"
+                      },
+                      "repoCount": {
+                        "type": "integer",
+                        "description": "该根目录下当前可用的仓库数量",
+                        "minimum": 0
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "path",
+                      "maxDepth",
+                      "addedAt",
+                      "repoCount"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "maxItems": 200
+                },
+                "repos": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "description": "仓库唯一标识"
+                      },
+                      "path": {
+                        "type": "string",
+                        "description": "仓库本机绝对路径"
+                      },
+                      "name": {
+                        "type": "string",
+                        "description": "仓库目录名"
+                      },
+                      "remoteUrl": {
+                        "type": "string",
+                        "description": "origin 远程地址；未配置时为空"
+                      },
+                      "ownerRepo": {
+                        "type": "string",
+                        "description": "解析出的 owner/repo；无法解析时为空"
+                      },
+                      "branch": {
+                        "type": "string",
+                        "description": "当前检出分支或短提交哈希；未知时为空"
+                      },
+                      "tags": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "description": "仓库标签"
+                        },
+                        "maxItems": 32
+                      },
+                      "note": {
+                        "type": "string",
+                        "description": "仓库备注说明"
+                      },
+                      "source": {
+                        "type": "string",
+                        "description": "来源类型",
+                        "enum": [
+                          "scan",
+                          "manual"
+                        ]
+                      },
+                      "rootId": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "description": "所属扫描根目录 ID；手动登记为 null"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "available": {
+                        "type": "boolean",
+                        "description": "本机路径当前是否可访问且包含 .git"
+                      },
+                      "lastScannedAt": {
+                        "type": "string",
+                        "description": "最近扫描或核验时间 ISO 8601"
+                      },
+                      "updatedAt": {
+                        "type": "string",
+                        "description": "最近标签或备注更新时间 ISO 8601"
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "path",
+                      "name",
+                      "remoteUrl",
+                      "ownerRepo",
+                      "branch",
+                      "tags",
+                      "note",
+                      "source",
+                      "rootId",
+                      "available",
+                      "lastScannedAt",
+                      "updatedAt"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "maxItems": 2000
+                },
+                "tags": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "tag": {
+                        "type": "string",
+                        "description": "标签名称"
+                      },
+                      "count": {
+                        "type": "integer",
+                        "description": "关联的可用仓库数量",
+                        "minimum": 0
+                      }
+                    },
+                    "required": [
+                      "tag",
+                      "count"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "maxItems": 500
+                },
+                "tools": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "name": {
+                        "type": "string",
+                        "description": "工具本地稳定标识"
+                      },
+                      "description": {
+                        "type": "string",
+                        "description": "工具说明"
+                      },
+                      "effect": {
+                        "type": "string",
+                        "description": "读写分类",
+                        "enum": [
+                          "read",
+                          "write"
+                        ]
+                      },
+                      "destructive": {
+                        "type": "boolean",
+                        "description": "是否属于破坏性操作"
+                      },
+                      "enabled": {
+                        "type": "boolean",
+                        "description": "当前模式下是否允许执行"
+                      }
+                    },
+                    "required": [
+                      "name",
+                      "description",
+                      "effect",
+                      "destructive",
+                      "enabled"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "maxItems": 64
+                }
+              },
+              "required": [
+                "tasks",
+                "defaultScanDepth",
+                "readOnly",
+                "ghAvailable",
+                "ghAuthenticated",
+                "ghVersion",
+                "lastScannedAt",
+                "roots",
+                "repos",
+                "tags",
+                "tools"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "documentationOutput": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "properties": {
+                "tasks": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "description": "任务 ID"
+                      },
+                      "kind": {
+                        "type": "string",
+                        "description": "操作类型",
+                        "enum": [
+                          "clone",
+                          "check",
+                          "pull"
+                        ]
+                      },
+                      "path": {
+                        "type": "string",
+                        "description": "目标路径"
+                      },
+                      "repoId": {
+                        "type": "string",
+                        "description": "仓库 ID"
+                      },
+                      "running": {
+                        "type": "boolean",
+                        "description": "运行中"
+                      },
+                      "message": {
+                        "type": "string",
+                        "description": "操作结果"
+                      },
+                      "branch": {
+                        "type": "string",
+                        "description": "检查的分支"
+                      },
+                      "upstream": {
+                        "type": "string",
+                        "description": "跟踪分支"
+                      },
+                      "behind": {
+                        "type": "integer",
+                        "description": "落后提交数",
+                        "minimum": 0
+                      },
+                      "ahead": {
+                        "type": "integer",
+                        "description": "领先提交数",
+                        "minimum": 0
+                      },
+                      "canPull": {
+                        "type": "boolean",
+                        "description": "可快进"
+                      },
+                      "checkedAt": {
+                        "type": "string",
+                        "description": "最近成功检查时间"
+                      },
+                      "recover": {
+                        "type": "boolean",
+                        "description": "允许补登记已下载目录"
+                      },
+                      "tags": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "description": "标签"
+                        }
+                      },
+                      "note": {
+                        "type": "string",
+                        "description": "备注"
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "kind",
+                      "path",
+                      "repoId",
+                      "running",
+                      "message",
+                      "branch",
+                      "upstream",
+                      "behind",
+                      "ahead",
+                      "canPull",
+                      "checkedAt",
+                      "recover",
+                      "tags",
+                      "note"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "defaultScanDepth": {
+                  "type": "integer",
+                  "description": "默认扫描深度",
+                  "minimum": 1,
+                  "maximum": 6
+                },
+                "readOnly": {
+                  "type": "boolean",
+                  "description": "是否处于只读模式"
+                },
+                "ghAvailable": {
+                  "type": "boolean",
+                  "description": "本机是否已安装 GitHub CLI（gh）"
+                },
+                "ghAuthenticated": {
+                  "type": "boolean",
+                  "description": "本机 GitHub CLI 是否已登录"
+                },
+                "ghVersion": {
+                  "type": "string",
+                  "description": "本机 gh 版本说明；未安装时为空"
+                },
+                "lastScannedAt": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "description": "最近扫描时间 ISO 8601"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "roots": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "description": "扫描根目录唯一标识"
+                      },
+                      "path": {
+                        "type": "string",
+                        "description": "扫描根目录绝对路径"
+                      },
+                      "maxDepth": {
+                        "type": "integer",
+                        "description": "最大向下扫描深度",
+                        "minimum": 1,
+                        "maximum": 6
+                      },
+                      "addedAt": {
+                        "type": "string",
+                        "description": "添加时间 ISO 8601"
+                      },
+                      "repoCount": {
+                        "type": "integer",
+                        "description": "该根目录下当前可用的仓库数量",
+                        "minimum": 0
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "path",
+                      "maxDepth",
+                      "addedAt",
+                      "repoCount"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "maxItems": 200
+                },
+                "repos": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "description": "仓库唯一标识"
+                      },
+                      "path": {
+                        "type": "string",
+                        "description": "仓库本机绝对路径"
+                      },
+                      "name": {
+                        "type": "string",
+                        "description": "仓库目录名"
+                      },
+                      "remoteUrl": {
+                        "type": "string",
+                        "description": "origin 远程地址；未配置时为空"
+                      },
+                      "ownerRepo": {
+                        "type": "string",
+                        "description": "解析出的 owner/repo；无法解析时为空"
+                      },
+                      "branch": {
+                        "type": "string",
+                        "description": "当前检出分支或短提交哈希；未知时为空"
+                      },
+                      "tags": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "description": "仓库标签"
+                        },
+                        "maxItems": 32
+                      },
+                      "note": {
+                        "type": "string",
+                        "description": "仓库备注说明"
+                      },
+                      "source": {
+                        "type": "string",
+                        "description": "来源类型",
+                        "enum": [
+                          "scan",
+                          "manual"
+                        ]
+                      },
+                      "rootId": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "description": "所属扫描根目录 ID；手动登记为 null"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "available": {
+                        "type": "boolean",
+                        "description": "本机路径当前是否可访问且包含 .git"
+                      },
+                      "lastScannedAt": {
+                        "type": "string",
+                        "description": "最近扫描或核验时间 ISO 8601"
+                      },
+                      "updatedAt": {
+                        "type": "string",
+                        "description": "最近标签或备注更新时间 ISO 8601"
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "path",
+                      "name",
+                      "remoteUrl",
+                      "ownerRepo",
+                      "branch",
+                      "tags",
+                      "note",
+                      "source",
+                      "rootId",
+                      "available",
+                      "lastScannedAt",
+                      "updatedAt"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "maxItems": 2000
+                },
+                "tags": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "tag": {
+                        "type": "string",
+                        "description": "标签名称"
+                      },
+                      "count": {
+                        "type": "integer",
+                        "description": "关联的可用仓库数量",
+                        "minimum": 0
+                      }
+                    },
+                    "required": [
+                      "tag",
+                      "count"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "maxItems": 500
+                },
+                "tools": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "name": {
+                        "type": "string",
+                        "description": "工具本地稳定标识"
+                      },
+                      "description": {
+                        "type": "string",
+                        "description": "工具说明"
+                      },
+                      "effect": {
+                        "type": "string",
+                        "description": "读写分类",
+                        "enum": [
+                          "read",
+                          "write"
+                        ]
+                      },
+                      "destructive": {
+                        "type": "boolean",
+                        "description": "是否属于破坏性操作"
+                      },
+                      "enabled": {
+                        "type": "boolean",
+                        "description": "当前模式下是否允许执行"
+                      }
+                    },
+                    "required": [
+                      "name",
+                      "description",
+                      "effect",
+                      "destructive",
+                      "enabled"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "maxItems": 64
+                }
+              },
+              "required": [
+                "tasks",
+                "defaultScanDepth",
+                "readOnly",
+                "ghAvailable",
+                "ghAuthenticated",
+                "ghVersion",
+                "lastScannedAt",
+                "roots",
+                "repos",
+                "tags",
+                "tools"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "module": "本地 Git 仓库插件",
+        "remote": false,
+        "effect": "读取当前配置、扫描根目录列表、已索引仓库、标签统计及可用工具清单。",
+        "example": {},
+        "condition": "本地 Git 仓库插件已启用，仅本机插件管理页可调用。",
+        "errors": "目录不存在、不是有效 Git 仓库、索引锁定失败或系统目录选择器不可用。"
+      },
+      "pickDirectory": {
+        "title": "打开系统目录选择器",
+        "input": {
+          "type": "object",
+          "properties": {},
+          "required": [],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "properties": {
+                "path": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "description": "用户选择的目录绝对路径；取消时为 null"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "path"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "documentationOutput": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "properties": {
+                "path": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "description": "用户选择的目录绝对路径；取消时为 null"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "path"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "module": "本地 Git 仓库插件",
+        "remote": false,
+        "effect": "调用桌面宿主弹出系统目录选择对话框，返回用户选中的目录绝对路径。",
+        "example": {},
+        "condition": "本地 Git 仓库插件已启用，仅本机插件管理页可调用。",
+        "errors": "目录不存在、不是有效 Git 仓库、索引锁定失败或系统目录选择器不可用。"
+      },
+      "addRoot": {
+        "title": "添加扫描根目录",
+        "input": {
+          "type": "object",
+          "properties": {
+            "path": {
+              "type": "string",
+              "description": "待添加的本机根目录绝对路径",
+              "minLength": 1
+            },
+            "maxDepth": {
+              "type": "integer",
+              "description": "最大向下扫描深度（1-6）",
+              "minimum": 1,
+              "maximum": 6
+            },
+            "scanNow": {
+              "type": "boolean",
+              "description": "添加后是否立即扫描该目录"
+            }
+          },
+          "required": [
+            "path"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "properties": {
+                "root": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "description": "扫描根目录唯一标识"
+                    },
+                    "path": {
+                      "type": "string",
+                      "description": "扫描根目录绝对路径"
+                    },
+                    "maxDepth": {
+                      "type": "integer",
+                      "description": "最大向下扫描深度",
+                      "minimum": 1,
+                      "maximum": 6
+                    },
+                    "addedAt": {
+                      "type": "string",
+                      "description": "添加时间 ISO 8601"
+                    },
+                    "repoCount": {
+                      "type": "integer",
+                      "description": "该根目录下当前可用的仓库数量",
+                      "minimum": 0
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "path",
+                    "maxDepth",
+                    "addedAt",
+                    "repoCount"
+                  ],
+                  "additionalProperties": false
+                },
+                "existed": {
+                  "type": "boolean",
+                  "description": "该根目录是否此前已配置"
+                },
+                "added": {
+                  "type": "integer",
+                  "description": "新增发现的仓库数量",
+                  "minimum": 0
+                },
+                "updated": {
+                  "type": "integer",
+                  "description": "更新的仓库数量",
+                  "minimum": 0
+                },
+                "missing": {
+                  "type": "integer",
+                  "description": "标记失联的仓库数量",
+                  "minimum": 0
+                },
+                "truncated": {
+                  "type": "boolean",
+                  "description": "是否达到单次扫描上限"
+                }
+              },
+              "required": [
+                "root",
+                "existed",
+                "added",
+                "updated",
+                "missing",
+                "truncated"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "documentationOutput": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "properties": {
+                "root": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "description": "扫描根目录唯一标识"
+                    },
+                    "path": {
+                      "type": "string",
+                      "description": "扫描根目录绝对路径"
+                    },
+                    "maxDepth": {
+                      "type": "integer",
+                      "description": "最大向下扫描深度",
+                      "minimum": 1,
+                      "maximum": 6
+                    },
+                    "addedAt": {
+                      "type": "string",
+                      "description": "添加时间 ISO 8601"
+                    },
+                    "repoCount": {
+                      "type": "integer",
+                      "description": "该根目录下当前可用的仓库数量",
+                      "minimum": 0
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "path",
+                    "maxDepth",
+                    "addedAt",
+                    "repoCount"
+                  ],
+                  "additionalProperties": false
+                },
+                "existed": {
+                  "type": "boolean",
+                  "description": "该根目录是否此前已配置"
+                },
+                "added": {
+                  "type": "integer",
+                  "description": "新增发现的仓库数量",
+                  "minimum": 0
+                },
+                "updated": {
+                  "type": "integer",
+                  "description": "更新的仓库数量",
+                  "minimum": 0
+                },
+                "missing": {
+                  "type": "integer",
+                  "description": "标记失联的仓库数量",
+                  "minimum": 0
+                },
+                "truncated": {
+                  "type": "boolean",
+                  "description": "是否达到单次扫描上限"
+                }
+              },
+              "required": [
+                "root",
+                "existed",
+                "added",
+                "updated",
+                "missing",
+                "truncated"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "module": "本地 Git 仓库插件",
+        "remote": false,
+        "effect": "登记本地扫描根目录并可选立即递归扫描其中的 Git 仓库。",
+        "example": {
+          "path": "D:\\projects",
+          "maxDepth": 3,
+          "scanNow": true
+        },
+        "condition": "本地 Git 仓库插件已启用，仅本机插件管理页可调用。",
+        "errors": "目录不存在、不是有效 Git 仓库、索引锁定失败或系统目录选择器不可用。"
+      },
+      "removeRoot": {
+        "title": "移除扫描根目录",
+        "input": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "description": "扫描根目录 ID",
+              "minLength": 1
+            },
+            "removeRepos": {
+              "type": "boolean",
+              "description": "是否同时将该根目录下扫描到的仓库移出索引"
+            }
+          },
+          "required": [
+            "id"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "properties": {
+                "removedRoot": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "description": "已移除根目录 ID"
+                    },
+                    "path": {
+                      "type": "string",
+                      "description": "已移除根目录路径"
+                    },
+                    "maxDepth": {
+                      "type": "integer",
+                      "description": "最大向下扫描深度",
+                      "minimum": 1,
+                      "maximum": 6
+                    },
+                    "addedAt": {
+                      "type": "string",
+                      "description": "添加时间 ISO 8601"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "path",
+                    "maxDepth",
+                    "addedAt"
+                  ],
+                  "additionalProperties": false
+                },
+                "removedRepos": {
+                  "type": "integer",
+                  "description": "同时移出索引的仓库数量",
+                  "minimum": 0
+                }
+              },
+              "required": [
+                "removedRoot",
+                "removedRepos"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "documentationOutput": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "properties": {
+                "removedRoot": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "description": "已移除根目录 ID"
+                    },
+                    "path": {
+                      "type": "string",
+                      "description": "已移除根目录路径"
+                    },
+                    "maxDepth": {
+                      "type": "integer",
+                      "description": "最大向下扫描深度",
+                      "minimum": 1,
+                      "maximum": 6
+                    },
+                    "addedAt": {
+                      "type": "string",
+                      "description": "添加时间 ISO 8601"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "path",
+                    "maxDepth",
+                    "addedAt"
+                  ],
+                  "additionalProperties": false
+                },
+                "removedRepos": {
+                  "type": "integer",
+                  "description": "同时移出索引的仓库数量",
+                  "minimum": 0
+                }
+              },
+              "required": [
+                "removedRoot",
+                "removedRepos"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "module": "本地 Git 仓库插件",
+        "remote": false,
+        "effect": "移除已登记的扫描根目录；不会删除磁盘上的任何文件。",
+        "example": {
+          "id": "root-id",
+          "removeRepos": false
+        },
+        "condition": "本地 Git 仓库插件已启用，仅本机插件管理页可调用。",
+        "errors": "目录不存在、不是有效 Git 仓库、索引锁定失败或系统目录选择器不可用。"
+      },
+      "scan": {
+        "title": "扫描本地 Git 仓库",
+        "input": {
+          "type": "object",
+          "properties": {
+            "rootId": {
+              "type": "string",
+              "description": "可选：仅扫描指定根目录 ID"
+            }
+          },
+          "required": [],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "properties": {
+                "scannedRoots": {
+                  "type": "integer",
+                  "description": "本次扫描的根目录数量",
+                  "minimum": 0
+                },
+                "totalRepos": {
+                  "type": "integer",
+                  "description": "索引中的仓库总数",
+                  "minimum": 0
+                },
+                "availableRepos": {
+                  "type": "integer",
+                  "description": "当前可用仓库数量",
+                  "minimum": 0
+                },
+                "added": {
+                  "type": "integer",
+                  "description": "新增发现的仓库数量",
+                  "minimum": 0
+                },
+                "updated": {
+                  "type": "integer",
+                  "description": "更新的仓库数量",
+                  "minimum": 0
+                },
+                "missing": {
+                  "type": "integer",
+                  "description": "标记失联的仓库数量",
+                  "minimum": 0
+                },
+                "truncated": {
+                  "type": "boolean",
+                  "description": "是否达到单次扫描上限"
+                },
+                "errors": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "rootPath": {
+                        "type": "string",
+                        "description": "扫描失败的根目录路径"
+                      },
+                      "error": {
+                        "type": "string",
+                        "description": "失败原因"
+                      }
+                    },
+                    "required": [
+                      "rootPath",
+                      "error"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "maxItems": 200
+                },
+                "scannedAt": {
+                  "type": "string",
+                  "description": "扫描完成时间 ISO 8601"
+                }
+              },
+              "required": [
+                "scannedRoots",
+                "totalRepos",
+                "availableRepos",
+                "added",
+                "updated",
+                "missing",
+                "truncated",
+                "errors",
+                "scannedAt"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "documentationOutput": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "properties": {
+                "scannedRoots": {
+                  "type": "integer",
+                  "description": "本次扫描的根目录数量",
+                  "minimum": 0
+                },
+                "totalRepos": {
+                  "type": "integer",
+                  "description": "索引中的仓库总数",
+                  "minimum": 0
+                },
+                "availableRepos": {
+                  "type": "integer",
+                  "description": "当前可用仓库数量",
+                  "minimum": 0
+                },
+                "added": {
+                  "type": "integer",
+                  "description": "新增发现的仓库数量",
+                  "minimum": 0
+                },
+                "updated": {
+                  "type": "integer",
+                  "description": "更新的仓库数量",
+                  "minimum": 0
+                },
+                "missing": {
+                  "type": "integer",
+                  "description": "标记失联的仓库数量",
+                  "minimum": 0
+                },
+                "truncated": {
+                  "type": "boolean",
+                  "description": "是否达到单次扫描上限"
+                },
+                "errors": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "rootPath": {
+                        "type": "string",
+                        "description": "扫描失败的根目录路径"
+                      },
+                      "error": {
+                        "type": "string",
+                        "description": "失败原因"
+                      }
+                    },
+                    "required": [
+                      "rootPath",
+                      "error"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "maxItems": 200
+                },
+                "scannedAt": {
+                  "type": "string",
+                  "description": "扫描完成时间 ISO 8601"
+                }
+              },
+              "required": [
+                "scannedRoots",
+                "totalRepos",
+                "availableRepos",
+                "added",
+                "updated",
+                "missing",
+                "truncated",
+                "errors",
+                "scannedAt"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "module": "本地 Git 仓库插件",
+        "remote": false,
+        "effect": "重新扫描全部或指定根目录下的本地 Git 仓库，增量更新分支和远程信息并保留已有标签与备注。",
+        "example": {},
+        "condition": "本地 Git 仓库插件已启用，仅本机插件管理页可调用。",
+        "errors": "目录不存在、不是有效 Git 仓库、索引锁定失败或系统目录选择器不可用。"
+      },
+      "addRepo": {
+        "title": "手动登记单个 Git 仓库",
+        "input": {
+          "type": "object",
+          "properties": {
+            "path": {
+              "type": "string",
+              "description": "Git 仓库本机绝对路径",
+              "minLength": 1
+            },
+            "tags": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "description": "初始标签"
+              },
+              "maxItems": 32
+            },
+            "note": {
+              "type": "string",
+              "description": "仓库备注说明",
+              "maxLength": 500
+            }
+          },
+          "required": [
+            "path"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "properties": {
+                "repo": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "description": "仓库唯一标识"
+                    },
+                    "path": {
+                      "type": "string",
+                      "description": "仓库本机绝对路径"
+                    },
+                    "name": {
+                      "type": "string",
+                      "description": "仓库目录名"
+                    },
+                    "remoteUrl": {
+                      "type": "string",
+                      "description": "origin 远程地址；未配置时为空"
+                    },
+                    "ownerRepo": {
+                      "type": "string",
+                      "description": "解析出的 owner/repo；无法解析时为空"
+                    },
+                    "branch": {
+                      "type": "string",
+                      "description": "当前检出分支或短提交哈希；未知时为空"
+                    },
+                    "tags": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "description": "仓库标签"
+                      },
+                      "maxItems": 32
+                    },
+                    "note": {
+                      "type": "string",
+                      "description": "仓库备注说明"
+                    },
+                    "source": {
+                      "type": "string",
+                      "description": "来源类型",
+                      "enum": [
+                        "scan",
+                        "manual"
+                      ]
+                    },
+                    "rootId": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "description": "所属扫描根目录 ID；手动登记为 null"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "available": {
+                      "type": "boolean",
+                      "description": "本机路径当前是否可访问且包含 .git"
+                    },
+                    "lastScannedAt": {
+                      "type": "string",
+                      "description": "最近扫描或核验时间 ISO 8601"
+                    },
+                    "updatedAt": {
+                      "type": "string",
+                      "description": "最近标签或备注更新时间 ISO 8601"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "path",
+                    "name",
+                    "remoteUrl",
+                    "ownerRepo",
+                    "branch",
+                    "tags",
+                    "note",
+                    "source",
+                    "rootId",
+                    "available",
+                    "lastScannedAt",
+                    "updatedAt"
+                  ],
+                  "additionalProperties": false
+                },
+                "created": {
+                  "type": "boolean",
+                  "description": "是否为新登记仓库"
+                }
+              },
+              "required": [
+                "repo",
+                "created"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "documentationOutput": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "properties": {
+                "repo": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "description": "仓库唯一标识"
+                    },
+                    "path": {
+                      "type": "string",
+                      "description": "仓库本机绝对路径"
+                    },
+                    "name": {
+                      "type": "string",
+                      "description": "仓库目录名"
+                    },
+                    "remoteUrl": {
+                      "type": "string",
+                      "description": "origin 远程地址；未配置时为空"
+                    },
+                    "ownerRepo": {
+                      "type": "string",
+                      "description": "解析出的 owner/repo；无法解析时为空"
+                    },
+                    "branch": {
+                      "type": "string",
+                      "description": "当前检出分支或短提交哈希；未知时为空"
+                    },
+                    "tags": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "description": "仓库标签"
+                      },
+                      "maxItems": 32
+                    },
+                    "note": {
+                      "type": "string",
+                      "description": "仓库备注说明"
+                    },
+                    "source": {
+                      "type": "string",
+                      "description": "来源类型",
+                      "enum": [
+                        "scan",
+                        "manual"
+                      ]
+                    },
+                    "rootId": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "description": "所属扫描根目录 ID；手动登记为 null"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "available": {
+                      "type": "boolean",
+                      "description": "本机路径当前是否可访问且包含 .git"
+                    },
+                    "lastScannedAt": {
+                      "type": "string",
+                      "description": "最近扫描或核验时间 ISO 8601"
+                    },
+                    "updatedAt": {
+                      "type": "string",
+                      "description": "最近标签或备注更新时间 ISO 8601"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "path",
+                    "name",
+                    "remoteUrl",
+                    "ownerRepo",
+                    "branch",
+                    "tags",
+                    "note",
+                    "source",
+                    "rootId",
+                    "available",
+                    "lastScannedAt",
+                    "updatedAt"
+                  ],
+                  "additionalProperties": false
+                },
+                "created": {
+                  "type": "boolean",
+                  "description": "是否为新登记仓库"
+                }
+              },
+              "required": [
+                "repo",
+                "created"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "module": "本地 Git 仓库插件",
+        "remote": false,
+        "effect": "将单个本机 Git 仓库登记到索引中，可选同时附加标签与备注。",
+        "example": {
+          "path": "D:\\projects\\demo",
+          "tags": [
+            "reference"
+          ],
+          "note": ""
+        },
+        "condition": "本地 Git 仓库插件已启用，仅本机插件管理页可调用。",
+        "errors": "目录不存在、不是有效 Git 仓库、索引锁定失败或系统目录选择器不可用。"
+      },
+      "removeRepo": {
+        "title": "从索引移除仓库",
+        "input": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "description": "仓库 ID",
+              "minLength": 1
+            }
+          },
+          "required": [
+            "id"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "properties": {
+                "removed": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "description": "仓库唯一标识"
+                    },
+                    "path": {
+                      "type": "string",
+                      "description": "仓库本机绝对路径"
+                    },
+                    "name": {
+                      "type": "string",
+                      "description": "仓库目录名"
+                    },
+                    "remoteUrl": {
+                      "type": "string",
+                      "description": "origin 远程地址；未配置时为空"
+                    },
+                    "ownerRepo": {
+                      "type": "string",
+                      "description": "解析出的 owner/repo；无法解析时为空"
+                    },
+                    "branch": {
+                      "type": "string",
+                      "description": "当前检出分支或短提交哈希；未知时为空"
+                    },
+                    "tags": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "description": "仓库标签"
+                      },
+                      "maxItems": 32
+                    },
+                    "note": {
+                      "type": "string",
+                      "description": "仓库备注说明"
+                    },
+                    "source": {
+                      "type": "string",
+                      "description": "来源类型",
+                      "enum": [
+                        "scan",
+                        "manual"
+                      ]
+                    },
+                    "rootId": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "description": "所属扫描根目录 ID；手动登记为 null"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "available": {
+                      "type": "boolean",
+                      "description": "本机路径当前是否可访问且包含 .git"
+                    },
+                    "lastScannedAt": {
+                      "type": "string",
+                      "description": "最近扫描或核验时间 ISO 8601"
+                    },
+                    "updatedAt": {
+                      "type": "string",
+                      "description": "最近标签或备注更新时间 ISO 8601"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "path",
+                    "name",
+                    "remoteUrl",
+                    "ownerRepo",
+                    "branch",
+                    "tags",
+                    "note",
+                    "source",
+                    "rootId",
+                    "available",
+                    "lastScannedAt",
+                    "updatedAt"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "required": [
+                "removed"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "documentationOutput": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "properties": {
+                "removed": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "description": "仓库唯一标识"
+                    },
+                    "path": {
+                      "type": "string",
+                      "description": "仓库本机绝对路径"
+                    },
+                    "name": {
+                      "type": "string",
+                      "description": "仓库目录名"
+                    },
+                    "remoteUrl": {
+                      "type": "string",
+                      "description": "origin 远程地址；未配置时为空"
+                    },
+                    "ownerRepo": {
+                      "type": "string",
+                      "description": "解析出的 owner/repo；无法解析时为空"
+                    },
+                    "branch": {
+                      "type": "string",
+                      "description": "当前检出分支或短提交哈希；未知时为空"
+                    },
+                    "tags": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "description": "仓库标签"
+                      },
+                      "maxItems": 32
+                    },
+                    "note": {
+                      "type": "string",
+                      "description": "仓库备注说明"
+                    },
+                    "source": {
+                      "type": "string",
+                      "description": "来源类型",
+                      "enum": [
+                        "scan",
+                        "manual"
+                      ]
+                    },
+                    "rootId": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "description": "所属扫描根目录 ID；手动登记为 null"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "available": {
+                      "type": "boolean",
+                      "description": "本机路径当前是否可访问且包含 .git"
+                    },
+                    "lastScannedAt": {
+                      "type": "string",
+                      "description": "最近扫描或核验时间 ISO 8601"
+                    },
+                    "updatedAt": {
+                      "type": "string",
+                      "description": "最近标签或备注更新时间 ISO 8601"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "path",
+                    "name",
+                    "remoteUrl",
+                    "ownerRepo",
+                    "branch",
+                    "tags",
+                    "note",
+                    "source",
+                    "rootId",
+                    "available",
+                    "lastScannedAt",
+                    "updatedAt"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "required": [
+                "removed"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "module": "本地 Git 仓库插件",
+        "remote": false,
+        "effect": "仅从索引移除该仓库记录，不删除磁盘上的仓库文件。",
+        "example": {
+          "id": "repo-id"
+        },
+        "condition": "本地 Git 仓库插件已启用，仅本机插件管理页可调用。",
+        "errors": "目录不存在、不是有效 Git 仓库、索引锁定失败或系统目录选择器不可用。"
+      },
+      "updateRepo": {
+        "title": "更新仓库标签与备注",
+        "input": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "description": "仓库 ID",
+              "minLength": 1
+            },
+            "tags": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "description": "仓库标签"
+              },
+              "maxItems": 32
+            },
+            "note": {
+              "type": "string",
+              "description": "仓库备注说明",
+              "maxLength": 500
+            }
+          },
+          "required": [
+            "id"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "properties": {
+                "repo": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "description": "仓库唯一标识"
+                    },
+                    "path": {
+                      "type": "string",
+                      "description": "仓库本机绝对路径"
+                    },
+                    "name": {
+                      "type": "string",
+                      "description": "仓库目录名"
+                    },
+                    "remoteUrl": {
+                      "type": "string",
+                      "description": "origin 远程地址；未配置时为空"
+                    },
+                    "ownerRepo": {
+                      "type": "string",
+                      "description": "解析出的 owner/repo；无法解析时为空"
+                    },
+                    "branch": {
+                      "type": "string",
+                      "description": "当前检出分支或短提交哈希；未知时为空"
+                    },
+                    "tags": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "description": "仓库标签"
+                      },
+                      "maxItems": 32
+                    },
+                    "note": {
+                      "type": "string",
+                      "description": "仓库备注说明"
+                    },
+                    "source": {
+                      "type": "string",
+                      "description": "来源类型",
+                      "enum": [
+                        "scan",
+                        "manual"
+                      ]
+                    },
+                    "rootId": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "description": "所属扫描根目录 ID；手动登记为 null"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "available": {
+                      "type": "boolean",
+                      "description": "本机路径当前是否可访问且包含 .git"
+                    },
+                    "lastScannedAt": {
+                      "type": "string",
+                      "description": "最近扫描或核验时间 ISO 8601"
+                    },
+                    "updatedAt": {
+                      "type": "string",
+                      "description": "最近标签或备注更新时间 ISO 8601"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "path",
+                    "name",
+                    "remoteUrl",
+                    "ownerRepo",
+                    "branch",
+                    "tags",
+                    "note",
+                    "source",
+                    "rootId",
+                    "available",
+                    "lastScannedAt",
+                    "updatedAt"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "required": [
+                "repo"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "documentationOutput": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "properties": {
+                "repo": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "description": "仓库唯一标识"
+                    },
+                    "path": {
+                      "type": "string",
+                      "description": "仓库本机绝对路径"
+                    },
+                    "name": {
+                      "type": "string",
+                      "description": "仓库目录名"
+                    },
+                    "remoteUrl": {
+                      "type": "string",
+                      "description": "origin 远程地址；未配置时为空"
+                    },
+                    "ownerRepo": {
+                      "type": "string",
+                      "description": "解析出的 owner/repo；无法解析时为空"
+                    },
+                    "branch": {
+                      "type": "string",
+                      "description": "当前检出分支或短提交哈希；未知时为空"
+                    },
+                    "tags": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "description": "仓库标签"
+                      },
+                      "maxItems": 32
+                    },
+                    "note": {
+                      "type": "string",
+                      "description": "仓库备注说明"
+                    },
+                    "source": {
+                      "type": "string",
+                      "description": "来源类型",
+                      "enum": [
+                        "scan",
+                        "manual"
+                      ]
+                    },
+                    "rootId": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "description": "所属扫描根目录 ID；手动登记为 null"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "available": {
+                      "type": "boolean",
+                      "description": "本机路径当前是否可访问且包含 .git"
+                    },
+                    "lastScannedAt": {
+                      "type": "string",
+                      "description": "最近扫描或核验时间 ISO 8601"
+                    },
+                    "updatedAt": {
+                      "type": "string",
+                      "description": "最近标签或备注更新时间 ISO 8601"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "path",
+                    "name",
+                    "remoteUrl",
+                    "ownerRepo",
+                    "branch",
+                    "tags",
+                    "note",
+                    "source",
+                    "rootId",
+                    "available",
+                    "lastScannedAt",
+                    "updatedAt"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "required": [
+                "repo"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "module": "本地 Git 仓库插件",
+        "remote": false,
+        "effect": "更新指定仓库的标签集合或备注说明。",
+        "example": {
+          "id": "repo-id",
+          "tags": [
+            "agent",
+            "react"
+          ],
+          "note": "前端参考项目"
+        },
+        "condition": "本地 Git 仓库插件已启用，仅本机插件管理页可调用。",
+        "errors": "目录不存在、不是有效 Git 仓库、索引锁定失败或系统目录选择器不可用。"
+      },
+      "startClone": {
+        "title": "后台克隆并登记",
+        "input": {
+          "type": "object",
+          "properties": {
+            "repo": {
+              "type": "string",
+              "description": "GitHub 仓库（owner/repo、HTTPS 或 SSH 地址，原样交给 gh repo clone）",
+              "minLength": 1
+            },
+            "parentDir": {
+              "type": "string",
+              "description": "存放克隆仓库的本机父目录绝对路径",
+              "minLength": 1
+            },
+            "folderName": {
+              "type": "string",
+              "description": "可选：自定义目标文件夹名，留空默认使用仓库名"
+            },
+            "tags": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "description": "初始标签"
+              },
+              "maxItems": 32
+            },
+            "note": {
+              "type": "string",
+              "description": "仓库备注说明",
+              "maxLength": 500
+            }
+          },
+          "required": [
+            "repo",
+            "parentDir"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "description": "任务 ID"
+                },
+                "kind": {
+                  "type": "string",
+                  "description": "操作类型",
+                  "enum": [
+                    "clone",
+                    "check",
+                    "pull"
+                  ]
+                },
+                "path": {
+                  "type": "string",
+                  "description": "目标路径"
+                },
+                "repoId": {
+                  "type": "string",
+                  "description": "仓库 ID"
+                },
+                "running": {
+                  "type": "boolean",
+                  "description": "运行中"
+                },
+                "message": {
+                  "type": "string",
+                  "description": "操作结果"
+                },
+                "branch": {
+                  "type": "string",
+                  "description": "检查的分支"
+                },
+                "upstream": {
+                  "type": "string",
+                  "description": "跟踪分支"
+                },
+                "behind": {
+                  "type": "integer",
+                  "description": "落后提交数",
+                  "minimum": 0
+                },
+                "ahead": {
+                  "type": "integer",
+                  "description": "领先提交数",
+                  "minimum": 0
+                },
+                "canPull": {
+                  "type": "boolean",
+                  "description": "可快进"
+                },
+                "checkedAt": {
+                  "type": "string",
+                  "description": "最近成功检查时间"
+                },
+                "recover": {
+                  "type": "boolean",
+                  "description": "允许补登记已下载目录"
+                },
+                "tags": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "description": "标签"
+                  }
+                },
+                "note": {
+                  "type": "string",
+                  "description": "备注"
+                }
+              },
+              "required": [
+                "id",
+                "kind",
+                "path",
+                "repoId",
+                "running",
+                "message",
+                "branch",
+                "upstream",
+                "behind",
+                "ahead",
+                "canPull",
+                "checkedAt",
+                "recover",
+                "tags",
+                "note"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "documentationOutput": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "description": "任务 ID"
+                },
+                "kind": {
+                  "type": "string",
+                  "description": "操作类型",
+                  "enum": [
+                    "clone",
+                    "check",
+                    "pull"
+                  ]
+                },
+                "path": {
+                  "type": "string",
+                  "description": "目标路径"
+                },
+                "repoId": {
+                  "type": "string",
+                  "description": "仓库 ID"
+                },
+                "running": {
+                  "type": "boolean",
+                  "description": "运行中"
+                },
+                "message": {
+                  "type": "string",
+                  "description": "操作结果"
+                },
+                "branch": {
+                  "type": "string",
+                  "description": "检查的分支"
+                },
+                "upstream": {
+                  "type": "string",
+                  "description": "跟踪分支"
+                },
+                "behind": {
+                  "type": "integer",
+                  "description": "落后提交数",
+                  "minimum": 0
+                },
+                "ahead": {
+                  "type": "integer",
+                  "description": "领先提交数",
+                  "minimum": 0
+                },
+                "canPull": {
+                  "type": "boolean",
+                  "description": "可快进"
+                },
+                "checkedAt": {
+                  "type": "string",
+                  "description": "最近成功检查时间"
+                },
+                "recover": {
+                  "type": "boolean",
+                  "description": "允许补登记已下载目录"
+                },
+                "tags": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "description": "标签"
+                  }
+                },
+                "note": {
+                  "type": "string",
+                  "description": "备注"
+                }
+              },
+              "required": [
+                "id",
+                "kind",
+                "path",
+                "repoId",
+                "running",
+                "message",
+                "branch",
+                "upstream",
+                "behind",
+                "ahead",
+                "canPull",
+                "checkedAt",
+                "recover",
+                "tags",
+                "note"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "module": "本地 Git 仓库插件",
+        "remote": false,
+        "effect": "受理后返回任务；同一目标路径互斥。",
+        "example": {},
+        "condition": "本地 Git 仓库插件已启用，仅本机插件管理页可调用。",
+        "errors": "目录不存在、不是有效 Git 仓库、索引锁定失败或系统目录选择器不可用。"
+      },
+      "checkAllUpdates": {
+        "title": "检查全部仓库更新",
+        "input": {
+          "type": "object",
+          "properties": {},
+          "required": [],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "properties": {
+                "accepted": {
+                  "type": "integer",
+                  "description": "已受理仓库数量",
+                  "minimum": 0
+                }
+              },
+              "required": [
+                "accepted"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "documentationOutput": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "properties": {
+                "accepted": {
+                  "type": "integer",
+                  "description": "已受理仓库数量",
+                  "minimum": 0
+                }
+              },
+              "required": [
+                "accepted"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "module": "本地 Git 仓库插件",
+        "remote": false,
+        "effect": "顺序检查可用仓库，跳过正在执行任务的路径。",
+        "example": {},
+        "condition": "本地 Git 仓库插件已启用，仅本机插件管理页可调用。",
+        "errors": "目录不存在、不是有效 Git 仓库、索引锁定失败或系统目录选择器不可用。"
+      },
+      "checkUpdates": {
+        "title": "检查上游提交",
+        "input": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "description": "仓库 ID"
+            }
+          },
+          "required": [
+            "id"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "description": "任务 ID"
+                },
+                "kind": {
+                  "type": "string",
+                  "description": "操作类型",
+                  "enum": [
+                    "clone",
+                    "check",
+                    "pull"
+                  ]
+                },
+                "path": {
+                  "type": "string",
+                  "description": "目标路径"
+                },
+                "repoId": {
+                  "type": "string",
+                  "description": "仓库 ID"
+                },
+                "running": {
+                  "type": "boolean",
+                  "description": "运行中"
+                },
+                "message": {
+                  "type": "string",
+                  "description": "操作结果"
+                },
+                "branch": {
+                  "type": "string",
+                  "description": "检查的分支"
+                },
+                "upstream": {
+                  "type": "string",
+                  "description": "跟踪分支"
+                },
+                "behind": {
+                  "type": "integer",
+                  "description": "落后提交数",
+                  "minimum": 0
+                },
+                "ahead": {
+                  "type": "integer",
+                  "description": "领先提交数",
+                  "minimum": 0
+                },
+                "canPull": {
+                  "type": "boolean",
+                  "description": "可快进"
+                },
+                "checkedAt": {
+                  "type": "string",
+                  "description": "最近成功检查时间"
+                },
+                "recover": {
+                  "type": "boolean",
+                  "description": "允许补登记已下载目录"
+                },
+                "tags": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "description": "标签"
+                  }
+                },
+                "note": {
+                  "type": "string",
+                  "description": "备注"
+                }
+              },
+              "required": [
+                "id",
+                "kind",
+                "path",
+                "repoId",
+                "running",
+                "message",
+                "branch",
+                "upstream",
+                "behind",
+                "ahead",
+                "canPull",
+                "checkedAt",
+                "recover",
+                "tags",
+                "note"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "documentationOutput": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "description": "任务 ID"
+                },
+                "kind": {
+                  "type": "string",
+                  "description": "操作类型",
+                  "enum": [
+                    "clone",
+                    "check",
+                    "pull"
+                  ]
+                },
+                "path": {
+                  "type": "string",
+                  "description": "目标路径"
+                },
+                "repoId": {
+                  "type": "string",
+                  "description": "仓库 ID"
+                },
+                "running": {
+                  "type": "boolean",
+                  "description": "运行中"
+                },
+                "message": {
+                  "type": "string",
+                  "description": "操作结果"
+                },
+                "branch": {
+                  "type": "string",
+                  "description": "检查的分支"
+                },
+                "upstream": {
+                  "type": "string",
+                  "description": "跟踪分支"
+                },
+                "behind": {
+                  "type": "integer",
+                  "description": "落后提交数",
+                  "minimum": 0
+                },
+                "ahead": {
+                  "type": "integer",
+                  "description": "领先提交数",
+                  "minimum": 0
+                },
+                "canPull": {
+                  "type": "boolean",
+                  "description": "可快进"
+                },
+                "checkedAt": {
+                  "type": "string",
+                  "description": "最近成功检查时间"
+                },
+                "recover": {
+                  "type": "boolean",
+                  "description": "允许补登记已下载目录"
+                },
+                "tags": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "description": "标签"
+                  }
+                },
+                "note": {
+                  "type": "string",
+                  "description": "备注"
+                }
+              },
+              "required": [
+                "id",
+                "kind",
+                "path",
+                "repoId",
+                "running",
+                "message",
+                "branch",
+                "upstream",
+                "behind",
+                "ahead",
+                "canPull",
+                "checkedAt",
+                "recover",
+                "tags",
+                "note"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "module": "本地 Git 仓库插件",
+        "remote": false,
+        "effect": "获取当前跟踪分支并比较提交，不修改工作区。",
+        "example": {},
+        "condition": "本地 Git 仓库插件已启用，仅本机插件管理页可调用。",
+        "errors": "目录不存在、不是有效 Git 仓库、索引锁定失败或系统目录选择器不可用。"
+      },
+      "pullUpdates": {
+        "title": "快进更新当前分支",
+        "input": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "description": "仓库 ID"
+            },
+            "checkId": {
+              "type": "string",
+              "description": "已检查任务 ID"
+            }
+          },
+          "required": [
+            "id",
+            "checkId"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "description": "任务 ID"
+                },
+                "kind": {
+                  "type": "string",
+                  "description": "操作类型",
+                  "enum": [
+                    "clone",
+                    "check",
+                    "pull"
+                  ]
+                },
+                "path": {
+                  "type": "string",
+                  "description": "目标路径"
+                },
+                "repoId": {
+                  "type": "string",
+                  "description": "仓库 ID"
+                },
+                "running": {
+                  "type": "boolean",
+                  "description": "运行中"
+                },
+                "message": {
+                  "type": "string",
+                  "description": "操作结果"
+                },
+                "branch": {
+                  "type": "string",
+                  "description": "检查的分支"
+                },
+                "upstream": {
+                  "type": "string",
+                  "description": "跟踪分支"
+                },
+                "behind": {
+                  "type": "integer",
+                  "description": "落后提交数",
+                  "minimum": 0
+                },
+                "ahead": {
+                  "type": "integer",
+                  "description": "领先提交数",
+                  "minimum": 0
+                },
+                "canPull": {
+                  "type": "boolean",
+                  "description": "可快进"
+                },
+                "checkedAt": {
+                  "type": "string",
+                  "description": "最近成功检查时间"
+                },
+                "recover": {
+                  "type": "boolean",
+                  "description": "允许补登记已下载目录"
+                },
+                "tags": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "description": "标签"
+                  }
+                },
+                "note": {
+                  "type": "string",
+                  "description": "备注"
+                }
+              },
+              "required": [
+                "id",
+                "kind",
+                "path",
+                "repoId",
+                "running",
+                "message",
+                "branch",
+                "upstream",
+                "behind",
+                "ahead",
+                "canPull",
+                "checkedAt",
+                "recover",
+                "tags",
+                "note"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "documentationOutput": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "description": "任务 ID"
+                },
+                "kind": {
+                  "type": "string",
+                  "description": "操作类型",
+                  "enum": [
+                    "clone",
+                    "check",
+                    "pull"
+                  ]
+                },
+                "path": {
+                  "type": "string",
+                  "description": "目标路径"
+                },
+                "repoId": {
+                  "type": "string",
+                  "description": "仓库 ID"
+                },
+                "running": {
+                  "type": "boolean",
+                  "description": "运行中"
+                },
+                "message": {
+                  "type": "string",
+                  "description": "操作结果"
+                },
+                "branch": {
+                  "type": "string",
+                  "description": "检查的分支"
+                },
+                "upstream": {
+                  "type": "string",
+                  "description": "跟踪分支"
+                },
+                "behind": {
+                  "type": "integer",
+                  "description": "落后提交数",
+                  "minimum": 0
+                },
+                "ahead": {
+                  "type": "integer",
+                  "description": "领先提交数",
+                  "minimum": 0
+                },
+                "canPull": {
+                  "type": "boolean",
+                  "description": "可快进"
+                },
+                "checkedAt": {
+                  "type": "string",
+                  "description": "最近成功检查时间"
+                },
+                "recover": {
+                  "type": "boolean",
+                  "description": "允许补登记已下载目录"
+                },
+                "tags": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "description": "标签"
+                  }
+                },
+                "note": {
+                  "type": "string",
+                  "description": "备注"
+                }
+              },
+              "required": [
+                "id",
+                "kind",
+                "path",
+                "repoId",
+                "running",
+                "message",
+                "branch",
+                "upstream",
+                "behind",
+                "ahead",
+                "canPull",
+                "checkedAt",
+                "recover",
+                "tags",
+                "note"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "module": "本地 Git 仓库插件",
+        "remote": false,
+        "effect": "重新核验同一分支与上游后，仅对干净工作区执行快进。",
+        "example": {},
+        "condition": "本地 Git 仓库插件已启用，仅本机插件管理页可调用。",
+        "errors": "目录不存在、不是有效 Git 仓库、索引锁定失败或系统目录选择器不可用。"
+      },
+      "cancelTask": {
+        "title": "取消后台任务",
+        "input": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "description": "任务 ID"
+            }
+          },
+          "required": [
+            "id"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "properties": {
+                "accepted": {
+                  "type": "boolean",
+                  "description": "已请求取消"
+                }
+              },
+              "required": [
+                "accepted"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "documentationOutput": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "properties": {
+                "accepted": {
+                  "type": "boolean",
+                  "description": "已请求取消"
+                }
+              },
+              "required": [
+                "accepted"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "module": "本地 Git 仓库插件",
+        "remote": false,
+        "effect": "取消指定任务。",
+        "example": {},
+        "condition": "本地 Git 仓库插件已启用，仅本机插件管理页可调用。",
+        "errors": "目录不存在、不是有效 Git 仓库、索引锁定失败或系统目录选择器不可用。"
+      },
+      "cloneRepo": {
+        "title": "通过 gh 克隆 GitHub 仓库并登记",
+        "input": {
+          "type": "object",
+          "properties": {
+            "repo": {
+              "type": "string",
+              "description": "GitHub 仓库（owner/repo、HTTPS 或 SSH 地址，原样交给 gh repo clone）",
+              "minLength": 1
+            },
+            "parentDir": {
+              "type": "string",
+              "description": "存放克隆仓库的本机父目录绝对路径",
+              "minLength": 1
+            },
+            "folderName": {
+              "type": "string",
+              "description": "可选：自定义目标文件夹名，留空默认使用仓库名"
+            },
+            "tags": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "description": "初始标签"
+              },
+              "maxItems": 32
+            },
+            "note": {
+              "type": "string",
+              "description": "仓库备注说明",
+              "maxLength": 500
+            }
+          },
+          "required": [
+            "repo",
+            "parentDir"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "properties": {
+                "outcome": {
+                  "type": "string",
+                  "description": "克隆与登记结果状态",
+                  "enum": [
+                    "cloned",
+                    "exists",
+                    "cloned_but_register_failed"
+                  ]
+                },
+                "repoSpec": {
+                  "type": "string",
+                  "description": "传递给 gh repo clone 的仓库标识"
+                },
+                "targetPath": {
+                  "type": "string",
+                  "description": "最终落盘绝对路径"
+                },
+                "isGitRepo": {
+                  "type": "boolean",
+                  "description": "当目标路径已存在时，该目录本身是否为 Git 仓库"
+                },
+                "alreadyIndexed": {
+                  "type": "boolean",
+                  "description": "当目标路径已存在时，该目录是否已在索引中"
+                },
+                "repo": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "description": "仓库唯一标识"
+                        },
+                        "path": {
+                          "type": "string",
+                          "description": "仓库本机绝对路径"
+                        },
+                        "name": {
+                          "type": "string",
+                          "description": "仓库目录名"
+                        },
+                        "remoteUrl": {
+                          "type": "string",
+                          "description": "origin 远程地址；未配置时为空"
+                        },
+                        "ownerRepo": {
+                          "type": "string",
+                          "description": "解析出的 owner/repo；无法解析时为空"
+                        },
+                        "branch": {
+                          "type": "string",
+                          "description": "当前检出分支或短提交哈希；未知时为空"
+                        },
+                        "tags": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "description": "仓库标签"
+                          },
+                          "maxItems": 32
+                        },
+                        "note": {
+                          "type": "string",
+                          "description": "仓库备注说明"
+                        },
+                        "source": {
+                          "type": "string",
+                          "description": "来源类型",
+                          "enum": [
+                            "scan",
+                            "manual"
+                          ]
+                        },
+                        "rootId": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "description": "所属扫描根目录 ID；手动登记为 null"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "available": {
+                          "type": "boolean",
+                          "description": "本机路径当前是否可访问且包含 .git"
+                        },
+                        "lastScannedAt": {
+                          "type": "string",
+                          "description": "最近扫描或核验时间 ISO 8601"
+                        },
+                        "updatedAt": {
+                          "type": "string",
+                          "description": "最近标签或备注更新时间 ISO 8601"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "path",
+                        "name",
+                        "remoteUrl",
+                        "ownerRepo",
+                        "branch",
+                        "tags",
+                        "note",
+                        "source",
+                        "rootId",
+                        "available",
+                        "lastScannedAt",
+                        "updatedAt"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "message": {
+                  "type": "string",
+                  "description": "结果或后续操作说明"
+                }
+              },
+              "required": [
+                "outcome",
+                "repoSpec",
+                "targetPath",
+                "isGitRepo",
+                "alreadyIndexed",
+                "repo",
+                "message"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "documentationOutput": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "properties": {
+                "outcome": {
+                  "type": "string",
+                  "description": "克隆与登记结果状态",
+                  "enum": [
+                    "cloned",
+                    "exists",
+                    "cloned_but_register_failed"
+                  ]
+                },
+                "repoSpec": {
+                  "type": "string",
+                  "description": "传递给 gh repo clone 的仓库标识"
+                },
+                "targetPath": {
+                  "type": "string",
+                  "description": "最终落盘绝对路径"
+                },
+                "isGitRepo": {
+                  "type": "boolean",
+                  "description": "当目标路径已存在时，该目录本身是否为 Git 仓库"
+                },
+                "alreadyIndexed": {
+                  "type": "boolean",
+                  "description": "当目标路径已存在时，该目录是否已在索引中"
+                },
+                "repo": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "description": "仓库唯一标识"
+                        },
+                        "path": {
+                          "type": "string",
+                          "description": "仓库本机绝对路径"
+                        },
+                        "name": {
+                          "type": "string",
+                          "description": "仓库目录名"
+                        },
+                        "remoteUrl": {
+                          "type": "string",
+                          "description": "origin 远程地址；未配置时为空"
+                        },
+                        "ownerRepo": {
+                          "type": "string",
+                          "description": "解析出的 owner/repo；无法解析时为空"
+                        },
+                        "branch": {
+                          "type": "string",
+                          "description": "当前检出分支或短提交哈希；未知时为空"
+                        },
+                        "tags": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "description": "仓库标签"
+                          },
+                          "maxItems": 32
+                        },
+                        "note": {
+                          "type": "string",
+                          "description": "仓库备注说明"
+                        },
+                        "source": {
+                          "type": "string",
+                          "description": "来源类型",
+                          "enum": [
+                            "scan",
+                            "manual"
+                          ]
+                        },
+                        "rootId": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "description": "所属扫描根目录 ID；手动登记为 null"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "available": {
+                          "type": "boolean",
+                          "description": "本机路径当前是否可访问且包含 .git"
+                        },
+                        "lastScannedAt": {
+                          "type": "string",
+                          "description": "最近扫描或核验时间 ISO 8601"
+                        },
+                        "updatedAt": {
+                          "type": "string",
+                          "description": "最近标签或备注更新时间 ISO 8601"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "path",
+                        "name",
+                        "remoteUrl",
+                        "ownerRepo",
+                        "branch",
+                        "tags",
+                        "note",
+                        "source",
+                        "rootId",
+                        "available",
+                        "lastScannedAt",
+                        "updatedAt"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "message": {
+                  "type": "string",
+                  "description": "结果或后续操作说明"
+                }
+              },
+              "required": [
+                "outcome",
+                "repoSpec",
+                "targetPath",
+                "isGitRepo",
+                "alreadyIndexed",
+                "repo",
+                "message"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "module": "本地 Git 仓库插件",
+        "remote": false,
+        "effect": "委托本机 gh repo clone 将仓库拉取到指定本地父目录并自动登记；若目标目录已存在则保留原内容并提示本地登记。",
+        "example": {
+          "repo": "owner/repo",
+          "parentDir": "D:\\projects",
+          "tags": [
+            "reference"
+          ],
+          "note": ""
+        },
+        "condition": "本地 Git 仓库插件已启用，仅本机插件管理页可调用。",
+        "errors": "目录不存在、不是有效 Git 仓库、索引锁定失败或系统目录选择器不可用。"
+      },
+      "tool_list_repos": {
+        "input": {
+          "type": "object",
+          "properties": {
+            "tag": {
+              "type": "string",
+              "description": "按单个标签精确过滤（不区分大小写）"
+            },
+            "tags": {
+              "type": "array",
+              "description": "按多个标签过滤（不区分大小写）",
+              "items": {
+                "type": "string",
+                "description": "标签名"
+              },
+              "maxItems": 16
+            },
+            "matchMode": {
+              "type": "string",
+              "description": "多标签匹配方式：all（同时包含，默认）或 any（包含任一）",
+              "enum": [
+                "all",
+                "any"
+              ]
+            },
+            "query": {
+              "type": "string",
+              "description": "关键词模糊过滤（匹配仓库名、owner/repo、路径、标签或备注）"
+            },
+            "includeUnavailable": {
+              "type": "boolean",
+              "description": "是否包含本地已失联的仓库，默认 false"
+            },
+            "limit": {
+              "type": "integer",
+              "description": "最多返回条数（1-200，默认 50）",
+              "minimum": 1,
+              "maximum": 200
+            }
+          },
+          "required": [],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "content": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            },
+            "details": {
+              "type": "object"
+            },
+            "structuredContent": {
+              "type": "object"
+            },
+            "isError": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "content"
+          ],
+          "additionalProperties": false
+        },
+        "readOnly": true,
+        "toolOnly": true
+      },
+      "tool_list_tags": {
+        "input": {
+          "type": "object",
+          "properties": {
+            "includeUnavailable": {
+              "type": "boolean",
+              "description": "是否计入已失联仓库的标签，默认 false"
+            }
+          },
+          "required": [],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "content": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            },
+            "details": {
+              "type": "object"
+            },
+            "structuredContent": {
+              "type": "object"
+            },
+            "isError": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "content"
+          ],
+          "additionalProperties": false
+        },
+        "readOnly": true,
+        "toolOnly": true
+      },
+      "tool_get_repo": {
+        "input": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "description": "仓库唯一标识 ID"
+            },
+            "name": {
+              "type": "string",
+              "description": "仓库目录名称"
+            },
+            "ownerRepo": {
+              "type": "string",
+              "description": "GitHub owner/repo 名称"
+            },
+            "path": {
+              "type": "string",
+              "description": "仓库本机绝对路径"
+            }
+          },
+          "required": [],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "content": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            },
+            "details": {
+              "type": "object"
+            },
+            "structuredContent": {
+              "type": "object"
+            },
+            "isError": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "content"
+          ],
+          "additionalProperties": false
+        },
+        "readOnly": true,
+        "toolOnly": true
+      },
+      "tool_list_roots": {
+        "input": {
+          "type": "object",
+          "properties": {},
+          "required": [],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "content": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            },
+            "details": {
+              "type": "object"
+            },
+            "structuredContent": {
+              "type": "object"
+            },
+            "isError": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "content"
+          ],
+          "additionalProperties": false
+        },
+        "readOnly": true,
+        "toolOnly": true
+      },
+      "tool_scan_repos": {
+        "input": {
+          "type": "object",
+          "properties": {
+            "rootId": {
+              "type": "string",
+              "description": "可选：仅扫描指定根目录 ID"
+            },
+            "rootPath": {
+              "type": "string",
+              "description": "可选：仅扫描指定已配置的根目录路径"
+            }
+          },
+          "required": [],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "content": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            },
+            "details": {
+              "type": "object"
+            },
+            "structuredContent": {
+              "type": "object"
+            },
+            "isError": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "content"
+          ],
+          "additionalProperties": false
+        },
+        "readOnly": false,
+        "toolOnly": true
+      },
+      "tool_set_repo_tags": {
+        "input": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "description": "仓库 ID"
+            },
+            "name": {
+              "type": "string",
+              "description": "仓库目录名称"
+            },
+            "ownerRepo": {
+              "type": "string",
+              "description": "GitHub owner/repo 名称"
+            },
+            "path": {
+              "type": "string",
+              "description": "仓库本机绝对路径"
+            },
+            "tags": {
+              "type": "array",
+              "description": "标签列表",
+              "items": {
+                "type": "string",
+                "description": "标签名"
+              },
+              "maxItems": 32
+            },
+            "mode": {
+              "type": "string",
+              "description": "标签更新模式：replace（替换全部，默认）、add（追加）、remove（移除）",
+              "enum": [
+                "replace",
+                "add",
+                "remove"
+              ]
+            },
+            "note": {
+              "type": "string",
+              "description": "可选：更新仓库备注说明",
+              "maxLength": 500
+            }
+          },
+          "required": [],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "content": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            },
+            "details": {
+              "type": "object"
+            },
+            "structuredContent": {
+              "type": "object"
+            },
+            "isError": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "content"
+          ],
+          "additionalProperties": false
+        },
+        "readOnly": false,
+        "toolOnly": true
+      },
+      "tool_add_root": {
+        "input": {
+          "type": "object",
+          "properties": {
+            "path": {
+              "type": "string",
+              "description": "本机根目录绝对路径",
+              "minLength": 1
+            },
+            "maxDepth": {
+              "type": "integer",
+              "description": "最大向下扫描深度（1-6）",
+              "minimum": 1,
+              "maximum": 6
+            }
+          },
+          "required": [
+            "path"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "content": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            },
+            "details": {
+              "type": "object"
+            },
+            "structuredContent": {
+              "type": "object"
+            },
+            "isError": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "content"
+          ],
+          "additionalProperties": false
+        },
+        "readOnly": false,
+        "toolOnly": true
+      },
+      "tool_add_repo": {
+        "input": {
+          "type": "object",
+          "properties": {
+            "path": {
+              "type": "string",
+              "description": "Git 仓库本机绝对路径",
+              "minLength": 1
+            },
+            "tags": {
+              "type": "array",
+              "description": "初始标签列表",
+              "items": {
+                "type": "string",
+                "description": "标签名"
+              },
+              "maxItems": 32
+            },
+            "note": {
+              "type": "string",
+              "description": "备注说明",
+              "maxLength": 500
+            }
+          },
+          "required": [
+            "path"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "content": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            },
+            "details": {
+              "type": "object"
+            },
+            "structuredContent": {
+              "type": "object"
+            },
+            "isError": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "content"
+          ],
+          "additionalProperties": false
+        },
+        "readOnly": false,
+        "toolOnly": true
+      },
+      "tool_clone_repo": {
+        "input": {
+          "type": "object",
+          "properties": {
+            "repo": {
+              "type": "string",
+              "description": "GitHub 仓库（owner/repo、HTTPS 或 SSH 地址，原样传给 gh repo clone）",
+              "minLength": 1
+            },
+            "parentDir": {
+              "type": "string",
+              "description": "本地存放父目录绝对路径",
+              "minLength": 1
+            },
+            "folderName": {
+              "type": "string",
+              "description": "可选：自定义目标文件夹名"
+            },
+            "tags": {
+              "type": "array",
+              "description": "初始标签列表",
+              "items": {
+                "type": "string",
+                "description": "标签名"
+              },
+              "maxItems": 32
+            },
+            "note": {
+              "type": "string",
+              "description": "备注说明",
+              "maxLength": 500
+            }
+          },
+          "required": [
+            "repo",
+            "parentDir"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "content": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            },
+            "details": {
+              "type": "object"
+            },
+            "structuredContent": {
+              "type": "object"
+            },
+            "isError": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "content"
+          ],
+          "additionalProperties": false
+        },
+        "readOnly": false,
+        "toolOnly": true
+      }
+    },
+    "piTools": [
+      {
+        "name": "moon_ext__git-repos__list_repos",
+        "label": "本地仓库 · list_repos",
+        "operation": "tool_list_repos",
+        "description": "列出本机已索引的 Git 仓库及其绝对路径、GitHub owner/repo、当前分支、标签与备注。支持按标签（tag/tags）或关键词（query）过滤，便于直接获取本地参考代码的目录路径。",
+        "resource": "record",
+        "effect": "read",
+        "shareable": true,
+        "sharedName": "list_repos",
+        "annotations": {
+          "readOnlyHint": true,
+          "destructiveHint": false,
+          "idempotentHint": true,
+          "openWorldHint": false
+        }
+      },
+      {
+        "name": "moon_ext__git-repos__list_tags",
+        "label": "本地仓库 · list_tags",
+        "operation": "tool_list_tags",
+        "description": "列出所有本地 Git 仓库已使用的标签及其对应仓库数量，帮助先了解有哪些分类标签。",
+        "resource": "record",
+        "effect": "read",
+        "shareable": true,
+        "sharedName": "list_tags",
+        "annotations": {
+          "readOnlyHint": true,
+          "destructiveHint": false,
+          "idempotentHint": true,
+          "openWorldHint": false
+        }
+      },
+      {
+        "name": "moon_ext__git-repos__get_repo",
+        "label": "本地仓库 · get_repo",
+        "operation": "tool_get_repo",
+        "description": "按 id、name、ownerRepo（如 owner/repo）或绝对路径获取单个本地 Git 仓库的完整详情与实时可用状态。",
+        "resource": "record",
+        "effect": "read",
+        "shareable": true,
+        "sharedName": "get_repo",
+        "annotations": {
+          "readOnlyHint": true,
+          "destructiveHint": false,
+          "idempotentHint": true,
+          "openWorldHint": false
+        }
+      },
+      {
+        "name": "moon_ext__git-repos__list_roots",
+        "label": "本地仓库 · list_roots",
+        "operation": "tool_list_roots",
+        "description": "列出已配置的本地 Git 仓库扫描根目录及其已发现仓库数量。",
+        "resource": "record",
+        "effect": "read",
+        "shareable": true,
+        "sharedName": "list_roots",
+        "annotations": {
+          "readOnlyHint": true,
+          "destructiveHint": false,
+          "idempotentHint": true,
+          "openWorldHint": false
+        }
+      },
+      {
+        "name": "moon_ext__git-repos__scan_repos",
+        "label": "本地仓库 · scan_repos",
+        "operation": "tool_scan_repos",
+        "description": "重新扫描全部或指定根目录下的本地 Git 仓库，增量更新路径、分支与远程信息，保留已有标签和备注。",
+        "resource": "record",
+        "effect": "write",
+        "shareable": true,
+        "sharedName": "scan_repos",
+        "annotations": {
+          "readOnlyHint": false,
+          "destructiveHint": false,
+          "idempotentHint": true,
+          "openWorldHint": false
+        }
+      },
+      {
+        "name": "moon_ext__git-repos__set_repo_tags",
+        "label": "本地仓库 · set_repo_tags",
+        "operation": "tool_set_repo_tags",
+        "description": "为指定的本地 Git 仓库设置、追加或移除标签，并可选更新备注说明。",
+        "resource": "record",
+        "effect": "write",
+        "shareable": true,
+        "sharedName": "set_repo_tags",
+        "annotations": {
+          "readOnlyHint": false,
+          "destructiveHint": false,
+          "idempotentHint": false,
+          "openWorldHint": false
+        }
+      },
+      {
+        "name": "moon_ext__git-repos__add_root",
+        "label": "本地仓库 · add_root",
+        "operation": "tool_add_root",
+        "description": "添加一个新的本地扫描根目录并立即扫描其中的 Git 仓库。",
+        "resource": "record",
+        "effect": "write",
+        "shareable": true,
+        "sharedName": "add_root",
+        "annotations": {
+          "readOnlyHint": false,
+          "destructiveHint": false,
+          "idempotentHint": false,
+          "openWorldHint": false
+        }
+      },
+      {
+        "name": "moon_ext__git-repos__add_repo",
+        "label": "本地仓库 · add_repo",
+        "operation": "tool_add_repo",
+        "description": "手动登记单个本地 Git 仓库，并可选附加初始标签和备注。",
+        "resource": "record",
+        "effect": "write",
+        "shareable": true,
+        "sharedName": "add_repo",
+        "annotations": {
+          "readOnlyHint": false,
+          "destructiveHint": false,
+          "idempotentHint": false,
+          "openWorldHint": false
+        }
+      },
+      {
+        "name": "moon_ext__git-repos__clone_repo",
+        "label": "本地仓库 · clone_repo",
+        "operation": "tool_clone_repo",
+        "description": "委托本机 GitHub CLI（gh repo clone）将仓库克隆到指定本地父目录并自动登记到索引（不覆盖已存在目录）。",
+        "resource": "record",
+        "effect": "write",
+        "shareable": true,
+        "sharedName": "clone_repo",
+        "annotations": {
+          "readOnlyHint": false,
+          "destructiveHint": false,
+          "idempotentHint": false,
+          "openWorldHint": true
+        }
+      }
+    ]
+  }
+}
