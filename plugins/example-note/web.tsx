@@ -7,7 +7,7 @@ import type {
 } from "@moon/plugin-sdk"
 import "./note.css"
 
-function NotePreview({ text, close }: { text: string; close(): void }) {
+function NotePreview({ title, text, close }: { title: string; text: string; close(): void }) {
   const ref = useRef<HTMLDialogElement>(null)
   useEffect(() => {
     const dialog = ref.current
@@ -21,9 +21,10 @@ function NotePreview({ text, close }: { text: string; close(): void }) {
     <dialog
       ref={ref}
       className="note-preview"
-      aria-label="短记录预览"
+      aria-label={title}
       onCancel={close}
     >
+      <h4>{title}</h4>
       <ReactMarkdown>{text}</ReactMarkdown>
       <button type="button" onClick={close}>
         关闭
@@ -37,7 +38,7 @@ const note: PluginWebFactory = (sdk) => {
     delivery,
     deliveries = [delivery],
   }: PluginDeliveryProps) {
-    const [preview, setPreview] = useState<string>()
+    const [preview, setPreview] = useState<{ title: string; text: string }>()
     const [saving, setSaving] = useState(false)
     const [feedback, setFeedback] = useState("")
     const save = async (text: string) => {
@@ -63,7 +64,7 @@ const note: PluginWebFactory = (sdk) => {
             <article key={record.originId || index}>
               <h4>{title}</h4>
               <p>{text}</p>
-              <button type="button" onClick={() => setPreview(text)}>
+              <button type="button" onClick={() => setPreview({ title, text })}>
                 预览
               </button>
               <button
@@ -78,7 +79,7 @@ const note: PluginWebFactory = (sdk) => {
         })}
         {preview !== undefined &&
           createPortal(
-            <NotePreview text={preview} close={() => setPreview(undefined)} />,
+            <NotePreview title={preview.title} text={preview.text} close={() => setPreview(undefined)} />,
             sdk.portalContainer
           )}
         {feedback && <p role="status">{feedback}</p>}

@@ -1,6 +1,6 @@
 {
   "name": "moon-example-note",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "通过Pi工具生成短记录，并在轮次末尾交付。",
   "type": "module",
   "scripts": {
