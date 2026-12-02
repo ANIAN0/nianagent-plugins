@@ -1,5 +1,8 @@
 {
   "packages": [
-    "plugins/example-note"
+    "plugins/example-note",
+    "plugins/notes-workbench",
+    "plugins/skill-workbench",
+    "plugins/session-workbench"
   ]
 }

@@ -1,0 +1,44 @@
+{
+  "name": "notes-workbench",
+  "displayName": "笔记工作台",
+  "version": "0.2.0",
+  "private": true,
+  "description": "Agent 与用户共同审阅 Markdown 文档、白板和可预览界面产物，在项目目录中发布版本、定位评论与比较修改。",
+  "type": "module",
+  "scripts": {
+    "build:web": "vite build --config vite.config.ts",
+    "dev:web": "vite build --config vite.config.ts --watch"
+  },
+  "devDependencies": {
+    "@moon/plugin-sdk": "file:../../.moon-sdk/moon-plugin-sdk-1.1.0.tgz",
+    "@tailwindcss/vite": "4.3.3",
+    "lucide-react": "1.49.0",
+    "react": "19.3.0",
+    "react-dom": "19.3.0",
+    "tailwindcss": "4.3.3",
+    "vite": "8.3.1"
+  },
+  "moon": {
+    "apiVersion": 1,
+    "hostRange": "^1",
+    "id": "notes-workbench",
+    "web": "index.mjs",
+    "frontendOnly": true,
+    "contributions": [
+      {
+        "id": "workbench",
+        "kind": "page",
+        "title": "管理笔记工作台",
+        "version": 1,
+        "remote": false
+      },
+      {
+        "id": "notes-page",
+        "kind": "delivery",
+        "title": "笔记页面",
+        "version": 1,
+        "remote": true
+      }
+    ]
+  }
+}

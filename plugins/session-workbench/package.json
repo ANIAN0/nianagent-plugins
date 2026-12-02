@@ -1,0 +1,37 @@
+{
+  "name": "session-workbench",
+  "displayName": "会话工作台",
+  "version": "0.1.0",
+  "private": true,
+  "description": "只读索引本机 Moon、Codex 与 Antigravity 会话，通过分层 MCP 工具与全宽工作台实现跨 Agent 零复制交接。",
+  "type": "module",
+  "scripts": {
+    "build:web": "vite build --config vite.config.ts",
+    "dev:web": "vite build --config vite.config.ts --watch"
+  },
+  "devDependencies": {
+    "@moon/plugin-sdk": "file:../../.moon-sdk/moon-plugin-sdk-1.1.0.tgz",
+    "@tailwindcss/vite": "4.3.3",
+    "lucide-react": "1.49.0",
+    "react": "19.3.0",
+    "react-dom": "19.3.0",
+    "tailwindcss": "4.3.3",
+    "vite": "8.3.1"
+  },
+  "moon": {
+    "apiVersion": 1,
+    "hostRange": "^1",
+    "id": "session-workbench",
+    "web": "index.mjs",
+    "frontendOnly": true,
+    "contributions": [
+      {
+        "id": "workbench",
+        "kind": "page",
+        "title": "管理会话工作台",
+        "version": 1,
+        "remote": false
+      }
+    ]
+  }
+}

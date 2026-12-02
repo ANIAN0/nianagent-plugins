@@ -1,75 +1,119 @@
-import { spawnSync } from "node:child_process"
-import { cp, lstat, mkdir, mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises"
-import { join, relative, resolve } from "node:path"
+import { spawnSync } from "node:child_process";
+import { cp, lstat, mkdir, mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { join, relative, resolve } from "node:path";
 
-const app = import.meta.dirname
-const root = resolve(app, "../..")
-const next = join(app, ".next")
-const compiled = join(next, "standalone/apps/workbench")
-const version = JSON.parse(await readFile(join(app, "package.json"), "utf8")).version
-const buildId = (await readFile(join(next, "BUILD_ID"), "utf8")).trim()
-const platform = `${process.platform}-${process.arch}`
-const id = "moon-workbench"
+const app = import.meta.dirname;
+const root = resolve(app, "../..");
+const next = join(app, ".next");
+const compiled = join(next, "standalone/apps/workbench");
+const version = JSON.parse(await readFile(join(app, "package.json"), "utf8")).version;
+const buildId = (await readFile(join(next, "BUILD_ID"), "utf8")).trim();
+const platform = `${process.platform}-${process.arch}`;
+const id = "moon-workbench";
 if (!/^\d+\.\d+\.\d+(?:-[a-z0-9.-]+)?$/.test(version) || !/^[a-zA-Z0-9_-]{1,100}$/.test(buildId))
-  throw new Error("工作台发布版本或构建标识无效。")
+  throw new Error("工作台发布版本或构建标识无效。");
 function run(command, args, inherit = false) {
   const result = spawnSync(command, args, {
-    cwd: root, encoding: "utf8", stdio: inherit ? "inherit" : "pipe",
+    cwd: root,
+    encoding: "utf8",
+    stdio: inherit ? "inherit" : "pipe",
     shell: command === "pnpm" && process.platform === "win32",
     windowsHide: true,
-  })
-  if (result.error) throw result.error
-  if (result.status !== 0) throw new Error(result.stderr?.trim() || `${command} 操作未完成。`)
-  return result.stdout?.trim()
+  });
+  if (result.error) throw result.error;
+  if (result.status !== 0) throw new Error(result.stderr?.trim() || `${command} 操作未完成。`);
+  return result.stdout?.trim();
 }
-const inputPaths = ["apps/workbench", "packages/workbench-shared", "pnpm-workspace.yaml", "pnpm-lock.yaml"]
+const inputPaths = [
+  "apps/workbench",
+  "packages/workbench-shared",
+  "pnpm-workspace.yaml",
+  "pnpm-lock.yaml",
+];
 if (run("git", ["status", "--porcelain", "--", ...inputPaths]))
-  throw new Error("请先提交工作台源文件及锁文件，再制备正式工作台。")
-const sourceCommit = run("git", ["rev-parse", "HEAD"])
-const origin = run("git", ["remote", "get-url", "origin"]).replace(/\.git$/, "")
-const tag = `${id}-v${version}-${platform}`
-const asset = `${tag}.tar.gz`
-const output = join(root, ".dev/releases")
-await mkdir(output, { recursive: true })
-if (await lstat(join(output, asset)).catch((error) => error.code === "ENOENT" ? null : Promise.reject(error)))
-  throw new Error("该工作台版本制品已存在，请使用新的版本号。")
-const stage = await mkdtemp(join(output, "workbench-"))
+  throw new Error("请先提交工作台源文件及锁文件，再制备正式工作台。");
+const sourceCommit = run("git", ["rev-parse", "HEAD"]);
+const origin = run("git", ["remote", "get-url", "origin"]).replace(/\.git$/, "");
+const tag = `${id}-v${version}-${platform}`;
+const asset = `${tag}.tar.gz`;
+const output = join(root, ".dev/releases");
+await mkdir(output, { recursive: true });
+if (
+  await lstat(join(output, asset)).catch((error) =>
+    error.code === "ENOENT" ? null : Promise.reject(error),
+  )
+)
+  throw new Error("该工作台版本制品已存在，请使用新的版本号。");
+const stage = await mkdtemp(join(output, "workbench-"));
 try {
-  const payload = join(stage, "payload")
-  const runtime = join(payload, "app")
-  await mkdir(runtime, { recursive: true })
+  const payload = join(stage, "payload");
+  const runtime = join(payload, "app");
+  await mkdir(runtime, { recursive: true });
   for (const path of ["server.js", "package.json", ".next"]) {
     await cp(join(compiled, path), join(runtime, path), {
       recursive: true,
       filter: (name) => name !== join(compiled, ".next/server/route-cache"),
-    })
+    });
   }
-  await cp(join(next, "static"), join(runtime, ".next/static"), { recursive: true })
-  const publicPath = join(app, "public")
-  const publicEntry = await lstat(publicPath).catch((error) => error.code === "ENOENT" ? null : Promise.reject(error))
+  await cp(join(next, "static"), join(runtime, ".next/static"), { recursive: true });
+  const publicPath = join(app, "public");
+  const publicEntry = await lstat(publicPath).catch((error) =>
+    error.code === "ENOENT" ? null : Promise.reject(error),
+  );
   if (publicEntry) {
-    if (!publicEntry.isDirectory() || publicEntry.isSymbolicLink()) throw new Error("工作台 public 目录必须为真实目录。")
-    await cp(publicPath, join(runtime, "public"), { recursive: true })
+    if (!publicEntry.isDirectory() || publicEntry.isSymbolicLink())
+      throw new Error("工作台 public 目录必须为真实目录。");
+    await cp(publicPath, join(runtime, "public"), { recursive: true });
   }
-  const deploy = join(stage, "deploy")
-  run("pnpm", ["--filter", "@moon/workbench", "deploy", "--prod", "--ignore-scripts", "--config.node-linker=hoisted", relative(root, deploy)], true)
-  await rename(join(deploy, "node_modules"), join(runtime, "node_modules"))
+  const deploy = join(stage, "deploy");
+  run(
+    "pnpm",
+    [
+      "--filter",
+      "@moon/workbench",
+      "deploy",
+      "--prod",
+      "--ignore-scripts",
+      "--config.node-linker=hoisted",
+      "--registry=https://registry.npmjs.org",
+      relative(root, deploy),
+    ],
+    true,
+  );
+  await rename(join(deploy, "node_modules"), join(runtime, "node_modules"));
   const metadata = {
-    name: id, version, type: "module",
+    name: id,
+    version,
+    type: "module",
     moon: {
-      apiVersion: 1, id, hostRange: "^1", buildId, dataSchemaVersion: 3,
-      writableDataRange: [3, 3], readableDataRange: [3, 3],
+      apiVersion: 1,
+      id,
+      hostRange: "^1",
+      buildId,
+      dataSchemaVersion: 3,
+      writableDataRange: [3, 3],
+      readableDataRange: [3, 3],
       services: { workbench: { protocol: 1, entry: "app/server.js" } },
     },
-  }
-  await writeFile(join(payload, "package.json"), JSON.stringify(metadata, null, 2))
-  const archive = join(stage, asset)
-  run("tar", ["-czf", archive, "-C", payload, "."])
-  const coordinate = { id, version, buildId, hostRange: "^1", sourceCommit, origin, platform, tag, asset }
-  await writeFile(join(stage, `${tag}.json`), JSON.stringify(coordinate, null, 2) + "\n")
-  await rename(archive, join(output, asset))
-  await rename(join(stage, `${tag}.json`), join(output, `${tag}.json`))
-  console.log(join(output, asset))
+  };
+  await writeFile(join(payload, "package.json"), JSON.stringify(metadata, null, 2));
+  const archive = join(stage, asset);
+  run("tar", ["-czf", archive, "-C", payload, "."]);
+  const coordinate = {
+    id,
+    version,
+    buildId,
+    hostRange: "^1",
+    sourceCommit,
+    origin,
+    platform,
+    tag,
+    asset,
+  };
+  await writeFile(join(stage, `${tag}.json`), JSON.stringify(coordinate, null, 2) + "\n");
+  await rename(archive, join(output, asset));
+  await rename(join(stage, `${tag}.json`), join(output, `${tag}.json`));
+  console.log(join(output, asset));
 } finally {
-  await rm(stage, { recursive: true, force: true, maxRetries: 5 })
+  await rm(stage, { recursive: true, force: true, maxRetries: 5 });
 }

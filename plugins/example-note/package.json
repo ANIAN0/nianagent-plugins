@@ -129,7 +129,7 @@
     ]
   },
   "devDependencies": {
-    "@moon/plugin-sdk": "file:../../.moon-sdk/moon-plugin-sdk-1.0.0.tgz",
+    "@moon/plugin-sdk": "file:../../.moon-sdk/moon-plugin-sdk-1.1.0.tgz",
     "@types/react": "19.3.0",
     "react": "19.3.0",
     "react-dom": "19.3.0",
