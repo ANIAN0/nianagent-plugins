@@ -1,6 +1,6 @@
 # Moon 官方插件
 
-这里维护可独立构建和发布的 Moon 插件。使用 Node.js 24、仓库声明的 pnpm 版本以及具备本仓库读取权限的 GitHub CLI。
+这里维护可独立构建和发布的 Moon 插件。开发使用 Node.js 24 和仓库声明的 pnpm 版本。公开的 SDK 可直接下载，发布制品使用具备仓库写入权限的 GitHub CLI。
 
 ```sh
 node scripts/fetch-sdk.mjs

@@ -1,6 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { cp, lstat, mkdir, mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises";
-import { join, relative, resolve } from "node:path";
+import { basename, join, relative, resolve } from "node:path";
+import { portableLauncher, portableServerFiles } from "./portable-launcher.mjs";
 
 const app = import.meta.dirname;
 const root = resolve(app, "../..");
@@ -55,6 +56,10 @@ try {
       filter: (name) => name !== join(compiled, ".next/server/route-cache"),
     });
   }
+  const launcher = join(runtime, "server.js");
+  await writeFile(launcher, portableLauncher(await readFile(launcher, "utf8")));
+  const requiredFiles = join(runtime, ".next/required-server-files.json");
+  await writeFile(requiredFiles, portableServerFiles(await readFile(requiredFiles, "utf8")));
   await cp(join(next, "static"), join(runtime, ".next/static"), { recursive: true });
   const publicPath = join(app, "public");
   const publicEntry = await lstat(publicPath).catch((error) =>
@@ -81,8 +86,14 @@ try {
     true,
   );
   // Copy into the payload so package-manager hard links stay out of the archive.
-  await cp(join(deploy, "node_modules"), join(runtime, "node_modules"), {
+  const installedModules = join(deploy, "node_modules");
+  const deployMetadata = new Set([
+    join(installedModules, ".modules.yaml"),
+    join(installedModules, ".pnpm", "lock.yaml"),
+  ]);
+  await cp(installedModules, join(runtime, "node_modules"), {
     recursive: true,
+    filter: (name) => basename(name) !== ".bin" && !deployMetadata.has(name),
   });
   const metadata = {
     name: id,
