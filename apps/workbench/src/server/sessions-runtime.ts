@@ -1,0 +1,166 @@
+import { mkdir } from "node:fs/promises"
+import { join } from "node:path"
+import { NextResponse } from "next/server"
+import { getSharedCore, matchesWorkbenchProcess } from "./core"
+import { SessionPolicyGate } from "./sessions/gate"
+import { SessionIndexer } from "./sessions/indexer"
+import { LayeredSessionReader } from "./sessions/layered-reader"
+import { SqliteSessionStore } from "./sessions/store/sqlite"
+import { SessionServiceError, SessionSource } from "./sessions/types"
+
+export type SessionToolResult = {
+  isError?: boolean
+  content: Array<{ type: string; text: string }>
+}
+
+export type SessionsRuntime = {
+  port: number
+  gate: SessionPolicyGate
+  store: SqliteSessionStore
+  indexer: SessionIndexer
+  reader: LayeredSessionReader
+  toolsByName: Map<string, (input: Record<string, unknown>) => Promise<unknown>>
+}
+
+const globalForSessions = globalThis as unknown as {
+  __moonSessionsWorkbenchRuntime?: Promise<SessionsRuntime>
+}
+
+async function createSessionsRuntime(): Promise<SessionsRuntime> {
+  const core = getSharedCore()
+  const dataDir = core.dataDirs.sessions
+  await mkdir(dataDir, { recursive: true })
+
+  const initialEnabled = process.env.MOON_SESSIONS_MODULE_ENABLED !== "0"
+  const gate = new SessionPolicyGate(dataDir, initialEnabled)
+  await gate.load()
+
+  const store = new SqliteSessionStore(join(dataDir, "sessions.db"))
+  const indexer = new SessionIndexer({
+    store,
+    gate,
+    moonConversationsDir: core.moonConversationsDir,
+  })
+  await indexer.start()
+
+  const reader = new LayeredSessionReader({
+    store,
+    gate,
+    indexer,
+    port: core.port,
+  })
+
+  const toolsByName = new Map<
+    string,
+    (input: Record<string, unknown>) => Promise<unknown>
+  >([
+    [
+      "list_sessions",
+      (input) =>
+        reader.listSessions({
+          source: input.source as SessionSource | undefined,
+          project: input.project as string | undefined,
+          query: input.query as string | undefined,
+          since: input.since as string | undefined,
+          current_session_id: input.current_session_id as string | undefined,
+          limit: input.limit as number | undefined,
+          cursor: input.cursor as string | undefined,
+        }),
+    ],
+    [
+      "get_session_outline",
+      (input) =>
+        reader.getSessionOutline({
+          session_id: String(input.session_id ?? ""),
+          turn_from: input.turn_from as number | undefined,
+          limit: input.limit as number | undefined,
+          cursor: input.cursor as string | undefined,
+        }),
+    ],
+    [
+      "get_session_messages",
+      (input) =>
+        reader.getSessionMessages({
+          session_id: String(input.session_id ?? ""),
+          from_ordinal: input.from_ordinal as number | undefined,
+          turn_from: input.turn_from as number | undefined,
+          turn_to: input.turn_to as number | undefined,
+          direction: input.direction as "asc" | "desc" | undefined,
+          limit: input.limit as number | undefined,
+          max_chars_per_message: input.max_chars_per_message as
+            | number
+            | undefined,
+          cursor: input.cursor as string | undefined,
+          body_cursor: input.body_cursor as string | undefined,
+        }),
+    ],
+    [
+      "get_session_tools",
+      (input) =>
+        reader.getSessionTools({
+          session_id: String(input.session_id ?? ""),
+          turn_index: input.turn_index as number | undefined,
+          turn_from: input.turn_from as number | undefined,
+          turn_to: input.turn_to as number | undefined,
+          category: input.category as string | undefined,
+          only_errors: input.only_errors as boolean | undefined,
+          limit: input.limit as number | undefined,
+          cursor: input.cursor as string | undefined,
+        }),
+    ],
+    [
+      "get_session_detail",
+      (input) =>
+        reader.getSessionDetail({
+          session_id: String(input.session_id ?? ""),
+          target_type: input.target_type as "tool_call" | "artifact" | "thinking",
+          call_id: input.call_id as string | undefined,
+          artifact_id: input.artifact_id as string | undefined,
+          ordinal: input.ordinal as number | undefined,
+          detail_cursor: input.detail_cursor as string | undefined,
+          max_chars: input.max_chars as number | undefined,
+        }),
+    ],
+  ])
+
+  return {
+    port: core.port,
+    gate,
+    store,
+    indexer,
+    reader,
+    toolsByName,
+  }
+}
+
+export function sessionErrorResponse(error: unknown) {
+  if (error instanceof SessionServiceError) {
+    return NextResponse.json(
+      {
+        error: error.message,
+        code: error.code,
+        ...(error.details ?? {}),
+      },
+      { status: error.status }
+    )
+  }
+  return NextResponse.json(
+    {
+      error: error instanceof Error ? error.message : String(error),
+      code: "internal_error",
+    },
+    { status: 500 }
+  )
+}
+
+export function getSessionsRuntime(request: Request): Promise<SessionsRuntime> {
+  if (!matchesWorkbenchProcess(new URL(request.url).searchParams.get("workbenchPid"))) {
+    throw new SessionServiceError("workbench_unavailable", "工作台实例已切换，请重新打开。", 409)
+  }
+  globalForSessions.__moonSessionsWorkbenchRuntime ??=
+    createSessionsRuntime().catch((error) => {
+      globalForSessions.__moonSessionsWorkbenchRuntime = undefined
+      throw error
+    })
+  return globalForSessions.__moonSessionsWorkbenchRuntime
+}

@@ -1,2 +1,6 @@
 packages:
+  - apps/*
+  - packages/*
   - plugins/*
+
+injectWorkspacePackages: true

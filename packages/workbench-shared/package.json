@@ -1,0 +1,15 @@
+{
+  "name": "@moon/workbench-shared",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./*": "./src/*"
+  },
+  "files": [
+    "src"
+  ],
+  "dependencies": {
+    "proper-lockfile": "4.1.2"
+  }
+}
