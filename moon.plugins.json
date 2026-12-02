@@ -3,6 +3,7 @@
     "plugins/example-note",
     "plugins/notes-workbench",
     "plugins/skill-workbench",
-    "plugins/session-workbench"
+    "plugins/session-workbench",
+    "plugins/agents-md"
   ]
 }

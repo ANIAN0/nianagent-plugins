@@ -1,0 +1,53 @@
+import { randomUUID } from "node:crypto"
+import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises"
+import { join, resolve } from "node:path"
+import { pathToFileURL } from "node:url"
+import { rolldown } from "rolldown"
+
+const root = resolve(import.meta.dirname, "..")
+const id = process.argv[2]
+if (!/^[a-z][a-z0-9-]{0,63}$/.test(id || "")) throw new Error("请选择一个已登记插件。")
+const source = join(root, "plugins", id)
+const catalog = JSON.parse(await readFile(join(root, "moon.plugins.json"), "utf8"))
+if (!catalog.packages.includes(`plugins/${id}`)) throw new Error("插件未登记。")
+const manifest = JSON.parse(await readFile(join(source, "package.json"), "utf8"))
+const configuration = await import(pathToFileURL(join(source, "build-app.mjs")))
+if (JSON.stringify(manifest.moon.operations) !== JSON.stringify(configuration.operations))
+  throw new Error("插件操作清单与源码契约不一致。")
+
+const buildId = `${Date.now()}-${randomUUID().slice(0, 12)}`
+const directory = `.moon-builds/${buildId}`
+const stage = join(source, ".moon-builds", `.incoming-${buildId}`)
+const marker = join(source, `.moon-ready-${buildId}.tmp`)
+const destination = join(source, directory)
+let committed = false
+await mkdir(stage, { recursive: true })
+try {
+  const bundle = await rolldown({
+    input: join(source, "host.mjs"),
+    platform: "node",
+  })
+  try {
+    const { output } = await bundle.write({
+      file: join(stage, "app.mjs"),
+      format: "es",
+      inlineDynamicImports: true,
+      banner: 'import { createRequire as moonCreateRequire } from "node:module"; const require = moonCreateRequire(import.meta.url);',
+    })
+    if (output.length !== 1 || output[0].imports.some((name) => !name.startsWith("node:")))
+      throw new Error("后台制品须包含应用及其全部非内置依赖。")
+  } finally {
+    await bundle.close()
+  }
+  await writeFile(join(stage, ".moon-generated"), buildId)
+  await rename(stage, destination)
+  await writeFile(marker, JSON.stringify({
+    buildId, directory, app: "app.mjs", changedEntries: ["app"],
+  }), { flag: "wx" })
+  await rename(marker, join(source, ".moon-ready.json"))
+  committed = true
+} finally {
+  await rm(marker, { force: true })
+  await rm(stage, { recursive: true, force: true })
+  if (!committed) await rm(destination, { recursive: true, force: true })
+}

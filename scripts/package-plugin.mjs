@@ -14,7 +14,9 @@ const moon = manifest.moon
 if (moon.id !== id || !/^\d+\.\d+\.\d+(?:-[a-z0-9.-]+)?$/.test(manifest.version) ||
   !/^[a-zA-Z0-9_-]{1,100}$/.test(marker.buildId) ||
   marker.directory !== `.moon-builds/${marker.buildId}` ||
-  marker.web !== "index.mjs" || (marker.style && marker.style !== "styles.css") ||
+  (!marker.web && !marker.app) ||
+  (marker.web && marker.web !== "index.mjs") ||
+  (marker.style && (!marker.web || marker.style !== "styles.css")) ||
   (marker.app && marker.app !== "app.mjs")) throw new Error("插件发布清单或构建标记无效。")
 function processOutput(command, args) {
   const result = spawnSync(command, args, { cwd: root, encoding: "utf8" })
@@ -22,7 +24,7 @@ function processOutput(command, args) {
   if (result.status !== 0) throw new Error(result.stderr.trim() || `${command} 未完成。`)
   return result.stdout.trim()
 }
-if (processOutput("git", ["status", "--porcelain", "--", relative(root, source), "pnpm-lock.yaml", "moon-sdk.json", "scripts/package-plugin.mjs"]))
+if (processOutput("git", ["status", "--porcelain", "--", relative(root, source), "pnpm-lock.yaml", "moon-sdk.json", "scripts/package-plugin.mjs", "scripts/build-plugin-app.mjs"]))
   throw new Error("请先提交本插件和发布配置，再从该提交构建制品。")
 const sourceCommit = processOutput("git", ["rev-parse", "HEAD"])
 const origin = processOutput("git", ["remote", "get-url", "origin"]).replace(/\.git$/, "")
@@ -44,7 +46,7 @@ if (moon.legacyPi) {
   await copyFile(resolve(source, moon.legacyPi), resolve(stage, moon.legacyPi))
 }
 const published = {
-  name: manifest.name, version: manifest.version, description: manifest.description, type: "module",
+  name: manifest.name, displayName: manifest.displayName, version: manifest.version, description: manifest.description, type: "module",
   moon: { ...moon, ...entries, buildId: marker.buildId },
 }
 await writeFile(resolve(stage, "package.json"), JSON.stringify(published, null, 2))

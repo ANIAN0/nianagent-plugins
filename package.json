@@ -9,5 +9,8 @@
   "scripts": {
     "sdk:fetch": "node scripts/fetch-sdk.mjs",
     "release:artifact": "node scripts/package-plugin.mjs"
+  },
+  "devDependencies": {
+    "rolldown": "1.2.19"
   }
 }
