@@ -80,7 +80,10 @@ try {
     ],
     true,
   );
-  await rename(join(deploy, "node_modules"), join(runtime, "node_modules"));
+  // Copy into the payload so package-manager hard links stay out of the archive.
+  await cp(join(deploy, "node_modules"), join(runtime, "node_modules"), {
+    recursive: true,
+  });
   const metadata = {
     name: id,
     version,
