@@ -1,0 +1,55 @@
+name: 发布 Moon 官方插件集
+on:
+  push:
+    tags: ["catalog-v*"]
+permissions:
+  contents: read
+concurrency:
+  group: catalog-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  release:
+    runs-on: windows-2025
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with:
+          node-version: "24.16.0"
+          package-manager-cache: false
+      - uses: pnpm/action-setup@f40ffcd9367d9f12939873eb1018b921a783ffaa
+        with:
+          version: "11.24.0"
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm release:catalog
+      - name: 发布一次完整的插件集
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $tag = $env:GITHUB_REF_NAME
+          $assets = @(Get-ChildItem -LiteralPath ".dev/releases/$tag" -File | Where-Object { $_.Name -like '*.tar.gz' -or $_.Name -eq "$tag.json" } | ForEach-Object FullName)
+          $state = gh release view $tag --json isDraft,targetCommitish
+          if ($LASTEXITCODE -eq 0) {
+            $release = $state | ConvertFrom-Json
+            if (!$release.isDraft -or $release.targetCommitish -ne $env:GITHUB_SHA) {
+              throw "该版本已公开或草稿来源不一致，请使用新的插件集标签。"
+            }
+          } else {
+            gh release create $tag --verify-tag --draft --target $env:GITHUB_SHA --title "Moon 官方插件集 $tag" --generate-notes
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          }
+          gh release upload $tag @assets --clobber
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $uploaded = gh release view $tag --json assets
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $names = $assets | ForEach-Object { [IO.Path]::GetFileName($_) }
+          if (Compare-Object $names (($uploaded | ConvertFrom-Json).assets.name)) {
+            throw "草稿附件与本次完整构建不一致。"
+          }
+          gh release edit $tag --draft=false
+          exit $LASTEXITCODE

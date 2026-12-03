@@ -1,20 +1,28 @@
 # Moon 官方插件
 
-这里维护可独立构建和发布的 Moon 插件。开发使用 Node.js 24 和仓库声明的 pnpm 版本。公开的 SDK 可直接下载，发布制品使用具备仓库写入权限的 GitHub CLI。
+本仓库维护 Moon 官方插件源码，以及供多个插件共用的 Next.js 工作台。Node.js 和 pnpm 版本见根目录 package.json。
+
+## 开发一个插件
 
 ```sh
-node scripts/fetch-sdk.mjs
 pnpm install --frozen-lockfile
 pnpm --filter moon-example-note dev:web
 ```
 
-在 Moon 的插件页关联仓库根目录，再选择「短记录」。插件发布从干净的发布提交执行。
+在 Moon 插件页关联仓库根目录，选择「短记录」。Web 子包在 plugins/ 下，独立后端在 packages/plugin-apps/ 下。开发后端时可关联对应子目录并运行其 build:app。工作台源码在 apps/workbench/。
+
+本地需要验证完整安装包时，运行 `pnpm release:artifact example-note` 或 `pnpm release:artifact agents-md backend`。命令从当前源码构建单个包，输出归档路径；解压后可从 Moon 插件页安装。
+
+## 发布官方插件集
+
+维护者给准备发布的提交打一个 catalog-v主.次.修订 标签并推送。GitHub Actions 在 Windows x64 上安装锁定的依赖，从该提交重建索引中登记的 Web、后端和共享工作台，全部成功后公开一个 Release。每个包保留独立的构建标识和下载附件，同名插件的前后端使用不同文件名。构建使用 vendor/ 中固定版本的 SDK 分发包，pnpm-lock.yaml 锁定其完整性。升级 SDK 时，从核心仓库的 packages/plugin-sdk 打包新版本，同步更新插件依赖和锁文件。
+
+上传中断后可以重新运行工作流，CI 会重新构建并更新同一提交的草稿，核对附件清单后公开。已公开版本的修复通过新的插件集标签发布。
+
+核心维护者可在核心仓库运行以下命令，从已发布的插件集更新 official-plugin-releases.json，再审查锁文件差异。新加入的插件默认不随桌面应用分发。
 
 ```sh
-pnpm --filter moon-example-note build:web
-pnpm release:artifact example-note
+node scripts/adopt-plugin-catalog.mjs catalog-v1.0.0
 ```
 
-Web 制品使用 `build:web`。后端源码位于 `packages/plugin-apps/<插件 ID>`。以 AGENTS.md 管理为例，先执行 `pnpm --filter @moon/agents-md-app build:app`，再执行 `pnpm release:artifact agents-md backend`。在 Moon 中可直接关联相应后台子包目录。共享工作台使用 `pnpm --filter @moon/workbench build`，它的标签还包含平台和架构。
-
-构建制品和对应的 JSON 清单位于 `.dev/releases`。发布者在对应 GitHub Release 同时上传两份文件，插件标签为 `<插件 ID>-v<版本>`。Moon 可以从完整解压目录安装或经 `.inbox` 投递。SDK 的固定下载位置在 `moon-sdk.json`。
+日常插件开发和本地热加载均无需创建标签。

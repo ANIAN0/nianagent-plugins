@@ -35,9 +35,13 @@ if (run("git", ["status", "--porcelain", "--", ...inputPaths]))
   throw new Error("请先提交工作台源文件及锁文件，再制备正式工作台。");
 const sourceCommit = run("git", ["rev-parse", "HEAD"]);
 const origin = run("git", ["remote", "get-url", "origin"]).replace(/\.git$/, "");
-const tag = `${id}-v${version}-${platform}`;
-const asset = `${tag}.tar.gz`;
-const output = join(root, ".dev/releases");
+const tag = process.env.MOON_CATALOG_TAG || `${id}-v${version}-${platform}`;
+if (process.env.MOON_CATALOG_TAG && !/^catalog-v\d+\.\d+\.\d+$/.test(tag))
+  throw new Error("插件集标签无效。");
+const artifactName = process.env.MOON_CATALOG_TAG ? `${tag}-${id}-${platform}` : tag;
+const coordinateName = process.env.MOON_CATALOG_TAG ? "workbench-coordinate.tmp" : `${tag}.json`;
+const asset = `${artifactName}.tar.gz`;
+const output = join(root, ".dev/releases", process.env.MOON_CATALOG_TAG || "");
 await mkdir(output, { recursive: true });
 if (
   await lstat(join(output, asset)).catch((error) =>
@@ -124,9 +128,9 @@ try {
     tag,
     asset,
   };
-  await writeFile(join(stage, `${tag}.json`), JSON.stringify(coordinate, null, 2) + "\n");
+  await writeFile(join(stage, coordinateName), JSON.stringify(coordinate, null, 2) + "\n");
   await rename(archive, join(output, asset));
-  await rename(join(stage, `${tag}.json`), join(output, `${tag}.json`));
+  await rename(join(stage, coordinateName), join(output, coordinateName));
   console.log(join(output, asset));
 } finally {
   await rm(stage, { recursive: true, force: true, maxRetries: 5 });
