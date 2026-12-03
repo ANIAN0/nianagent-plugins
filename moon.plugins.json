@@ -28,5 +28,16 @@
     "packages/plugin-apps/file-workbench",
     "packages/plugin-apps/agents-md",
     "packages/plugin-apps/project-manager"
-  ]
+  ],
+  "dependencies": {
+    "notes-workbench": [
+      "moon-workbench"
+    ],
+    "skill-workbench": [
+      "moon-workbench"
+    ],
+    "session-workbench": [
+      "moon-workbench"
+    ]
+  }
 }
