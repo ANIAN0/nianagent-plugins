@@ -84,9 +84,12 @@ export async function packagePlugin(source, id, backend, context) {
   }
   return {
     id,
+    ...(manifest.displayName ? { name: manifest.displayName } : {}),
+    ...(manifest.description ? { description: manifest.description } : {}),
     version: manifest.version,
     buildId: marker.buildId,
     hostRange: moon.hostRange,
+    ...(moon.minHostVersion ? { minHostVersion: moon.minHostVersion } : {}),
     platform: "any",
     sourceCommit: context.sourceCommit,
     origin: context.origin,
