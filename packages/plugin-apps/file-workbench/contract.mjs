@@ -248,3 +248,6 @@ export const fileDocumentationOutputs = {
     ),
   }),
 };
+
+for (const name of ["info", "text", "bytes", "tree", "state", "git", "gitDiff", "view"])
+  fileOperations[name].cancelOnDisconnect = true;

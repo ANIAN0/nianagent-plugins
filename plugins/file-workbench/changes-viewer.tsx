@@ -27,7 +27,9 @@ export function ChangesViewer({
     void service
       .tools(sessionId, controller.signal)
       .then((tools) => {
-        if (!controller.signal.aborted) setTools(tools);
+        if (controller.signal.aborted) return;
+        setTools(tools);
+        setSelected((prev) => prev || tools[0]?.occurrenceId || tools[0]?.id || "");
       })
       .catch((error) => {
         if (!controller.signal.aborted) setError(error.message);
@@ -42,18 +44,22 @@ export function ChangesViewer({
   );
   return (
     <section className="file-changes">
-      <Tabs value={source} onValueChange={setSource}>
-        <TabsList variant="line">
-          <TabsTrigger value="session">会话操作</TabsTrigger>
-          <TabsTrigger value="git">Git当前变更</TabsTrigger>
-        </TabsList>
-      </Tabs>
+      <div className="border-b px-2 pt-1">
+        <Tabs value={source} onValueChange={setSource}>
+          <TabsList variant="line">
+            <TabsTrigger value="session">会话操作</TabsTrigger>
+            <TabsTrigger value="git">Git 变更</TabsTrigger>
+          </TabsList>
+        </Tabs>
+      </div>
       {source === "git" ? (
         <GitViewer sessionId={sessionId} onOpen={onOpen} />
       ) : (
         <>
           <div className="file-body-toolbar">
-            <span>原成功工具结果 · 每次操作分别保留</span>
+            <span className="text-xs text-muted-foreground">
+              {tools.length ? `共 ${tools.length} 次记录` : "会话文件操作"}
+            </span>
             <Button
               variant="ghost"
               size="sm"
@@ -63,7 +69,7 @@ export function ChangesViewer({
                 setRevision((value) => value + 1);
               }}
             >
-              刷新操作
+              刷新
             </Button>
           </div>
           {error && (
@@ -72,17 +78,23 @@ export function ChangesViewer({
             </p>
           )}
           <div className="file-change-list">
-            {tools.map((tool) => (
-              <Button
-                variant="ghost"
-                size="sm"
-                className="file-tree-entry"
-                key={tool.occurrenceId || tool.id}
-                onClick={() => setSelected(tool.occurrenceId || tool.id)}
-              >
-                {tool.artifact?.operation} · {tool.artifact?.displayPath}
-              </Button>
-            ))}
+            {tools.map((tool) => {
+              const id = tool.occurrenceId || tool.id;
+              return (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="file-tree-entry"
+                  key={id}
+                  aria-pressed={selected === id}
+                  onClick={() => setSelected(id)}
+                >
+                  <span>
+                    {tool.artifact?.operation} · {tool.artifact?.displayPath}
+                  </span>
+                </Button>
+              );
+            })}
             {!tools.length && (
               <p className="file-message">
                 {pending

@@ -62,17 +62,23 @@ export function createGitOperations(exec) {
     }
     return { available: true, root, entries };
   }
+  const samePath = (a, b) =>
+    process.platform === "win32" ? a.toLowerCase() === b.toLowerCase() : a === b;
   async function gitDiff({ path, stage }, context, signal) {
     const status = await gitStatus({}, context, signal);
     if (!status.available) throw new Error(status.error);
-    const item = status.entries.find((item) => item.path === path && item.stage === stage);
+    const normalized = resolve(status.root, path);
+    const item = status.entries.find(
+      (entry) => entry.stage === stage && (entry.path === path || samePath(entry.path, normalized)),
+    );
     if (!item) throw new Error("此项Git状态已变化，请刷新当前仓库。");
     const options = ["--no-ext-diff", "--no-textconv", "--no-color", "--unified=3"];
+    const emptyTarget = process.platform === "win32" ? "NUL" : "/dev/null";
     const patch =
       stage === "untracked"
         ? await git(
             status.root,
-            ["diff", "--no-index", ...options, "--", "/dev/null", item.name],
+            ["diff", "--no-index", ...options, "--", emptyTarget, item.name],
             signal,
             true,
           )

@@ -1,7 +1,6 @@
 import { randomUUID } from "node:crypto"
 
 const maxRows = 500
-const maxStaged = 50
 const file = "efficiency-texts.json"
 
 export const textLimit = 16_384
@@ -17,7 +16,6 @@ const snippetFields = {
 }
 const snippet = object({ id, ...snippetFields, updatedAt: string(40) })
 const clipboardItem = object({ id, text: string(textLimit) })
-const staged = object({ id, text: string(textLimit), source: { type: "string", enum: ["staged"] }, createdAt: string(40) })
 function operation(title, input, output, example, readOnly = false) {
   return {
     title, input, output, documentationOutput: output, example, readOnly,
@@ -33,9 +31,6 @@ export const efficiencyOperations = {
   snippetSave: operation("保存常用文本", object({ id, ...snippetFields }, ["title", "text", "group", "tags", "pinned"]),
     snippet, { title: "复习", text: "列出三个要点", group: "学习", tags: [], pinned: false }),
   snippetDelete: operation("删除常用文本", object({ id }), object({ value: boolean }), { id: "00000000-0000-0000-0000-000000000000" }),
-  stagedList: operation("读取暂存草稿", object({}), object({ items: array(staged, maxStaged) }), {}, true),
-  stagedAdd: operation("暂存草稿到浮窗", object({ text: string(textLimit) }), staged, { text: "草稿" }),
-  stagedClear: operation("清空暂存草稿", object({}), object({ value: boolean }), {}),
 }
 
 function requireText(text) {
@@ -44,8 +39,8 @@ function requireText(text) {
 }
 
 export async function createLocalSnippetProvider(host) {
-  let data = await host.storage.readJson(file, { version: 1, snippets: [], staged: [] })
-  if (data?.version !== 1 || !Array.isArray(data.snippets) || !Array.isArray(data.staged))
+  let data = await host.storage.readJson(file, { version: 1, snippets: [] })
+  if (data?.version !== 1 || !Array.isArray(data.snippets))
     throw new Error("浮窗本地文本数据格式无效。")
   let queue = Promise.resolve()
   function change(stream, update) {
@@ -91,20 +86,6 @@ export async function createLocalSnippetProvider(host) {
         result: { value: current.snippets.some((item) => item.id === id) },
       }))
     },
-    stagedList: () => ({ items: data.staged }),
-    stagedAdd({ text }) {
-      return change("staged.invalidated", (current) => {
-        const result = { id: randomUUID(), text: requireText(text), source: "staged", createdAt: new Date().toISOString() }
-        const staged = [result, ...current.staged.filter((item) => item.text !== text)].slice(0, maxStaged)
-        let size = 0
-        const keep = staged.findIndex((item) => (size += item.text.length) > 128_000)
-        if (keep !== -1) staged.splice(keep)
-        return { next: { ...current, staged }, result }
-      })
-    },
-    stagedClear: () => change("staged.invalidated", (current) => ({
-      next: { ...current, staged: [] }, result: { value: true },
-    })),
   }
 }
 

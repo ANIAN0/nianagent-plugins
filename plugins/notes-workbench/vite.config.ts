@@ -3,5 +3,5 @@ import { moonPluginWeb } from "@moon/plugin-sdk/vite";
 
 export default {
   root: import.meta.dirname,
-  plugins: [tailwindcss(), moonPluginWeb({ id: "notes-workbench", entry: "web.tsx" })],
+  plugins: [tailwindcss(), moonPluginWeb({ id: "notes-workbench", entry: "delivery.tsx" })],
 };

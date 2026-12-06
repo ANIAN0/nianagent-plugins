@@ -115,7 +115,7 @@ export async function activate(host) {
     sharedTools,
     operations: {
       ...v2ForwardedOperations,
-      ...supervisor.baseOperations,
+      status: supervisor.baseOperations.status,
     },
     status: supervisor.statusText,
     quiesce: supervisor.quiesce,

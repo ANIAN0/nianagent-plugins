@@ -39,11 +39,29 @@ type Overlay = {
 }
 type Preferences = { overlay: Overlay }
 
-const groups = new Map([["idle", "待机"], ["work", "工作"], ["feedback", "状态反馈"], ["status", "状态反馈"], ["interaction", "互动"]])
+const standardGroups = [
+  { id: "idle", label: "待机" },
+  { id: "work", label: "工作" },
+  { id: "feedback", label: "状态反馈" },
+  { id: "interaction", label: "互动" },
+] as const
+const groupAliases = new Map([["status", "feedback"]])
 const errorText = (error: unknown) => error instanceof Error ? error.message : "操作失败，请重试。"
 
 export default function createPlugin(sdk: PluginWebSDK): PluginWebModule {
-  const { Alert, AlertDescription, Button, Input, Switch } = sdk.ui
+  const {
+    Alert,
+    AlertDescription,
+    Button,
+    Dialog,
+    DialogContent,
+    DialogFooter,
+    DialogHeader,
+    DialogTitle,
+    Input,
+    Switch,
+    Textarea,
+  } = sdk.ui
   const SnippetPage = createSnippetPage(sdk)
 
   function useData<T>(load: (signal: AbortSignal) => Promise<T>) {
@@ -196,7 +214,7 @@ export default function createPlugin(sdk: PluginWebSDK): PluginWebModule {
     const dockMode: "free" | "edge" = value.position?.dockMode === "edge" ? "edge" : "free"
 
     return (
-      <fieldset disabled={saving} className="grid min-w-0 max-w-2xl gap-5">
+      <fieldset disabled={saving} className="grid w-full min-w-0 gap-5">
         {error && <Feedback>{error}</Feedback>}
 
         <section className="grid gap-2">
@@ -410,8 +428,12 @@ export default function createPlugin(sdk: PluginWebSDK): PluginWebModule {
         )}
         <label className="grid gap-1.5 text-xs font-medium">
           角色画风提示词
-          <textarea className="min-h-24 resize-y rounded-lg border bg-background px-3 py-2 text-sm font-normal outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            value={stylePrompt} maxLength={4000} onChange={(event) => setStylePrompt(event.target.value)} />
+          <Textarea
+            className="min-h-24 resize-y font-normal"
+            value={stylePrompt}
+            maxLength={4000}
+            onChange={(event) => setStylePrompt(event.target.value)}
+          />
         </label>
         {error && <Feedback>{error}</Feedback>}
         <div className="flex gap-2">
@@ -478,6 +500,8 @@ export default function createPlugin(sdk: PluginWebSDK): PluginWebModule {
     const [soundEnabled, setSoundEnabled] = useState(false)
     const [busy, setBusy] = useState(false)
     const [message, setMessage] = useState("")
+    const [promptPreview, setPromptPreview] = useState<{ title: string; text: string }>()
+    const [promptOpen, setPromptOpen] = useState(false)
     const playing = useRef<{ audio?: HTMLAudioElement; controller?: AbortController }>({})
     function silence() {
       playing.current.controller?.abort()
@@ -521,15 +545,17 @@ export default function createPlugin(sdk: PluginWebSDK): PluginWebModule {
         setMessage(errorText(error))
       } finally { setBusy(false) }
     }
-    async function copyPrompt(action: Action) {
+    function buildPrompt(action: Action) {
       const frames = action.media.frames ?? 1
       const { width, height } = pack.naturalSize
-      const prompt = [pack.stylePrompt, action.prompt || `生成「${action.name}」状态的角色素材。`,
+      return [pack.stylePrompt, action.prompt || `生成「${action.name}」状态的角色素材。`,
         `保持角色三视图中的颜色、服饰、比例与落点。导出透明背景 PNG 或 WebP，无文字和水印。画布 ${width * frames}×${height} 像素。`,
         frames > 1 ? `由左至右排列 ${frames} 帧，每帧 ${width}×${height} 像素，保持锚点一致。` : "",
       ].filter(Boolean).join("\n\n")
+    }
+    async function copyPromptText(text: string) {
       try {
-        await navigator.clipboard.writeText(prompt)
+        await navigator.clipboard.writeText(text)
         setMessage("已复制生图提示词。")
       } catch (error) { setMessage(errorText(error)) }
     }
@@ -547,11 +573,16 @@ export default function createPlugin(sdk: PluginWebSDK): PluginWebModule {
     }
     const previewMedia = pack.actions.find((action) => action.media.src === pack.preview)?.media ??
       { kind: "image" as const, src: pack.preview }
-    const byGroup = new Map<string, Action[]>()
+    const byGroup = new Map<string, Action[]>(
+      standardGroups.map(({ id }) => [id, []])
+    )
     for (const action of pack.actions) {
-      const group = groups.get(action.group) ?? action.group
-      byGroup.set(group, [...(byGroup.get(group) ?? []), action])
+      const key = groupAliases.get(action.group) ?? action.group
+      byGroup.set(key, [...(byGroup.get(key) ?? []), action])
     }
+    const groupLabels = new Map<string, string>(
+      standardGroups.map(({ id, label }) => [id, label])
+    )
     return (
       <section className="grid min-w-0 gap-6">
         <div className="flex flex-col gap-4 rounded-xl border bg-card p-4 sm:flex-row sm:items-center">
@@ -587,74 +618,108 @@ export default function createPlugin(sdk: PluginWebSDK): PluginWebModule {
           </div>
         </div>
 
-        {(Boolean(pack.referenceSheets?.length) || !pack.builtin) && (
-          <section className="grid gap-2">
-            <div className="flex items-center justify-between">
-              <h3 className="text-xs font-medium text-muted-foreground">三视图基准</h3>
-              {!pack.builtin && (pack.referenceSheets?.length ?? 0) < 8 && (
-                <UploadButton label="上传基准图" accept=".png,.webp" disabled={busy} upload={(file) => void upload(file, "reference")} />
-              )}
-            </div>
-            {pack.referenceSheets?.length ? (
-              <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-                {pack.referenceSheets.map((path, index) => (
-                  <div key={path} className="grid gap-2 rounded-xl border bg-card p-2.5">
-                    <ReferenceImage id={pack.id} path={path} index={index} report={setMessage} />
-                    {!pack.builtin && (
-                      <UploadButton label="替换" accept=".png,.webp" disabled={busy}
-                        upload={(file) => void upload(file, "reference", { referenceIndex: index })} />
-                    )}
-                  </div>
-                ))}
-              </div>
-            ) : (
-              <p className="rounded-xl border border-dashed py-6 text-center text-xs text-muted-foreground">暂无基准图</p>
+        <section className="grid gap-2">
+          <div className="flex items-center justify-between">
+            <h3 className="text-xs font-medium text-muted-foreground">三视图基准</h3>
+            {!pack.builtin && (pack.referenceSheets?.length ?? 0) < 8 && (
+              <UploadButton label="上传基准图" accept=".png,.webp" disabled={busy} upload={(file) => void upload(file, "reference")} />
             )}
-          </section>
-        )}
-
-        {[...byGroup].map(([group, actions]) => (
-          <section key={group} className="grid gap-2">
-            <h3 className="text-xs font-medium text-muted-foreground">{group}</h3>
-            <div className="grid grid-cols-[repeat(auto-fill,minmax(min(10.5rem,100%),1fr))] gap-3">
-              {actions.map((action) => (
-                <div key={action.id} className="flex flex-col gap-2 rounded-xl border bg-card p-2.5">
-                  <button
-                    type="button"
-                    disabled={!action.available}
-                    className={`grid cursor-pointer place-items-center gap-2 rounded-lg border bg-muted/30 p-2 text-left transition-colors hover:bg-muted/60 focus-visible:outline-2 focus-visible:outline-offset-2 disabled:cursor-default disabled:opacity-50 ${
-                      selectedAction?.id === action.id ? "border-primary bg-muted/50" : "border-transparent"
-                    }`}
-                    aria-pressed={selectedAction?.id === action.id}
-                    onClick={() => preview(action)}
-                  >
-                    {action.available ? (
-                      <div className="w-full max-w-24">
-                        <Asset pack={pack} media={action.media} />
-                      </div>
-                    ) : (
-                      <div className="grid h-20 w-full place-items-center text-xs text-muted-foreground">缺失</div>
-                    )}
-                  </button>
-                  <span className="truncate text-xs font-medium">{action.name}</span>
-                  <div className="mt-auto flex flex-wrap gap-1.5">
-                    <Button size="sm" variant="outline" className="h-7 px-2 text-xs" onClick={() => void copyPrompt(action)}>
-                      提示词
-                    </Button>
-                    {!pack.builtin && (
-                      <>
-                        <UploadButton label="换图" accept=".png,.webp" disabled={busy}
-                          upload={(file) => void upload(file, "action", { actionId: action.id })} />
-                        <UploadButton label="音效" accept=".wav" disabled={busy}
-                          upload={(file) => void upload(file, "sound", { actionId: action.id })} />
-                      </>
-                    )}
-                  </div>
+          </div>
+          {pack.referenceSheets?.length ? (
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+              {pack.referenceSheets.map((path, index) => (
+                <div key={path} className="grid gap-2 rounded-xl border bg-card p-2.5">
+                  <ReferenceImage id={pack.id} path={path} index={index} report={setMessage} />
+                  {!pack.builtin && (
+                    <UploadButton label="替换" accept=".png,.webp" disabled={busy}
+                      upload={(file) => void upload(file, "reference", { referenceIndex: index })} />
+                  )}
                 </div>
               ))}
             </div>
+          ) : (
+            <p className="rounded-xl border border-dashed py-6 text-center text-xs text-muted-foreground">暂无基准图</p>
+          )}
+        </section>
+
+        {[...byGroup].map(([groupId, actions]) => (
+          <section key={groupId} className="grid gap-2">
+            <h3 className="text-xs font-medium text-muted-foreground">{groupLabels.get(groupId) ?? groupId}</h3>
+            {actions.length === 0 ? (
+              <p className="rounded-xl border border-dashed py-5 text-center text-xs text-muted-foreground">该状态组暂无动作素材</p>
+            ) : (
+              <div className="grid grid-cols-[repeat(auto-fill,minmax(min(10.5rem,100%),1fr))] gap-3">
+                {actions.map((action) => (
+                  <div key={action.id} className="flex flex-col gap-2 rounded-xl border bg-card p-2.5">
+                    <button
+                      type="button"
+                      disabled={!action.available}
+                      className={`grid cursor-pointer place-items-center gap-2 rounded-lg border bg-muted/30 p-2 text-left transition-colors hover:bg-muted/60 focus-visible:outline-2 focus-visible:outline-offset-2 disabled:cursor-default disabled:opacity-50 ${
+                        selectedAction?.id === action.id ? "border-primary bg-muted/50" : "border-transparent"
+                      }`}
+                      aria-pressed={selectedAction?.id === action.id}
+                      onClick={() => preview(action)}
+                    >
+                      {action.available ? (
+                        <div className="w-full max-w-24">
+                          <Asset pack={pack} media={action.media} />
+                        </div>
+                      ) : (
+                        <div className="grid h-20 w-full place-items-center text-xs text-muted-foreground">缺失</div>
+                      )}
+                    </button>
+                    <span className="truncate text-xs font-medium">{action.name}</span>
+                    <div className="mt-auto flex flex-wrap gap-1.5">
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="h-7 px-2 text-xs"
+                        onClick={() => {
+                          setPromptPreview({ title: action.name, text: buildPrompt(action) })
+                          setPromptOpen(true)
+                        }}
+                      >
+                        提示词
+                      </Button>
+                      {!pack.builtin && (
+                        <>
+                          <UploadButton label="换图" accept=".png,.webp" disabled={busy}
+                            upload={(file) => void upload(file, "action", { actionId: action.id })} />
+                          <UploadButton label="音效" accept=".wav" disabled={busy}
+                            upload={(file) => void upload(file, "sound", { actionId: action.id })} />
+                        </>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
           </section>
         ))}
+
+        <Dialog open={promptOpen} onOpenChange={setPromptOpen}>
+          <DialogContent className="sm:max-w-lg">
+            <DialogHeader>
+              <DialogTitle>生图提示词 · {promptPreview?.title}</DialogTitle>
+            </DialogHeader>
+            <pre className="max-h-80 overflow-y-auto rounded-lg border bg-muted/40 p-3 font-sans text-xs leading-relaxed whitespace-pre-wrap text-foreground select-all">
+              {promptPreview?.text}
+            </pre>
+            <DialogFooter>
+              <Button variant="outline" size="sm" onClick={() => setPromptOpen(false)}>关闭</Button>
+              <Button
+                size="sm"
+                onClick={() => {
+                  if (!promptPreview) return
+                  void copyPromptText(promptPreview.text)
+                  setPromptOpen(false)
+                }}
+              >
+                复制提示词
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
       </section>
     )
   }

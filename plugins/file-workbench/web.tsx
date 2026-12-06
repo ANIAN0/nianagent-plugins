@@ -25,6 +25,8 @@ import {
   Quote,
   ChevronsDownUp,
   Search,
+  Copy,
+  X,
 } from "lucide-react";
 import { Button } from "./sdk-bridge";
 import { Input } from "./sdk-bridge";
@@ -276,7 +278,16 @@ type FileTab = {
   media?: MediaPosition;
 };
 type Layout = { tab?: FileTab };
+const MAX_LAYOUT_CACHE = 50;
 const layouts = new Map<string, Layout>();
+function setLayoutCache(key: string, value: Layout) {
+  if (layouts.has(key)) layouts.delete(key);
+  layouts.set(key, value);
+  if (layouts.size > MAX_LAYOUT_CACHE) {
+    const oldest = layouts.keys().next().value;
+    if (oldest !== undefined) layouts.delete(oldest);
+  }
+}
 const nameOf = (path: string) => path.split(/[\\/]/).at(-1) || path;
 async function readComplete(
   info: FileInfo,
@@ -302,7 +313,9 @@ async function readComplete(
       signal,
     );
     const decoded = atob(part.data);
-    chunks.push(Uint8Array.from(decoded, (character) => character.charCodeAt(0)));
+    const buf = new Uint8Array(decoded.length);
+    for (let i = 0; i < decoded.length; i++) buf[i] = decoded.charCodeAt(i);
+    chunks.push(buf);
     if (part.complete) break;
     if (part.next <= offset) throw new Error("文件读取未完成，未保存部分内容。");
     offset = part.next;
@@ -321,11 +334,15 @@ function Tree({
   sessionId,
   path,
   refreshTick,
+  filter,
+  activePath,
   onOpen,
 }: {
   sessionId: string;
   path: string;
   refreshTick: number;
+  filter: string;
+  activePath?: string;
   onOpen: (path: string) => void;
 }) {
   const { call } = useFileWorkbenchService();
@@ -368,15 +385,24 @@ function Tree({
         </p>
       )}
       {result?.entries.length === 0 && !error && <p className="file-message">此目录为空。</p>}
-      {result?.entries.map((entry) => {
-        const expanded = entry.directory && open.has(entry.path);
-        return (
-          <div key={entry.path}>
-            <Button
-              variant="ghost"
-              size="sm"
-              className="file-tree-entry"
-              title={entry.path}
+      {result?.entries
+        .filter(
+          (entry) =>
+            !filter ||
+            entry.directory ||
+            entry.name.toLowerCase().includes(filter.toLowerCase()),
+        )
+        .map((entry) => {
+          const expanded = entry.directory && open.has(entry.path);
+          const isCurrent = !entry.directory && activePath === entry.path;
+          return (
+            <div key={entry.path}>
+              <Button
+                variant="ghost"
+                size="sm"
+                className="file-tree-entry"
+                data-active={isCurrent ? "true" : undefined}
+                title={entry.path}
               aria-expanded={entry.directory ? expanded : undefined}
               onClick={() => {
                 if (!entry.directory) onOpen(entry.path);
@@ -418,6 +444,8 @@ function Tree({
                 sessionId={sessionId}
                 path={entry.path}
                 refreshTick={refreshTick}
+                filter={filter}
+                activePath={activePath}
                 onOpen={onOpen}
               />
             )}
@@ -452,6 +480,8 @@ function FileBody({
   const [pdf, setPdf] = useState<Uint8Array>();
   const [error, setError] = useState("");
   const [revision, setRevision] = useState(0);
+  const [jumpLine, setJumpLine] = useState("");
+  const [pendingJumpLine, setPendingJumpLine] = useState<number | undefined>();
   const [selection, setSelection] = useState<object>();
   const [pending, setPending] = useState(false);
   const ownerKey = JSON.stringify([
@@ -462,6 +492,7 @@ function FileBody({
     tab.offset,
     tab.line,
     revision,
+    pendingJumpLine,
   ]);
   const [owner, setOwner] = useState(ownerKey);
   if (owner !== ownerKey) {
@@ -490,20 +521,25 @@ function FileBody({
     const controller = new AbortController();
     let url = "";
     void (async () => {
-      const info = await call<FileInfo>(
-        "info",
-        { path: tab.info.requested },
-        sessionId,
-        controller.signal,
-      );
+      const info =
+        revision > 0
+          ? await call<FileInfo>(
+              "info",
+              { path: tab.info.requested },
+              sessionId,
+              controller.signal,
+            )
+          : tab.info;
       if (info.kind === "text" || info.kind === "markdown") {
         const page = await call<NonNullable<typeof text>>(
           "text",
           {
             path: info.requested,
-            ...(info.version === tab.info.version
-              ? { offset: tab.offset, line: tab.line }
-              : { atLine: tab.line }),
+            ...(pendingJumpLine !== undefined
+              ? { atLine: pendingJumpLine }
+              : info.version === tab.info.version
+                ? { offset: tab.offset, line: tab.line }
+                : { atLine: tab.line }),
             expected: info.version,
           },
           sessionId,
@@ -511,8 +547,12 @@ function FileBody({
         );
         if (!controller.signal.aborted) {
           setText(page);
-          if (info.version !== tab.info.version)
+          if (pendingJumpLine !== undefined) {
+            setPendingJumpLine(undefined);
+            updateTab({ info, offset: page.offset, line: page.line, scroll: 0 });
+          } else if (info.version !== tab.info.version) {
             updateTab({ info, offset: page.offset, line: page.line });
+          }
         }
       } else if (info.kind === "image" || info.kind === "pdf") {
         const bytes = await readComplete(info, sessionId, "preview", controller.signal, call);
@@ -543,6 +583,7 @@ function FileBody({
     tab.offset,
     tab.line,
     revision,
+    pendingJumpLine,
     call,
   ]);
   useEffect(() => {
@@ -673,12 +714,6 @@ function FileBody({
           {error}
         </p>
       )}
-      {text && (
-        <p className="file-page-caption">
-          当前文件 · 从第{text.line}行开始
-          {text.complete && tab.offset === 0 ? " · 全文" : " · 当前页，非全文"}
-        </p>
-      )}
       {text &&
         (tab.info.kind !== "markdown" || tab.source ? (
           <SourceViewer
@@ -712,6 +747,33 @@ function FileBody({
         ))}
       {text && (
         <div className="file-body-toolbar">
+          <span className="text-xs text-muted-foreground">
+            第 {text.line}–{Math.max(text.line, text.nextLine - 1)} 行
+            {text.complete && tab.offset === 0 ? "（全文）" : ""}
+          </span>
+          <form
+            className="flex items-center gap-1"
+            onSubmit={(event) => {
+              event.preventDefault();
+              const parsed = Number.parseInt(jumpLine.trim(), 10);
+              if (Number.isSafeInteger(parsed) && parsed >= 1) {
+                setPendingJumpLine(parsed);
+                setJumpLine("");
+              }
+            }}
+          >
+            <Input
+              value={jumpLine}
+              onChange={(event) => setJumpLine(event.target.value)}
+              placeholder="跳至行"
+              inputMode="numeric"
+              aria-label="跳转到指定行"
+              className="h-7 w-16 px-2 text-xs"
+            />
+            <Button type="submit" variant="ghost" size="sm" disabled={!jumpLine.trim()}>
+              跳转
+            </Button>
+          </form>
           <Button
             variant="ghost"
             size="sm"
@@ -862,6 +924,7 @@ function useSessionFileService(props: PluginContext & { service?: FileWorkbenchS
 export function FileDirectory(props: PluginContext & { service?: FileWorkbenchService }) {
   const [refreshTick, setRefreshTick] = useState(0);
   const [collapseTick, setCollapseTick] = useState(0);
+  const [filter, setFilter] = useState("");
   const rootName = nameOf(props.cwd) || props.cwd;
   return (
     <FileWorkbenchServiceContext value={useSessionFileService(props)}>
@@ -889,12 +952,37 @@ export function FileDirectory(props: PluginContext & { service?: FileWorkbenchSe
             <ChevronsDownUp className="size-3.5" />
           </Button>
         </div>
+        <div className="border-b px-2 py-1.5">
+          <div className="relative flex items-center">
+            <Search className="pointer-events-none absolute left-2 size-3.5 text-muted-foreground" />
+            <Input
+              value={filter}
+              onChange={(event) => setFilter(event.target.value)}
+              placeholder="筛选当前已展开文件名..."
+              aria-label="筛选文件名"
+              className="h-7 pl-7 pr-7 text-xs"
+            />
+            {filter && (
+              <Button
+                variant="ghost"
+                size="icon-xs"
+                className="absolute right-1"
+                aria-label="清除筛选"
+                onClick={() => setFilter("")}
+              >
+                <X className="size-3" />
+              </Button>
+            )}
+          </div>
+        </div>
         <nav className="file-directory" aria-label="目录树">
           <Tree
             key={collapseTick}
             sessionId={props.sessionId}
             path={props.cwd}
             refreshTick={refreshTick}
+            filter={filter.trim()}
+            activePath={props.resource}
             onOpen={(path) => props.openTab("preview", { path })}
           />
         </nav>
@@ -912,8 +1000,7 @@ export function FileChanges(props: PluginContext & { service?: FileWorkbenchServ
         sessionId={props.sessionId}
         requested={payload?.occurrenceId}
         onOpen={async (path) => {
-          await files.call("info", { path }, props.sessionId, props.signal);
-          if (!props.signal.aborted) props.openTab("preview", { path });
+          props.openTab("preview", { path });
         }}
       />
     </FileWorkbenchServiceContext>
@@ -965,7 +1052,6 @@ function FilePanelContent({
   }, [desktop, active]);
   const [error, setError] = useState("");
   const [downloading, setDownloading] = useState(false);
-  const [notice, setNotice] = useState("");
   const downloadRequest = useRef<AbortController | null>(null);
   const reads = useRef(new Set<AbortController>());
   const mounted = useRef(true);
@@ -973,7 +1059,7 @@ function FilePanelContent({
     (action: (previous: Layout) => Layout) => {
       setLayout((previous) => {
         const next = action(previous);
-        layouts.set(cacheKey, next);
+        setLayoutCache(cacheKey, next);
         return next;
       });
     },
@@ -1042,13 +1128,16 @@ function FilePanelContent({
       const request = new AbortController();
       downloadRequest.current = request;
       setDownloading(true);
-      setNotice("");
       setError("");
       try {
         const info = await call<FileInfo>("info", { path }, sessionId, request.signal);
         if (desktop) {
           const result = await desktop.exportFile(info.requested, info.name);
-          if (mounted.current) setNotice(result ? "原文件已另存。" : "已取消另存。");
+          if (mounted.current) {
+            notifyToast(result ? "原文件已另存。" : "已取消另存。", {
+              tone: result ? "success" : "info",
+            });
+          }
           return;
         }
         const bytes = await readComplete(info, sessionId, "download", request.signal, call);
@@ -1059,10 +1148,10 @@ function FilePanelContent({
         link.download = info.name;
         link.click();
         setTimeout(() => URL.revokeObjectURL(url), 1000);
-        setNotice("原文件已完整读取，已交给浏览器下载。");
+        notifyToast("原文件已开始下载。", { tone: "success" });
       } catch (error) {
         if (request.signal.aborted) {
-          if (mounted.current) setNotice("已取消下载。");
+          if (mounted.current) notifyToast("已取消下载。", { tone: "info" });
           return;
         }
         throw error;
@@ -1081,11 +1170,6 @@ function FilePanelContent({
           {error}
         </p>
       )}
-      {notice && (
-        <p className="file-message" role="status">
-          {notice}
-        </p>
-      )}
       {downloading && (
         <div className="file-body-toolbar">
           <span role="status">正在读取完整原文件…</span>
@@ -1102,11 +1186,28 @@ function FilePanelContent({
       <div className="file-viewer">
         {tab ? (
           <>
-            <div
-              className="truncate border-b px-3 py-1.5 font-mono text-xs text-muted-foreground"
-              title={tab.info.path}
-            >
-              {tab.info.displayPath || tab.info.name}
+            <div className="flex items-center justify-between gap-2 border-b px-3 py-1.5">
+              <span
+                className="min-w-0 truncate font-mono text-xs text-muted-foreground"
+                title={tab.info.path}
+              >
+                {tab.info.displayPath || tab.info.name}
+              </span>
+              <Button
+                variant="ghost"
+                size="icon-xs"
+                aria-label="复制文件路径"
+                title="复制文件路径"
+                onClick={() => {
+                  const text = tab.info.displayPath || tab.info.path;
+                  void navigator.clipboard
+                    ?.writeText(text)
+                    .then(() => notifyToast("已复制文件路径", { tone: "success" }))
+                    .catch(() => notifyToast("复制路径失败", { tone: "error" }));
+                }}
+              >
+                <Copy className="size-3.5" />
+              </Button>
             </div>
             <div className="file-actions">
               <Button
@@ -1264,7 +1365,7 @@ export function FileDelivery({ delivery, deliveries = [delivery], context }: Plu
   for (const record of deliveries) {
     const value = JSON.parse(record.payload) as { path: string; name?: string };
     if (typeof value.path !== "string") throw new Error("交付文件路径无效。");
-    files.set(value.path, {
+    files.set(`${record.kind}:${value.path}`, {
       record,
       path: value.path,
       name: value.name || nameOf(value.path),

@@ -88,14 +88,17 @@ export function GitViewer({
         setStatus((previous) =>
           JSON.stringify(previous) === JSON.stringify(value) ? previous : value,
         );
-        setSelected((previous) =>
-          previous &&
-          value.entries?.some(
-            (entry) => entry.path === previous.path && entry.stage === previous.stage,
-          )
-            ? previous
-            : undefined,
-        );
+        setSelected((previous) => {
+          if (
+            previous &&
+            value.entries?.some(
+              (entry) => entry.path === previous.path && entry.stage === previous.stage,
+            )
+          ) {
+            return previous;
+          }
+          return value.entries?.[0];
+        });
         setStatusError("");
       } catch (failure) {
         if (!signal.aborted)
@@ -120,7 +123,9 @@ export function GitViewer({
   return (
     <section className="file-git">
       <div className="file-body-toolbar">
-        <strong>Git当前状态 · 整个仓库</strong>
+        <strong className="truncate text-xs">
+          {status?.root ? `Git · ${status.root}` : "Git 状态"}
+        </strong>
         <Button
           variant="ghost"
           size="sm"
@@ -134,13 +139,12 @@ export function GitViewer({
             setRevision((value) => value + 1);
           }}
         >
-          刷新现状
+          刷新
         </Button>
       </div>
-      <p className="file-page-caption">
-        {status?.root || status?.error || (statusError ? "仓库读取失败" : "正在读取仓库…")} ·
-        外部修改也会列入，不代表本会话的操作记录。
-      </p>
+      {status?.available === false && status.error && (
+        <p className="file-message">{status.error}</p>
+      )}
       {error && (
         <p className="file-message" role="alert">
           {error}
@@ -162,11 +166,12 @@ export function GitViewer({
                       unstaged: "未暂存",
                       untracked: "未跟踪",
                     }[stage]
-                  }
+                  }{" "}
+                  ({entries.length})
                 </h3>
                 {entries.map((entry) => (
                   <Button
-                    key={entry.path}
+                    key={`${entry.stage}:${entry.path}`}
                     variant="ghost"
                     size="sm"
                     className="file-tree-entry"

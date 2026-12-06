@@ -32,12 +32,18 @@ public sealed partial class MoonScreenPin
         readonly Dictionary<Tool,ToolStripButton> quickTools = new Dictionary<Tool,ToolStripButton>();
         readonly ToolStripButton inkButton = new ToolStripButton("颜色");
         readonly ToolStripDropDownButton tools = new ToolStripDropDownButton("其他标注");
+        readonly ToolStripSeparator propDivider = new ToolStripSeparator();
+        readonly ToolStripSeparator historyDivider = new ToolStripSeparator();
         readonly ToolStripSeparator actionDivider = new ToolStripSeparator();
         bool lastHasRegion;
         Tool lastTool = (Tool)(-1);
-        readonly ToolStripDropDownButton sizes = new ToolStripDropDownButton("3 px");
+        readonly ToolStripDropDownButton sizes = new ToolStripDropDownButton("线宽");
         readonly ToolStripDropDownButton more = new ToolStripDropDownButton("更多");
         readonly ToolStripButton undo = new ToolStripButton("撤销"), redo = new ToolStripButton("重做");
+        readonly ToolStripButton saveButton = new ToolStripButton("保存");
+        readonly ToolStripButton pinButton;
+        readonly ToolStripButton cancelButton = new ToolStripButton("取消");
+        readonly ToolStripButton copyButton = new ToolStripButton("复制");
         readonly Rectangle monitor;
         Rectangle region, hover, before;
         Point start, pointer, offset;
@@ -69,19 +75,18 @@ public sealed partial class MoonScreenPin
             bar.GripStyle = ToolStripGripStyle.Hidden;
             bar.AutoSize = false;
             bar.Dock = DockStyle.None;
+            bar.CanOverflow = false;
             bar.Renderer = new ActionRenderer();
             bar.Font = toolbarFont;
-            bar.BackColor = Color.FromArgb(38,44,54);
+            bar.BackColor = Color.FromArgb(32, 36, 44);
             bar.ForeColor = Color.WhiteSmoke;
-            bar.Padding = new Padding(7,5,7,5);
-            foreach (Tool t in new[] { Tool.Select, Tool.Rectangle, Tool.Arrow, Tool.Text, Tool.Mosaic })
+            bar.Padding = new Padding(6, 4, 6, 4);
+
+            foreach (Tool t in new[] { Tool.Select, Tool.Rectangle, Tool.Ellipse, Tool.Arrow, Tool.Pen, Tool.Text, Tool.Mosaic })
             {
                 Tool chosen = t;
                 var button = new ToolStripButton(NameOf(t));
-                button.Image = ToolGlyph(t);
-                button.ImageScaling = ToolStripItemImageScaling.None;
-                button.DisplayStyle = ToolStripItemDisplayStyle.Image;
-                button.AccessibleName = button.ToolTipText = NameOf(t);
+                ConfigureIconButton(button, ToolGlyph(t), NameOf(t));
                 button.Click += delegate { ChooseTool(chosen); };
                 quickTools.Add(t, button);
                 bar.Items.Add(button);
@@ -92,68 +97,75 @@ public sealed partial class MoonScreenPin
                 Tool chosen = t;
                 Item(tools.DropDownItems, NameOf(t), delegate { ChooseTool(chosen); });
             }
+            ConfigureIconButton(tools, MoreToolsGlyph(), "更多标注工具");
             bar.Items.Add(tools);
-            inkButton.ToolTipText = "选择标注颜色";
+
+            bar.Items.Add(propDivider);
+            ConfigureIconButton(inkButton, null, "标注颜色");
             inkButton.Click += delegate {
                 using (var d = new ColorDialog { Color = ink, FullOpen = true })
                     if (d.ShowDialog(this) == DialogResult.OK) { ink = d.Color; UpdateInk(); }
             };
             UpdateInk();
             bar.Items.Add(inkButton);
-            sizes.ToolTipText = "笔宽（滚轮或方括号键）";
+
+            ConfigureIconButton(sizes, null, "线宽: " + width + " px（滚轮或 [ ] 键）");
             foreach (int n in new[] { 1, 3, 6, 10, 16 })
             {
                 int size = n;
                 Item(sizes.DropDownItems, n + " px", delegate {
                     width = size;
-                    sizes.Text = size + " px";
+                    UpdateSizeGlyph();
                 });
             }
+            sizes.DropDownOpening += delegate {
+                foreach (ToolStripMenuItem item in sizes.DropDownItems)
+                    item.Checked = item.Text == width + " px";
+            };
+            UpdateSizeGlyph();
             bar.Items.Add(sizes);
-            bar.Items.Add(new ToolStripSeparator());
+
+            bar.Items.Add(historyDivider);
+            ConfigureIconButton(undo, CommandGlyph("撤销"), "撤销 (Ctrl+Z)");
+            ConfigureIconButton(redo, CommandGlyph("重做"), "重做 (Ctrl+Y)");
             bar.Items.Add(undo);
             bar.Items.Add(redo);
-            undo.Click += delegate
-            {
-                Undo(-1);
-            };
-            redo.Click += delegate
-            {
-                Undo(1);
-            };
+            undo.Click += delegate { Undo(-1); };
+            redo.Click += delegate { Undo(1); };
+
             bar.Items.Add(actionDivider);
-            AddButton("保存", delegate { Finish("save"); });
-            AddButton(editing == null ? "置顶" : "应用",
-                      delegate { Finish(editing == null ? "pin" : "apply"); });
             // A drop-down with no initial items may not receive the first opening gesture.
             more.DropDownItems.Add(new ToolStripSeparator());
+            ConfigureIconButton(more, CommandGlyph("更多"), "更多选项");
+            more.DropDownOpening += delegate { BuildMenu(); };
             bar.Items.Add(more);
-            more.DropDownOpening += delegate
-            {
-                BuildMenu();
-            };
-            AddButton("取消", Close);
-            AddButton("复制", delegate { Finish("copy"); });
+
+            pinButton = new ToolStripButton(editing == null ? "置顶" : "应用");
+            ConfigureActionButton(saveButton, CommandGlyph("保存"), "保存 (Ctrl+S)", true, delegate { Finish("save"); });
+            ConfigureActionButton(pinButton, CommandGlyph(editing == null ? "置顶" : "应用"),
+                (editing == null ? "置顶到桌面" : "应用修改") + " (Ctrl+T)", true,
+                delegate { Finish(editing == null ? "pin" : "apply"); });
+            ConfigureActionButton(cancelButton, CommandGlyph("取消"), "取消 (Esc)", false, Close);
+            ConfigureActionButton(copyButton, CommandGlyph("复制"), "复制到剪贴板 (Enter / Ctrl+C)", true, delegate { Finish("copy"); });
+            copyButton.Tag = "primary";
+
+            bar.Items.Add(saveButton);
+            bar.Items.Add(pinButton);
+            bar.Items.Add(cancelButton);
+            bar.Items.Add(copyButton);
+
             foreach (ToolStripItem item in bar.Items)
             {
-                if (item is ToolStripSeparator) continue;
-                item.AccessibleName = item.Text;
-                if (item == undo || item == redo || item.Text == "保存" || item.Text == "取消")
+                if (item is ToolStripSeparator)
                 {
-                    item.Image = CommandGlyph(item.Text);
-                    item.ImageScaling = ToolStripItemImageScaling.None;
-                    item.DisplayStyle = ToolStripItemDisplayStyle.Image;
-                    if (String.IsNullOrEmpty(item.ToolTipText)) item.ToolTipText = item.Text;
+                    item.AutoSize = false;
+                    item.Size = new Size(9, 32);
+                    item.Margin = Padding.Empty;
                 }
-                item.AutoSize = false;
-                item.Size = new Size(Math.Max(40, TextRenderer.MeasureText(item.Text, bar.Font).Width +
-                    (item is ToolStripDropDownButton ? 24 : 14) + (item.Image == null ? 0 : 18)), 32);
-                if (item.DisplayStyle == ToolStripItemDisplayStyle.Image) item.Width = 32;
-                item.Margin = new Padding(1,0,1,0);
             }
             bar.SizeChanged += delegate {
                 if (bar.Width < 20 || bar.Height < 20) return;
-                using (var path = RoundBox(new Rectangle(0,0,bar.Width,bar.Height),9))
+                using (var path = RoundBox(new Rectangle(0, 0, bar.Width, bar.Height), 8))
                 {
                     var old = bar.Region;
                     bar.Region = new Region(path);
@@ -161,9 +173,8 @@ public sealed partial class MoonScreenPin
                 }
             };
             Controls.Add(bar);
-            int h = bar.PreferredSize.Height;
-            bar.SetBounds(monitor.Left + 4, monitor.Top + 4,
-                          Math.Min(monitor.Width - 8, bar.PreferredSize.Width + 20), h + 4);
+            var barSize = CalcToolbarSize();
+            bar.SetBounds(monitor.Left + 8, monitor.Top + 8, barSize.Width, barSize.Height);
             pointer = World(PointToClient(Cursor.Position));
             UpdateButtons();
             inspectDelay.Tick += delegate { InspectPointer(); };
@@ -182,52 +193,162 @@ public sealed partial class MoonScreenPin
                 }
             };
         }
+        static void ConfigureIconButton(ToolStripItem item, Image glyph, string tooltip)
+        {
+            item.AutoSize = false;
+            item.Size = new Size(32, 32);
+            item.Margin = new Padding(1, 0, 1, 0);
+            item.Padding = Padding.Empty;
+            item.DisplayStyle = ToolStripItemDisplayStyle.Image;
+            item.ImageScaling = ToolStripItemImageScaling.None;
+            item.ImageAlign = ContentAlignment.MiddleCenter;
+            item.Image = glyph;
+            item.AccessibleName = item.Text;
+            item.ToolTipText = tooltip;
+        }
+        void ConfigureActionButton(ToolStripButton button, Image glyph, string tooltip, bool isOutput, Action action)
+        {
+            ConfigureIconButton(button, glyph, tooltip);
+            if (isOutput) outputs.Add(button);
+            button.Click += delegate { Safe(action); };
+        }
         static Bitmap ToolGlyph(Tool kind)
         {
-            var icon = new Bitmap(18,18);
+            var icon = new Bitmap(20, 20);
             using (var g = Graphics.FromImage(icon))
-            using (var pen = new Pen(Color.FromArgb(239,243,249),1.6f))
+            using (var pen = new Pen(Color.FromArgb(238, 242, 248), 1.6f))
             {
                 g.SmoothingMode = SmoothingMode.AntiAlias;
-                g.TranslateTransform(1,1);
+                pen.LineJoin = LineJoin.Round;
+                pen.StartCap = LineCap.Round;
+                pen.EndCap = LineCap.Round;
                 switch (kind)
                 {
                 case Tool.Select:
-                    g.DrawPolygon(pen,new[] {new Point(3,2),new Point(12,9),new Point(8,9),new Point(6,13)});
+                    g.DrawPolygon(pen, new[] {
+                        new Point(5, 3), new Point(14, 10), new Point(10, 11),
+                        new Point(12, 16), new Point(10, 17), new Point(8, 12), new Point(5, 14)
+                    });
                     break;
-                case Tool.Rectangle: g.DrawRectangle(pen,2,3,12,10); break;
+                case Tool.Rectangle:
+                    g.DrawRectangle(pen, 3.5f, 4.5f, 13f, 11f);
+                    break;
+                case Tool.Ellipse:
+                    g.DrawEllipse(pen, 3.5f, 4.5f, 13f, 11f);
+                    break;
+                case Tool.Line:
+                    g.DrawLine(pen, 4f, 15f, 16f, 5f);
+                    break;
+                case Tool.Polyline:
+                    g.DrawLines(pen, new[] { new PointF(3.5f, 14f), new PointF(8f, 6f), new PointF(12f, 13f), new PointF(16.5f, 6f) });
+                    break;
                 case Tool.Arrow:
-                    g.DrawLine(pen,2,13,13,2); g.DrawLines(pen,new[]{new Point(6,2),new Point(13,2),new Point(13,9)}); break;
+                    g.DrawLine(pen, 4f, 16f, 15.5f, 4.5f);
+                    g.DrawLines(pen, new[] { new PointF(9f, 4.5f), new PointF(15.5f, 4.5f), new PointF(15.5f, 11f) });
+                    break;
+                case Tool.Pen:
+                    g.DrawLine(pen, 5f, 15f, 14.5f, 5.5f);
+                    g.DrawLine(pen, 12.5f, 4.5f, 15.5f, 7.5f);
+                    g.DrawLines(pen, new[] { new PointF(4f, 16f), new PointF(5f, 13f), new PointF(7f, 15f), new PointF(4f, 16f) });
+                    break;
+                case Tool.Marker:
+                    using (var wide = new Pen(Color.FromArgb(200, 238, 242, 248), 3.4f))
+                    {
+                        wide.StartCap = LineCap.Round;
+                        wide.EndCap = LineCap.Round;
+                        g.DrawLine(wide, 4.5f, 14.5f, 15.5f, 5.5f);
+                    }
+                    break;
                 case Tool.Text:
-                    g.DrawLine(pen,2,3,14,3); g.DrawLine(pen,8,3,8,14); g.DrawLine(pen,5,14,11,14); break;
+                    g.DrawLine(pen, 4.5f, 4.5f, 15.5f, 4.5f);
+                    g.DrawLine(pen, 10f, 4.5f, 10f, 15.5f);
+                    g.DrawLine(pen, 7f, 15.5f, 13f, 15.5f);
+                    break;
                 case Tool.Mosaic:
-                    for (int y=0;y<3;y++) for(int x=0;x<3;x++)
-                        g.FillRectangle((x+y)%2==0 ? Brushes.WhiteSmoke : Brushes.LightSlateGray,2+x*4,2+y*4,4,4);
+                    using (var light = new SolidBrush(Color.FromArgb(238, 242, 248)))
+                    using (var mid = new SolidBrush(Color.FromArgb(132, 145, 164)))
+                        for (int y = 0; y < 3; y++)
+                            for (int x = 0; x < 3; x++)
+                                g.FillRectangle((x + y) % 2 == 0 ? light : mid, 4 + x * 4, 4 + y * 4, 4, 4);
+                    break;
+                case Tool.Blur:
+                    g.DrawEllipse(pen, 4.5f, 4.5f, 11f, 11f);
+                    using (var dot = new SolidBrush(Color.FromArgb(140, 238, 242, 248)))
+                        g.FillEllipse(dot, 6.5f, 6.5f, 7f, 7f);
+                    break;
+                case Tool.Erase:
+                    g.DrawPolygon(pen, new[] {
+                        new PointF(8f, 4.5f), new PointF(16f, 4.5f), new PointF(12f, 15.5f), new PointF(4f, 15.5f)
+                    });
+                    g.DrawLine(pen, 6f, 10f, 14f, 10f);
                     break;
                 }
             }
             return icon;
         }
+        static Bitmap MoreToolsGlyph()
+        {
+            var icon = new Bitmap(20, 20);
+            using (var g = Graphics.FromImage(icon))
+            using (var pen = new Pen(Color.FromArgb(238, 242, 248), 1.5f))
+            {
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+                pen.LineJoin = LineJoin.Round;
+                g.DrawRectangle(pen, 4f, 4f, 5f, 5f);
+                g.DrawRectangle(pen, 11f, 4f, 5f, 5f);
+                g.DrawRectangle(pen, 4f, 11f, 5f, 5f);
+                g.DrawEllipse(pen, 11f, 11f, 5f, 5f);
+            }
+            return icon;
+        }
         static Bitmap CommandGlyph(string command)
         {
-            var image = new Bitmap(18,18);
+            var image = new Bitmap(20, 20);
             using (var g = Graphics.FromImage(image))
-            using (var p = new Pen(Color.WhiteSmoke,1.6f))
+            using (var p = new Pen(Color.FromArgb(242, 245, 250), 1.7f))
             {
                 g.SmoothingMode = SmoothingMode.AntiAlias;
                 p.LineJoin = LineJoin.Round;
+                p.StartCap = LineCap.Round;
+                p.EndCap = LineCap.Round;
                 if (command == "保存")
                 {
-                    g.DrawLine(p,9,2,9,11);
-                    g.DrawLines(p,new[]{new Point(5,7),new Point(9,11),new Point(13,7)});
-                    g.DrawLines(p,new[]{new Point(3,11),new Point(3,15),new Point(15,15),new Point(15,11)});
+                    g.DrawLine(p, 10f, 3.5f, 10f, 12f);
+                    g.DrawLines(p, new[] { new PointF(6f, 8.5f), new PointF(10f, 12.5f), new PointF(14f, 8.5f) });
+                    g.DrawLines(p, new[] { new PointF(4f, 12.5f), new PointF(4f, 16f), new PointF(16f, 16f), new PointF(16f, 12.5f) });
                 }
-                else if (command == "取消") { g.DrawLine(p,4,4,14,14); g.DrawLine(p,14,4,4,14); }
+                else if (command == "置顶")
+                {
+                    g.DrawLine(p, 7f, 4.5f, 13f, 4.5f);
+                    g.DrawLine(p, 8f, 4.5f, 7f, 10.5f);
+                    g.DrawLine(p, 12f, 4.5f, 13f, 10.5f);
+                    g.DrawLine(p, 5.5f, 10.5f, 14.5f, 10.5f);
+                    g.DrawLine(p, 10f, 10.5f, 10f, 16.5f);
+                }
+                else if (command == "应用" || command == "复制")
+                {
+                    p.Width = 2.0f;
+                    g.DrawLines(p, new[] { new PointF(4.5f, 10.5f), new PointF(8.5f, 14.5f), new PointF(15.5f, 6f) });
+                }
+                else if (command == "取消")
+                {
+                    g.DrawLine(p, 5f, 5f, 15f, 15f);
+                    g.DrawLine(p, 15f, 5f, 5f, 15f);
+                }
+                else if (command == "更多")
+                {
+                    using (var dot = new SolidBrush(Color.FromArgb(238, 242, 248)))
+                    {
+                        g.FillEllipse(dot, 3.5f, 8.5f, 3f, 3f);
+                        g.FillEllipse(dot, 8.5f, 8.5f, 3f, 3f);
+                        g.FillEllipse(dot, 13.5f, 8.5f, 3f, 3f);
+                    }
+                }
                 else
                 {
-                    if (command == "重做") { g.TranslateTransform(18,0); g.ScaleTransform(-1,1); }
-                    g.DrawBezier(p,3,7,9,7,15,5,15,14);
-                    g.DrawLines(p,new[]{new Point(7,3),new Point(3,7),new Point(7,11)});
+                    if (command == "重做") { g.TranslateTransform(20, 0); g.ScaleTransform(-1, 1); }
+                    g.DrawBezier(p, 4.5f, 8.5f, 10.5f, 8.5f, 15.5f, 6.5f, 15.5f, 14.5f);
+                    g.DrawLines(p, new[] { new PointF(8f, 5f), new PointF(4.5f, 8.5f), new PointF(8f, 12f) });
                 }
             }
             return image;
@@ -236,10 +357,10 @@ public sealed partial class MoonScreenPin
         {
             var path = new GraphicsPath();
             int d = 2 * radius;
-            path.AddArc(box.Left,box.Top,d,d,180,90);
-            path.AddArc(box.Right-d,box.Top,d,d,270,90);
-            path.AddArc(box.Right-d,box.Bottom-d,d,d,0,90);
-            path.AddArc(box.Left,box.Bottom-d,d,d,90,90);
+            path.AddArc(box.Left, box.Top, d, d, 180, 90);
+            path.AddArc(box.Right - d, box.Top, d, d, 270, 90);
+            path.AddArc(box.Right - d, box.Bottom - d, d, d, 0, 90);
+            path.AddArc(box.Left, box.Bottom - d, d, d, 90, 90);
             path.CloseFigure();
             return path;
         }
@@ -253,55 +374,121 @@ public sealed partial class MoonScreenPin
             protected override void OnRenderToolStripBorder(ToolStripRenderEventArgs e)
             {
                 if (e.ToolStrip is ToolStripDropDown) { base.OnRenderToolStripBorder(e); return; }
-                using (var path = RoundBox(new Rectangle(0,0,e.ToolStrip.Width-1,e.ToolStrip.Height-1),8))
-                using (var pen = new Pen(Color.FromArgb(110,123,141)))
+                using (var path = RoundBox(new Rectangle(0, 0, e.ToolStrip.Width - 1, e.ToolStrip.Height - 1), 8))
+                using (var pen = new Pen(Color.FromArgb(68, 76, 90)))
                 {
                     e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
-                    e.Graphics.DrawPath(pen,path);
+                    e.Graphics.DrawPath(pen, path);
                 }
             }
             protected override void OnRenderSeparator(ToolStripSeparatorRenderEventArgs e)
             {
                 if (!e.Vertical) { base.OnRenderSeparator(e); return; }
-                int x = e.Item.Width/2;
-                using (var p = new Pen(Color.FromArgb(84,95,111)))
-                    e.Graphics.DrawLine(p,x,7,x,e.Item.Height-7);
+                int x = e.Item.Width / 2;
+                using (var p = new Pen(Color.FromArgb(64, 72, 86)))
+                    e.Graphics.DrawLine(p, x, 8, x, e.Item.Height - 8);
             }
             protected override void OnRenderArrow(ToolStripArrowRenderEventArgs e)
             {
-                if (!(e.Item.Owner is ToolStripDropDown)) e.ArrowColor = Color.Gainsboro;
-                base.OnRenderArrow(e);
+                if (e.Item.Owner is ToolStripDropDown) { base.OnRenderArrow(e); return; }
+                // Main toolbar drop-downs render a subtle corner indicator in OnRenderItemImage.
             }
             protected override void OnRenderDropDownButtonBackground(ToolStripItemRenderEventArgs e)
             {
-                PaintAction(e,false);
+                PaintAction(e, "active".Equals(e.Item.Tag));
             }
             protected override void OnRenderButtonBackground(ToolStripItemRenderEventArgs e)
             {
-                PaintAction(e,((ToolStripButton)e.Item).Checked);
+                PaintAction(e, ((ToolStripButton)e.Item).Checked);
+            }
+            protected override void OnRenderItemImage(ToolStripItemImageRenderEventArgs e)
+            {
+                if (e.ToolStrip is ToolStripDropDown) { base.OnRenderItemImage(e); return; }
+                if (e.Image == null) return;
+                int x = (e.Item.Width - e.Image.Width) / 2;
+                int y = (e.Item.Height - e.Image.Height) / 2;
+                var dest = new Rectangle(x, y, e.Image.Width, e.Image.Height);
+                if (e.Item.Enabled)
+                {
+                    e.Graphics.DrawImage(e.Image, dest);
+                }
+                else
+                {
+                    using (var attr = new ImageAttributes())
+                    {
+                        var cm = new ColorMatrix { Matrix33 = 0.35f };
+                        attr.SetColorMatrix(cm);
+                        e.Graphics.DrawImage(e.Image, dest, 0, 0, e.Image.Width, e.Image.Height, GraphicsUnit.Pixel, attr);
+                    }
+                }
+                if (e.Item is ToolStripDropDownItem && e.Item.Name != "more" && e.Item.Text != "更多")
+                {
+                    var g = e.Graphics;
+                    g.SmoothingMode = SmoothingMode.AntiAlias;
+                    int rx = e.Item.Width - 6;
+                    int ry = e.Item.Height - 5;
+                    using (var b = new SolidBrush(Color.FromArgb(180, 210, 220, 235)))
+                        g.FillPolygon(b, new[] { new Point(rx - 3, ry), new Point(rx + 1, ry), new Point(rx + 1, ry - 4) });
+                }
             }
             static void PaintAction(ToolStripItemRenderEventArgs e, bool active)
             {
                 var item = e.Item;
-                if (!item.Enabled || (!active && item.Tag == null && !item.Selected && !item.Pressed)) return;
-                Color fill = item.Tag != null ? Color.FromArgb(55,103,204) :
-                    active ? Color.FromArgb(61,85,123) : Color.FromArgb(68,77,92);
-                using (var path = RoundBox(new Rectangle(0,0,item.Width-1,item.Height-1),6))
+                bool primary = "primary".Equals(item.Tag);
+                if (!item.Enabled)
+                {
+                    if (!primary) return;
+                    using (var path = RoundBox(new Rectangle(1, 2, item.Width - 3, item.Height - 5), 6))
+                    using (var brush = new SolidBrush(Color.FromArgb(46, 74, 130)))
+                    {
+                        e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+                        e.Graphics.FillPath(brush, path);
+                    }
+                    return;
+                }
+                if (!active && !primary && !item.Selected && !item.Pressed) return;
+                Color fill = primary
+                    ? (item.Pressed ? Color.FromArgb(30, 80, 195) : item.Selected ? Color.FromArgb(52, 114, 245) : Color.FromArgb(37, 99, 235))
+                    : active
+                        ? Color.FromArgb(62, 86, 128)
+                        : (item.Pressed ? Color.FromArgb(50, 58, 72) : Color.FromArgb(64, 73, 88));
+                using (var path = RoundBox(new Rectangle(1, 2, item.Width - 3, item.Height - 5), 6))
                 using (var brush = new SolidBrush(fill))
                 {
                     e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
-                    e.Graphics.FillPath(brush,path);
+                    e.Graphics.FillPath(brush, path);
                 }
             }
         }
         void UpdateInk()
         {
-            var swatch = new Bitmap(12,12);
-            using (var g = Graphics.FromImage(swatch)) { g.Clear(ink); g.DrawRectangle(Pens.Gray,0,0,11,11); }
+            var swatch = new Bitmap(20, 20);
+            using (var g = Graphics.FromImage(swatch))
+            {
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+                using (var fill = new SolidBrush(ink))
+                    g.FillEllipse(fill, 3.5f, 3.5f, 13f, 13f);
+                using (var ring = new Pen(Color.FromArgb(220, 235, 240, 250), 1.4f))
+                    g.DrawEllipse(ring, 3.5f, 3.5f, 13f, 13f);
+            }
             var old = inkButton.Image;
             inkButton.Image = swatch;
-            inkButton.DisplayStyle = ToolStripItemDisplayStyle.Image;
             if (old != null) old.Dispose();
+        }
+        void UpdateSizeGlyph()
+        {
+            float d = Math.Max(4f, Math.Min(13f, 3f + width * 0.65f));
+            var glyph = new Bitmap(20, 20);
+            using (var g = Graphics.FromImage(glyph))
+            using (var fill = new SolidBrush(Color.FromArgb(238, 242, 248)))
+            {
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+                g.FillEllipse(fill, (20f - d) / 2f, (20f - d) / 2f, d, d);
+            }
+            var old = sizes.Image;
+            sizes.Image = glyph;
+            if (old != null) old.Dispose();
+            sizes.ToolTipText = "线宽: " + width + " px（滚轮或 [ ] 键）";
         }
         void ChooseTool(Tool chosen)
         {
@@ -319,21 +506,36 @@ public sealed partial class MoonScreenPin
             more.DropDown.ForeColor = tools.DropDown.ForeColor = sizes.DropDown.ForeColor = SystemColors.MenuText;
             foreach (ToolStripItem item in bar.Items) item.Available = selected || item == more;
             foreach (var pair in quickTools) pair.Value.Checked = pair.Key == tool;
-            more.Text = selected ? "更多" : "截图选项";
-            more.Width = selected ? 52 : 84;
-            tools.Text = quickTools.ContainsKey(tool) ? "画具" : NameOf(tool);
-            tools.Width = 56;
+            bool extraTool = !quickTools.ContainsKey(tool);
+            tools.Tag = extraTool ? "active" : null;
+            tools.ToolTipText = extraTool ? NameOf(tool) : "更多标注工具";
+            var oldToolsImg = tools.Image;
+            tools.Image = extraTool ? ToolGlyph(tool) : MoreToolsGlyph();
+            if (oldToolsImg != null) oldToolsImg.Dispose();
+            more.ToolTipText = selected ? "更多选项" : "截图选项";
             bool drawing = selected && tool != Tool.Select;
             inkButton.Available = drawing && tool != Tool.Mosaic && tool != Tool.Blur && tool != Tool.Erase;
             sizes.Available = drawing && tool != Tool.Erase;
+            propDivider.Available = inkButton.Available || sizes.Available;
             bar.ResumeLayout(true);
+        }
+        Size CalcToolbarSize()
+        {
+            int w = bar.Padding.Horizontal;
+            foreach (ToolStripItem item in bar.Items)
+            {
+                if (!item.Available) continue;
+                w += item.Width + item.Margin.Horizontal;
+            }
+            return new Size(w, 40);
         }
         void PositionToolbar()
         {
             if (dragging || bar.Items.OfType<ToolStripDropDownItem>().Any(i => i.HasDropDownItems && i.DropDown.Visible)
                 || bar.OverflowButton.DropDown.Visible) return;
             var area = monitor;
-            int x = area.Left + 4, y = area.Top + 4;
+            var barSize = CalcToolbarSize();
+            int x = area.Left + 8, y = area.Top + 8;
             if (!region.IsEmpty)
             {
                 var end = View(new Point(region.Right, region.Bottom));
@@ -341,19 +543,19 @@ public sealed partial class MoonScreenPin
                 var visible = Rectangle.Intersect(Rectangle.FromLTRB(anchor.X, anchor.Y, end.X, end.Y), ClientRectangle);
                 var screen = Screen.FromRectangle(RectangleToScreen(visible)).WorkingArea;
                 area = RectangleToClient(screen);
-                x = Math.Min(end.X, area.Right) - bar.PreferredSize.Width - 8;
-                int above = anchor.Y - bar.Height - 6;
-                int below = end.Y + 6;
+                x = Math.Min(end.X, area.Right) - barSize.Width;
+                int above = anchor.Y - barSize.Height - 8;
+                int below = end.Y + 8;
                 y = toolbarAbove ? above : below;
                 if (y < area.Top) y = below;
-                if (y + bar.Height > area.Bottom) y = above;
+                if (y + barSize.Height > area.Bottom) y = above;
             }
             else if (toolbarAbove)
-                y = area.Bottom - bar.Height - 4;
-            int widthOnScreen = Math.Min(bar.PreferredSize.Width + 12, area.Width);
-            x = Math.Max(area.Left, Math.Min(x, area.Right - widthOnScreen));
-            y = Math.Max(area.Top, Math.Min(y, area.Bottom - bar.Height));
-            var bounds = new Rectangle(x,y,widthOnScreen,bar.Height);
+                y = area.Bottom - barSize.Height - 8;
+            int widthOnScreen = Math.Min(barSize.Width, area.Width - 16);
+            x = Math.Max(area.Left + 8, Math.Min(x, area.Right - widthOnScreen - 8));
+            y = Math.Max(area.Top + 8, Math.Min(y, area.Bottom - barSize.Height - 8));
+            var bounds = new Rectangle(x, y, widthOnScreen, barSize.Height);
             if (bar.Bounds != bounds) bar.Bounds = bounds;
         }
         void ChangeWidth(int step)
@@ -363,7 +565,7 @@ public sealed partial class MoonScreenPin
             else
             {
                 width = Math.Max(1, Math.Min(72, width + step));
-                sizes.Text = width + " px";
+                UpdateSizeGlyph();
                 if (stroke != null) stroke.Width = width;
             }
             Invalidate();
@@ -372,23 +574,6 @@ public sealed partial class MoonScreenPin
         {
             return new[] { "调整选区", "矩形",   "椭圆", "直线",   "折线",     "箭头",
                            "画笔", "马克笔", "文字", "打码", "模糊", "橡皮擦" }[(int)t];
-        }
-        void AddButton(string name, Action action)
-        {
-            var b = new ToolStripButton(name);
-            if (name == "复制") { b.Tag = "primary"; b.ForeColor = Color.White; }
-            if (name == "复制" || name == "保存" || name == "置顶" || name == "应用")
-            {
-                outputs.Add(b);
-                b.ToolTipText = name + (name == "复制"   ? " (Enter / Ctrl+C)"
-                                        : name == "保存" ? " (Ctrl+S)"
-                                                         : " (Ctrl+T)");
-            }
-            bar.Items.Add(b);
-            b.Click += delegate
-            {
-                Safe(action);
-            };
         }
         void BuildMenu()
         {
@@ -1170,16 +1355,10 @@ public sealed partial class MoonScreenPin
         {
             if (d)
             {
-                if (inkButton.Image != null) { inkButton.Image.Dispose(); inkButton.Image = null; }
-                foreach (var button in quickTools.Values)
+                foreach (ToolStripItem item in bar.Items)
                 {
-                    var glyph = button.Image;
-                    button.Image = null;
-                    if (glyph != null) glyph.Dispose();
-                }
-                foreach (var item in new ToolStripItem[]{ undo, redo }.Concat(bar.Items.OfType<ToolStripButton>().Where(b => b.Text == "取消" || b.Text == "保存")))
-                {
-                    var icon = item.Image; item.Image = null;
+                    var icon = item.Image;
+                    item.Image = null;
                     if (icon != null) icon.Dispose();
                 }
                 toolbarFont.Dispose();

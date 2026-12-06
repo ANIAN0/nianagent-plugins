@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef } from "react";
 import { EditorState } from "@codemirror/state";
 import { EditorView, keymap, lineNumbers } from "@codemirror/view";
 import { defaultKeymap } from "@codemirror/commands";
+import { search, searchKeymap } from "@codemirror/search";
 import { defaultHighlightStyle, syntaxHighlighting } from "@codemirror/language";
 import { javascript } from "@codemirror/lang-javascript";
 import { markdown } from "@codemirror/lang-markdown";
@@ -31,7 +32,9 @@ export function SourceViewer(props: Props) {
   useEffect(() => {
     if (!container.current) return;
     const extension = props.name.split(".").at(-1)?.toLowerCase();
-    const language = ["js", "jsx", "mjs", "cjs", "ts", "tsx"].includes(extension || "")
+    const language = ["js", "jsx", "mjs", "cjs", "ts", "tsx", "json", "jsonc"].includes(
+      extension || "",
+    )
       ? javascript({
           typescript: extension === "ts" || extension === "tsx",
           jsx: extension === "jsx" || extension === "tsx",
@@ -53,7 +56,8 @@ export function SourceViewer(props: Props) {
             "aria-label": "当前文件源码",
             tabindex: "0",
           }),
-          keymap.of(defaultKeymap),
+          keymap.of([...defaultKeymap, ...searchKeymap]),
+          search({ top: true }),
           lineNumbers({
             formatNumber: (line) => String(line + props.line - 1),
           }),
@@ -109,6 +113,11 @@ export function SourceViewer(props: Props) {
               border: "none",
             },
             ".cm-content": { minHeight: "100%", paddingLeft: "6px" },
+            ".cm-panels": {
+              backgroundColor: "var(--muted)",
+              color: "var(--foreground)",
+              borderBottom: "1px solid var(--border)",
+            },
             "&.cm-focused": { outline: "none" },
           }),
         ],

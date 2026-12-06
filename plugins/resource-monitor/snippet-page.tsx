@@ -16,7 +16,7 @@ const deriveTitle = (text: string) =>
   Array.from(text.trim().replace(/\s+/gu, " ")).slice(0, 40).join("") || "常用文本";
 
 export function createSnippetPage(sdk: PluginWebSDK) {
-  const { Button, Input, Alert, AlertDescription } = sdk.ui;
+  const { Button, Input, Textarea, Alert, AlertDescription } = sdk.ui;
 
   return function SnippetPage() {
     const [data, setData] = useState<Library>();
@@ -95,7 +95,7 @@ export function createSnippetPage(sdk: PluginWebSDK) {
     return (
       <div className="grid min-w-0 gap-4">
         <div className="flex items-end gap-2">
-          <textarea
+          <Textarea
             rows={2}
             aria-label="输入常用文本"
             placeholder="输入常用文本，Ctrl+Enter 添加"
@@ -108,7 +108,7 @@ export function createSnippetPage(sdk: PluginWebSDK) {
                 addSnippet();
               }
             }}
-            className="min-h-[40px] flex-1 resize-y rounded-lg border bg-background px-3 py-2 text-sm leading-5 outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="flex-1"
           />
           <Button
             className="h-9 shrink-0 px-4"
@@ -162,7 +162,7 @@ export function createSnippetPage(sdk: PluginWebSDK) {
                 <li key={item.id} className="grid gap-2.5 p-3">
                   {isEditing ? (
                     <div className="grid gap-2">
-                      <textarea
+                      <Textarea
                         autoFocus
                         rows={3}
                         maxLength={16_384}
@@ -170,7 +170,7 @@ export function createSnippetPage(sdk: PluginWebSDK) {
                         onChange={(event) =>
                           setEditing((cur) => cur && { ...cur, text: event.target.value })
                         }
-                        className="w-full resize-y rounded-lg border bg-background px-3 py-2 text-sm leading-5 outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        className="flex-1"
                       />
                       <div className="flex justify-end gap-2">
                         <Button
