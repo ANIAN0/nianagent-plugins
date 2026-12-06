@@ -2,4 +2,4 @@
 @import "tailwindcss/utilities.css" layer(utilities);
 @import "../../packages/plugin-style/theme.css";
 
-@source "./web.tsx";
+@source "./";
