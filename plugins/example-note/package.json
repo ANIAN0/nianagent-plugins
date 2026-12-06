@@ -112,16 +112,37 @@
     "effects": [
       "生成短记录；手动保存时写入插件数据目录"
     ],
-    "contributions": [
-      {
-        "id": "note",
-        "kind": "delivery",
+    "contributions": {
+      "deliveries": [
+        "note"
+      ],
+      "piTools": [
+        "moon_ext__example_note__note"
+      ]
+    },
+    "hostRange": "^1",
+    "schemaVersion": 2,
+    "minHostVersion": "0.3.7",
+    "name": "example-note",
+    "version": "1.0.1",
+    "ui": {
+      "summary": "通过Pi工具生成短记录，并在轮次末尾交付。",
+      "icon": "sticky-note",
+      "category": "utility",
+      "repository": "https://github.com/ANIAN0/nianagent-plugins/tree/main/plugins/example-note"
+    },
+    "capabilities": {},
+    "deliveryMetadata": {
+      "note": {
         "title": "短记录",
         "version": 1,
         "remote": true
       }
-    ],
-    "hostRange": "^1"
+    },
+    "dependencies": [],
+    "compatibility": {
+      "webSdk": "^2.0.0"
+    }
   },
   "pi": {
     "extensions": [

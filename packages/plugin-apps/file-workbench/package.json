@@ -17,50 +17,45 @@
     "hostRange": "^1",
     "app": "app.mjs",
     "appRuntime": "on-demand-process",
-    "contributions": [
-      {
-        "id": "editor",
-        "kind": "page",
-        "title": "外部编辑器",
-        "version": 1,
-        "remote": false
-      },
-      {
-        "id": "files",
-        "kind": "session-tab",
-        "title": "文件",
-        "version": 1,
-        "remote": true
-      },
-      {
-        "id": "preview",
-        "kind": "session-tab",
-        "title": "文件预览",
-        "version": 1,
-        "remote": true
-      },
-      {
-        "id": "changes",
-        "kind": "session-tab",
-        "title": "变更",
-        "version": 1,
-        "remote": true
-      },
-      {
-        "id": "file-link",
-        "kind": "delivery",
-        "title": "交付文件",
-        "version": 1,
-        "remote": true
-      },
-      {
-        "id": "file-change",
-        "kind": "delivery",
-        "title": "变更文件",
-        "version": 1,
-        "remote": true
-      }
-    ],
+    "contributions": {
+      "pages": [
+        {
+          "id": "editor",
+          "title": "外部编辑器",
+          "version": 1,
+          "remote": false,
+          "host": "app"
+        }
+      ],
+      "sessionTabs": [
+        {
+          "id": "files",
+          "title": "文件",
+          "version": 1,
+          "remote": true
+        },
+        {
+          "id": "preview",
+          "title": "文件预览",
+          "version": 1,
+          "remote": true
+        },
+        {
+          "id": "changes",
+          "title": "变更",
+          "version": 1,
+          "remote": true
+        }
+      ],
+      "deliveries": [
+        "file-link",
+        "file-change"
+      ],
+      "piTools": [
+        "open_file",
+        "send_file_link"
+      ]
+    },
     "configurationSchema": {
       "type": "object",
       "properties": {
@@ -112,7 +107,8 @@
         "module": "文件工作栏",
         "effect": "只读当前整仓Git状态；不推断会话操作，不暂存或写文件。",
         "condition": "文件插件已启用，提供现有sessionId。宿主核对会话和工作目录；相对路径以会话cwd解析，目录树限cwd，单文件按实际路径读取。主动取消结束本次等待/读取。Git命令每次输出最多4MiB，执行等待最多15秒。",
-        "errors": "插件停用或代次变化、会话失效、来源不可读或改变、文件格式/大小/位置超限返回明确错误；git初次仓库定位失败在value中说明不可用，后续状态/差异读取失败仍拒绝。只读可重新读取，材料准备失败不表示消息已发送。"
+        "errors": "插件停用或代次变化、会话失效、来源不可读或改变、文件格式/大小/位置超限返回明确错误；git初次仓库定位失败在value中说明不可用，后续状态/差异读取失败仍拒绝。只读可重新读取，材料准备失败不表示消息已发送。",
+        "cancelOnDisconnect": true
       },
       "gitDiff": {
         "title": "读取所选Git差异",
@@ -161,7 +157,8 @@
         "module": "文件工作栏",
         "effect": "只读当前所选路径及Git来源的patch。",
         "condition": "文件插件已启用，提供现有sessionId。宿主核对会话和工作目录；相对路径以会话cwd解析，目录树限cwd，单文件按实际路径读取。主动取消结束本次等待/读取。先调用git，再将目标entries.path绝对路径和stage原样填入；不会按相对路径猜测另一条变更。Git命令每次输出最多4MiB，执行等待最多15秒。",
-        "errors": "插件停用或代次变化、会话失效、来源不可读或改变、文件格式/大小/位置超限返回明确错误；git初次仓库定位失败在value中说明不可用，后续状态/差异读取失败仍拒绝。只读可重新读取，材料准备失败不表示消息已发送。"
+        "errors": "插件停用或代次变化、会话失效、来源不可读或改变、文件格式/大小/位置超限返回明确错误；git初次仓库定位失败在value中说明不可用，后续状态/差异读取失败仍拒绝。只读可重新读取，材料准备失败不表示消息已发送。",
+        "cancelOnDisconnect": true
       },
       "tree": {
         "title": "读取当前目录树",
@@ -198,7 +195,8 @@
         "module": "文件工作栏",
         "effect": "只读一层实际目录，返回entries和truncated；最多2000项。",
         "condition": "文件插件已启用，提供现有sessionId。宿主核对会话和工作目录；相对路径以会话cwd解析，目录树限cwd，单文件按实际路径读取。主动取消结束本次等待/读取。",
-        "errors": "插件停用或代次变化、会话失效、来源不可读或改变、文件格式/大小/位置超限返回明确错误；git初次仓库定位失败在value中说明不可用，后续状态/差异读取失败仍拒绝。只读可重新读取，材料准备失败不表示消息已发送。"
+        "errors": "插件停用或代次变化、会话失效、来源不可读或改变、文件格式/大小/位置超限返回明确错误；git初次仓库定位失败在value中说明不可用，后续状态/差异读取失败仍拒绝。只读可重新读取，材料准备失败不表示消息已发送。",
+        "cancelOnDisconnect": true
       },
       "info": {
         "title": "读取当前文件信息",
@@ -237,7 +235,8 @@
         "module": "文件工作栏",
         "effect": "只读实际路径、格式、字节数和版本；不保存历史全文。",
         "condition": "文件插件已启用，提供现有sessionId。宿主核对会话和工作目录；相对路径以会话cwd解析，目录树限cwd，单文件按实际路径读取。主动取消结束本次等待/读取。",
-        "errors": "插件停用或代次变化、会话失效、来源不可读或改变、文件格式/大小/位置超限返回明确错误；git初次仓库定位失败在value中说明不可用，后续状态/差异读取失败仍拒绝。只读可重新读取，材料准备失败不表示消息已发送。"
+        "errors": "插件停用或代次变化、会话失效、来源不可读或改变、文件格式/大小/位置超限返回明确错误；git初次仓库定位失败在value中说明不可用，后续状态/差异读取失败仍拒绝。只读可重新读取，材料准备失败不表示消息已发送。",
+        "cancelOnDisconnect": true
       },
       "text": {
         "title": "读取当前文本页",
@@ -291,7 +290,8 @@
         "module": "文件工作栏",
         "effect": "只读当前源码页，返回content/offset/next/line/nextLine/complete；每页最多2MiB和5000行，CRLF/CR/LF均计一行。",
         "condition": "文件插件已启用，提供现有sessionId。宿主核对会话和工作目录；相对路径以会话cwd解析，目录树限cwd，单文件按实际路径读取。主动取消结束本次等待/读取。expected可校验原读取版本；atLine按实际换行定位，不与另一版本拼页。",
-        "errors": "插件停用或代次变化、会话失效、来源不可读或改变、文件格式/大小/位置超限返回明确错误；git初次仓库定位失败在value中说明不可用，后续状态/差异读取失败仍拒绝。只读可重新读取，材料准备失败不表示消息已发送。"
+        "errors": "插件停用或代次变化、会话失效、来源不可读或改变、文件格式/大小/位置超限返回明确错误；git初次仓库定位失败在value中说明不可用，后续状态/差异读取失败仍拒绝。只读可重新读取，材料准备失败不表示消息已发送。",
+        "cancelOnDisconnect": true
       },
       "bytes": {
         "title": "读取当前文件字节窗口",
@@ -345,7 +345,8 @@
         "module": "文件工作栏",
         "effect": "只读base64字节窗口，返回offset/next/complete/version；每窗口最多2MiB。图片/PDF预览及远程完整下载限32MiB；本机原生导出仍读取原文件。",
         "condition": "文件插件已启用，提供现有sessionId。宿主核对会话和工作目录；相对路径以会话cwd解析，目录树限cwd，单文件按实际路径读取。主动取消结束本次等待/读取。后续窗口携带expected；来源变化时拒绝拼接。",
-        "errors": "插件停用或代次变化、会话失效、来源不可读或改变、文件格式/大小/位置超限返回明确错误；git初次仓库定位失败在value中说明不可用，后续状态/差异读取失败仍拒绝。只读可重新读取，材料准备失败不表示消息已发送。"
+        "errors": "插件停用或代次变化、会话失效、来源不可读或改变、文件格式/大小/位置超限返回明确错误；git初次仓库定位失败在value中说明不可用，后续状态/差异读取失败仍拒绝。只读可重新读取，材料准备失败不表示消息已发送。",
+        "cancelOnDisconnect": true
       },
       "state": {
         "title": "读取当前文件版本",
@@ -384,7 +385,8 @@
         "module": "文件工作栏",
         "effect": "只读当前路径和版本，供可见文件更新观察。",
         "condition": "文件插件已启用，提供现有sessionId。宿主核对会话和工作目录；相对路径以会话cwd解析，目录树限cwd，单文件按实际路径读取。主动取消结束本次等待/读取。",
-        "errors": "插件停用或代次变化、会话失效、来源不可读或改变、文件格式/大小/位置超限返回明确错误；git初次仓库定位失败在value中说明不可用，后续状态/差异读取失败仍拒绝。只读可重新读取，材料准备失败不表示消息已发送。"
+        "errors": "插件停用或代次变化、会话失效、来源不可读或改变、文件格式/大小/位置超限返回明确错误；git初次仓库定位失败在value中说明不可用，后续状态/差异读取失败仍拒绝。只读可重新读取，材料准备失败不表示消息已发送。",
+        "cancelOnDisconnect": true
       },
       "reference": {
         "title": "准备当前路径引用",
@@ -554,7 +556,8 @@
         "module": "文件工作栏",
         "effect": "更新当前客户端/会话的短期可见租约，并消费匹配的打开请求；不持久化用户数据。",
         "condition": "文件插件已启用，提供现有sessionId。宿主核对会话和工作目录；相对路径以会话cwd解析，目录树限cwd，单文件按实际路径读取。主动取消结束本次等待/读取。租约15秒，打开请求5秒/最多8项。旧token/代次不能替换当前消费者；active=false只结束匹配者。",
-        "errors": "插件停用或代次变化、会话失效、来源不可读或改变、文件格式/大小/位置超限返回明确错误；git初次仓库定位失败在value中说明不可用，后续状态/差异读取失败仍拒绝。只读可重新读取，材料准备失败不表示消息已发送。"
+        "errors": "插件停用或代次变化、会话失效、来源不可读或改变、文件格式/大小/位置超限返回明确错误；git初次仓库定位失败在value中说明不可用，后续状态/差异读取失败仍拒绝。只读可重新读取，材料准备失败不表示消息已发送。",
+        "cancelOnDisconnect": true
       },
       "tool_open_file": {
         "input": {
@@ -713,6 +716,38 @@
         "effect": "read",
         "operation": "tool_send_file_link"
       }
-    ]
+    ],
+    "schemaVersion": 2,
+    "minHostVersion": "0.3.7",
+    "name": "文件",
+    "version": "0.2.0",
+    "ui": {
+      "summary": "查看当前文件、引用选区与交付文件链接。手动修改在外部编辑器完成。",
+      "icon": "file-text",
+      "category": "workspace",
+      "repository": "https://github.com/ANIAN0/nianagent-plugins/tree/main/packages/plugin-apps/file-workbench"
+    },
+    "capabilities": {
+      "backend": [
+        "processes",
+        "materials"
+      ]
+    },
+    "deliveryMetadata": {
+      "file-link": {
+        "title": "交付文件",
+        "version": 1,
+        "remote": true
+      },
+      "file-change": {
+        "title": "变更文件",
+        "version": 1,
+        "remote": true
+      }
+    },
+    "dependencies": [],
+    "compatibility": {
+      "webSdk": "^2.0.0"
+    }
   }
 }

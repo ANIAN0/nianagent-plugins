@@ -7,6 +7,8 @@
     "node": ">=24"
   },
   "scripts": {
+    "check:plugins": "node scripts/check-plugins.mjs",
+    "check": "pnpm check:plugins && pnpm --filter @moon/workbench typecheck && pnpm --filter @moon/workbench lint && pnpm --filter @moon/workbench exec next build && node --test scripts/session-workbench-cold-start.test.mjs",
     "release:artifact": "node scripts/build-local-artifact.mjs",
     "release:catalog": "node scripts/build-catalog.mjs"
   },

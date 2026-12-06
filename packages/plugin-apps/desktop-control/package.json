@@ -14,7 +14,7 @@
   "moon": {
     "id": "desktop-control",
     "apiVersion": 1,
-    "minHostVersion": "0.3.4",
+    "minHostVersion": "0.3.7",
     "defaultConfiguration": {
       "readOnly": false,
       "allowHeaded": false,
@@ -74,15 +74,21 @@
       ],
       "additionalProperties": false
     },
-    "contributions": [
-      {
-        "id": "desktop",
-        "kind": "page",
-        "title": "桌面控制",
-        "version": 1,
-        "remote": false
-      }
-    ],
+    "contributions": {
+      "pages": [
+        {
+          "id": "desktop",
+          "title": "桌面控制",
+          "version": 1,
+          "remote": false,
+          "host": "app"
+        }
+      ],
+      "piTools": [
+        "desktop_observe",
+        "desktop_act"
+      ]
+    },
     "effects": [
       "通过 agent-desktop CLI 读取桌面窗口无障碍树并执行受控的桌面交互操作",
       "按聊天会话在插件私有数据目录（AGENT_DESKTOP_HOME）中隔离快照、光标配置与脱敏追踪",
@@ -1486,6 +1492,26 @@
         "operation": "tool_desktop_act"
       }
     ],
-    "appCloseMs": 4000
+    "appCloseMs": 4000,
+    "schemaVersion": 2,
+    "name": "桌面控制",
+    "version": "0.1.1",
+    "ui": {
+      "summary": "基于 agent-desktop 通过 OS 无障碍树读取与操作桌面应用，支持读写分离、策略守卫与隔离会话追踪。",
+      "icon": "monitor",
+      "category": "desktop",
+      "repository": "https://github.com/ANIAN0/nianagent-plugins/tree/main/packages/plugin-apps/desktop-control"
+    },
+    "capabilities": {
+      "backend": [
+        "processes",
+        "processes.closeExec",
+        "storage"
+      ]
+    },
+    "dependencies": [],
+    "compatibility": {
+      "webSdk": "^2.0.0"
+    }
   }
 }

@@ -20,7 +20,7 @@ const context = { tag, sourceCommit, origin, output };
 const index = JSON.parse(await readFile(join(root, "moon.plugins.json"), "utf8"));
 const catalog = {
   schema: 2,
-  dependencies: index.dependencies,
+  dependencies: {},
   tag,
   sourceCommit,
   origin,
@@ -60,6 +60,7 @@ for (const ancestor of tags.slice(current + 1)) {
   break;
 }
 const manifests = new Map();
+const pluginDependencies = {};
 const directories = [...index.packages, ...index.backends, "apps/workbench"];
 for (const entry of await readdir(join(root, "packages"), { withFileTypes: true })) {
   if (entry.isDirectory() && entry.name !== "plugin-apps" && entry.name !== "plugin-style")
@@ -67,6 +68,11 @@ for (const entry of await readdir(join(root, "packages"), { withFileTypes: true 
 }
 for (const directory of directories) {
   const pkg = JSON.parse(await readFile(join(root, directory, "package.json"), "utf8"));
+  if (index.packages.includes(directory) || index.backends.includes(directory) || directory === "apps/workbench") {
+    const moon = pkg.moon;
+    if (moon?.schemaVersion !== 2) throw new Error("插件必须声明 schemaVersion: 2：" + directory);
+    if (moon.dependencies?.length) pluginDependencies[moon.id] = moon.dependencies;
+  }
   manifests.set(pkg.name, {
     directory,
     dependencies: Object.keys({
@@ -77,6 +83,7 @@ for (const directory of directories) {
     }),
   });
 }
+catalog.dependencies = pluginDependencies;
 function buildInputs(directory) {
   const visited = new Set();
   const walk = (pkg) => {
@@ -89,7 +96,7 @@ function buildInputs(directory) {
 }
 function reusable(group, id, directory) {
   const coordinate = previous?.[group]?.[id];
-  if (!coordinate) return false;
+  if (coordinate?.schemaVersion !== 2) return false;
   const inputs = buildInputs(directory);
   return changes.every((path) => {
     if (path.startsWith("packages/plugin-style/"))
@@ -133,7 +140,7 @@ if (reusable("plugins", "moon-workbench", "apps/workbench")) {
   catalog.plugins[coordinate.id] = coordinate;
   await unlink(join(output, "workbench-coordinate.tmp"));
 }
-for (const [id, dependencies] of Object.entries(index.dependencies)) {
+for (const [id, dependencies] of Object.entries(pluginDependencies)) {
   if (dependencies.includes("moon-workbench") && (!catalog.plugins[id] || !catalog.backends[id]))
     throw new Error("工作台模块缺少前端或应用包坐标：" + id);
 }

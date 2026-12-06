@@ -37,15 +37,21 @@
       ],
       "additionalProperties": false
     },
-    "contributions": [
-      {
-        "id": "browser",
-        "kind": "page",
-        "title": "浏览器连接",
-        "version": 1,
-        "remote": false
-      }
-    ],
+    "contributions": {
+      "pages": [
+        {
+          "id": "browser",
+          "title": "浏览器连接",
+          "version": 1,
+          "remote": false,
+          "host": "app"
+        }
+      ],
+      "piTools": [
+        "opencli",
+        "run"
+      ]
+    },
     "effects": [
       "执行OpenCLI网站命令，读取、下载或操作网站内容",
       "通过Browser Bridge使用已登录浏览器，打开网页、点击、填写及截图",
@@ -1765,6 +1771,25 @@
         "operation": "tool_run"
       }
     ],
-    "appCloseMs": 4000
+    "appCloseMs": 4000,
+    "schemaVersion": 2,
+    "minHostVersion": "0.3.7",
+    "name": "OpenCLI",
+    "version": "0.2.1",
+    "ui": {
+      "summary": "让Agent调用网站命令和通用浏览器操作，复用已有浏览器登录环境。",
+      "icon": "terminal",
+      "category": "integration",
+      "repository": "https://github.com/ANIAN0/nianagent-plugins/tree/main/packages/plugin-apps/opencli"
+    },
+    "capabilities": {
+      "backend": [
+        "processes"
+      ]
+    },
+    "dependencies": [],
+    "compatibility": {
+      "webSdk": "^2.0.0"
+    }
   }
 }

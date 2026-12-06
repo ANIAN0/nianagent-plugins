@@ -68,15 +68,31 @@
       "timeoutSeconds": 30,
       "readOnly": false
     },
-    "contributions": [
-      {
-        "id": "service",
-        "kind": "page",
-        "title": "Memos 服务",
-        "version": 1,
-        "remote": false
-      }
-    ],
+    "contributions": {
+      "pages": [
+        {
+          "id": "service",
+          "title": "Memos 服务",
+          "version": 1,
+          "remote": false,
+          "host": "app"
+        }
+      ],
+      "piTools": [
+        "moon_ext__memos__list_memos",
+        "moon_ext__memos__search_memos",
+        "moon_ext__memos__get_memo",
+        "moon_ext__memos__list_comments",
+        "moon_ext__memos__list_attachments",
+        "moon_ext__memos__create_memo",
+        "moon_ext__memos__update_memo",
+        "moon_ext__memos__delete_memo",
+        "moon_ext__memos__create_comment",
+        "moon_ext__memos__upload_attachment",
+        "moon_ext__memos__download_attachment",
+        "moon_ext__memos__delete_attachment"
+      ]
+    },
     "effects": [
       "通过 HTTP 访问用户配置的 Memos 服务实例，读写备忘录、评论和附件",
       "将 Access Token 与实例地址绑定后保存在插件私有数据目录，仅本机管理页可查看",
@@ -1852,6 +1868,25 @@
           "openWorldHint": true
         }
       }
-    ]
+    ],
+    "schemaVersion": 2,
+    "minHostVersion": "0.3.7",
+    "name": "Memos",
+    "version": "0.1.1",
+    "ui": {
+      "summary": "直连自托管 Memos 服务，为 Agent 提供读写分离的备忘录、评论与附件能力，并支持经 MCP 网关对外共享。",
+      "icon": "notebook",
+      "category": "integration",
+      "repository": "https://github.com/ANIAN0/nianagent-plugins/tree/main/packages/plugin-apps/memos"
+    },
+    "capabilities": {
+      "backend": [
+        "secrets"
+      ]
+    },
+    "dependencies": [],
+    "compatibility": {
+      "webSdk": "^2.0.0"
+    }
   }
 }

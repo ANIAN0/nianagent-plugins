@@ -25,14 +25,32 @@
     "id": "desktop-control",
     "web": "index.mjs",
     "frontendOnly": true,
-    "contributions": [
-      {
-        "id": "desktop",
-        "kind": "page",
-        "title": "桌面控制",
-        "version": 1,
-        "remote": false
-      }
-    ]
+    "contributions": {
+      "pages": [
+        {
+          "id": "desktop",
+          "title": "桌面控制",
+          "version": 1,
+          "remote": false,
+          "host": "app"
+        }
+      ]
+    },
+    "schemaVersion": 2,
+    "minHostVersion": "0.3.7",
+    "name": "桌面控制",
+    "version": "0.1.0",
+    "ui": {
+      "summary": "基于 agent-desktop 通过 OS 无障碍树读取与操作桌面应用，支持读写分离、策略守卫与隔离会话追踪。",
+      "icon": "monitor",
+      "category": "desktop",
+      "repository": "https://github.com/ANIAN0/nianagent-plugins/tree/main/plugins/desktop-control"
+    },
+    "capabilities": {},
+    "dependencies": [],
+    "compatibility": {
+      "webSdk": "^2.0.0",
+      "backend": "^0.1.1"
+    }
   }
 }

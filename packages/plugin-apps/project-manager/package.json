@@ -26,15 +26,20 @@
       "additionalProperties": false
     },
     "defaultConfiguration": {},
-    "contributions": [
-      {
-        "id": "manager",
-        "kind": "page",
-        "title": "项目管理",
-        "version": 1,
-        "remote": false
-      }
-    ],
+    "contributions": {
+      "pages": [
+        {
+          "id": "manager",
+          "title": "项目管理",
+          "version": 1,
+          "remote": false,
+          "host": "app",
+          "deepLinkAliases": [
+            "open-project-manager"
+          ]
+        }
+      ]
+    },
     "effects": [
       "登记与管理本地项目目录清单",
       "读取已登记项目的 Skills、MCP 与 AGENTS.md 配置及绑定状态",
@@ -2238,6 +2243,32 @@
         "condition": "本机项目管理插件已启用。",
         "errors": "项目不可访问、资源不可用或预览已失效。"
       }
+    },
+    "schemaVersion": 2,
+    "minHostVersion": "0.3.7",
+    "name": "项目管理",
+    "version": "0.2.0",
+    "ui": {
+      "summary": "统一管理项目目录登记，查看并配置项目的 Skills、MCP 与 AGENTS.md。",
+      "icon": "folders",
+      "category": "workspace",
+      "repository": "https://github.com/ANIAN0/nianagent-plugins/tree/main/packages/plugin-apps/project-manager"
+    },
+    "capabilities": {
+      "backend": [
+        "projects.read",
+        "projects.write",
+        "workspaces.pickDirectory",
+        "mcp.manage"
+      ],
+      "interPluginCall": [
+        "agents-md",
+        "skill-workbench"
+      ]
+    },
+    "dependencies": [],
+    "compatibility": {
+      "webSdk": "^2.0.0"
     }
   }
 }

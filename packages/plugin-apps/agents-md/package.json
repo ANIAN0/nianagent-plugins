@@ -25,15 +25,17 @@
       "additionalProperties": false
     },
     "defaultConfiguration": {},
-    "contributions": [
-      {
-        "id": "manager",
-        "kind": "page",
-        "title": "管理 AGENTS.md",
-        "version": 1,
-        "remote": false
-      }
-    ],
+    "contributions": {
+      "pages": [
+        {
+          "id": "manager",
+          "title": "管理 AGENTS.md",
+          "version": 1,
+          "remote": false,
+          "host": "app"
+        }
+      ]
+    },
     "effects": [
       "读取项目管理中已登记目录的 AGENTS.md 内容与绑定同步状态",
       "仅在用户显式预览确认后，根据上次保存的片段正文局部同步或应用模板到目标项目 AGENTS.md",
@@ -2557,6 +2559,26 @@
         "condition": "AGENTS.md 管理插件已启用，仅本机插件详情页可调用。",
         "errors": "状态版本冲突、目录不可访问、未登记路径、片段定位冲突或磁盘写入失败。"
       }
+    },
+    "schemaVersion": 2,
+    "minHostVersion": "0.3.7",
+    "name": "AGENTS.md 管理",
+    "version": "0.2.0",
+    "ui": {
+      "summary": "统一维护 AGENTS.md 片段库与模板库，消费已登记项目列表并按绑定关系同步或应用模板。",
+      "icon": "file-text",
+      "category": "workspace",
+      "repository": "https://github.com/ANIAN0/nianagent-plugins/tree/main/packages/plugin-apps/agents-md"
+    },
+    "capabilities": {
+      "backend": [
+        "projects.read",
+        "storage"
+      ]
+    },
+    "dependencies": [],
+    "compatibility": {
+      "webSdk": "^2.0.0"
     }
   }
 }

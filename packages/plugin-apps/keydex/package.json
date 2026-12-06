@@ -56,15 +56,41 @@
       "timeoutSeconds": 30,
       "readOnly": false
     },
-    "contributions": [
-      {
-        "id": "service",
-        "kind": "page",
-        "title": "Keydex 服务",
-        "version": 1,
-        "remote": false
-      }
-    ],
+    "contributions": {
+      "pages": [
+        {
+          "id": "service",
+          "title": "Keydex 服务",
+          "version": 1,
+          "remote": false,
+          "host": "app"
+        }
+      ],
+      "piTools": [
+        "moon_ext__keydex__get_status",
+        "moon_ext__keydex__pm_list_projects",
+        "moon_ext__keydex__pm_query_workbench",
+        "moon_ext__keydex__pm_get_project_metadata",
+        "moon_ext__keydex__pm_query_issues",
+        "moon_ext__keydex__pm_get_issue",
+        "moon_ext__keydex__pm_query_iterations",
+        "moon_ext__keydex__pm_query_docs",
+        "moon_ext__keydex__pm_get_doc",
+        "moon_ext__keydex__pm_query_affairs",
+        "moon_ext__keydex__pm_create_issue",
+        "moon_ext__keydex__pm_update_issue",
+        "moon_ext__keydex__pm_transition_issue",
+        "moon_ext__keydex__pm_add_issue_comment",
+        "moon_ext__keydex__kb_list_spaces",
+        "moon_ext__keydex__kb_search",
+        "moon_ext__keydex__kb_get_tree",
+        "moon_ext__keydex__kb_read_file",
+        "moon_ext__keydex__collaboration_query_items",
+        "moon_ext__keydex__notice_list",
+        "moon_ext__keydex__api_read",
+        "moon_ext__keydex__api_write"
+      ]
+    },
     "effects": [
       "检测本机运行的 Keydex agent-server 进程并读取其回环监听端口",
       "通过本机回环 HTTP 接口访问 Keydex 的 PM 项目管理、知识库、协作事项与站内通知能力",
@@ -2461,6 +2487,26 @@
           "openWorldHint": true
         }
       }
-    ]
+    ],
+    "schemaVersion": 2,
+    "minHostVersion": "0.3.7",
+    "name": "Keydex",
+    "version": "0.1.1",
+    "ui": {
+      "summary": "直连本机 Keydex agent-server HTTP 接口，为 Agent 提供 PM 项目管理、知识库、协作事项与通知工具，并支持经 MCP 网关对外共享。",
+      "icon": "key-round",
+      "category": "integration",
+      "repository": "https://github.com/ANIAN0/nianagent-plugins/tree/main/packages/plugin-apps/keydex"
+    },
+    "capabilities": {
+      "backend": [
+        "processes",
+        "storage"
+      ]
+    },
+    "dependencies": [],
+    "compatibility": {
+      "webSdk": "^2.0.0"
+    }
   }
 }

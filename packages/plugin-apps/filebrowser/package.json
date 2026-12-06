@@ -76,15 +76,33 @@
       "timeoutSeconds": 60,
       "readOnly": false
     },
-    "contributions": [
-      {
-        "id": "service",
-        "kind": "page",
-        "title": "FileBrowser 服务",
-        "version": 1,
-        "remote": false
-      }
-    ],
+    "contributions": {
+      "pages": [
+        {
+          "id": "service",
+          "title": "FileBrowser 服务",
+          "version": 1,
+          "remote": false,
+          "host": "app"
+        }
+      ],
+      "piTools": [
+        "moon_ext__filebrowser__list_dir",
+        "moon_ext__filebrowser__get_info",
+        "moon_ext__filebrowser__tree",
+        "moon_ext__filebrowser__read_text_file",
+        "moon_ext__filebrowser__search_files",
+        "moon_ext__filebrowser__list_shares",
+        "moon_ext__filebrowser__mkdir",
+        "moon_ext__filebrowser__upload_file",
+        "moon_ext__filebrowser__download_file",
+        "moon_ext__filebrowser__move_path",
+        "moon_ext__filebrowser__copy_path",
+        "moon_ext__filebrowser__delete_path",
+        "moon_ext__filebrowser__create_share",
+        "moon_ext__filebrowser__delete_share"
+      ]
+    },
     "effects": [
       "通过 HTTP 访问用户配置的 FileBrowser 服务实例，浏览、搜索、读写和分享远程文件",
       "将登录账号与密码单独保存在插件私有数据目录，运行时自动登录并在内存缓存 JWT，不回显明文",
@@ -2025,6 +2043,25 @@
           "openWorldHint": true
         }
       }
-    ]
+    ],
+    "schemaVersion": 2,
+    "minHostVersion": "0.3.7",
+    "name": "FileBrowser",
+    "version": "0.1.1",
+    "ui": {
+      "summary": "连接已有的 filebrowser/filebrowser 实例，用于浏览、搜索、传输和分享文件。上游已归档并停止缺陷与安全修复，仅供既有实例兼容使用。",
+      "icon": "folder",
+      "category": "integration",
+      "repository": "https://github.com/ANIAN0/nianagent-plugins/tree/main/packages/plugin-apps/filebrowser"
+    },
+    "capabilities": {
+      "backend": [
+        "secrets"
+      ]
+    },
+    "dependencies": [],
+    "compatibility": {
+      "webSdk": "^2.0.0"
+    }
   }
 }

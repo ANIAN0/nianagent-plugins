@@ -12,24 +12,39 @@
     "id": "screen-pin",
     "apiVersion": 1,
     "hostRange": "^1",
-    "minHostVersion": "0.3.6",
+    "minHostVersion": "0.3.7",
     "app": "app.mjs",
     "appRuntime": "on-demand-process",
     "desktopActivation": "host",
-    "desktopCapabilities": [
-      "screenPin"
-    ],
     "defaultConfiguration": {},
     "configurationSchema": {
       "type": "object",
       "properties": {},
       "additionalProperties": false
     },
-    "contributions": [],
+    "contributions": {},
     "effects": [
       "快捷键统一在 Moon 设置中管理，默认 F1、F3、Shift+F3 和 Ctrl+Alt+F3",
       "成功输出的截图、贴图和窗口布局保存在插件数据目录，可从历史菜单清理。手动保存的文件独立保留。"
     ],
-    "operations": {}
+    "operations": {},
+    "schemaVersion": 2,
+    "name": "截图贴图",
+    "version": "0.2.0",
+    "ui": {
+      "summary": "F1 框选并编辑，在选区内双击复制、中键置顶、右键重选。F3 贴出剪贴板图片，Shift+F3 显隐贴图。右击贴图或截图工具栏的菜单可管理历史与分组。",
+      "icon": "pin",
+      "category": "desktop",
+      "repository": "https://github.com/ANIAN0/nianagent-plugins/tree/main/packages/plugin-apps/screen-pin"
+    },
+    "capabilities": {
+      "backend": [
+        "desktop.screenPin"
+      ]
+    },
+    "dependencies": [],
+    "compatibility": {
+      "webSdk": "^2.0.0"
+    }
   }
 }

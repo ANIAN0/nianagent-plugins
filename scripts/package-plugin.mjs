@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { spawnSync } from "node:child_process";
 import {
   copyFile,
@@ -30,21 +31,27 @@ export async function packagePlugin(source, id, backend, context) {
   );
   const moon = manifest.moon;
   if (
-    moon.id !== id ||
+    moon?.schemaVersion !== 2 || moon.id !== id ||
     !/^\d+\.\d+\.\d+(?:-[a-z0-9.-]+)?$/.test(manifest.version)
   )
     throw new Error("插件发布清单无效：" + id);
   const platform = moon.artifactPlatform ?? "any";
   if (platform !== "any" && platform !== process.platform + "-" + process.arch)
     throw new Error("请在 " + platform + " 上构建插件：" + id);
-  run("pnpm", ["run", backend ? "build:app" : "build:web"], source, true);
-  const marker = JSON.parse(
-    await readFile(join(source, ".moon-ready.json"), "utf8"),
-  );
+  const manifestOnly = !backend && moon.frontendOnly && !moon.web &&
+    moon.contributions?.pages?.length > 0 &&
+    moon.contributions.pages.every((page) => page.host === "workbench");
+  let marker;
+  if (manifestOnly) {
+    marker = { buildId: randomUUID() };
+  } else {
+    run("pnpm", ["run", backend ? "build:app" : "build:web"], source, true);
+    marker = JSON.parse(await readFile(join(source, ".moon-ready.json"), "utf8"));
+  }
   if (
     !/^[a-zA-Z0-9_-]{1,100}$/.test(marker.buildId) ||
-    marker.directory !== ".moon-builds/" + marker.buildId ||
-    (backend ? !marker.app : !marker.web) ||
+    (!manifestOnly && (marker.directory !== ".moon-builds/" + marker.buildId ||
+      (backend ? !marker.app : !marker.web))) ||
     (marker.web && marker.web !== "index.mjs") ||
     (marker.style && (!marker.web || marker.style !== "styles.css")) ||
     (marker.app && marker.app !== "app.mjs") ||
@@ -98,8 +105,9 @@ export async function packagePlugin(source, id, backend, context) {
   }
   return {
     id,
-    ...(manifest.displayName ? { name: manifest.displayName } : {}),
-    ...(manifest.description ? { description: manifest.description } : {}),
+    name: moon.name,
+    description: moon.ui.summary,
+    schemaVersion: moon.schemaVersion,
     version: manifest.version,
     buildId: marker.buildId,
     hostRange: moon.hostRange,

@@ -25,14 +25,32 @@
     "id": "keydex",
     "web": "index.mjs",
     "frontendOnly": true,
-    "contributions": [
-      {
-        "id": "service",
-        "kind": "page",
-        "title": "Keydex 服务",
-        "version": 1,
-        "remote": false
-      }
-    ]
+    "contributions": {
+      "pages": [
+        {
+          "id": "service",
+          "title": "Keydex 服务",
+          "version": 1,
+          "remote": false,
+          "host": "app"
+        }
+      ]
+    },
+    "schemaVersion": 2,
+    "minHostVersion": "0.3.7",
+    "name": "Keydex",
+    "version": "0.1.0",
+    "ui": {
+      "summary": "直连本机 Keydex agent-server HTTP 接口，为 Agent 提供 PM 项目管理、知识库、协作事项与通知工具，并支持经 MCP 网关对外共享。",
+      "icon": "key-round",
+      "category": "integration",
+      "repository": "https://github.com/ANIAN0/nianagent-plugins/tree/main/plugins/keydex"
+    },
+    "capabilities": {},
+    "dependencies": [],
+    "compatibility": {
+      "webSdk": "^2.0.0",
+      "backend": "^0.1.1"
+    }
   }
 }

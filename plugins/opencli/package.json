@@ -25,14 +25,34 @@
     "id": "opencli",
     "web": "index.mjs",
     "frontendOnly": true,
-    "contributions": [
-      {
-        "id": "browser",
-        "kind": "page",
-        "title": "浏览器连接",
-        "version": 1,
-        "remote": false
-      }
-    ]
+    "contributions": {
+      "pages": [
+        {
+          "id": "browser",
+          "title": "浏览器连接",
+          "version": 1,
+          "remote": false,
+          "host": "app"
+        }
+      ]
+    },
+    "schemaVersion": 2,
+    "minHostVersion": "0.3.7",
+    "name": "OpenCLI",
+    "version": "0.2.0",
+    "ui": {
+      "summary": "让Agent调用网站命令和通用浏览器操作，复用已有浏览器登录环境。",
+      "icon": "terminal",
+      "category": "integration",
+      "repository": "https://github.com/ANIAN0/nianagent-plugins/tree/main/plugins/opencli"
+    },
+    "capabilities": {
+      "backend": []
+    },
+    "dependencies": [],
+    "compatibility": {
+      "webSdk": "^2.0.0",
+      "backend": "^0.2.1"
+    }
   }
 }

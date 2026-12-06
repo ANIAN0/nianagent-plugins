@@ -23,10 +23,51 @@
     "id": "resource-monitor",
     "web": "index.mjs",
     "frontendOnly": true,
-    "contributions": [
-      { "id": "pet-settings", "kind": "page", "title": "桌面浮窗设置", "version": 1, "remote": false },
-      { "id": "pet-characters", "kind": "page", "title": "角色管理", "version": 1, "remote": false },
-      { "id": "pet-snippets", "kind": "page", "title": "常用文本管理", "version": 1, "remote": false }
-    ]
+    "contributions": {
+      "pages": [
+        {
+          "id": "pet-settings",
+          "title": "桌面浮窗设置",
+          "version": 1,
+          "remote": false,
+          "host": "app",
+          "deepLinkAliases": [
+            "open-pet-settings",
+            "pet-settings"
+          ]
+        },
+        {
+          "id": "pet-characters",
+          "title": "角色管理",
+          "version": 1,
+          "remote": false,
+          "host": "app",
+          "deepLinkAliases": ["pet-characters"]
+        },
+        {
+          "id": "pet-snippets",
+          "title": "常用文本管理",
+          "version": 1,
+          "remote": false,
+          "host": "app"
+        }
+      ]
+    },
+    "schemaVersion": 2,
+    "minHostVersion": "0.3.7",
+    "name": "桌面浮窗",
+    "version": "0.3.0",
+    "ui": {
+      "summary": "为官方插件提供共享本机工作台服务。",
+      "icon": "activity",
+      "category": "desktop",
+      "repository": "https://github.com/ANIAN0/nianagent-plugins/tree/main/plugins/resource-monitor"
+    },
+    "capabilities": {},
+    "dependencies": [],
+    "compatibility": {
+      "webSdk": "^2.0.0",
+      "backend": "^0.3.0"
+    }
   }
 }

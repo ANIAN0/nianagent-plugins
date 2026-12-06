@@ -25,14 +25,32 @@
     "id": "git-repos",
     "web": "index.mjs",
     "frontendOnly": true,
-    "contributions": [
-      {
-        "id": "repos",
-        "kind": "page",
-        "title": "本地 Git 仓库",
-        "version": 1,
-        "remote": false
-      }
-    ]
+    "contributions": {
+      "pages": [
+        {
+          "id": "repos",
+          "title": "本地 Git 仓库",
+          "version": 1,
+          "remote": false,
+          "host": "app"
+        }
+      ]
+    },
+    "schemaVersion": 2,
+    "minHostVersion": "0.3.7",
+    "name": "本地 Git 仓库",
+    "version": "0.1.0",
+    "ui": {
+      "summary": "扫描并索引本机 Git 仓库路径，支持自定义标签与备注，方便 Agent 按标签或关键词直接查找并阅读本地参考代码，支持经 MCP 网关对外共享。",
+      "icon": "git-branch",
+      "category": "workspace",
+      "repository": "https://github.com/ANIAN0/nianagent-plugins/tree/main/plugins/git-repos"
+    },
+    "capabilities": {},
+    "dependencies": [],
+    "compatibility": {
+      "webSdk": "^2.0.0",
+      "backend": "^0.1.1"
+    }
   }
 }

@@ -18,17 +18,11 @@ pnpm --filter moon-example-note dev:web
 工作台模块与共享服务一起构建。以模块 `bookmarks` 为例：
 
 1. 在 `apps/workbench/src/app/bookmarks/` 开发页面，在 `src/app/api/bookmarks/` 下提供业务 API。在 `apps/workbench/src/server/workbench-modules.ts` 登记模块 ID、所属插件 ID、标题，以及使用其他前缀的业务路由。
-2. 在插件基础包的 `moon.workbenchModule` 填写 `bookmarks`，在 `moon.plugins.json` 的 `dependencies` 中为该插件登记 `moon-workbench`。只有页面时，基础包可以只带 Web 入口并省略 `frontendOnly`；`frontendOnly: true` 用于替换已安装基础包的界面。
+2. 在插件基础包的 `moon.workbenchModule` 填写 `bookmarks`，在 `moon.plugins.json` 的 `dependencies` 中为该插件登记 `moon-workbench`。当前 `scripts/build-catalog.mjs` 要求依赖 `moon-workbench` 的模块在 `moon.plugins.json` 同时登记 `packages` 与 `backends` 坐标；`frontendOnly: true` 用于替换已安装基础包的界面。
 3. 纯页面基础包启用后，宿主提供 `status({})` 操作。返回的 `value.running` 和 `value.url` 可供插件页面打开共享工作台。有后台的模块沿用 `host.workbench(...)`。宿主管理的工作台按插件启用状态显示页面和开放 API。
 
 维护者给准备发布的提交打一个 catalog-v主.次.修订 标签并推送。GitHub Actions 在 Windows x64 上安装锁定的依赖，首次构建全部登记制品，后续按路径和公共构建输入重建受影响的 Web、后端和共享工作台，未变条目继续指向原公开附件，全部成功后公开一个 Release。每个包保留独立的构建标识和下载附件，同名插件的前后端使用不同文件名。构建使用 vendor/ 中固定版本的 SDK 分发包，pnpm-lock.yaml 锁定其完整性。升级 SDK 时，从核心仓库的 packages/plugin-sdk 打包新版本，同步更新插件依赖和锁文件。
 
-上传中断后可以重新运行工作流，CI 会重新构建并更新同一提交的草稿，核对附件清单后公开。已公开版本的修复通过新的插件集标签发布。
-
-核心维护者可在核心仓库运行以下命令，从已发布的插件集更新 official-plugin-releases.json，再审查锁文件差异。新加入的插件默认不随桌面应用分发。
-
-```sh
-node scripts/adopt-plugin-catalog.mjs catalog-v1.0.0
-```
+上传中断后可以重新运行工作流，CI 会重新构建并更新同一提交的草稿，核对附件清单后公开。已公开版本的修复通过新的插件集标签发布。Moon 桌面端通过「插件 → 插件市场」在线读取已发布的插件集，无需在核心仓库维护随包版本锁。
 
 日常插件开发和本地热加载均无需创建标签。

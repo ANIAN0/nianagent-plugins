@@ -25,14 +25,32 @@
     "id": "board",
     "web": "index.mjs",
     "frontendOnly": true,
-    "contributions": [
-      {
-        "id": "service",
-        "kind": "page",
-        "title": "Board 消息板",
-        "version": 1,
-        "remote": false
-      }
-    ]
+    "contributions": {
+      "pages": [
+        {
+          "id": "service",
+          "title": "Board 消息板",
+          "version": 1,
+          "remote": false,
+          "host": "app"
+        }
+      ]
+    },
+    "schemaVersion": 2,
+    "minHostVersion": "0.3.7",
+    "name": "Board",
+    "version": "0.1.0",
+    "ui": {
+      "summary": "基于 @vercel/board/backend-local 的本机多 Agent 异步协作消息板与任务租约总线，支持经 MCP 网关对外共享。",
+      "icon": "kanban",
+      "category": "workspace",
+      "repository": "https://github.com/ANIAN0/nianagent-plugins/tree/main/plugins/board"
+    },
+    "capabilities": {},
+    "dependencies": [],
+    "compatibility": {
+      "webSdk": "^2.0.0",
+      "backend": "^0.1.1"
+    }
   }
 }

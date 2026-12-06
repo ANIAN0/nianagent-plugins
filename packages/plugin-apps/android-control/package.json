@@ -101,15 +101,21 @@
       ],
       "additionalProperties": false
     },
-    "contributions": [
-      {
-        "id": "android",
-        "kind": "page",
-        "title": "安卓控制",
-        "version": 1,
-        "remote": false
-      }
-    ],
+    "contributions": {
+      "pages": [
+        {
+          "id": "android",
+          "title": "安卓控制",
+          "version": 1,
+          "remote": false,
+          "host": "app"
+        }
+      ],
+      "piTools": [
+        "android_observe",
+        "android_act"
+      ]
+    },
     "effects": [
       "通过 ADB 读取安卓设备屏幕截图、UI 无障碍控件树、设备信息与已安装应用列表",
       "通过 scrcpy-server 轻量控制通道向设备注入触控、滑动、按键与文本输入",
@@ -1885,6 +1891,27 @@
         "operation": "tool_android_act"
       }
     ],
-    "appCloseMs": 4000
+    "appCloseMs": 4000,
+    "schemaVersion": 2,
+    "minHostVersion": "0.3.7",
+    "name": "安卓控制",
+    "version": "0.1.1",
+    "ui": {
+      "summary": "基于 scrcpy 与 ADB 控制安卓设备，支持原生低延迟投屏、scrcpy-server 轻量控制通道、UI 控件树观察与安全策略守卫。",
+      "icon": "smartphone",
+      "category": "desktop",
+      "repository": "https://github.com/ANIAN0/nianagent-plugins/tree/main/packages/plugin-apps/android-control"
+    },
+    "capabilities": {
+      "backend": [
+        "processes",
+        "processes.closeExec",
+        "storage"
+      ]
+    },
+    "dependencies": [],
+    "compatibility": {
+      "webSdk": "^2.0.0"
+    }
   }
 }

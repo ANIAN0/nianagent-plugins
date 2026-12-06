@@ -15,10 +15,9 @@
     "id": "session-workbench",
     "apiVersion": 1,
     "hostRange": "^1",
-    "minHostVersion": "0.3.4",
+    "minHostVersion": "0.3.7",
     "app": "app.mjs",
     "appRuntime": "on-demand-process",
-    "workbenchModule": "sessions",
     "defaultConfiguration": {},
     "configurationSchema": {
       "type": "object",
@@ -26,15 +25,25 @@
       "required": [],
       "additionalProperties": false
     },
-    "contributions": [
-      {
-        "id": "workbench",
-        "kind": "page",
-        "title": "管理会话工作台",
-        "version": 1,
-        "remote": false
-      }
-    ],
+    "contributions": {
+      "pages": [
+        {
+          "id": "workbench",
+          "title": "管理会话工作台",
+          "version": 1,
+          "remote": false,
+          "host": "workbench",
+          "path": "/sessions"
+        }
+      ],
+      "piTools": [
+        "moon_ext__session-workbench__list_sessions",
+        "moon_ext__session-workbench__get_session_outline",
+        "moon_ext__session-workbench__get_session_messages",
+        "moon_ext__session-workbench__get_session_tools",
+        "moon_ext__session-workbench__get_session_detail"
+      ]
+    },
     "effects": [
       "仅以只读方式扫描本机 Moon、Codex 与 Antigravity 会话日志，绝不修改上游源文件",
       "在共享工作台（127.0.0.1 可配置端口）维护可重建的脱敏 SQLite + FTS5 派生索引",
@@ -152,200 +161,6 @@
         "module": "Moon 会话工作台",
         "remote": false,
         "effect": "读取端口与运行状态。",
-        "example": {},
-        "condition": "会话工作台插件已启用，仅本机插件页与授权工具可操作；上游会话文件严格只读。",
-        "errors": "服务未运行、来源已关闭或存储故障。"
-      },
-      "save": {
-        "title": "保存工作台端口",
-        "input": {
-          "type": "object",
-          "properties": {
-            "revision": {
-              "type": "integer",
-              "description": "读取时配置版本",
-              "minimum": 0
-            },
-            "port": {
-              "type": "integer",
-              "description": "固定监听端口",
-              "minimum": 1024,
-              "maximum": 65535
-            }
-          },
-          "required": [
-            "revision",
-            "port"
-          ],
-          "additionalProperties": false
-        },
-        "output": {
-          "type": "object",
-          "properties": {
-            "value": {
-              "type": "object",
-              "properties": {
-                "running": {
-                  "type": "boolean",
-                  "description": "工作台是否运行"
-                },
-                "url": {
-                  "type": "string",
-                  "description": "仅 loopback 的工作台地址"
-                },
-                "port": {
-                  "type": "integer",
-                  "description": "配置端口",
-                  "minimum": 1024,
-                  "maximum": 65535
-                },
-                "revision": {
-                  "type": "integer",
-                  "description": "配置版本",
-                  "minimum": 0
-                },
-                "issue": {
-                  "type": "string",
-                  "description": "监听错误"
-                },
-                "logIssue": {
-                  "type": "string",
-                  "description": "日志写入故障"
-                }
-              },
-              "required": [
-                "running",
-                "url",
-                "port",
-                "revision",
-                "issue",
-                "logIssue"
-              ],
-              "additionalProperties": false
-            }
-          },
-          "required": [
-            "value"
-          ],
-          "additionalProperties": false
-        },
-        "documentationOutput": {
-          "type": "object",
-          "properties": {
-            "value": {
-              "type": "object",
-              "properties": {
-                "running": {
-                  "type": "boolean",
-                  "description": "工作台是否运行"
-                },
-                "url": {
-                  "type": "string",
-                  "description": "仅 loopback 的工作台地址"
-                },
-                "port": {
-                  "type": "integer",
-                  "description": "配置端口",
-                  "minimum": 1024,
-                  "maximum": 65535
-                },
-                "revision": {
-                  "type": "integer",
-                  "description": "配置版本",
-                  "minimum": 0
-                },
-                "issue": {
-                  "type": "string",
-                  "description": "监听错误"
-                },
-                "logIssue": {
-                  "type": "string",
-                  "description": "日志写入故障"
-                }
-              },
-              "required": [
-                "running",
-                "url",
-                "port",
-                "revision",
-                "issue",
-                "logIssue"
-              ],
-              "additionalProperties": false
-            }
-          },
-          "required": [
-            "value"
-          ],
-          "additionalProperties": false
-        },
-        "module": "Moon 会话工作台",
-        "remote": false,
-        "effect": "变更共享工作台端口并重启。",
-        "example": {
-          "revision": 0,
-          "port": 19830
-        },
-        "condition": "会话工作台插件已启用，仅本机插件页与授权工具可操作；上游会话文件严格只读。",
-        "errors": "服务未运行、来源已关闭或存储故障。"
-      },
-      "reload": {
-        "title": "重启或重新连接会话工作台",
-        "input": {
-          "type": "object",
-          "properties": {},
-          "required": [],
-          "additionalProperties": false
-        },
-        "output": {
-          "type": "object",
-          "properties": {
-            "value": {
-              "type": "object",
-              "properties": {
-                "version": {
-                  "type": "integer",
-                  "description": "完成重启或连接的时间戳",
-                  "minimum": 0
-                }
-              },
-              "required": [
-                "version"
-              ],
-              "additionalProperties": false
-            }
-          },
-          "required": [
-            "value"
-          ],
-          "additionalProperties": false
-        },
-        "documentationOutput": {
-          "type": "object",
-          "properties": {
-            "value": {
-              "type": "object",
-              "properties": {
-                "version": {
-                  "type": "integer",
-                  "description": "完成重启或连接的时间戳",
-                  "minimum": 0
-                }
-              },
-              "required": [
-                "version"
-              ],
-              "additionalProperties": false
-            }
-          },
-          "required": [
-            "value"
-          ],
-          "additionalProperties": false
-        },
-        "module": "Moon 会话工作台",
-        "remote": false,
-        "effect": "重启 Moon 启动的工作台，或重新连接匹配的服务。",
         "example": {},
         "condition": "会话工作台插件已启用，仅本机插件页与授权工具可操作；上游会话文件严格只读。",
         "errors": "服务未运行、来源已关闭或存储故障。"
@@ -1074,6 +889,26 @@
           "readOnlyHint": true
         }
       }
-    ]
+    ],
+    "schemaVersion": 2,
+    "name": "会话工作台",
+    "version": "0.1.0",
+    "ui": {
+      "summary": "只读索引本机 Moon、Codex 与 Antigravity 会话，通过分层 MCP 工具与全宽工作台实现跨 Agent 零复制交接。",
+      "icon": "messages-square",
+      "category": "workspace",
+      "repository": "https://github.com/ANIAN0/nianagent-plugins/tree/main/packages/plugin-apps/session-workbench"
+    },
+    "capabilities": {
+      "backend": [
+        "workbench.host"
+      ]
+    },
+    "dependencies": [
+      "moon-workbench"
+    ],
+    "compatibility": {
+      "webSdk": "^2.0.0"
+    }
   }
 }

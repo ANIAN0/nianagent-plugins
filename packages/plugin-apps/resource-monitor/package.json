@@ -12,21 +12,23 @@
     "id": "resource-monitor",
     "apiVersion": 1,
     "hostRange": "^1",
-    "minHostVersion": "0.3.4",
+    "minHostVersion": "0.3.7",
     "artifactPlatform": "win32-x64",
     "app": "app.mjs",
     "appRuntime": "on-demand-process",
     "appStartup": "eager",
-    "desktopCapabilities": [
-      "petOverlay"
-    ],
     "defaultConfiguration": {},
     "configurationSchema": {
       "type": "object",
       "properties": {},
       "additionalProperties": false
     },
-    "contributions": [],
+    "contributions": {
+      "piTools": [
+        "moon_ext__resource-monitor__character_save",
+        "moon_ext__resource-monitor__character_upload_asset"
+      ]
+    },
     "effects": [
       "启用期间显示独立原生入口，支持 Moon 按钮与桌宠切换、拖动吸边和真实对话终态反馈",
       "通过宿主代理按需拉取本地工作台最近会话摘要与性能采样，浮窗不直连主窗口敏感能力",
@@ -502,233 +504,6 @@
         "example": {
           "id": "00000000-0000-0000-0000-000000000000"
         },
-        "readOnly": false,
-        "module": "桌面浮窗",
-        "remote": false,
-        "effect": "只更改本地数据。",
-        "condition": "桌面浮窗插件已启用。",
-        "errors": "文本为空、超过限制、记录不存在或本地数据不可用。"
-      },
-      "stagedList": {
-        "title": "读取暂存草稿",
-        "input": {
-          "type": "object",
-          "properties": {},
-          "required": [],
-          "additionalProperties": false
-        },
-        "output": {
-          "type": "object",
-          "properties": {
-            "items": {
-              "type": "array",
-              "items": {
-                "type": "object",
-                "properties": {
-                  "id": {
-                    "type": "string",
-                    "maxLength": 36
-                  },
-                  "text": {
-                    "type": "string",
-                    "maxLength": 16384
-                  },
-                  "source": {
-                    "type": "string",
-                    "enum": [
-                      "staged"
-                    ]
-                  },
-                  "createdAt": {
-                    "type": "string",
-                    "maxLength": 40
-                  }
-                },
-                "required": [
-                  "id",
-                  "text",
-                  "source",
-                  "createdAt"
-                ],
-                "additionalProperties": false
-              },
-              "maxItems": 50
-            }
-          },
-          "required": [
-            "items"
-          ],
-          "additionalProperties": false
-        },
-        "documentationOutput": {
-          "type": "object",
-          "properties": {
-            "items": {
-              "type": "array",
-              "items": {
-                "type": "object",
-                "properties": {
-                  "id": {
-                    "type": "string",
-                    "maxLength": 36
-                  },
-                  "text": {
-                    "type": "string",
-                    "maxLength": 16384
-                  },
-                  "source": {
-                    "type": "string",
-                    "enum": [
-                      "staged"
-                    ]
-                  },
-                  "createdAt": {
-                    "type": "string",
-                    "maxLength": 40
-                  }
-                },
-                "required": [
-                  "id",
-                  "text",
-                  "source",
-                  "createdAt"
-                ],
-                "additionalProperties": false
-              },
-              "maxItems": 50
-            }
-          },
-          "required": [
-            "items"
-          ],
-          "additionalProperties": false
-        },
-        "example": {},
-        "readOnly": true,
-        "module": "桌面浮窗",
-        "remote": false,
-        "effect": "只读本地数据。",
-        "condition": "桌面浮窗插件已启用。",
-        "errors": "文本为空、超过限制、记录不存在或本地数据不可用。"
-      },
-      "stagedAdd": {
-        "title": "暂存草稿到浮窗",
-        "input": {
-          "type": "object",
-          "properties": {
-            "text": {
-              "type": "string",
-              "maxLength": 16384
-            }
-          },
-          "required": [
-            "text"
-          ],
-          "additionalProperties": false
-        },
-        "output": {
-          "type": "object",
-          "properties": {
-            "id": {
-              "type": "string",
-              "maxLength": 36
-            },
-            "text": {
-              "type": "string",
-              "maxLength": 16384
-            },
-            "source": {
-              "type": "string",
-              "enum": [
-                "staged"
-              ]
-            },
-            "createdAt": {
-              "type": "string",
-              "maxLength": 40
-            }
-          },
-          "required": [
-            "id",
-            "text",
-            "source",
-            "createdAt"
-          ],
-          "additionalProperties": false
-        },
-        "documentationOutput": {
-          "type": "object",
-          "properties": {
-            "id": {
-              "type": "string",
-              "maxLength": 36
-            },
-            "text": {
-              "type": "string",
-              "maxLength": 16384
-            },
-            "source": {
-              "type": "string",
-              "enum": [
-                "staged"
-              ]
-            },
-            "createdAt": {
-              "type": "string",
-              "maxLength": 40
-            }
-          },
-          "required": [
-            "id",
-            "text",
-            "source",
-            "createdAt"
-          ],
-          "additionalProperties": false
-        },
-        "example": {
-          "text": "草稿"
-        },
-        "readOnly": false,
-        "module": "桌面浮窗",
-        "remote": false,
-        "effect": "只更改本地数据。",
-        "condition": "桌面浮窗插件已启用。",
-        "errors": "文本为空、超过限制、记录不存在或本地数据不可用。"
-      },
-      "stagedClear": {
-        "title": "清空暂存草稿",
-        "input": {
-          "type": "object",
-          "properties": {},
-          "required": [],
-          "additionalProperties": false
-        },
-        "output": {
-          "type": "object",
-          "properties": {
-            "value": {
-              "type": "boolean"
-            }
-          },
-          "required": [
-            "value"
-          ],
-          "additionalProperties": false
-        },
-        "documentationOutput": {
-          "type": "object",
-          "properties": {
-            "value": {
-              "type": "boolean"
-            }
-          },
-          "required": [
-            "value"
-          ],
-          "additionalProperties": false
-        },
-        "example": {},
         "readOnly": false,
         "module": "桌面浮窗",
         "remote": false,
@@ -2390,6 +2165,26 @@
         "resource": "record",
         "effect": "write"
       }
-    ]
+    ],
+    "schemaVersion": 2,
+    "name": "桌面浮窗",
+    "version": "0.3.0",
+    "ui": {
+      "summary": "在桌面常驻显示 Moon 按钮或桌宠，按需打开最近会话与实例性能面板。",
+      "icon": "activity",
+      "category": "desktop",
+      "repository": "https://github.com/ANIAN0/nianagent-plugins/tree/main/packages/plugin-apps/resource-monitor"
+    },
+    "capabilities": {
+      "backend": [
+        "storage",
+        "processes",
+        "desktop.petOverlay"
+      ]
+    },
+    "dependencies": [],
+    "compatibility": {
+      "webSdk": "^2.0.0"
+    }
   }
 }

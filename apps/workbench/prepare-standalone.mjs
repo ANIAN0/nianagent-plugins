@@ -99,14 +99,13 @@ try {
     recursive: true,
     filter: (name) => basename(name) !== ".bin" && !deployMetadata.has(name),
   });
+  const sourceManifest = JSON.parse(await readFile(join(import.meta.dirname, "package.json"), "utf8")).moon;
   const metadata = {
     name: id,
     version,
     type: "module",
     moon: {
-      apiVersion: 1,
-      id,
-      hostRange: "^1",
+      ...sourceManifest,
       buildId,
       dataSchemaVersion: 3,
       writableDataRange: [3, 3],
@@ -121,7 +120,11 @@ try {
     id,
     version,
     buildId,
-    hostRange: "^1",
+    hostRange: sourceManifest.hostRange,
+    minHostVersion: sourceManifest.minHostVersion,
+    schemaVersion: sourceManifest.schemaVersion,
+    name: sourceManifest.name,
+    description: sourceManifest.ui.summary,
     sourceCommit,
     origin,
     platform,

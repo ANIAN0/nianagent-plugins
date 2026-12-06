@@ -16,10 +16,9 @@
     "id": "skill-workbench",
     "apiVersion": 1,
     "hostRange": "^1",
-    "minHostVersion": "0.3.4",
+    "minHostVersion": "0.3.7",
     "app": "app.mjs",
     "appRuntime": "on-demand-process",
-    "workbenchModule": "skills",
     "defaultConfiguration": {},
     "configurationSchema": {
       "type": "object",
@@ -27,15 +26,38 @@
       "required": [],
       "additionalProperties": false
     },
-    "contributions": [
-      {
-        "id": "workbench",
-        "kind": "page",
-        "title": "管理 Skill 工作台",
-        "version": 1,
-        "remote": false
-      }
-    ],
+    "contributions": {
+      "pages": [
+        {
+          "id": "workbench",
+          "title": "管理 Skill 工作台",
+          "version": 1,
+          "remote": false,
+          "host": "workbench",
+          "path": "/skills"
+        }
+      ],
+      "piTools": [
+        "moon_ext__skill-workbench__list_skills",
+        "moon_ext__skill-workbench__read_skill_blocks",
+        "moon_ext__skill-workbench__get_block_lineage",
+        "moon_ext__skill-workbench__compare_versions",
+        "moon_ext__skill-workbench__create_skill",
+        "moon_ext__skill-workbench__add_block",
+        "moon_ext__skill-workbench__update_block",
+        "moon_ext__skill-workbench__delete_block",
+        "moon_ext__skill-workbench__reorder_blocks",
+        "moon_ext__skill-workbench__upsert_asset",
+        "moon_ext__skill-workbench__publish_version",
+        "moon_ext__skill-workbench__list_library",
+        "moon_ext__skill-workbench__list_installations",
+        "moon_ext__skill-workbench__preview_import",
+        "moon_ext__skill-workbench__apply_import",
+        "moon_ext__skill-workbench__preview_project_install",
+        "moon_ext__skill-workbench__apply_project_install",
+        "moon_ext__skill-workbench__read_install_receipt"
+      ]
+    },
     "effects": [
       "仅监听 127.0.0.1 的共享可配置端口（默认 19830），允许本机程序直接访问独立 Skill 工作台窗口",
       "在插件数据目录保存 Skill 段落、附属脚本/文件、版本快照和变更原因日志",
@@ -2778,198 +2800,6 @@
         "condition": "本机工作台通过同源 HTTP 提供管理操作；Moon 项目管理与工具通过插件适配层调用。",
         "errors": "名称冲突、条目缺失、存储故障或服务已停止；不会静默重建数据。"
       },
-      "save": {
-        "title": "保存 Skill 工作台端口",
-        "input": {
-          "type": "object",
-          "properties": {
-            "revision": {
-              "type": "integer",
-              "description": "读取时配置版本",
-              "minimum": 0
-            },
-            "port": {
-              "type": "integer",
-              "description": "固定监听端口",
-              "minimum": 1024,
-              "maximum": 65535
-            }
-          },
-          "required": [
-            "revision",
-            "port"
-          ],
-          "additionalProperties": false
-        },
-        "output": {
-          "type": "object",
-          "properties": {
-            "value": {
-              "type": "object",
-              "properties": {
-                "running": {
-                  "type": "boolean"
-                },
-                "url": {
-                  "type": "string",
-                  "description": "仅 loopback 的 Skill 工作台地址"
-                },
-                "port": {
-                  "type": "integer",
-                  "description": "配置端口",
-                  "minimum": 1024,
-                  "maximum": 65535
-                },
-                "revision": {
-                  "type": "integer",
-                  "description": "配置版本",
-                  "minimum": 0
-                },
-                "issue": {
-                  "type": "string",
-                  "description": "监听错误"
-                },
-                "logIssue": {
-                  "type": "string",
-                  "description": "日志写入故障"
-                }
-              },
-              "required": [
-                "running",
-                "url",
-                "port",
-                "revision",
-                "issue",
-                "logIssue"
-              ],
-              "additionalProperties": false
-            }
-          },
-          "required": [
-            "value"
-          ],
-          "additionalProperties": false
-        },
-        "documentationOutput": {
-          "type": "object",
-          "properties": {
-            "value": {
-              "type": "object",
-              "properties": {
-                "running": {
-                  "type": "boolean"
-                },
-                "url": {
-                  "type": "string",
-                  "description": "仅 loopback 的 Skill 工作台地址"
-                },
-                "port": {
-                  "type": "integer",
-                  "description": "配置端口",
-                  "minimum": 1024,
-                  "maximum": 65535
-                },
-                "revision": {
-                  "type": "integer",
-                  "description": "配置版本",
-                  "minimum": 0
-                },
-                "issue": {
-                  "type": "string",
-                  "description": "监听错误"
-                },
-                "logIssue": {
-                  "type": "string",
-                  "description": "日志写入故障"
-                }
-              },
-              "required": [
-                "running",
-                "url",
-                "port",
-                "revision",
-                "issue",
-                "logIssue"
-              ],
-              "additionalProperties": false
-            }
-          },
-          "required": [
-            "value"
-          ],
-          "additionalProperties": false
-        },
-        "module": "Moon Skill 工作台",
-        "remote": false,
-        "effect": "端口变更先确认新监听可用，再一起切换笔记和 Skill 的地址。",
-        "example": {
-          "revision": 0,
-          "port": 19830
-        },
-        "condition": "本机工作台通过同源 HTTP 提供管理操作；Moon 项目管理与工具通过插件适配层调用。",
-        "errors": "名称冲突、条目缺失、存储故障或服务已停止；不会静默重建数据。"
-      },
-      "reload": {
-        "title": "重启 Skill 工作台进程",
-        "input": {
-          "type": "object",
-          "properties": {},
-          "required": [],
-          "additionalProperties": false
-        },
-        "output": {
-          "type": "object",
-          "properties": {
-            "value": {
-              "type": "object",
-              "properties": {
-                "version": {
-                  "type": "integer",
-                  "description": "重启后的实例版本",
-                  "minimum": 0
-                }
-              },
-              "required": [
-                "version"
-              ],
-              "additionalProperties": false
-            }
-          },
-          "required": [
-            "value"
-          ],
-          "additionalProperties": false
-        },
-        "documentationOutput": {
-          "type": "object",
-          "properties": {
-            "value": {
-              "type": "object",
-              "properties": {
-                "version": {
-                  "type": "integer",
-                  "description": "重启后的实例版本",
-                  "minimum": 0
-                }
-              },
-              "required": [
-                "version"
-              ],
-              "additionalProperties": false
-            }
-          },
-          "required": [
-            "value"
-          ],
-          "additionalProperties": false
-        },
-        "module": "Moon Skill 工作台",
-        "remote": false,
-        "effect": "重启 Moon 启动的共享工作台，或重新连接匹配的服务。笔记和 Skill 会短暂中断。在线的外部工作台由原启动者重启。",
-        "example": {},
-        "condition": "本机工作台通过同源 HTTP 提供管理操作；Moon 项目管理与工具通过插件适配层调用。",
-        "errors": "名称冲突、条目缺失、存储故障或服务已停止；不会静默重建数据。"
-      },
       "tool_list_skills": {
         "input": {
           "type": "object",
@@ -4108,6 +3938,26 @@
           "readOnlyHint": true
         }
       }
-    ]
+    ],
+    "schemaVersion": 2,
+    "name": "Skill 工作台",
+    "version": "0.1.0",
+    "ui": {
+      "summary": "管理自建和外部 Skill，从 skills.sh、Git 或本地导入原包，按版本维护自建内容并通过共享链接分发到项目。",
+      "icon": "sparkles",
+      "category": "workspace",
+      "repository": "https://github.com/ANIAN0/nianagent-plugins/tree/main/packages/plugin-apps/skill-workbench"
+    },
+    "capabilities": {
+      "backend": [
+        "workbench.host"
+      ]
+    },
+    "dependencies": [
+      "moon-workbench"
+    ],
+    "compatibility": {
+      "webSdk": "^2.0.0"
+    }
   }
 }

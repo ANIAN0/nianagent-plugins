@@ -16,10 +16,9 @@
     "id": "notes-workbench",
     "apiVersion": 1,
     "hostRange": "^1",
-    "minHostVersion": "0.3.4",
+    "minHostVersion": "0.3.7",
     "app": "app.mjs",
     "appRuntime": "on-demand-process",
-    "workbenchModule": "notes",
     "defaultConfiguration": {},
     "configurationSchema": {
       "type": "object",
@@ -27,22 +26,45 @@
       "required": [],
       "additionalProperties": false
     },
-    "contributions": [
-      {
-        "id": "workbench",
-        "kind": "page",
-        "title": "管理笔记工作台",
-        "version": 1,
-        "remote": false
-      },
-      {
-        "id": "notes-page",
-        "kind": "delivery",
-        "title": "笔记页面",
-        "version": 1,
-        "remote": true
-      }
-    ],
+    "contributions": {
+      "pages": [
+        {
+          "id": "workbench",
+          "title": "管理笔记工作台",
+          "version": 1,
+          "remote": false,
+          "host": "workbench",
+          "path": "/notes"
+        }
+      ],
+      "deliveries": [
+        "notes-page"
+      ],
+      "piTools": [
+        "moon_ext__notes-workbench__list_projects",
+        "moon_ext__notes-workbench__create_project",
+        "moon_ext__notes-workbench__update_project",
+        "moon_ext__notes-workbench__list_directories",
+        "moon_ext__notes-workbench__create_directory",
+        "moon_ext__notes-workbench__update_directory",
+        "moon_ext__notes-workbench__create_draft",
+        "moon_ext__notes-workbench__list_drafts",
+        "moon_ext__notes-workbench__update_draft",
+        "moon_ext__notes-workbench__stage_package",
+        "moon_ext__notes-workbench__publish_version",
+        "moon_ext__notes-workbench__list_versions",
+        "moon_ext__notes-workbench__read_version",
+        "moon_ext__notes-workbench__list_targets",
+        "moon_ext__notes-workbench__read_asset",
+        "moon_ext__notes-workbench__compare_versions",
+        "moon_ext__notes-workbench__create_thread",
+        "moon_ext__notes-workbench__add_reply",
+        "moon_ext__notes-workbench__set_thread_status",
+        "moon_ext__notes-workbench__list_threads",
+        "moon_ext__notes-workbench__read_thread",
+        "moon_ext__notes-workbench__open_version"
+      ]
+    },
     "effects": [
       "仅监听 127.0.0.1 的固定可配置端口，允许本机程序直接访问笔记工作台页面",
       "本机程序可直接读取版本和写入评论，预览产物在独立子域执行",
@@ -159,198 +181,6 @@
         "module": "Moon 笔记工作台",
         "remote": false,
         "effect": "读取端口与运行状态。",
-        "example": {},
-        "condition": "笔记工作台插件已启用，仅本机插件页与 Pi 工具可操作；数据保存在插件数据目录。",
-        "errors": "名称冲突、条目缺失、存储故障或服务已停止；不会静默重建数据。"
-      },
-      "save": {
-        "title": "保存工作台端口",
-        "input": {
-          "type": "object",
-          "properties": {
-            "revision": {
-              "type": "integer",
-              "description": "读取时配置版本",
-              "minimum": 0
-            },
-            "port": {
-              "type": "integer",
-              "description": "固定监听端口",
-              "minimum": 1024,
-              "maximum": 65535
-            }
-          },
-          "required": [
-            "revision",
-            "port"
-          ],
-          "additionalProperties": false
-        },
-        "output": {
-          "type": "object",
-          "properties": {
-            "value": {
-              "type": "object",
-              "properties": {
-                "running": {
-                  "type": "boolean"
-                },
-                "url": {
-                  "type": "string",
-                  "description": "仅 loopback 的工作台地址"
-                },
-                "port": {
-                  "type": "integer",
-                  "description": "配置端口",
-                  "minimum": 1024,
-                  "maximum": 65535
-                },
-                "revision": {
-                  "type": "integer",
-                  "description": "配置版本",
-                  "minimum": 0
-                },
-                "issue": {
-                  "type": "string",
-                  "description": "监听错误"
-                },
-                "logIssue": {
-                  "type": "string",
-                  "description": "日志写入故障"
-                }
-              },
-              "required": [
-                "running",
-                "url",
-                "port",
-                "revision",
-                "issue",
-                "logIssue"
-              ],
-              "additionalProperties": false
-            }
-          },
-          "required": [
-            "value"
-          ],
-          "additionalProperties": false
-        },
-        "documentationOutput": {
-          "type": "object",
-          "properties": {
-            "value": {
-              "type": "object",
-              "properties": {
-                "running": {
-                  "type": "boolean"
-                },
-                "url": {
-                  "type": "string",
-                  "description": "仅 loopback 的工作台地址"
-                },
-                "port": {
-                  "type": "integer",
-                  "description": "配置端口",
-                  "minimum": 1024,
-                  "maximum": 65535
-                },
-                "revision": {
-                  "type": "integer",
-                  "description": "配置版本",
-                  "minimum": 0
-                },
-                "issue": {
-                  "type": "string",
-                  "description": "监听错误"
-                },
-                "logIssue": {
-                  "type": "string",
-                  "description": "日志写入故障"
-                }
-              },
-              "required": [
-                "running",
-                "url",
-                "port",
-                "revision",
-                "issue",
-                "logIssue"
-              ],
-              "additionalProperties": false
-            }
-          },
-          "required": [
-            "value"
-          ],
-          "additionalProperties": false
-        },
-        "module": "Moon 笔记工作台",
-        "remote": false,
-        "effect": "端口变更先确认新监听可用，再一起切换笔记和 Skill 的地址。",
-        "example": {
-          "revision": 0,
-          "port": 19830
-        },
-        "condition": "笔记工作台插件已启用，仅本机插件页与 Pi 工具可操作；数据保存在插件数据目录。",
-        "errors": "名称冲突、条目缺失、存储故障或服务已停止；不会静默重建数据。"
-      },
-      "reload": {
-        "title": "重启或重新连接笔记工作台",
-        "input": {
-          "type": "object",
-          "properties": {},
-          "required": [],
-          "additionalProperties": false
-        },
-        "output": {
-          "type": "object",
-          "properties": {
-            "value": {
-              "type": "object",
-              "properties": {
-                "version": {
-                  "type": "integer",
-                  "description": "完成重启或连接的时间戳",
-                  "minimum": 0
-                }
-              },
-              "required": [
-                "version"
-              ],
-              "additionalProperties": false
-            }
-          },
-          "required": [
-            "value"
-          ],
-          "additionalProperties": false
-        },
-        "documentationOutput": {
-          "type": "object",
-          "properties": {
-            "value": {
-              "type": "object",
-              "properties": {
-                "version": {
-                  "type": "integer",
-                  "description": "完成重启或连接的时间戳",
-                  "minimum": 0
-                }
-              },
-              "required": [
-                "version"
-              ],
-              "additionalProperties": false
-            }
-          },
-          "required": [
-            "value"
-          ],
-          "additionalProperties": false
-        },
-        "module": "Moon 笔记工作台",
-        "remote": false,
-        "effect": "重启 Moon 启动的工作台，或重新连接匹配的服务。笔记和 Skill 会短暂中断。在线的外部工作台由原启动者重启。",
         "example": {},
         "condition": "笔记工作台插件已启用，仅本机插件页与 Pi 工具可操作；数据保存在插件数据目录。",
         "errors": "名称冲突、条目缺失、存储故障或服务已停止；不会静默重建数据。"
@@ -1951,6 +1781,34 @@
           "readOnlyHint": true
         }
       }
-    ]
+    ],
+    "schemaVersion": 2,
+    "name": "笔记工作台",
+    "version": "0.2.0",
+    "ui": {
+      "summary": "Agent 与用户共同审阅 Markdown 文档、白板和可预览界面产物，在项目目录中发布版本、定位评论与比较修改。",
+      "icon": "notebook-pen",
+      "category": "workspace",
+      "repository": "https://github.com/ANIAN0/nianagent-plugins/tree/main/packages/plugin-apps/notes-workbench"
+    },
+    "capabilities": {
+      "backend": [
+        "workbench.host",
+        "diagnostics.write"
+      ]
+    },
+    "deliveryMetadata": {
+      "notes-page": {
+        "title": "笔记页面",
+        "version": 1,
+        "remote": true
+      }
+    },
+    "dependencies": [
+      "moon-workbench"
+    ],
+    "compatibility": {
+      "webSdk": "^2.0.0"
+    }
   }
 }

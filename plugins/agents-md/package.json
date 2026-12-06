@@ -27,14 +27,32 @@
     "webSdkMinor": 3,
     "web": "index.mjs",
     "frontendOnly": true,
-    "contributions": [
-      {
-        "id": "manager",
-        "kind": "page",
-        "title": "管理 AGENTS.md",
-        "version": 1,
-        "remote": false
-      }
-    ]
+    "contributions": {
+      "pages": [
+        {
+          "id": "manager",
+          "title": "管理 AGENTS.md",
+          "version": 1,
+          "remote": false,
+          "host": "app"
+        }
+      ]
+    },
+    "schemaVersion": 2,
+    "minHostVersion": "0.3.7",
+    "name": "AGENTS.md 管理",
+    "version": "0.2.1",
+    "ui": {
+      "summary": "统一维护 AGENTS.md 片段库与模板库，消费已登记项目列表并按绑定关系同步或应用模板。",
+      "icon": "file-text",
+      "category": "workspace",
+      "repository": "https://github.com/ANIAN0/nianagent-plugins/tree/main/plugins/agents-md"
+    },
+    "capabilities": {},
+    "dependencies": [],
+    "compatibility": {
+      "webSdk": "^2.0.0",
+      "backend": "^0.2.0"
+    }
   }
 }

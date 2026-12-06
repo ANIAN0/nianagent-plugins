@@ -24,21 +24,45 @@
     "id": "notes-workbench",
     "web": "index.mjs",
     "frontendOnly": true,
-    "contributions": [
-      {
-        "id": "workbench",
-        "kind": "page",
-        "title": "管理笔记工作台",
-        "version": 1,
-        "remote": false
-      },
-      {
-        "id": "notes-page",
-        "kind": "delivery",
+    "contributions": {
+      "pages": [
+        {
+          "id": "workbench",
+          "title": "管理笔记工作台",
+          "version": 1,
+          "remote": false,
+          "host": "workbench",
+          "path": "/notes"
+        }
+      ],
+      "deliveries": [
+        "notes-page"
+      ]
+    },
+    "schemaVersion": 2,
+    "minHostVersion": "0.3.7",
+    "name": "笔记工作台",
+    "version": "0.2.0",
+    "ui": {
+      "summary": "Agent 与用户共同审阅 Markdown 文档、白板和可预览界面产物，在项目目录中发布版本、定位评论与比较修改。",
+      "icon": "notebook-pen",
+      "category": "workspace",
+      "repository": "https://github.com/ANIAN0/nianagent-plugins/tree/main/plugins/notes-workbench"
+    },
+    "capabilities": {},
+    "deliveryMetadata": {
+      "notes-page": {
         "title": "笔记页面",
         "version": 1,
         "remote": true
       }
-    ]
+    },
+    "dependencies": [
+      "moon-workbench"
+    ],
+    "compatibility": {
+      "webSdk": "^2.0.0",
+      "backend": "^0.2.0"
+    }
   }
 }

@@ -45,15 +45,28 @@
       "defaultScanDepth": 3,
       "readOnly": false
     },
-    "contributions": [
-      {
-        "id": "repos",
-        "kind": "page",
-        "title": "本地 Git 仓库",
-        "version": 1,
-        "remote": false
-      }
-    ],
+    "contributions": {
+      "pages": [
+        {
+          "id": "repos",
+          "title": "本地 Git 仓库",
+          "version": 1,
+          "remote": false,
+          "host": "app"
+        }
+      ],
+      "piTools": [
+        "moon_ext__git-repos__list_repos",
+        "moon_ext__git-repos__list_tags",
+        "moon_ext__git-repos__get_repo",
+        "moon_ext__git-repos__list_roots",
+        "moon_ext__git-repos__scan_repos",
+        "moon_ext__git-repos__set_repo_tags",
+        "moon_ext__git-repos__add_root",
+        "moon_ext__git-repos__add_repo",
+        "moon_ext__git-repos__clone_repo"
+      ]
+    },
     "effects": [
       "检查更新时获取当前分支的上游提交；用户选择拉取后可快进当前分支和工作区",
       "按用户配置的根目录或单个路径只读扫描本机 Git 仓库（仅读取 .git/HEAD 与 .git/config，不修改仓库内容）",
@@ -3954,6 +3967,27 @@
           "openWorldHint": true
         }
       }
-    ]
+    ],
+    "schemaVersion": 2,
+    "minHostVersion": "0.3.7",
+    "name": "本地 Git 仓库",
+    "version": "0.1.1",
+    "ui": {
+      "summary": "扫描并索引本机 Git 仓库路径，支持自定义标签与备注，方便 Agent 按标签或关键词直接查找并阅读本地参考代码，支持经 MCP 网关对外共享。",
+      "icon": "git-branch",
+      "category": "workspace",
+      "repository": "https://github.com/ANIAN0/nianagent-plugins/tree/main/packages/plugin-apps/git-repos"
+    },
+    "capabilities": {
+      "backend": [
+        "processes",
+        "workspaces.pickDirectory",
+        "storage"
+      ]
+    },
+    "dependencies": [],
+    "compatibility": {
+      "webSdk": "^2.0.0"
+    }
   }
 }

@@ -35,49 +35,72 @@
     "webSdkMinor": 3,
     "web": "index.mjs",
     "frontendOnly": true,
-    "contributions": [
-      {
-        "id": "editor",
-        "kind": "page",
-        "title": "外部编辑器",
-        "version": 1,
-        "remote": false
-      },
-      {
-        "id": "files",
-        "kind": "session-tab",
-        "title": "文件",
-        "version": 1,
-        "remote": true
-      },
-      {
-        "id": "preview",
-        "kind": "session-tab",
-        "title": "文件预览",
-        "version": 1,
-        "remote": true
-      },
-      {
-        "id": "changes",
-        "kind": "session-tab",
-        "title": "变更",
-        "version": 1,
-        "remote": true
-      },
-      {
-        "id": "file-link",
-        "kind": "delivery",
+    "contributions": {
+      "pages": [
+        {
+          "id": "editor",
+          "title": "外部编辑器",
+          "version": 1,
+          "remote": false,
+          "host": "app"
+        }
+      ],
+      "sessionTabs": [
+        {
+          "id": "files",
+          "title": "文件",
+          "version": 1,
+          "remote": true
+        },
+        {
+          "id": "preview",
+          "title": "文件预览",
+          "version": 1,
+          "remote": true
+        },
+        {
+          "id": "changes",
+          "title": "变更",
+          "version": 1,
+          "remote": true
+        }
+      ],
+      "deliveries": [
+        "file-link",
+        "file-change"
+      ]
+    },
+    "schemaVersion": 2,
+    "minHostVersion": "0.3.7",
+    "name": "文件",
+    "version": "0.2.1",
+    "ui": {
+      "summary": "查看当前文件、引用选区与交付文件链接。手动修改在外部编辑器完成。",
+      "icon": "file-text",
+      "category": "workspace",
+      "repository": "https://github.com/ANIAN0/nianagent-plugins/tree/main/plugins/file-workbench"
+    },
+    "capabilities": {
+      "web": [
+        "web.files"
+      ]
+    },
+    "deliveryMetadata": {
+      "file-link": {
         "title": "交付文件",
         "version": 1,
         "remote": true
       },
-      {
-        "id": "file-change",
-        "kind": "delivery",
+      "file-change": {
         "title": "变更文件",
         "version": 1,
         "remote": true
       }
-    ]
+    },
+    "dependencies": [],
+    "compatibility": {
+      "webSdk": "^2.0.0",
+      "backend": "^0.2.0"
+    }
   }
 }

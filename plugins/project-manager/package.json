@@ -28,14 +28,35 @@
     "webSdkMinor": 3,
     "web": "index.mjs",
     "frontendOnly": true,
-    "contributions": [
-      {
-        "id": "manager",
-        "kind": "page",
-        "title": "项目管理",
-        "version": 1,
-        "remote": false
-      }
-    ]
+    "contributions": {
+      "pages": [
+        {
+          "id": "manager",
+          "title": "项目管理",
+          "version": 1,
+          "remote": false,
+          "host": "app",
+          "deepLinkAliases": [
+            "open-project-manager"
+          ]
+        }
+      ]
+    },
+    "schemaVersion": 2,
+    "minHostVersion": "0.3.7",
+    "name": "项目管理",
+    "version": "0.2.1",
+    "ui": {
+      "summary": "统一管理项目目录登记，查看并配置项目的 Skills、MCP 与 AGENTS.md。",
+      "icon": "folders",
+      "category": "workspace",
+      "repository": "https://github.com/ANIAN0/nianagent-plugins/tree/main/plugins/project-manager"
+    },
+    "capabilities": {},
+    "dependencies": [],
+    "compatibility": {
+      "webSdk": "^2.0.0",
+      "backend": "^0.2.0"
+    }
   }
 }
