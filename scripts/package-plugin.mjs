@@ -34,6 +34,9 @@ export async function packagePlugin(source, id, backend, context) {
     !/^\d+\.\d+\.\d+(?:-[a-z0-9.-]+)?$/.test(manifest.version)
   )
     throw new Error("插件发布清单无效：" + id);
+  const platform = moon.artifactPlatform ?? "any";
+  if (platform !== "any" && platform !== process.platform + "-" + process.arch)
+    throw new Error("请在 " + platform + " 上构建插件：" + id);
   run("pnpm", ["run", backend ? "build:app" : "build:web"], source, true);
   const marker = JSON.parse(
     await readFile(join(source, ".moon-ready.json"), "utf8"),
@@ -101,7 +104,7 @@ export async function packagePlugin(source, id, backend, context) {
     buildId: marker.buildId,
     hostRange: moon.hostRange,
     ...(moon.minHostVersion ? { minHostVersion: moon.minHostVersion } : {}),
-    platform: "any",
+    platform,
     sourceCommit: context.sourceCommit,
     origin: context.origin,
     tag: context.tag,

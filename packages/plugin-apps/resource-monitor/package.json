@@ -13,6 +13,7 @@
     "apiVersion": 1,
     "hostRange": "^1",
     "minHostVersion": "0.3.4",
+    "artifactPlatform": "win32-x64",
     "app": "app.mjs",
     "appRuntime": "on-demand-process",
     "appStartup": "eager",
