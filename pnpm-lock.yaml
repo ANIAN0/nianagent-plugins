@@ -157,6 +157,15 @@ importers:
         specifier: workspace:*
         version: link:../../plugin-app-kit
 
+  packages/plugin-apps/notes-workbench:
+    devDependencies:
+      '@moon/plugin-app-kit':
+        specifier: workspace:*
+        version: link:../../plugin-app-kit
+      '@moon/workbench-shared':
+        specifier: workspace:*
+        version: link:../../workbench-shared
+
   packages/plugin-apps/opencli:
     devDependencies:
       '@moon/plugin-app-kit':
@@ -174,6 +183,21 @@ importers:
       smol-toml:
         specifier: 1.9.1
         version: 1.9.1
+
+  packages/plugin-apps/session-workbench:
+    devDependencies:
+      '@moon/plugin-app-kit':
+        specifier: workspace:*
+        version: link:../../plugin-app-kit
+
+  packages/plugin-apps/skill-workbench:
+    devDependencies:
+      '@moon/plugin-app-kit':
+        specifier: workspace:*
+        version: link:../../plugin-app-kit
+      '@moon/workbench-shared':
+        specifier: workspace:*
+        version: link:../../workbench-shared
 
   packages/workbench-shared:
     dependencies:

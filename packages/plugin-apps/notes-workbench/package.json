@@ -1,0 +1,1956 @@
+{
+  "name": "@moon/notes-workbench-app",
+  "displayName": "笔记工作台",
+  "version": "0.2.0",
+  "private": true,
+  "description": "Agent 与用户共同审阅 Markdown 文档、白板和可预览界面产物，在项目目录中发布版本、定位评论与比较修改。",
+  "type": "module",
+  "scripts": {
+    "build:app": "node ../../../scripts/build-plugin-app.mjs notes-workbench"
+  },
+  "devDependencies": {
+    "@moon/plugin-app-kit": "workspace:*",
+    "@moon/workbench-shared": "workspace:*"
+  },
+  "moon": {
+    "id": "notes-workbench",
+    "apiVersion": 1,
+    "hostRange": "^1",
+    "minHostVersion": "0.3.4",
+    "app": "app.mjs",
+    "appRuntime": "on-demand-process",
+    "workbenchModule": "notes",
+    "defaultConfiguration": {},
+    "configurationSchema": {
+      "type": "object",
+      "properties": {},
+      "required": [],
+      "additionalProperties": false
+    },
+    "contributions": [
+      {
+        "id": "workbench",
+        "kind": "page",
+        "title": "管理笔记工作台",
+        "version": 1,
+        "remote": false
+      },
+      {
+        "id": "notes-page",
+        "kind": "delivery",
+        "title": "笔记页面",
+        "version": 1,
+        "remote": true
+      }
+    ],
+    "effects": [
+      "仅监听 127.0.0.1 的固定可配置端口，允许本机程序直接访问笔记工作台页面",
+      "本机程序可直接读取版本和写入评论，预览产物在独立子域执行",
+      "按 Agent 指定路径读取已准备好的产物包，封存至插件数据目录；不构建前端源码、不修改源产物",
+      "通过 MCP 共享工具提供项目、目录、草稿、版本与评论操作，每次写入记录受信作者身份"
+    ],
+    "operations": {
+      "status": {
+        "title": "读取工作台运行状态",
+        "input": {
+          "type": "object",
+          "properties": {},
+          "required": [],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "properties": {
+                "running": {
+                  "type": "boolean"
+                },
+                "url": {
+                  "type": "string",
+                  "description": "仅 loopback 的工作台地址"
+                },
+                "port": {
+                  "type": "integer",
+                  "description": "配置端口",
+                  "minimum": 1024,
+                  "maximum": 65535
+                },
+                "revision": {
+                  "type": "integer",
+                  "description": "配置版本",
+                  "minimum": 0
+                },
+                "issue": {
+                  "type": "string",
+                  "description": "监听错误"
+                },
+                "logIssue": {
+                  "type": "string",
+                  "description": "日志写入故障"
+                }
+              },
+              "required": [
+                "running",
+                "url",
+                "port",
+                "revision",
+                "issue",
+                "logIssue"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "documentationOutput": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "properties": {
+                "running": {
+                  "type": "boolean"
+                },
+                "url": {
+                  "type": "string",
+                  "description": "仅 loopback 的工作台地址"
+                },
+                "port": {
+                  "type": "integer",
+                  "description": "配置端口",
+                  "minimum": 1024,
+                  "maximum": 65535
+                },
+                "revision": {
+                  "type": "integer",
+                  "description": "配置版本",
+                  "minimum": 0
+                },
+                "issue": {
+                  "type": "string",
+                  "description": "监听错误"
+                },
+                "logIssue": {
+                  "type": "string",
+                  "description": "日志写入故障"
+                }
+              },
+              "required": [
+                "running",
+                "url",
+                "port",
+                "revision",
+                "issue",
+                "logIssue"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "module": "Moon 笔记工作台",
+        "remote": false,
+        "effect": "读取端口与运行状态。",
+        "example": {},
+        "condition": "笔记工作台插件已启用，仅本机插件页与 Pi 工具可操作；数据保存在插件数据目录。",
+        "errors": "名称冲突、条目缺失、存储故障或服务已停止；不会静默重建数据。"
+      },
+      "save": {
+        "title": "保存工作台端口",
+        "input": {
+          "type": "object",
+          "properties": {
+            "revision": {
+              "type": "integer",
+              "description": "读取时配置版本",
+              "minimum": 0
+            },
+            "port": {
+              "type": "integer",
+              "description": "固定监听端口",
+              "minimum": 1024,
+              "maximum": 65535
+            }
+          },
+          "required": [
+            "revision",
+            "port"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "properties": {
+                "running": {
+                  "type": "boolean"
+                },
+                "url": {
+                  "type": "string",
+                  "description": "仅 loopback 的工作台地址"
+                },
+                "port": {
+                  "type": "integer",
+                  "description": "配置端口",
+                  "minimum": 1024,
+                  "maximum": 65535
+                },
+                "revision": {
+                  "type": "integer",
+                  "description": "配置版本",
+                  "minimum": 0
+                },
+                "issue": {
+                  "type": "string",
+                  "description": "监听错误"
+                },
+                "logIssue": {
+                  "type": "string",
+                  "description": "日志写入故障"
+                }
+              },
+              "required": [
+                "running",
+                "url",
+                "port",
+                "revision",
+                "issue",
+                "logIssue"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "documentationOutput": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "properties": {
+                "running": {
+                  "type": "boolean"
+                },
+                "url": {
+                  "type": "string",
+                  "description": "仅 loopback 的工作台地址"
+                },
+                "port": {
+                  "type": "integer",
+                  "description": "配置端口",
+                  "minimum": 1024,
+                  "maximum": 65535
+                },
+                "revision": {
+                  "type": "integer",
+                  "description": "配置版本",
+                  "minimum": 0
+                },
+                "issue": {
+                  "type": "string",
+                  "description": "监听错误"
+                },
+                "logIssue": {
+                  "type": "string",
+                  "description": "日志写入故障"
+                }
+              },
+              "required": [
+                "running",
+                "url",
+                "port",
+                "revision",
+                "issue",
+                "logIssue"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "module": "Moon 笔记工作台",
+        "remote": false,
+        "effect": "端口变更先确认新监听可用，再一起切换笔记和 Skill 的地址。",
+        "example": {
+          "revision": 0,
+          "port": 19830
+        },
+        "condition": "笔记工作台插件已启用，仅本机插件页与 Pi 工具可操作；数据保存在插件数据目录。",
+        "errors": "名称冲突、条目缺失、存储故障或服务已停止；不会静默重建数据。"
+      },
+      "reload": {
+        "title": "重启或重新连接笔记工作台",
+        "input": {
+          "type": "object",
+          "properties": {},
+          "required": [],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "properties": {
+                "version": {
+                  "type": "integer",
+                  "description": "完成重启或连接的时间戳",
+                  "minimum": 0
+                }
+              },
+              "required": [
+                "version"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "documentationOutput": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "properties": {
+                "version": {
+                  "type": "integer",
+                  "description": "完成重启或连接的时间戳",
+                  "minimum": 0
+                }
+              },
+              "required": [
+                "version"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "module": "Moon 笔记工作台",
+        "remote": false,
+        "effect": "重启 Moon 启动的工作台，或重新连接匹配的服务。笔记和 Skill 会短暂中断。在线的外部工作台由原启动者重启。",
+        "example": {},
+        "condition": "笔记工作台插件已启用，仅本机插件页与 Pi 工具可操作；数据保存在插件数据目录。",
+        "errors": "名称冲突、条目缺失、存储故障或服务已停止；不会静默重建数据。"
+      },
+      "tool_list_projects": {
+        "input": {
+          "type": "object",
+          "properties": {
+            "cursor": {
+              "type": "string",
+              "description": "分页游标（keyset，服务端签发原样回传）；可空",
+              "maxLength": 256
+            },
+            "archived": {
+              "type": "boolean",
+              "description": "包含已归档项目；缺省仅未归档（AC18 一致归档语义）"
+            }
+          },
+          "required": [],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "content": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            },
+            "details": {
+              "type": "object"
+            },
+            "structuredContent": {
+              "type": "object"
+            },
+            "isError": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "content"
+          ],
+          "additionalProperties": false
+        },
+        "readOnly": true,
+        "toolOnly": true
+      },
+      "tool_create_project": {
+        "input": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "description": "项目名",
+              "maxLength": 64
+            },
+            "requestKey": {
+              "type": "string",
+              "description": "请求键（幂等；同键异输入拒绝）",
+              "minLength": 1,
+              "maxLength": 128
+            }
+          },
+          "required": [
+            "name",
+            "requestKey"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "content": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            },
+            "details": {
+              "type": "object"
+            },
+            "structuredContent": {
+              "type": "object"
+            },
+            "isError": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "content"
+          ],
+          "additionalProperties": false
+        },
+        "readOnly": false,
+        "toolOnly": true
+      },
+      "tool_update_project": {
+        "input": {
+          "type": "object",
+          "properties": {
+            "projectId": {
+              "type": "string",
+              "description": "项目标识",
+              "minLength": 1
+            },
+            "name": {
+              "type": "string",
+              "description": "新名称；可空",
+              "maxLength": 64
+            },
+            "archived": {
+              "type": "boolean",
+              "description": "归档(true)/恢复(false)；可空"
+            },
+            "requestKey": {
+              "type": "string",
+              "description": "请求键（幂等）",
+              "minLength": 1,
+              "maxLength": 128
+            }
+          },
+          "required": [
+            "projectId",
+            "requestKey"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "content": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            },
+            "details": {
+              "type": "object"
+            },
+            "structuredContent": {
+              "type": "object"
+            },
+            "isError": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "content"
+          ],
+          "additionalProperties": false
+        },
+        "readOnly": false,
+        "toolOnly": true
+      },
+      "tool_list_directories": {
+        "input": {
+          "type": "object",
+          "properties": {
+            "projectId": {
+              "type": "string",
+              "description": "项目标识",
+              "minLength": 1
+            },
+            "cursor": {
+              "type": "string",
+              "description": "分页游标（keyset）；可空",
+              "maxLength": 256
+            },
+            "archived": {
+              "type": "boolean",
+              "description": "包含已归档目录；缺省仅未归档（AC18 一致归档语义）"
+            }
+          },
+          "required": [
+            "projectId"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "content": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            },
+            "details": {
+              "type": "object"
+            },
+            "structuredContent": {
+              "type": "object"
+            },
+            "isError": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "content"
+          ],
+          "additionalProperties": false
+        },
+        "readOnly": true,
+        "toolOnly": true
+      },
+      "tool_create_directory": {
+        "input": {
+          "type": "object",
+          "properties": {
+            "projectId": {
+              "type": "string",
+              "description": "项目标识",
+              "minLength": 1
+            },
+            "parentId": {
+              "type": "string",
+              "description": "父目录标识；空字符串为根",
+              "maxLength": 64
+            },
+            "name": {
+              "type": "string",
+              "description": "目录名",
+              "maxLength": 64
+            },
+            "requestKey": {
+              "type": "string",
+              "description": "请求键（幂等；同键异输入拒绝）",
+              "minLength": 1,
+              "maxLength": 128
+            }
+          },
+          "required": [
+            "projectId",
+            "name",
+            "requestKey"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "content": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            },
+            "details": {
+              "type": "object"
+            },
+            "structuredContent": {
+              "type": "object"
+            },
+            "isError": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "content"
+          ],
+          "additionalProperties": false
+        },
+        "readOnly": false,
+        "toolOnly": true
+      },
+      "tool_update_directory": {
+        "input": {
+          "type": "object",
+          "properties": {
+            "directoryId": {
+              "type": "string",
+              "description": "目录标识",
+              "minLength": 1
+            },
+            "parentId": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "maxLength": 64,
+              "description": "新父目录；null 移到项目根，省略则不移动"
+            },
+            "name": {
+              "type": "string",
+              "description": "新名称；可空",
+              "maxLength": 64
+            },
+            "archived": {
+              "type": "boolean",
+              "description": "归档(true)/恢复(false)；可空"
+            },
+            "requestKey": {
+              "type": "string",
+              "description": "请求键（幂等）",
+              "minLength": 1,
+              "maxLength": 128
+            }
+          },
+          "required": [
+            "directoryId",
+            "requestKey"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "content": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            },
+            "details": {
+              "type": "object"
+            },
+            "structuredContent": {
+              "type": "object"
+            },
+            "isError": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "content"
+          ],
+          "additionalProperties": false
+        },
+        "readOnly": false,
+        "toolOnly": true
+      },
+      "tool_create_draft": {
+        "input": {
+          "type": "object",
+          "properties": {
+            "directoryId": {
+              "type": "string",
+              "description": "目录标识",
+              "minLength": 1
+            },
+            "kind": {
+              "type": "string",
+              "description": "草稿类型：markdown/board/ui",
+              "maxLength": 8
+            },
+            "title": {
+              "type": "string",
+              "description": "草稿标题",
+              "maxLength": 120
+            },
+            "requestKey": {
+              "type": "string",
+              "description": "请求键（幂等；同键异输入拒绝）",
+              "minLength": 1,
+              "maxLength": 128
+            }
+          },
+          "required": [
+            "directoryId",
+            "kind",
+            "title",
+            "requestKey"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "content": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            },
+            "details": {
+              "type": "object"
+            },
+            "structuredContent": {
+              "type": "object"
+            },
+            "isError": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "content"
+          ],
+          "additionalProperties": false
+        },
+        "readOnly": false,
+        "toolOnly": true
+      },
+      "tool_list_drafts": {
+        "input": {
+          "type": "object",
+          "properties": {
+            "projectId": {
+              "type": "string",
+              "description": "项目标识；可空",
+              "maxLength": 64
+            },
+            "kind": {
+              "type": "string",
+              "description": "类型筛选；可空",
+              "maxLength": 8
+            },
+            "archived": {
+              "type": "boolean",
+              "description": "是否包含已归档"
+            },
+            "cursor": {
+              "type": "string",
+              "description": "分页游标（keyset）；可空",
+              "maxLength": 256
+            }
+          },
+          "required": [],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "content": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            },
+            "details": {
+              "type": "object"
+            },
+            "structuredContent": {
+              "type": "object"
+            },
+            "isError": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "content"
+          ],
+          "additionalProperties": false
+        },
+        "readOnly": true,
+        "toolOnly": true
+      },
+      "tool_update_draft": {
+        "input": {
+          "type": "object",
+          "properties": {
+            "draftId": {
+              "type": "string",
+              "description": "草稿标识",
+              "minLength": 1
+            },
+            "title": {
+              "type": "string",
+              "description": "新标题；可空",
+              "maxLength": 120
+            },
+            "directoryId": {
+              "type": "string",
+              "description": "目标目录（移动）；可空",
+              "maxLength": 64
+            },
+            "archived": {
+              "type": "boolean",
+              "description": "归档(true)/恢复(false)；可空"
+            },
+            "consensusStatus": {
+              "type": "string",
+              "description": "共识状态：discussing / pending_confirm / agreed；可空",
+              "maxLength": 32
+            },
+            "metadataRevision": {
+              "type": "integer",
+              "description": "并发覆盖保护；可空"
+            },
+            "requestKey": {
+              "type": "string",
+              "description": "请求键（幂等）",
+              "minLength": 1,
+              "maxLength": 128
+            }
+          },
+          "required": [
+            "draftId",
+            "requestKey"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "content": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            },
+            "details": {
+              "type": "object"
+            },
+            "structuredContent": {
+              "type": "object"
+            },
+            "isError": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "content"
+          ],
+          "additionalProperties": false
+        },
+        "readOnly": false,
+        "toolOnly": true
+      },
+      "tool_stage_package": {
+        "input": {
+          "type": "object",
+          "properties": {
+            "sourceDir": {
+              "type": "string",
+              "description": "本机源目录绝对路径",
+              "minLength": 1
+            },
+            "kind": {
+              "type": "string",
+              "description": "内容类型：markdown/board/ui",
+              "maxLength": 8
+            }
+          },
+          "required": [
+            "sourceDir",
+            "kind"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "content": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            },
+            "details": {
+              "type": "object"
+            },
+            "structuredContent": {
+              "type": "object"
+            },
+            "isError": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "content"
+          ],
+          "additionalProperties": false
+        },
+        "readOnly": false,
+        "toolOnly": true
+      },
+      "tool_publish_version": {
+        "input": {
+          "type": "object",
+          "properties": {
+            "draftId": {
+              "type": "string",
+              "description": "草稿标识",
+              "minLength": 1
+            },
+            "baseSequence": {
+              "type": "integer",
+              "description": "基础版本序号",
+              "minimum": 0
+            },
+            "artifactId": {
+              "type": "string",
+              "description": "产物标识",
+              "minLength": 1
+            },
+            "requestKey": {
+              "type": "string",
+              "description": "请求键（幂等）",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            "summary": {
+              "type": "string",
+              "description": "发布说明；可空",
+              "maxLength": 2000
+            }
+          },
+          "required": [
+            "draftId",
+            "baseSequence",
+            "artifactId",
+            "requestKey"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "content": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            },
+            "details": {
+              "type": "object"
+            },
+            "structuredContent": {
+              "type": "object"
+            },
+            "isError": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "content"
+          ],
+          "additionalProperties": false
+        },
+        "readOnly": false,
+        "toolOnly": true
+      },
+      "tool_list_versions": {
+        "input": {
+          "type": "object",
+          "properties": {
+            "draftId": {
+              "type": "string",
+              "description": "草稿标识",
+              "minLength": 1
+            },
+            "cursor": {
+              "type": "integer",
+              "description": "分页游标；可空",
+              "minimum": 0
+            }
+          },
+          "required": [
+            "draftId"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "content": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            },
+            "details": {
+              "type": "object"
+            },
+            "structuredContent": {
+              "type": "object"
+            },
+            "isError": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "content"
+          ],
+          "additionalProperties": false
+        },
+        "readOnly": true,
+        "toolOnly": true
+      },
+      "tool_read_version": {
+        "input": {
+          "type": "object",
+          "properties": {
+            "draftId": {
+              "type": "string",
+              "description": "草稿标识",
+              "minLength": 1
+            },
+            "versionId": {
+              "type": "string",
+              "description": "版本标识；可空则最新",
+              "maxLength": 64
+            }
+          },
+          "required": [
+            "draftId"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "content": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            },
+            "details": {
+              "type": "object"
+            },
+            "structuredContent": {
+              "type": "object"
+            },
+            "isError": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "content"
+          ],
+          "additionalProperties": false
+        },
+        "readOnly": true,
+        "toolOnly": true
+      },
+      "tool_list_targets": {
+        "input": {
+          "type": "object",
+          "properties": {
+            "versionId": {
+              "type": "string",
+              "description": "版本标识",
+              "minLength": 1
+            },
+            "cursor": {
+              "type": "integer",
+              "description": "分页游标；可空",
+              "minimum": 0
+            }
+          },
+          "required": [
+            "versionId"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "content": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            },
+            "details": {
+              "type": "object"
+            },
+            "structuredContent": {
+              "type": "object"
+            },
+            "isError": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "content"
+          ],
+          "additionalProperties": false
+        },
+        "readOnly": true,
+        "toolOnly": true
+      },
+      "tool_read_asset": {
+        "input": {
+          "type": "object",
+          "properties": {
+            "versionId": {
+              "type": "string",
+              "description": "版本标识",
+              "minLength": 1
+            },
+            "path": {
+              "type": "string",
+              "description": "包内资源路径",
+              "minLength": 1,
+              "maxLength": 512
+            },
+            "offset": {
+              "type": "integer",
+              "description": "分片偏移；可空",
+              "minimum": 0
+            }
+          },
+          "required": [
+            "versionId",
+            "path"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "content": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            },
+            "details": {
+              "type": "object"
+            },
+            "structuredContent": {
+              "type": "object"
+            },
+            "isError": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "content"
+          ],
+          "additionalProperties": false
+        },
+        "readOnly": true,
+        "toolOnly": true
+      },
+      "tool_compare_versions": {
+        "input": {
+          "type": "object",
+          "properties": {
+            "draftId": {
+              "type": "string",
+              "description": "草稿标识",
+              "minLength": 1
+            },
+            "leftVersionId": {
+              "type": "string",
+              "description": "左版本标识",
+              "minLength": 1
+            },
+            "rightVersionId": {
+              "type": "string",
+              "description": "右版本标识",
+              "minLength": 1
+            }
+          },
+          "required": [
+            "draftId",
+            "leftVersionId",
+            "rightVersionId"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "content": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            },
+            "details": {
+              "type": "object"
+            },
+            "structuredContent": {
+              "type": "object"
+            },
+            "isError": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "content"
+          ],
+          "additionalProperties": false
+        },
+        "readOnly": true,
+        "toolOnly": true
+      },
+      "tool_create_thread": {
+        "input": {
+          "type": "object",
+          "properties": {
+            "versionId": {
+              "type": "string",
+              "description": "版本标识",
+              "minLength": 1
+            },
+            "target": {
+              "type": "object",
+              "description": "markdown 定位：block+exact+可选 prefix/suffix；跨块传 segments 数组；整篇评论传 kind=\"document\"",
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "description": "document 整篇；board 白板对象；ui 界面元素；可空为 markdown 块定位"
+                },
+                "objectId": {
+                  "type": "string",
+                  "description": "board：对象标识；可空"
+                },
+                "objectType": {
+                  "type": "string",
+                  "description": "board：node/edge/group；可空（服务端按版本画布重建）"
+                },
+                "attributes": {
+                  "type": "object",
+                  "description": "ui：桥采集的元素属性（键值均字符串，宿主按快照保留）；可空",
+                  "properties": {},
+                  "additionalProperties": {
+                    "type": "string"
+                  }
+                },
+                "page": {
+                  "type": "string",
+                  "description": "ui：页面路由；可空"
+                },
+                "tag": {
+                  "type": "string",
+                  "description": "ui：元素标签；可空"
+                },
+                "id": {
+                  "type": "string",
+                  "description": "ui：元素 id；可空"
+                },
+                "classes": {
+                  "type": "string",
+                  "description": "ui：元素类名；可空"
+                },
+                "text": {
+                  "type": "string",
+                  "description": "ui：元素文本摘录；可空"
+                },
+                "rect": {
+                  "type": "object",
+                  "description": "ui：元素矩形；可空"
+                },
+                "viewport": {
+                  "type": "object",
+                  "description": "ui：视口；可空"
+                },
+                "block": {
+                  "type": "integer",
+                  "description": "块索引"
+                },
+                "exact": {
+                  "type": "string",
+                  "description": "引文"
+                },
+                "prefix": {
+                  "type": "string",
+                  "description": "前文；可空"
+                },
+                "suffix": {
+                  "type": "string",
+                  "description": "后文；可空"
+                },
+                "segments": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "block": {
+                        "type": "integer",
+                        "description": "块索引"
+                      },
+                      "exact": {
+                        "type": "string",
+                        "description": "引文"
+                      },
+                      "prefix": {
+                        "type": "string",
+                        "description": "前文；可空"
+                      },
+                      "suffix": {
+                        "type": "string",
+                        "description": "后文；可空"
+                      }
+                    },
+                    "additionalProperties": false
+                  }
+                }
+              },
+              "additionalProperties": false
+            },
+            "body": {
+              "type": "string",
+              "description": "评论正文",
+              "maxLength": 8000
+            },
+            "requestKey": {
+              "type": "string",
+              "description": "请求键（幂等）",
+              "minLength": 1,
+              "maxLength": 128
+            }
+          },
+          "required": [
+            "versionId",
+            "target",
+            "body",
+            "requestKey"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "content": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            },
+            "details": {
+              "type": "object"
+            },
+            "structuredContent": {
+              "type": "object"
+            },
+            "isError": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "content"
+          ],
+          "additionalProperties": false
+        },
+        "readOnly": false,
+        "toolOnly": true
+      },
+      "tool_add_reply": {
+        "input": {
+          "type": "object",
+          "properties": {
+            "threadId": {
+              "type": "string",
+              "description": "线程标识",
+              "minLength": 1
+            },
+            "body": {
+              "type": "string",
+              "description": "回复正文",
+              "maxLength": 8000
+            },
+            "relatedVersionId": {
+              "type": "string",
+              "description": "关联修改版本；可空",
+              "maxLength": 64
+            },
+            "requestKey": {
+              "type": "string",
+              "description": "请求键（幂等）",
+              "minLength": 1,
+              "maxLength": 128
+            }
+          },
+          "required": [
+            "threadId",
+            "body",
+            "requestKey"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "content": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            },
+            "details": {
+              "type": "object"
+            },
+            "structuredContent": {
+              "type": "object"
+            },
+            "isError": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "content"
+          ],
+          "additionalProperties": false
+        },
+        "readOnly": false,
+        "toolOnly": true
+      },
+      "tool_set_thread_status": {
+        "input": {
+          "type": "object",
+          "properties": {
+            "threadId": {
+              "type": "string",
+              "description": "线程标识",
+              "minLength": 1
+            },
+            "status": {
+              "type": "string",
+              "description": "open 或 resolved",
+              "maxLength": 8
+            },
+            "requestKey": {
+              "type": "string",
+              "description": "请求键（幂等；重复请求返回原事件）",
+              "minLength": 1,
+              "maxLength": 128
+            }
+          },
+          "required": [
+            "threadId",
+            "status",
+            "requestKey"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "content": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            },
+            "details": {
+              "type": "object"
+            },
+            "structuredContent": {
+              "type": "object"
+            },
+            "isError": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "content"
+          ],
+          "additionalProperties": false
+        },
+        "readOnly": false,
+        "toolOnly": true
+      },
+      "tool_list_threads": {
+        "input": {
+          "type": "object",
+          "properties": {
+            "draftId": {
+              "type": "string",
+              "description": "草稿标识",
+              "minLength": 1
+            },
+            "versionId": {
+              "type": "string",
+              "description": "按版本筛选；可空",
+              "maxLength": 64
+            },
+            "status": {
+              "type": "string",
+              "description": "按状态筛选；可空",
+              "maxLength": 8
+            },
+            "authorActor": {
+              "type": "string",
+              "description": "按线程或回复参与作者筛选；可空",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            "cursor": {
+              "type": "string",
+              "description": "分页游标（keyset）；可空",
+              "maxLength": 256
+            }
+          },
+          "required": [
+            "draftId"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "content": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            },
+            "details": {
+              "type": "object"
+            },
+            "structuredContent": {
+              "type": "object"
+            },
+            "isError": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "content"
+          ],
+          "additionalProperties": false
+        },
+        "readOnly": true,
+        "toolOnly": true
+      },
+      "tool_read_thread": {
+        "input": {
+          "type": "object",
+          "properties": {
+            "threadId": {
+              "type": "string",
+              "description": "线程标识",
+              "minLength": 1
+            },
+            "replyCursor": {
+              "type": "string",
+              "description": "回复分页游标（keyset）；可空",
+              "maxLength": 256
+            }
+          },
+          "required": [
+            "threadId"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "content": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            },
+            "details": {
+              "type": "object"
+            },
+            "structuredContent": {
+              "type": "object"
+            },
+            "isError": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "content"
+          ],
+          "additionalProperties": false
+        },
+        "readOnly": true,
+        "toolOnly": true
+      },
+      "tool_open_version": {
+        "input": {
+          "type": "object",
+          "properties": {
+            "draftId": {
+              "type": "string",
+              "description": "草稿标识",
+              "minLength": 1
+            },
+            "versionId": {
+              "type": "string",
+              "description": "版本标识",
+              "minLength": 1
+            },
+            "compareVersionId": {
+              "type": "string",
+              "description": "比较版本标识；可空",
+              "maxLength": 64
+            }
+          },
+          "required": [
+            "draftId",
+            "versionId"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "content": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            },
+            "details": {
+              "type": "object"
+            },
+            "structuredContent": {
+              "type": "object"
+            },
+            "isError": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "content"
+          ],
+          "additionalProperties": false
+        },
+        "readOnly": true,
+        "toolOnly": true
+      }
+    },
+    "piTools": [
+      {
+        "name": "moon_ext__notes-workbench__list_projects",
+        "label": "笔记工作台 · list_projects",
+        "operation": "tool_list_projects",
+        "description": "列出工作台项目",
+        "resource": "record",
+        "effect": "read",
+        "shareable": true,
+        "sharedName": "list_projects",
+        "annotations": {
+          "readOnlyHint": true
+        }
+      },
+      {
+        "name": "moon_ext__notes-workbench__create_project",
+        "label": "笔记工作台 · create_project",
+        "operation": "tool_create_project",
+        "description": "创建工作台项目",
+        "resource": "record",
+        "effect": "write",
+        "shareable": true,
+        "sharedName": "create_project",
+        "annotations": {
+          "readOnlyHint": false
+        }
+      },
+      {
+        "name": "moon_ext__notes-workbench__update_project",
+        "label": "笔记工作台 · update_project",
+        "operation": "tool_update_project",
+        "description": "更新工作台项目",
+        "resource": "record",
+        "effect": "write",
+        "shareable": true,
+        "sharedName": "update_project",
+        "annotations": {
+          "readOnlyHint": false
+        }
+      },
+      {
+        "name": "moon_ext__notes-workbench__list_directories",
+        "label": "笔记工作台 · list_directories",
+        "operation": "tool_list_directories",
+        "description": "列出项目目录",
+        "resource": "record",
+        "effect": "read",
+        "shareable": true,
+        "sharedName": "list_directories",
+        "annotations": {
+          "readOnlyHint": true
+        }
+      },
+      {
+        "name": "moon_ext__notes-workbench__create_directory",
+        "label": "笔记工作台 · create_directory",
+        "operation": "tool_create_directory",
+        "description": "创建工作台目录",
+        "resource": "record",
+        "effect": "write",
+        "shareable": true,
+        "sharedName": "create_directory",
+        "annotations": {
+          "readOnlyHint": false
+        }
+      },
+      {
+        "name": "moon_ext__notes-workbench__update_directory",
+        "label": "笔记工作台 · update_directory",
+        "operation": "tool_update_directory",
+        "description": "更新工作台目录",
+        "resource": "record",
+        "effect": "write",
+        "shareable": true,
+        "sharedName": "update_directory",
+        "annotations": {
+          "readOnlyHint": false
+        }
+      },
+      {
+        "name": "moon_ext__notes-workbench__create_draft",
+        "label": "笔记工作台 · create_draft",
+        "operation": "tool_create_draft",
+        "description": "创建工作台草稿",
+        "resource": "record",
+        "effect": "write",
+        "shareable": true,
+        "sharedName": "create_draft",
+        "annotations": {
+          "readOnlyHint": false
+        }
+      },
+      {
+        "name": "moon_ext__notes-workbench__list_drafts",
+        "label": "笔记工作台 · list_drafts",
+        "operation": "tool_list_drafts",
+        "description": "查找工作台草稿",
+        "resource": "record",
+        "effect": "read",
+        "shareable": true,
+        "sharedName": "list_drafts",
+        "annotations": {
+          "readOnlyHint": true
+        }
+      },
+      {
+        "name": "moon_ext__notes-workbench__update_draft",
+        "label": "笔记工作台 · update_draft",
+        "operation": "tool_update_draft",
+        "description": "更新工作台草稿",
+        "resource": "record",
+        "effect": "write",
+        "shareable": true,
+        "sharedName": "update_draft",
+        "annotations": {
+          "readOnlyHint": false
+        }
+      },
+      {
+        "name": "moon_ext__notes-workbench__stage_package",
+        "label": "笔记工作台 · stage_package",
+        "operation": "tool_stage_package",
+        "description": "导入内容包",
+        "resource": "record",
+        "effect": "write",
+        "shareable": true,
+        "sharedName": "stage_package",
+        "annotations": {
+          "readOnlyHint": false
+        }
+      },
+      {
+        "name": "moon_ext__notes-workbench__publish_version",
+        "label": "笔记工作台 · publish_version",
+        "operation": "tool_publish_version",
+        "description": "发布版本",
+        "resource": "record",
+        "effect": "write",
+        "shareable": true,
+        "sharedName": "publish_version",
+        "annotations": {
+          "readOnlyHint": false
+        }
+      },
+      {
+        "name": "moon_ext__notes-workbench__list_versions",
+        "label": "笔记工作台 · list_versions",
+        "operation": "tool_list_versions",
+        "description": "列出草稿版本",
+        "resource": "record",
+        "effect": "read",
+        "shareable": true,
+        "sharedName": "list_versions",
+        "annotations": {
+          "readOnlyHint": true
+        }
+      },
+      {
+        "name": "moon_ext__notes-workbench__read_version",
+        "label": "笔记工作台 · read_version",
+        "operation": "tool_read_version",
+        "description": "读取版本内容",
+        "resource": "record",
+        "effect": "read",
+        "shareable": true,
+        "sharedName": "read_version",
+        "annotations": {
+          "readOnlyHint": true
+        }
+      },
+      {
+        "name": "moon_ext__notes-workbench__list_targets",
+        "label": "笔记工作台 · list_targets",
+        "operation": "tool_list_targets",
+        "description": "列出定位目标",
+        "resource": "record",
+        "effect": "read",
+        "shareable": true,
+        "sharedName": "list_targets",
+        "annotations": {
+          "readOnlyHint": true
+        }
+      },
+      {
+        "name": "moon_ext__notes-workbench__read_asset",
+        "label": "笔记工作台 · read_asset",
+        "operation": "tool_read_asset",
+        "description": "读取版本资源",
+        "resource": "record",
+        "effect": "read",
+        "shareable": true,
+        "sharedName": "read_asset",
+        "annotations": {
+          "readOnlyHint": true
+        }
+      },
+      {
+        "name": "moon_ext__notes-workbench__compare_versions",
+        "label": "笔记工作台 · compare_versions",
+        "operation": "tool_compare_versions",
+        "description": "比较两个版本",
+        "resource": "record",
+        "effect": "read",
+        "shareable": true,
+        "sharedName": "compare_versions",
+        "annotations": {
+          "readOnlyHint": true
+        }
+      },
+      {
+        "name": "moon_ext__notes-workbench__create_thread",
+        "label": "笔记工作台 · create_thread",
+        "operation": "tool_create_thread",
+        "description": "创建定位评论",
+        "resource": "record",
+        "effect": "write",
+        "shareable": true,
+        "sharedName": "create_thread",
+        "annotations": {
+          "readOnlyHint": false
+        }
+      },
+      {
+        "name": "moon_ext__notes-workbench__add_reply",
+        "label": "笔记工作台 · add_reply",
+        "operation": "tool_add_reply",
+        "description": "回复讨论",
+        "resource": "record",
+        "effect": "write",
+        "shareable": true,
+        "sharedName": "add_reply",
+        "annotations": {
+          "readOnlyHint": false
+        }
+      },
+      {
+        "name": "moon_ext__notes-workbench__set_thread_status",
+        "label": "笔记工作台 · set_thread_status",
+        "operation": "tool_set_thread_status",
+        "description": "设置讨论状态",
+        "resource": "record",
+        "effect": "write",
+        "shareable": true,
+        "sharedName": "set_thread_status",
+        "annotations": {
+          "readOnlyHint": false
+        }
+      },
+      {
+        "name": "moon_ext__notes-workbench__list_threads",
+        "label": "笔记工作台 · list_threads",
+        "operation": "tool_list_threads",
+        "description": "列出讨论线程",
+        "resource": "record",
+        "effect": "read",
+        "shareable": true,
+        "sharedName": "list_threads",
+        "annotations": {
+          "readOnlyHint": true
+        }
+      },
+      {
+        "name": "moon_ext__notes-workbench__read_thread",
+        "label": "笔记工作台 · read_thread",
+        "operation": "tool_read_thread",
+        "description": "读取讨论线程与回复",
+        "resource": "record",
+        "effect": "read",
+        "shareable": true,
+        "sharedName": "read_thread",
+        "annotations": {
+          "readOnlyHint": true
+        }
+      },
+      {
+        "name": "moon_ext__notes-workbench__open_version",
+        "label": "笔记工作台 · open_version",
+        "operation": "tool_open_version",
+        "description": "打开固定版本入口",
+        "resource": "record",
+        "effect": "read",
+        "shareable": true,
+        "sharedName": "open_version",
+        "annotations": {
+          "readOnlyHint": true
+        }
+      }
+    ]
+  }
+}

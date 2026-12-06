@@ -23,6 +23,8 @@ if (!dataRoot) {
   }
 }
 process.env.MOON_DATA_DIR = resolve(dataRoot)
+if (process.env.MOON_WORKBENCH_DEV_ID)
+  process.env.MOON_WORKBENCH_PLUGIN_CONFIG ??= join(resolve(dataRoot), "plugins", "configuration.json")
 const port = String(
   process.env.PORT ||
     process.env.MOON_WORKBENCH_PORT ||

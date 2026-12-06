@@ -1,4 +1,5 @@
 import { mkdir } from "node:fs/promises"
+import { enabledModules } from "./workbench-modules"
 import { join } from "node:path"
 import { NextResponse } from "next/server"
 import { getSharedCore, matchesWorkbenchProcess } from "./core"
@@ -31,7 +32,9 @@ async function createSessionsRuntime(): Promise<SessionsRuntime> {
   const dataDir = core.dataDirs.sessions
   await mkdir(dataDir, { recursive: true })
 
-  const initialEnabled = process.env.MOON_SESSIONS_MODULE_ENABLED !== "0"
+  const initialEnabled = process.env.MOON_WORKBENCH_PLUGIN_CONFIG
+    ? (await enabledModules()).some(module => module.id === "sessions")
+    : process.env.MOON_SESSIONS_MODULE_ENABLED !== "0"
   const gate = new SessionPolicyGate(dataDir, initialEnabled)
   await gate.load()
 

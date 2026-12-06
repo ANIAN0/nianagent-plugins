@@ -17,6 +17,9 @@
     "plugins/file-workbench"
   ],
   "backends": [
+    "packages/plugin-apps/notes-workbench",
+    "packages/plugin-apps/skill-workbench",
+    "packages/plugin-apps/session-workbench",
     "packages/plugin-apps/board",
     "packages/plugin-apps/filebrowser",
     "packages/plugin-apps/memos",

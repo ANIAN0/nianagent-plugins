@@ -1,0 +1,4113 @@
+{
+  "name": "@moon/skill-workbench-app",
+  "displayName": "Skill 工作台",
+  "version": "0.1.0",
+  "private": true,
+  "description": "管理自建和外部 Skill，从 skills.sh、Git 或本地导入原包，按版本维护自建内容并通过共享链接分发到项目。",
+  "type": "module",
+  "scripts": {
+    "build:app": "node ../../../scripts/build-plugin-app.mjs skill-workbench"
+  },
+  "devDependencies": {
+    "@moon/plugin-app-kit": "workspace:*",
+    "@moon/workbench-shared": "workspace:*"
+  },
+  "moon": {
+    "id": "skill-workbench",
+    "apiVersion": 1,
+    "hostRange": "^1",
+    "minHostVersion": "0.3.4",
+    "app": "app.mjs",
+    "appRuntime": "on-demand-process",
+    "workbenchModule": "skills",
+    "defaultConfiguration": {},
+    "configurationSchema": {
+      "type": "object",
+      "properties": {},
+      "required": [],
+      "additionalProperties": false
+    },
+    "contributions": [
+      {
+        "id": "workbench",
+        "kind": "page",
+        "title": "管理 Skill 工作台",
+        "version": 1,
+        "remote": false
+      }
+    ],
+    "effects": [
+      "仅监听 127.0.0.1 的共享可配置端口（默认 19830），允许本机程序直接访问独立 Skill 工作台窗口",
+      "在插件数据目录保存 Skill 段落、附属脚本/文件、版本快照和变更原因日志",
+      "将外部原包保存在 Moon 全局目录，按用户确认更新共享内容、创建项目链接或导出标准目录"
+    ],
+    "operations": {
+      "previewLibraryAction": {
+        "title": "预览库条目操作",
+        "input": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "description": "标识",
+              "pattern": "^[a-zA-Z0-9_-]{1,128}$"
+            },
+            "action": {
+              "enum": [
+                "export",
+                "delete"
+              ]
+            },
+            "directory": {
+              "type": "string",
+              "description": "导出父目录"
+            }
+          },
+          "required": [
+            "id",
+            "action"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "properties": {
+                "previewId": {
+                  "type": "string",
+                  "description": "预览标识",
+                  "pattern": "^[0-9a-f-]{36}$"
+                },
+                "diff": {
+                  "type": "string",
+                  "description": "影响范围"
+                }
+              },
+              "required": [
+                "previewId",
+                "diff"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "documentationOutput": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "properties": {
+                "previewId": {
+                  "type": "string",
+                  "description": "预览标识",
+                  "pattern": "^[0-9a-f-]{36}$"
+                },
+                "diff": {
+                  "type": "string",
+                  "description": "影响范围"
+                }
+              },
+              "required": [
+                "previewId",
+                "diff"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "module": "Moon Skill 工作台",
+        "remote": false,
+        "effect": "核对导出位置或受影响的项目链接。",
+        "example": {},
+        "condition": "本机工作台通过同源 HTTP 提供管理操作；Moon 项目管理与工具通过插件适配层调用。",
+        "errors": "名称冲突、条目缺失、存储故障或服务已停止；不会静默重建数据。"
+      },
+      "applyLibraryAction": {
+        "title": "确认库条目操作",
+        "input": {
+          "type": "object",
+          "properties": {
+            "previewId": {
+              "type": "string",
+              "description": "预览标识",
+              "pattern": "^[0-9a-f-]{36}$"
+            }
+          },
+          "required": [
+            "previewId"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "properties": {
+                "outcome": {
+                  "type": "string",
+                  "description": "状态"
+                },
+                "reason": {
+                  "type": "string",
+                  "description": "详情"
+                }
+              },
+              "required": [
+                "outcome",
+                "reason"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "documentationOutput": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "properties": {
+                "outcome": {
+                  "type": "string",
+                  "description": "状态"
+                },
+                "reason": {
+                  "type": "string",
+                  "description": "详情"
+                }
+              },
+              "required": [
+                "outcome",
+                "reason"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "module": "Moon Skill 工作台",
+        "remote": false,
+        "effect": "执行导出或删除并保存回执。",
+        "example": {},
+        "condition": "本机工作台通过同源 HTTP 提供管理操作；Moon 项目管理与工具通过插件适配层调用。",
+        "errors": "名称冲突、条目缺失、存储故障或服务已停止；不会静默重建数据。"
+      },
+      "activity": {
+        "title": "查看活动",
+        "input": {
+          "type": "object",
+          "properties": {},
+          "required": [],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "description": "活动字段"
+                  },
+                  "time": {
+                    "type": "string",
+                    "description": "活动字段"
+                  },
+                  "action": {
+                    "type": "string",
+                    "description": "活动字段"
+                  },
+                  "entry": {
+                    "type": "string",
+                    "description": "活动字段"
+                  },
+                  "target": {
+                    "type": "string",
+                    "description": "活动字段"
+                  },
+                  "outcome": {
+                    "type": "string",
+                    "description": "活动字段"
+                  },
+                  "reason": {
+                    "type": "string",
+                    "description": "活动字段"
+                  }
+                },
+                "required": [
+                  "id",
+                  "time",
+                  "action",
+                  "entry",
+                  "target",
+                  "outcome",
+                  "reason"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "documentationOutput": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "description": "活动字段"
+                  },
+                  "time": {
+                    "type": "string",
+                    "description": "活动字段"
+                  },
+                  "action": {
+                    "type": "string",
+                    "description": "活动字段"
+                  },
+                  "entry": {
+                    "type": "string",
+                    "description": "活动字段"
+                  },
+                  "target": {
+                    "type": "string",
+                    "description": "活动字段"
+                  },
+                  "outcome": {
+                    "type": "string",
+                    "description": "活动字段"
+                  },
+                  "reason": {
+                    "type": "string",
+                    "description": "活动字段"
+                  }
+                },
+                "required": [
+                  "id",
+                  "time",
+                  "action",
+                  "entry",
+                  "target",
+                  "outcome",
+                  "reason"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "module": "Moon Skill 工作台",
+        "remote": false,
+        "effect": "读取操作记录。",
+        "example": {},
+        "condition": "本机工作台通过同源 HTTP 提供管理操作；Moon 项目管理与工具通过插件适配层调用。",
+        "errors": "名称冲突、条目缺失、存储故障或服务已停止；不会静默重建数据。"
+      },
+      "previewLocation": {
+        "title": "预览全局目录变更",
+        "input": {
+          "type": "object",
+          "properties": {
+            "destination": {
+              "type": "string",
+              "description": "新目录绝对路径"
+            }
+          },
+          "required": [
+            "destination"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "properties": {
+                "previewId": {
+                  "type": "string",
+                  "description": "预览标识",
+                  "pattern": "^[0-9a-f-]{36}$"
+                },
+                "diff": {
+                  "type": "string",
+                  "description": "影响范围"
+                }
+              },
+              "required": [
+                "previewId",
+                "diff"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "documentationOutput": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "properties": {
+                "previewId": {
+                  "type": "string",
+                  "description": "预览标识",
+                  "pattern": "^[0-9a-f-]{36}$"
+                },
+                "diff": {
+                  "type": "string",
+                  "description": "影响范围"
+                }
+              },
+              "required": [
+                "previewId",
+                "diff"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "module": "Moon Skill 工作台",
+        "remote": false,
+        "effect": "核对当前库和链接。",
+        "example": {},
+        "condition": "本机工作台通过同源 HTTP 提供管理操作；Moon 项目管理与工具通过插件适配层调用。",
+        "errors": "名称冲突、条目缺失、存储故障或服务已停止；不会静默重建数据。"
+      },
+      "applyLocation": {
+        "title": "迁移全局目录",
+        "input": {
+          "type": "object",
+          "properties": {
+            "previewId": {
+              "type": "string",
+              "description": "预览标识",
+              "pattern": "^[0-9a-f-]{36}$"
+            }
+          },
+          "required": [
+            "previewId"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "properties": {
+                "outcome": {
+                  "type": "string",
+                  "description": "状态"
+                },
+                "reason": {
+                  "type": "string",
+                  "description": "详情"
+                }
+              },
+              "required": [
+                "outcome",
+                "reason"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "documentationOutput": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "properties": {
+                "outcome": {
+                  "type": "string",
+                  "description": "状态"
+                },
+                "reason": {
+                  "type": "string",
+                  "description": "详情"
+                }
+              },
+              "required": [
+                "outcome",
+                "reason"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "module": "Moon Skill 工作台",
+        "remote": false,
+        "effect": "移动整库，在原路径保留目录链接。",
+        "example": {},
+        "condition": "本机工作台通过同源 HTTP 提供管理操作；Moon 项目管理与工具通过插件适配层调用。",
+        "errors": "名称冲突、条目缺失、存储故障或服务已停止；不会静默重建数据。"
+      },
+      "marketSearch": {
+        "title": "搜索 skills.sh",
+        "input": {
+          "type": "object",
+          "properties": {
+            "query": {
+              "type": "string",
+              "description": "关键词",
+              "minLength": 2,
+              "maxLength": 200
+            }
+          },
+          "required": [
+            "query"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "description": "名称"
+                  },
+                  "url": {
+                    "type": "string",
+                    "description": "条目地址"
+                  },
+                  "source": {
+                    "type": "string",
+                    "description": "仓库"
+                  }
+                },
+                "required": [
+                  "name",
+                  "url",
+                  "source"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "documentationOutput": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "description": "名称"
+                  },
+                  "url": {
+                    "type": "string",
+                    "description": "条目地址"
+                  },
+                  "source": {
+                    "type": "string",
+                    "description": "仓库"
+                  }
+                },
+                "required": [
+                  "name",
+                  "url",
+                  "source"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "module": "Moon Skill 工作台",
+        "remote": false,
+        "effect": "查询 skills.sh 公开搜索。",
+        "example": {},
+        "condition": "本机工作台通过同源 HTTP 提供管理操作；Moon 项目管理与工具通过插件适配层调用。",
+        "errors": "名称冲突、条目缺失、存储故障或服务已停止；不会静默重建数据。"
+      },
+      "preferences": {
+        "title": "查看标签与预设",
+        "input": {
+          "type": "object",
+          "properties": {},
+          "required": [],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "properties": {
+                "revision": {
+                  "type": "integer",
+                  "description": "版本",
+                  "minimum": 0
+                },
+                "tags": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "array",
+                    "maxItems": 64,
+                    "uniqueItems": true,
+                    "items": {
+                      "type": "string",
+                      "description": "标签",
+                      "minLength": 1,
+                      "maxLength": 80
+                    }
+                  }
+                },
+                "presets": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "description": "标识",
+                      "pattern": "^[a-zA-Z0-9_-]{1,128}$"
+                    }
+                  }
+                }
+              },
+              "required": [
+                "revision",
+                "tags",
+                "presets"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "documentationOutput": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "properties": {
+                "revision": {
+                  "type": "integer",
+                  "description": "版本",
+                  "minimum": 0
+                },
+                "tags": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "array",
+                    "maxItems": 64,
+                    "uniqueItems": true,
+                    "items": {
+                      "type": "string",
+                      "description": "标签",
+                      "minLength": 1,
+                      "maxLength": 80
+                    }
+                  }
+                },
+                "presets": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "description": "标识",
+                      "pattern": "^[a-zA-Z0-9_-]{1,128}$"
+                    }
+                  }
+                }
+              },
+              "required": [
+                "revision",
+                "tags",
+                "presets"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "module": "Moon Skill 工作台",
+        "remote": false,
+        "effect": "读取库整理信息。",
+        "example": {},
+        "condition": "本机工作台通过同源 HTTP 提供管理操作；Moon 项目管理与工具通过插件适配层调用。",
+        "errors": "名称冲突、条目缺失、存储故障或服务已停止；不会静默重建数据。"
+      },
+      "saveLabels": {
+        "title": "保存条目标签",
+        "input": {
+          "type": "object",
+          "properties": {
+            "revision": {
+              "type": "integer",
+              "description": "配置版本",
+              "minimum": 0
+            },
+            "id": {
+              "type": "string",
+              "description": "标识",
+              "pattern": "^[a-zA-Z0-9_-]{1,128}$"
+            },
+            "tags": {
+              "type": "array",
+              "maxItems": 64,
+              "uniqueItems": true,
+              "items": {
+                "type": "string",
+                "description": "标签",
+                "minLength": 1,
+                "maxLength": 80
+              }
+            }
+          },
+          "required": [
+            "revision",
+            "id",
+            "tags"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "properties": {
+                "revision": {
+                  "type": "integer",
+                  "description": "版本",
+                  "minimum": 0
+                },
+                "tags": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "array",
+                    "maxItems": 64,
+                    "uniqueItems": true,
+                    "items": {
+                      "type": "string",
+                      "description": "标签",
+                      "minLength": 1,
+                      "maxLength": 80
+                    }
+                  }
+                },
+                "presets": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "description": "标识",
+                      "pattern": "^[a-zA-Z0-9_-]{1,128}$"
+                    }
+                  }
+                }
+              },
+              "required": [
+                "revision",
+                "tags",
+                "presets"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "documentationOutput": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "properties": {
+                "revision": {
+                  "type": "integer",
+                  "description": "版本",
+                  "minimum": 0
+                },
+                "tags": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "array",
+                    "maxItems": 64,
+                    "uniqueItems": true,
+                    "items": {
+                      "type": "string",
+                      "description": "标签",
+                      "minLength": 1,
+                      "maxLength": 80
+                    }
+                  }
+                },
+                "presets": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "description": "标识",
+                      "pattern": "^[a-zA-Z0-9_-]{1,128}$"
+                    }
+                  }
+                }
+              },
+              "required": [
+                "revision",
+                "tags",
+                "presets"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "module": "Moon Skill 工作台",
+        "remote": false,
+        "effect": "更新指定条目标签。",
+        "example": {},
+        "condition": "本机工作台通过同源 HTTP 提供管理操作；Moon 项目管理与工具通过插件适配层调用。",
+        "errors": "名称冲突、条目缺失、存储故障或服务已停止；不会静默重建数据。"
+      },
+      "savePreset": {
+        "title": "保存命名预设",
+        "input": {
+          "type": "object",
+          "properties": {
+            "revision": {
+              "type": "integer",
+              "description": "配置版本",
+              "minimum": 0
+            },
+            "name": {
+              "type": "string",
+              "description": "预设名",
+              "minLength": 1,
+              "maxLength": 80
+            },
+            "members": {
+              "type": "array",
+              "uniqueItems": true,
+              "items": {
+                "type": "string",
+                "description": "标识",
+                "pattern": "^[a-zA-Z0-9_-]{1,128}$"
+              }
+            }
+          },
+          "required": [
+            "revision",
+            "name",
+            "members"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "properties": {
+                "revision": {
+                  "type": "integer",
+                  "description": "版本",
+                  "minimum": 0
+                },
+                "tags": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "array",
+                    "maxItems": 64,
+                    "uniqueItems": true,
+                    "items": {
+                      "type": "string",
+                      "description": "标签",
+                      "minLength": 1,
+                      "maxLength": 80
+                    }
+                  }
+                },
+                "presets": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "description": "标识",
+                      "pattern": "^[a-zA-Z0-9_-]{1,128}$"
+                    }
+                  }
+                }
+              },
+              "required": [
+                "revision",
+                "tags",
+                "presets"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "documentationOutput": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "properties": {
+                "revision": {
+                  "type": "integer",
+                  "description": "版本",
+                  "minimum": 0
+                },
+                "tags": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "array",
+                    "maxItems": 64,
+                    "uniqueItems": true,
+                    "items": {
+                      "type": "string",
+                      "description": "标签",
+                      "minLength": 1,
+                      "maxLength": 80
+                    }
+                  }
+                },
+                "presets": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "description": "标识",
+                      "pattern": "^[a-zA-Z0-9_-]{1,128}$"
+                    }
+                  }
+                }
+              },
+              "required": [
+                "revision",
+                "tags",
+                "presets"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "module": "Moon Skill 工作台",
+        "remote": false,
+        "effect": "保存预设成员，空成员删除预设。",
+        "example": {},
+        "condition": "本机工作台通过同源 HTTP 提供管理操作；Moon 项目管理与工具通过插件适配层调用。",
+        "errors": "名称冲突、条目缺失、存储故障或服务已停止；不会静默重建数据。"
+      },
+      "listInstallations": {
+        "title": "查看项目安装位置",
+        "input": {
+          "type": "object",
+          "properties": {
+            "projectId": {
+              "type": "string",
+              "description": "标识",
+              "pattern": "^[a-zA-Z0-9_-]{1,128}$"
+            }
+          },
+          "required": [],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "projectId": {
+                    "type": "string",
+                    "description": "标识",
+                    "pattern": "^[a-zA-Z0-9_-]{1,128}$"
+                  },
+                  "name": {
+                    "type": "string",
+                    "description": "项目名"
+                  },
+                  "error": {
+                    "type": "string",
+                    "description": "错误"
+                  },
+                  "items": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "name": {
+                          "type": "string",
+                          "description": "目录名"
+                        },
+                        "libraryId": {
+                          "type": "string",
+                          "description": "库条目"
+                        },
+                        "path": {
+                          "type": "string",
+                          "description": "安装路径"
+                        },
+                        "resolved": {
+                          "type": "string",
+                          "description": "实际目录"
+                        },
+                        "location": {
+                          "type": "string",
+                          "description": "位置"
+                        },
+                        "state": {
+                          "type": "string",
+                          "description": "状态"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "libraryId",
+                        "path",
+                        "resolved",
+                        "location",
+                        "state"
+                      ],
+                      "additionalProperties": false
+                    }
+                  }
+                },
+                "required": [
+                  "projectId",
+                  "name",
+                  "error",
+                  "items"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "documentationOutput": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "projectId": {
+                    "type": "string",
+                    "description": "标识",
+                    "pattern": "^[a-zA-Z0-9_-]{1,128}$"
+                  },
+                  "name": {
+                    "type": "string",
+                    "description": "项目名"
+                  },
+                  "error": {
+                    "type": "string",
+                    "description": "错误"
+                  },
+                  "items": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "name": {
+                          "type": "string",
+                          "description": "目录名"
+                        },
+                        "libraryId": {
+                          "type": "string",
+                          "description": "库条目"
+                        },
+                        "path": {
+                          "type": "string",
+                          "description": "安装路径"
+                        },
+                        "resolved": {
+                          "type": "string",
+                          "description": "实际目录"
+                        },
+                        "location": {
+                          "type": "string",
+                          "description": "位置"
+                        },
+                        "state": {
+                          "type": "string",
+                          "description": "状态"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "libraryId",
+                        "path",
+                        "resolved",
+                        "location",
+                        "state"
+                      ],
+                      "additionalProperties": false
+                    }
+                  }
+                },
+                "required": [
+                  "projectId",
+                  "name",
+                  "error",
+                  "items"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "module": "Moon Skill 工作台",
+        "remote": false,
+        "effect": "盘点项目的实际目录和绑定。",
+        "example": {},
+        "condition": "本机工作台通过同源 HTTP 提供管理操作；Moon 项目管理与工具通过插件适配层调用。",
+        "errors": "名称冲突、条目缺失、存储故障或服务已停止；不会静默重建数据。"
+      },
+      "previewUpdate": {
+        "title": "比较外部来源",
+        "input": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "description": "标识",
+              "pattern": "^[a-zA-Z0-9_-]{1,128}$"
+            },
+            "decisions": {
+              "type": "object",
+              "additionalProperties": {
+                "enum": [
+                  "local",
+                  "library"
+                ]
+              }
+            }
+          },
+          "required": [
+            "id"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "properties": {
+                "previewId": {
+                  "type": "string",
+                  "description": "预览标识",
+                  "pattern": "^[0-9a-f-]{36}$"
+                },
+                "changes": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "description": "文件或路径"
+                  }
+                },
+                "local": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "description": "文件或路径"
+                  }
+                },
+                "conflicts": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "description": "文件或路径"
+                  }
+                },
+                "affected": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "description": "文件或路径"
+                  }
+                }
+              },
+              "required": [
+                "previewId",
+                "changes",
+                "local",
+                "conflicts",
+                "affected"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "documentationOutput": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "properties": {
+                "previewId": {
+                  "type": "string",
+                  "description": "预览标识",
+                  "pattern": "^[0-9a-f-]{36}$"
+                },
+                "changes": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "description": "文件或路径"
+                  }
+                },
+                "local": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "description": "文件或路径"
+                  }
+                },
+                "conflicts": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "description": "文件或路径"
+                  }
+                },
+                "affected": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "description": "文件或路径"
+                  }
+                }
+              },
+              "required": [
+                "previewId",
+                "changes",
+                "local",
+                "conflicts",
+                "affected"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "module": "Moon Skill 工作台",
+        "remote": false,
+        "effect": "比较基线、本地和上游。",
+        "example": {},
+        "condition": "本机工作台通过同源 HTTP 提供管理操作；Moon 项目管理与工具通过插件适配层调用。",
+        "errors": "名称冲突、条目缺失、存储故障或服务已停止；不会静默重建数据。"
+      },
+      "applyUpdate": {
+        "title": "更新外部共享源",
+        "input": {
+          "type": "object",
+          "properties": {
+            "previewId": {
+              "type": "string",
+              "description": "预览标识",
+              "pattern": "^[0-9a-f-]{36}$"
+            }
+          },
+          "required": [
+            "previewId"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "properties": {
+                "outcome": {
+                  "type": "string",
+                  "description": "状态"
+                },
+                "reason": {
+                  "type": "string",
+                  "description": "详情"
+                }
+              },
+              "required": [
+                "outcome",
+                "reason"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "documentationOutput": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "properties": {
+                "outcome": {
+                  "type": "string",
+                  "description": "状态"
+                },
+                "reason": {
+                  "type": "string",
+                  "description": "详情"
+                }
+              },
+              "required": [
+                "outcome",
+                "reason"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "module": "Moon Skill 工作台",
+        "remote": false,
+        "effect": "保存选定内容和来源修订。",
+        "example": {},
+        "condition": "本机工作台通过同源 HTTP 提供管理操作；Moon 项目管理与工具通过插件适配层调用。",
+        "errors": "名称冲突、条目缺失、存储故障或服务已停止；不会静默重建数据。"
+      },
+      "libraryList": {
+        "title": "读取技能库",
+        "input": {
+          "type": "object",
+          "properties": {},
+          "required": [],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "properties": {
+                "globalDirectory": {
+                  "type": "string",
+                  "description": "Moon 全局 Skill 目录"
+                },
+                "authored": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "description": "标识",
+                        "pattern": "^[a-zA-Z0-9_-]{1,128}$"
+                      },
+                      "name": {
+                        "type": "string",
+                        "description": "条目信息"
+                      },
+                      "slug": {
+                        "type": "string",
+                        "description": "标识",
+                        "pattern": "^[a-zA-Z0-9_-]{1,128}$"
+                      },
+                      "description": {
+                        "type": "string",
+                        "description": "说明"
+                      },
+                      "history": {
+                        "type": "string",
+                        "description": "历史来源证据"
+                      },
+                      "version": {
+                        "type": "integer",
+                        "description": "版本",
+                        "minimum": 0
+                      },
+                      "source": {
+                        "type": "string",
+                        "description": "条目信息"
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "name",
+                      "slug",
+                      "description",
+                      "history",
+                      "version",
+                      "source"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "external": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "description": "标识",
+                        "pattern": "^[a-zA-Z0-9_-]{1,128}$"
+                      },
+                      "name": {
+                        "type": "string",
+                        "description": "条目信息"
+                      },
+                      "slug": {
+                        "type": "string",
+                        "description": "标识",
+                        "pattern": "^[a-zA-Z0-9_-]{1,128}$"
+                      },
+                      "description": {
+                        "type": "string",
+                        "description": "说明"
+                      },
+                      "origin": {
+                        "type": "string",
+                        "description": "条目信息"
+                      },
+                      "subdir": {
+                        "type": "string",
+                        "description": "条目信息"
+                      },
+                      "revision": {
+                        "type": "string",
+                        "description": "条目信息"
+                      },
+                      "source": {
+                        "type": "string",
+                        "description": "条目信息"
+                      },
+                      "kind": {
+                        "type": "string",
+                        "description": "条目信息"
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "name",
+                      "slug",
+                      "description",
+                      "origin",
+                      "subdir",
+                      "revision",
+                      "source",
+                      "kind"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "authoredError": {
+                  "type": "string",
+                  "description": "工作台错误"
+                },
+                "externalError": {
+                  "type": "string",
+                  "description": "外部库错误"
+                }
+              },
+              "required": [
+                "globalDirectory",
+                "authored",
+                "external",
+                "authoredError",
+                "externalError"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "documentationOutput": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "properties": {
+                "globalDirectory": {
+                  "type": "string",
+                  "description": "Moon 全局 Skill 目录"
+                },
+                "authored": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "description": "标识",
+                        "pattern": "^[a-zA-Z0-9_-]{1,128}$"
+                      },
+                      "name": {
+                        "type": "string",
+                        "description": "条目信息"
+                      },
+                      "slug": {
+                        "type": "string",
+                        "description": "标识",
+                        "pattern": "^[a-zA-Z0-9_-]{1,128}$"
+                      },
+                      "description": {
+                        "type": "string",
+                        "description": "说明"
+                      },
+                      "history": {
+                        "type": "string",
+                        "description": "历史来源证据"
+                      },
+                      "version": {
+                        "type": "integer",
+                        "description": "版本",
+                        "minimum": 0
+                      },
+                      "source": {
+                        "type": "string",
+                        "description": "条目信息"
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "name",
+                      "slug",
+                      "description",
+                      "history",
+                      "version",
+                      "source"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "external": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "description": "标识",
+                        "pattern": "^[a-zA-Z0-9_-]{1,128}$"
+                      },
+                      "name": {
+                        "type": "string",
+                        "description": "条目信息"
+                      },
+                      "slug": {
+                        "type": "string",
+                        "description": "标识",
+                        "pattern": "^[a-zA-Z0-9_-]{1,128}$"
+                      },
+                      "description": {
+                        "type": "string",
+                        "description": "说明"
+                      },
+                      "origin": {
+                        "type": "string",
+                        "description": "条目信息"
+                      },
+                      "subdir": {
+                        "type": "string",
+                        "description": "条目信息"
+                      },
+                      "revision": {
+                        "type": "string",
+                        "description": "条目信息"
+                      },
+                      "source": {
+                        "type": "string",
+                        "description": "条目信息"
+                      },
+                      "kind": {
+                        "type": "string",
+                        "description": "条目信息"
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "name",
+                      "slug",
+                      "description",
+                      "origin",
+                      "subdir",
+                      "revision",
+                      "source",
+                      "kind"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "authoredError": {
+                  "type": "string",
+                  "description": "工作台错误"
+                },
+                "externalError": {
+                  "type": "string",
+                  "description": "外部库错误"
+                }
+              },
+              "required": [
+                "globalDirectory",
+                "authored",
+                "external",
+                "authoredError",
+                "externalError"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "module": "Moon Skill 工作台",
+        "remote": false,
+        "effect": "读取两类条目。",
+        "example": {},
+        "condition": "本机工作台通过同源 HTTP 提供管理操作；Moon 项目管理与工具通过插件适配层调用。",
+        "errors": "名称冲突、条目缺失、存储故障或服务已停止；不会静默重建数据。"
+      },
+      "previewImport": {
+        "title": "预览外部来源",
+        "input": {
+          "type": "object",
+          "properties": {
+            "origin": {
+              "type": "string",
+              "description": "本机绝对目录或 Git 仓库"
+            }
+          },
+          "required": [
+            "origin"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "properties": {
+                "previewId": {
+                  "type": "string",
+                  "description": "预览标识",
+                  "pattern": "^[0-9a-f-]{36}$"
+                },
+                "revision": {
+                  "type": "string",
+                  "description": "修订"
+                },
+                "issues": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "description": "成员读取错误"
+                  }
+                },
+                "candidates": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "key": {
+                        "type": "string",
+                        "description": "预览标识",
+                        "pattern": "^[0-9a-f-]{36}$"
+                      },
+                      "slug": {
+                        "type": "string",
+                        "description": "标识",
+                        "pattern": "^[a-zA-Z0-9_-]{1,128}$"
+                      },
+                      "subdir": {
+                        "type": "string",
+                        "description": "子目录"
+                      },
+                      "name": {
+                        "type": "string",
+                        "description": "名称"
+                      },
+                      "description": {
+                        "type": "string",
+                        "description": "说明"
+                      }
+                    },
+                    "required": [
+                      "key",
+                      "slug",
+                      "subdir",
+                      "name",
+                      "description"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
+              },
+              "required": [
+                "previewId",
+                "revision",
+                "issues",
+                "candidates"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "documentationOutput": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "properties": {
+                "previewId": {
+                  "type": "string",
+                  "description": "预览标识",
+                  "pattern": "^[0-9a-f-]{36}$"
+                },
+                "revision": {
+                  "type": "string",
+                  "description": "修订"
+                },
+                "issues": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "description": "成员读取错误"
+                  }
+                },
+                "candidates": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "key": {
+                        "type": "string",
+                        "description": "预览标识",
+                        "pattern": "^[0-9a-f-]{36}$"
+                      },
+                      "slug": {
+                        "type": "string",
+                        "description": "标识",
+                        "pattern": "^[a-zA-Z0-9_-]{1,128}$"
+                      },
+                      "subdir": {
+                        "type": "string",
+                        "description": "子目录"
+                      },
+                      "name": {
+                        "type": "string",
+                        "description": "名称"
+                      },
+                      "description": {
+                        "type": "string",
+                        "description": "说明"
+                      }
+                    },
+                    "required": [
+                      "key",
+                      "slug",
+                      "subdir",
+                      "name",
+                      "description"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
+              },
+              "required": [
+                "previewId",
+                "revision",
+                "issues",
+                "candidates"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "module": "Moon Skill 工作台",
+        "remote": false,
+        "effect": "暂存候选。",
+        "example": {},
+        "condition": "本机工作台通过同源 HTTP 提供管理操作；Moon 项目管理与工具通过插件适配层调用。",
+        "errors": "名称冲突、条目缺失、存储故障或服务已停止；不会静默重建数据。"
+      },
+      "applyImport": {
+        "title": "收入外部库",
+        "input": {
+          "type": "object",
+          "properties": {
+            "previewId": {
+              "type": "string",
+              "description": "预览标识",
+              "pattern": "^[0-9a-f-]{36}$"
+            },
+            "keys": {
+              "type": "array",
+              "minItems": 1,
+              "uniqueItems": true,
+              "items": {
+                "type": "string",
+                "description": "预览标识",
+                "pattern": "^[0-9a-f-]{36}$"
+              }
+            }
+          },
+          "required": [
+            "previewId",
+            "keys"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "description": "标识",
+                "pattern": "^[a-zA-Z0-9_-]{1,128}$"
+              }
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "documentationOutput": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "description": "标识",
+                "pattern": "^[a-zA-Z0-9_-]{1,128}$"
+              }
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "module": "Moon Skill 工作台",
+        "remote": false,
+        "effect": "复核选定原包并保存。",
+        "example": {},
+        "condition": "本机工作台通过同源 HTTP 提供管理操作；Moon 项目管理与工具通过插件适配层调用。",
+        "errors": "名称冲突、条目缺失、存储故障或服务已停止；不会静默重建数据。"
+      },
+      "importResult": {
+        "title": "读取逐项入库回执",
+        "input": {
+          "type": "object",
+          "properties": {
+            "previewId": {
+              "type": "string",
+              "description": "预览标识",
+              "pattern": "^[0-9a-f-]{36}$"
+            }
+          },
+          "required": [
+            "previewId"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "key": {
+                    "type": "string",
+                    "description": "预览标识",
+                    "pattern": "^[0-9a-f-]{36}$"
+                  },
+                  "id": {
+                    "type": "string",
+                    "description": "外部 ID"
+                  },
+                  "outcome": {
+                    "type": "string",
+                    "description": "状态"
+                  },
+                  "reason": {
+                    "type": "string",
+                    "description": "详情"
+                  }
+                },
+                "required": [
+                  "key",
+                  "id",
+                  "outcome",
+                  "reason"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "documentationOutput": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "key": {
+                    "type": "string",
+                    "description": "预览标识",
+                    "pattern": "^[0-9a-f-]{36}$"
+                  },
+                  "id": {
+                    "type": "string",
+                    "description": "外部 ID"
+                  },
+                  "outcome": {
+                    "type": "string",
+                    "description": "状态"
+                  },
+                  "reason": {
+                    "type": "string",
+                    "description": "详情"
+                  }
+                },
+                "required": [
+                  "key",
+                  "id",
+                  "outcome",
+                  "reason"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "module": "Moon Skill 工作台",
+        "remote": false,
+        "effect": "读取入库结果。",
+        "example": {},
+        "condition": "本机工作台通过同源 HTTP 提供管理操作；Moon 项目管理与工具通过插件适配层调用。",
+        "errors": "名称冲突、条目缺失、存储故障或服务已停止；不会静默重建数据。"
+      },
+      "updateResult": {
+        "title": "读取外部更新回执",
+        "input": {
+          "type": "object",
+          "properties": {
+            "previewId": {
+              "type": "string",
+              "description": "预览标识",
+              "pattern": "^[0-9a-f-]{36}$"
+            }
+          },
+          "required": [
+            "previewId"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "properties": {
+                "outcome": {
+                  "type": "string",
+                  "description": "状态"
+                },
+                "reason": {
+                  "type": "string",
+                  "description": "详情"
+                }
+              },
+              "required": [
+                "outcome",
+                "reason"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "documentationOutput": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "properties": {
+                "outcome": {
+                  "type": "string",
+                  "description": "状态"
+                },
+                "reason": {
+                  "type": "string",
+                  "description": "详情"
+                }
+              },
+              "required": [
+                "outcome",
+                "reason"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "module": "Moon Skill 工作台",
+        "remote": false,
+        "effect": "读取更新状态。",
+        "example": {},
+        "condition": "本机工作台通过同源 HTTP 提供管理操作；Moon 项目管理与工具通过插件适配层调用。",
+        "errors": "名称冲突、条目缺失、存储故障或服务已停止；不会静默重建数据。"
+      },
+      "libraryDetail": {
+        "title": "查看外部原包",
+        "input": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "description": "标识",
+              "pattern": "^[a-zA-Z0-9_-]{1,128}$"
+            },
+            "file": {
+              "type": "string",
+              "description": "相对路径"
+            }
+          },
+          "required": [
+            "id"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "properties": {
+                "files": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "description": "文件"
+                  }
+                },
+                "file": {
+                  "type": "string",
+                  "description": "当前文件"
+                },
+                "binary": {
+                  "type": "boolean"
+                },
+                "content": {
+                  "type": "string",
+                  "description": "文本或 base64"
+                }
+              },
+              "required": [
+                "files",
+                "file",
+                "binary",
+                "content"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "documentationOutput": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "properties": {
+                "files": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "description": "文件"
+                  }
+                },
+                "file": {
+                  "type": "string",
+                  "description": "当前文件"
+                },
+                "binary": {
+                  "type": "boolean"
+                },
+                "content": {
+                  "type": "string",
+                  "description": "文本或 base64"
+                }
+              },
+              "required": [
+                "files",
+                "file",
+                "binary",
+                "content"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "module": "Moon Skill 工作台",
+        "remote": false,
+        "effect": "读取原包文件。",
+        "example": {},
+        "condition": "本机工作台通过同源 HTTP 提供管理操作；Moon 项目管理与工具通过插件适配层调用。",
+        "errors": "名称冲突、条目缺失、存储故障或服务已停止；不会静默重建数据。"
+      },
+      "sharedSources": {
+        "title": "读取共享源登记",
+        "input": {
+          "type": "object",
+          "properties": {},
+          "required": [],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "description": "共享源路径"
+              }
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "documentationOutput": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "description": "共享源路径"
+              }
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "module": "Moon Skill 工作台",
+        "remote": false,
+        "effect": "仅读取已登记的共享目录。",
+        "example": {},
+        "condition": "本机工作台通过同源 HTTP 提供管理操作；Moon 项目管理与工具通过插件适配层调用。",
+        "errors": "名称冲突、条目缺失、存储故障或服务已停止；不会静默重建数据。"
+      },
+      "listProjectSkills": {
+        "title": "列出项目 Skill 库",
+        "input": {
+          "type": "object",
+          "properties": {},
+          "required": [],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "description": "标识",
+                    "pattern": "^[a-zA-Z0-9_-]{1,128}$"
+                  },
+                  "name": {
+                    "type": "string",
+                    "description": "名称"
+                  },
+                  "slug": {
+                    "type": "string",
+                    "description": "标识",
+                    "pattern": "^[a-zA-Z0-9_-]{1,128}$"
+                  },
+                  "version": {
+                    "type": "integer",
+                    "description": "已发布版本",
+                    "minimum": 0
+                  },
+                  "source": {
+                    "type": "string",
+                    "description": "共享源路径"
+                  }
+                },
+                "required": [
+                  "id",
+                  "name",
+                  "slug",
+                  "version",
+                  "source"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "documentationOutput": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "description": "标识",
+                    "pattern": "^[a-zA-Z0-9_-]{1,128}$"
+                  },
+                  "name": {
+                    "type": "string",
+                    "description": "名称"
+                  },
+                  "slug": {
+                    "type": "string",
+                    "description": "标识",
+                    "pattern": "^[a-zA-Z0-9_-]{1,128}$"
+                  },
+                  "version": {
+                    "type": "integer",
+                    "description": "已发布版本",
+                    "minimum": 0
+                  },
+                  "source": {
+                    "type": "string",
+                    "description": "共享源路径"
+                  }
+                },
+                "required": [
+                  "id",
+                  "name",
+                  "slug",
+                  "version",
+                  "source"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "module": "Moon Skill 工作台",
+        "remote": false,
+        "effect": "查询工作台和共享源登记。",
+        "example": {},
+        "condition": "本机工作台通过同源 HTTP 提供管理操作；Moon 项目管理与工具通过插件适配层调用。",
+        "errors": "名称冲突、条目缺失、存储故障或服务已停止；不会静默重建数据。"
+      },
+      "previewInstall": {
+        "title": "预览项目 Skill 操作",
+        "input": {
+          "type": "object",
+          "properties": {
+            "projectId": {
+              "type": "string",
+              "description": "标识",
+              "pattern": "^[a-zA-Z0-9_-]{1,128}$"
+            },
+            "libraryId": {
+              "type": "string",
+              "description": "标识",
+              "pattern": "^[a-zA-Z0-9_-]{1,128}$"
+            },
+            "location": {
+              "type": "string",
+              "enum": [
+                ".agents/skills",
+                ".claude/skills"
+              ]
+            },
+            "mode": {
+              "type": "string",
+              "enum": [
+                "source",
+                "link",
+                "unlink",
+                "publish",
+                "takeover"
+              ]
+            },
+            "decisions": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "string",
+                "enum": [
+                  "local",
+                  "library"
+                ]
+              }
+            }
+          },
+          "required": [
+            "projectId",
+            "libraryId",
+            "location",
+            "mode"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "previewId": {
+                      "type": "string",
+                      "description": "预览标识",
+                      "pattern": "^[0-9a-f-]{36}$"
+                    },
+                    "diff": {
+                      "type": "string",
+                      "description": "操作摘要"
+                    }
+                  },
+                  "required": [
+                    "previewId",
+                    "diff"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "conflicts": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "description": "冲突文件"
+                      }
+                    }
+                  },
+                  "required": [
+                    "conflicts"
+                  ],
+                  "additionalProperties": false
+                }
+              ]
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "documentationOutput": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "previewId": {
+                      "type": "string",
+                      "description": "预览标识",
+                      "pattern": "^[0-9a-f-]{36}$"
+                    },
+                    "diff": {
+                      "type": "string",
+                      "description": "操作摘要"
+                    }
+                  },
+                  "required": [
+                    "previewId",
+                    "diff"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "conflicts": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "description": "冲突文件"
+                      }
+                    }
+                  },
+                  "required": [
+                    "conflicts"
+                  ],
+                  "additionalProperties": false
+                }
+              ]
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "module": "Moon Skill 工作台",
+        "remote": false,
+        "effect": "检查项目目录、安装位置和共享源。",
+        "example": {},
+        "condition": "本机工作台通过同源 HTTP 提供管理操作；Moon 项目管理与工具通过插件适配层调用。",
+        "errors": "名称冲突、条目缺失、存储故障或服务已停止；不会静默重建数据。"
+      },
+      "applyInstall": {
+        "title": "应用项目 Skill 操作",
+        "input": {
+          "type": "object",
+          "properties": {
+            "previewId": {
+              "type": "string",
+              "description": "预览标识",
+              "pattern": "^[0-9a-f-]{36}$"
+            }
+          },
+          "required": [
+            "previewId"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "properties": {
+                "outcome": {
+                  "type": "string",
+                  "description": "状态"
+                },
+                "reason": {
+                  "type": "string",
+                  "description": "详情"
+                }
+              },
+              "required": [
+                "outcome",
+                "reason"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "documentationOutput": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "properties": {
+                "outcome": {
+                  "type": "string",
+                  "description": "状态"
+                },
+                "reason": {
+                  "type": "string",
+                  "description": "详情"
+                }
+              },
+              "required": [
+                "outcome",
+                "reason"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "module": "Moon Skill 工作台",
+        "remote": false,
+        "effect": "复核项目与共享源并更新安装关系。",
+        "example": {},
+        "condition": "本机工作台通过同源 HTTP 提供管理操作；Moon 项目管理与工具通过插件适配层调用。",
+        "errors": "名称冲突、条目缺失、存储故障或服务已停止；不会静默重建数据。"
+      },
+      "installResult": {
+        "title": "读取项目 Skill 操作回执",
+        "input": {
+          "type": "object",
+          "properties": {
+            "previewId": {
+              "type": "string",
+              "description": "预览标识",
+              "pattern": "^[0-9a-f-]{36}$"
+            }
+          },
+          "required": [
+            "previewId"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "properties": {
+                "outcome": {
+                  "type": "string",
+                  "description": "状态"
+                },
+                "reason": {
+                  "type": "string",
+                  "description": "详情"
+                }
+              },
+              "required": [
+                "outcome",
+                "reason"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "documentationOutput": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "properties": {
+                "outcome": {
+                  "type": "string",
+                  "description": "状态"
+                },
+                "reason": {
+                  "type": "string",
+                  "description": "详情"
+                }
+              },
+              "required": [
+                "outcome",
+                "reason"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "module": "Moon Skill 工作台",
+        "remote": false,
+        "effect": "读取原操作结果。",
+        "example": {},
+        "condition": "本机工作台通过同源 HTTP 提供管理操作；Moon 项目管理与工具通过插件适配层调用。",
+        "errors": "名称冲突、条目缺失、存储故障或服务已停止；不会静默重建数据。"
+      },
+      "status": {
+        "title": "读取 Skill 工作台运行状态",
+        "input": {
+          "type": "object",
+          "properties": {},
+          "required": [],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "properties": {
+                "running": {
+                  "type": "boolean"
+                },
+                "url": {
+                  "type": "string",
+                  "description": "仅 loopback 的 Skill 工作台地址"
+                },
+                "port": {
+                  "type": "integer",
+                  "description": "配置端口",
+                  "minimum": 1024,
+                  "maximum": 65535
+                },
+                "revision": {
+                  "type": "integer",
+                  "description": "配置版本",
+                  "minimum": 0
+                },
+                "issue": {
+                  "type": "string",
+                  "description": "监听错误"
+                },
+                "logIssue": {
+                  "type": "string",
+                  "description": "日志写入故障"
+                }
+              },
+              "required": [
+                "running",
+                "url",
+                "port",
+                "revision",
+                "issue",
+                "logIssue"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "documentationOutput": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "properties": {
+                "running": {
+                  "type": "boolean"
+                },
+                "url": {
+                  "type": "string",
+                  "description": "仅 loopback 的 Skill 工作台地址"
+                },
+                "port": {
+                  "type": "integer",
+                  "description": "配置端口",
+                  "minimum": 1024,
+                  "maximum": 65535
+                },
+                "revision": {
+                  "type": "integer",
+                  "description": "配置版本",
+                  "minimum": 0
+                },
+                "issue": {
+                  "type": "string",
+                  "description": "监听错误"
+                },
+                "logIssue": {
+                  "type": "string",
+                  "description": "日志写入故障"
+                }
+              },
+              "required": [
+                "running",
+                "url",
+                "port",
+                "revision",
+                "issue",
+                "logIssue"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "module": "Moon Skill 工作台",
+        "remote": false,
+        "effect": "读取端口与运行状态。",
+        "example": {},
+        "condition": "本机工作台通过同源 HTTP 提供管理操作；Moon 项目管理与工具通过插件适配层调用。",
+        "errors": "名称冲突、条目缺失、存储故障或服务已停止；不会静默重建数据。"
+      },
+      "save": {
+        "title": "保存 Skill 工作台端口",
+        "input": {
+          "type": "object",
+          "properties": {
+            "revision": {
+              "type": "integer",
+              "description": "读取时配置版本",
+              "minimum": 0
+            },
+            "port": {
+              "type": "integer",
+              "description": "固定监听端口",
+              "minimum": 1024,
+              "maximum": 65535
+            }
+          },
+          "required": [
+            "revision",
+            "port"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "properties": {
+                "running": {
+                  "type": "boolean"
+                },
+                "url": {
+                  "type": "string",
+                  "description": "仅 loopback 的 Skill 工作台地址"
+                },
+                "port": {
+                  "type": "integer",
+                  "description": "配置端口",
+                  "minimum": 1024,
+                  "maximum": 65535
+                },
+                "revision": {
+                  "type": "integer",
+                  "description": "配置版本",
+                  "minimum": 0
+                },
+                "issue": {
+                  "type": "string",
+                  "description": "监听错误"
+                },
+                "logIssue": {
+                  "type": "string",
+                  "description": "日志写入故障"
+                }
+              },
+              "required": [
+                "running",
+                "url",
+                "port",
+                "revision",
+                "issue",
+                "logIssue"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "documentationOutput": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "properties": {
+                "running": {
+                  "type": "boolean"
+                },
+                "url": {
+                  "type": "string",
+                  "description": "仅 loopback 的 Skill 工作台地址"
+                },
+                "port": {
+                  "type": "integer",
+                  "description": "配置端口",
+                  "minimum": 1024,
+                  "maximum": 65535
+                },
+                "revision": {
+                  "type": "integer",
+                  "description": "配置版本",
+                  "minimum": 0
+                },
+                "issue": {
+                  "type": "string",
+                  "description": "监听错误"
+                },
+                "logIssue": {
+                  "type": "string",
+                  "description": "日志写入故障"
+                }
+              },
+              "required": [
+                "running",
+                "url",
+                "port",
+                "revision",
+                "issue",
+                "logIssue"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "module": "Moon Skill 工作台",
+        "remote": false,
+        "effect": "端口变更先确认新监听可用，再一起切换笔记和 Skill 的地址。",
+        "example": {
+          "revision": 0,
+          "port": 19830
+        },
+        "condition": "本机工作台通过同源 HTTP 提供管理操作；Moon 项目管理与工具通过插件适配层调用。",
+        "errors": "名称冲突、条目缺失、存储故障或服务已停止；不会静默重建数据。"
+      },
+      "reload": {
+        "title": "重启 Skill 工作台进程",
+        "input": {
+          "type": "object",
+          "properties": {},
+          "required": [],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "properties": {
+                "version": {
+                  "type": "integer",
+                  "description": "重启后的实例版本",
+                  "minimum": 0
+                }
+              },
+              "required": [
+                "version"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "documentationOutput": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "properties": {
+                "version": {
+                  "type": "integer",
+                  "description": "重启后的实例版本",
+                  "minimum": 0
+                }
+              },
+              "required": [
+                "version"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "module": "Moon Skill 工作台",
+        "remote": false,
+        "effect": "重启 Moon 启动的共享工作台，或重新连接匹配的服务。笔记和 Skill 会短暂中断。在线的外部工作台由原启动者重启。",
+        "example": {},
+        "condition": "本机工作台通过同源 HTTP 提供管理操作；Moon 项目管理与工具通过插件适配层调用。",
+        "errors": "名称冲突、条目缺失、存储故障或服务已停止；不会静默重建数据。"
+      },
+      "tool_list_skills": {
+        "input": {
+          "type": "object",
+          "properties": {},
+          "required": [],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "content": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            },
+            "details": {
+              "type": "object"
+            },
+            "structuredContent": {
+              "type": "object"
+            },
+            "isError": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "content"
+          ],
+          "additionalProperties": false
+        },
+        "readOnly": true,
+        "toolOnly": true
+      },
+      "tool_read_skill_blocks": {
+        "input": {
+          "type": "object",
+          "properties": {
+            "skillId": {
+              "type": "string",
+              "description": "Skill ID"
+            }
+          },
+          "required": [
+            "skillId"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "content": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            },
+            "details": {
+              "type": "object"
+            },
+            "structuredContent": {
+              "type": "object"
+            },
+            "isError": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "content"
+          ],
+          "additionalProperties": false
+        },
+        "readOnly": true,
+        "toolOnly": true
+      },
+      "tool_get_block_lineage": {
+        "input": {
+          "type": "object",
+          "properties": {
+            "skillId": {
+              "type": "string",
+              "description": "Skill ID"
+            },
+            "blockId": {
+              "type": "string",
+              "description": "段落 ID"
+            }
+          },
+          "required": [
+            "skillId",
+            "blockId"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "content": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            },
+            "details": {
+              "type": "object"
+            },
+            "structuredContent": {
+              "type": "object"
+            },
+            "isError": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "content"
+          ],
+          "additionalProperties": false
+        },
+        "readOnly": true,
+        "toolOnly": true
+      },
+      "tool_compare_versions": {
+        "input": {
+          "type": "object",
+          "properties": {
+            "skillId": {
+              "type": "string",
+              "description": "Skill ID"
+            },
+            "fromVersion": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "toVersion": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          "required": [
+            "skillId",
+            "fromVersion",
+            "toVersion"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "content": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            },
+            "details": {
+              "type": "object"
+            },
+            "structuredContent": {
+              "type": "object"
+            },
+            "isError": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "content"
+          ],
+          "additionalProperties": false
+        },
+        "readOnly": true,
+        "toolOnly": true
+      },
+      "tool_create_skill": {
+        "input": {
+          "type": "object",
+          "properties": {
+            "slug": {
+              "type": "string",
+              "description": "英文短标识，如 my-skill"
+            },
+            "name": {
+              "type": "string",
+              "description": "显示名称"
+            },
+            "description": {
+              "type": "string",
+              "description": "Skill 触发描述"
+            },
+            "reason": {
+              "type": "string",
+              "description": "创建原因"
+            },
+            "initialBlocks": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "heading": {
+                    "type": "string",
+                    "description": "可选段落标题"
+                  },
+                  "content": {
+                    "type": "string",
+                    "description": "段落正文"
+                  }
+                },
+                "required": [
+                  "content"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": [
+            "slug",
+            "name",
+            "description",
+            "reason"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "content": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            },
+            "details": {
+              "type": "object"
+            },
+            "structuredContent": {
+              "type": "object"
+            },
+            "isError": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "content"
+          ],
+          "additionalProperties": false
+        },
+        "readOnly": false,
+        "toolOnly": true
+      },
+      "tool_add_block": {
+        "input": {
+          "type": "object",
+          "properties": {
+            "skillId": {
+              "type": "string",
+              "description": "Skill ID"
+            },
+            "heading": {
+              "type": "string",
+              "description": "可选段落小标题"
+            },
+            "content": {
+              "type": "string",
+              "description": "自包含段落 Markdown 正文"
+            },
+            "insertIndex": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "reason": {
+              "type": "string",
+              "description": "新增此段落的原因"
+            }
+          },
+          "required": [
+            "skillId",
+            "content",
+            "reason"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "content": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            },
+            "details": {
+              "type": "object"
+            },
+            "structuredContent": {
+              "type": "object"
+            },
+            "isError": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "content"
+          ],
+          "additionalProperties": false
+        },
+        "readOnly": false,
+        "toolOnly": true
+      },
+      "tool_update_block": {
+        "input": {
+          "type": "object",
+          "properties": {
+            "skillId": {
+              "type": "string",
+              "description": "Skill ID"
+            },
+            "blockId": {
+              "type": "string",
+              "description": "段落 ID"
+            },
+            "heading": {
+              "type": "string",
+              "description": "可选：更新段落标题"
+            },
+            "content": {
+              "type": "string",
+              "description": "可选：更新段落正文"
+            },
+            "reason": {
+              "type": "string",
+              "description": "本次修改原因"
+            }
+          },
+          "required": [
+            "skillId",
+            "blockId",
+            "reason"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "content": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            },
+            "details": {
+              "type": "object"
+            },
+            "structuredContent": {
+              "type": "object"
+            },
+            "isError": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "content"
+          ],
+          "additionalProperties": false
+        },
+        "readOnly": false,
+        "toolOnly": true
+      },
+      "tool_delete_block": {
+        "input": {
+          "type": "object",
+          "properties": {
+            "skillId": {
+              "type": "string",
+              "description": "Skill ID"
+            },
+            "blockId": {
+              "type": "string",
+              "description": "段落 ID"
+            },
+            "reason": {
+              "type": "string",
+              "description": "删除原因"
+            }
+          },
+          "required": [
+            "skillId",
+            "blockId",
+            "reason"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "content": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            },
+            "details": {
+              "type": "object"
+            },
+            "structuredContent": {
+              "type": "object"
+            },
+            "isError": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "content"
+          ],
+          "additionalProperties": false
+        },
+        "readOnly": false,
+        "toolOnly": true
+      },
+      "tool_reorder_blocks": {
+        "input": {
+          "type": "object",
+          "properties": {
+            "skillId": {
+              "type": "string",
+              "description": "Skill ID"
+            },
+            "orderedBlockIds": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "description": "段落 ID"
+              }
+            },
+            "reason": {
+              "type": "string",
+              "description": "调整顺序的原因"
+            }
+          },
+          "required": [
+            "skillId",
+            "orderedBlockIds",
+            "reason"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "content": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            },
+            "details": {
+              "type": "object"
+            },
+            "structuredContent": {
+              "type": "object"
+            },
+            "isError": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "content"
+          ],
+          "additionalProperties": false
+        },
+        "readOnly": false,
+        "toolOnly": true
+      },
+      "tool_upsert_asset": {
+        "input": {
+          "type": "object",
+          "properties": {
+            "skillId": {
+              "type": "string",
+              "description": "Skill ID"
+            },
+            "relPath": {
+              "type": "string",
+              "description": "相对路径，如 scripts/check.py"
+            },
+            "content": {
+              "type": "string",
+              "description": "文件文本内容"
+            },
+            "reason": {
+              "type": "string",
+              "description": "写入或修改原因"
+            }
+          },
+          "required": [
+            "skillId",
+            "relPath",
+            "content",
+            "reason"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "content": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            },
+            "details": {
+              "type": "object"
+            },
+            "structuredContent": {
+              "type": "object"
+            },
+            "isError": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "content"
+          ],
+          "additionalProperties": false
+        },
+        "readOnly": false,
+        "toolOnly": true
+      },
+      "tool_publish_version": {
+        "input": {
+          "type": "object",
+          "properties": {
+            "skillId": {
+              "type": "string",
+              "description": "Skill ID"
+            },
+            "summary": {
+              "type": "string",
+              "description": "版本发布说明"
+            }
+          },
+          "required": [
+            "skillId",
+            "summary"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "content": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            },
+            "details": {
+              "type": "object"
+            },
+            "structuredContent": {
+              "type": "object"
+            },
+            "isError": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "content"
+          ],
+          "additionalProperties": false
+        },
+        "readOnly": false,
+        "toolOnly": true
+      },
+      "tool_list_library": {
+        "input": {
+          "type": "object",
+          "properties": {},
+          "required": [],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "content": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            },
+            "details": {
+              "type": "object"
+            },
+            "structuredContent": {
+              "type": "object"
+            },
+            "isError": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "content"
+          ],
+          "additionalProperties": false
+        },
+        "readOnly": true,
+        "toolOnly": true
+      },
+      "tool_list_installations": {
+        "input": {
+          "type": "object",
+          "properties": {
+            "projectId": {
+              "type": "string",
+              "description": "标识",
+              "pattern": "^[a-zA-Z0-9_-]{1,128}$"
+            }
+          },
+          "required": [],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "content": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            },
+            "details": {
+              "type": "object"
+            },
+            "structuredContent": {
+              "type": "object"
+            },
+            "isError": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "content"
+          ],
+          "additionalProperties": false
+        },
+        "readOnly": true,
+        "toolOnly": true
+      },
+      "tool_preview_import": {
+        "input": {
+          "type": "object",
+          "properties": {
+            "origin": {
+              "type": "string",
+              "description": "本机绝对目录或 Git 仓库"
+            }
+          },
+          "required": [
+            "origin"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "content": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            },
+            "details": {
+              "type": "object"
+            },
+            "structuredContent": {
+              "type": "object"
+            },
+            "isError": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "content"
+          ],
+          "additionalProperties": false
+        },
+        "readOnly": false,
+        "toolOnly": true
+      },
+      "tool_apply_import": {
+        "input": {
+          "type": "object",
+          "properties": {
+            "previewId": {
+              "type": "string",
+              "description": "预览标识",
+              "pattern": "^[0-9a-f-]{36}$"
+            },
+            "keys": {
+              "type": "array",
+              "minItems": 1,
+              "uniqueItems": true,
+              "items": {
+                "type": "string",
+                "description": "预览标识",
+                "pattern": "^[0-9a-f-]{36}$"
+              }
+            }
+          },
+          "required": [
+            "previewId",
+            "keys"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "content": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            },
+            "details": {
+              "type": "object"
+            },
+            "structuredContent": {
+              "type": "object"
+            },
+            "isError": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "content"
+          ],
+          "additionalProperties": false
+        },
+        "readOnly": false,
+        "toolOnly": true
+      },
+      "tool_preview_project_install": {
+        "input": {
+          "type": "object",
+          "properties": {
+            "projectId": {
+              "type": "string",
+              "description": "标识",
+              "pattern": "^[a-zA-Z0-9_-]{1,128}$"
+            },
+            "libraryId": {
+              "type": "string",
+              "description": "标识",
+              "pattern": "^[a-zA-Z0-9_-]{1,128}$"
+            },
+            "location": {
+              "type": "string",
+              "enum": [
+                ".agents/skills",
+                ".claude/skills"
+              ]
+            },
+            "mode": {
+              "type": "string",
+              "enum": [
+                "source",
+                "link",
+                "unlink",
+                "publish",
+                "takeover"
+              ]
+            },
+            "decisions": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "string",
+                "enum": [
+                  "local",
+                  "library"
+                ]
+              }
+            }
+          },
+          "required": [
+            "projectId",
+            "libraryId",
+            "location",
+            "mode"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "content": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            },
+            "details": {
+              "type": "object"
+            },
+            "structuredContent": {
+              "type": "object"
+            },
+            "isError": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "content"
+          ],
+          "additionalProperties": false
+        },
+        "readOnly": false,
+        "toolOnly": true
+      },
+      "tool_apply_project_install": {
+        "input": {
+          "type": "object",
+          "properties": {
+            "previewId": {
+              "type": "string",
+              "description": "预览标识",
+              "pattern": "^[0-9a-f-]{36}$"
+            }
+          },
+          "required": [
+            "previewId"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "content": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            },
+            "details": {
+              "type": "object"
+            },
+            "structuredContent": {
+              "type": "object"
+            },
+            "isError": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "content"
+          ],
+          "additionalProperties": false
+        },
+        "readOnly": false,
+        "toolOnly": true
+      },
+      "tool_read_install_receipt": {
+        "input": {
+          "type": "object",
+          "properties": {
+            "previewId": {
+              "type": "string",
+              "description": "预览标识",
+              "pattern": "^[0-9a-f-]{36}$"
+            }
+          },
+          "required": [
+            "previewId"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "content": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            },
+            "details": {
+              "type": "object"
+            },
+            "structuredContent": {
+              "type": "object"
+            },
+            "isError": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "content"
+          ],
+          "additionalProperties": false
+        },
+        "readOnly": true,
+        "toolOnly": true
+      }
+    },
+    "piTools": [
+      {
+        "name": "moon_ext__skill-workbench__list_skills",
+        "label": "Skill 工作台 · list_skills",
+        "operation": "tool_list_skills",
+        "description": "列出 Skill 工作台中的所有 Skill 及其当前版本号。",
+        "resource": "record",
+        "effect": "read",
+        "shareable": true,
+        "sharedName": "list_skills",
+        "annotations": {
+          "readOnlyHint": true
+        }
+      },
+      {
+        "name": "moon_ext__skill-workbench__read_skill_blocks",
+        "label": "Skill 工作台 · read_skill_blocks",
+        "operation": "tool_read_skill_blocks",
+        "description": "读取指定 Skill 的结构化段落列表（每段含 blockId、顺序、标题、正文与评估状态）及附属文件列表。",
+        "resource": "record",
+        "effect": "read",
+        "shareable": true,
+        "sharedName": "read_skill_blocks",
+        "annotations": {
+          "readOnlyHint": true
+        }
+      },
+      {
+        "name": "moon_ext__skill-workbench__get_block_lineage",
+        "label": "Skill 工作台 · get_block_lineage",
+        "operation": "tool_get_block_lineage",
+        "description": "查看指定段落的完整生命周期：何时加入、经历了哪几次修改、每次修改前后的内容与修改原因。",
+        "resource": "record",
+        "effect": "read",
+        "shareable": true,
+        "sharedName": "get_block_lineage",
+        "annotations": {
+          "readOnlyHint": true
+        }
+      },
+      {
+        "name": "moon_ext__skill-workbench__compare_versions",
+        "label": "Skill 工作台 · compare_versions",
+        "operation": "tool_compare_versions",
+        "description": "对比 Skill 两个版本（0 表示当前草稿）之间的段落增删改与顺序变化。",
+        "resource": "record",
+        "effect": "read",
+        "shareable": true,
+        "sharedName": "compare_versions",
+        "annotations": {
+          "readOnlyHint": true
+        }
+      },
+      {
+        "name": "moon_ext__skill-workbench__create_skill",
+        "label": "Skill 工作台 · create_skill",
+        "operation": "tool_create_skill",
+        "description": "创建一个新的解耦 Skill（可附带初始段落），并记录创建原因。",
+        "resource": "record",
+        "effect": "write",
+        "shareable": true,
+        "sharedName": "create_skill",
+        "annotations": {
+          "readOnlyHint": false
+        }
+      },
+      {
+        "name": "moon_ext__skill-workbench__add_block",
+        "label": "Skill 工作台 · add_block",
+        "operation": "tool_add_block",
+        "description": "向 Skill 主文档插入一个自包含的新段落，必须记录加入原因。",
+        "resource": "record",
+        "effect": "write",
+        "shareable": true,
+        "sharedName": "add_block",
+        "annotations": {
+          "readOnlyHint": false
+        }
+      },
+      {
+        "name": "moon_ext__skill-workbench__update_block",
+        "label": "Skill 工作台 · update_block",
+        "operation": "tool_update_block",
+        "description": "聚焦修改 Skill 中的单个段落（不影响其他段落），必须记录修改原因。",
+        "resource": "record",
+        "effect": "write",
+        "shareable": true,
+        "sharedName": "update_block",
+        "annotations": {
+          "readOnlyHint": false
+        }
+      },
+      {
+        "name": "moon_ext__skill-workbench__delete_block",
+        "label": "Skill 工作台 · delete_block",
+        "operation": "tool_delete_block",
+        "description": "删除 Skill 中的指定段落（保留历史溯源记录），必须记录原因。",
+        "resource": "record",
+        "effect": "write",
+        "shareable": true,
+        "sharedName": "delete_block",
+        "annotations": {
+          "readOnlyHint": false
+        }
+      },
+      {
+        "name": "moon_ext__skill-workbench__reorder_blocks",
+        "label": "Skill 工作台 · reorder_blocks",
+        "operation": "tool_reorder_blocks",
+        "description": "调整 Skill 主文档的段落排列顺序，必须记录调序原因。",
+        "resource": "record",
+        "effect": "write",
+        "shareable": true,
+        "sharedName": "reorder_blocks",
+        "annotations": {
+          "readOnlyHint": false
+        }
+      },
+      {
+        "name": "moon_ext__skill-workbench__upsert_asset",
+        "label": "Skill 工作台 · upsert_asset",
+        "operation": "tool_upsert_asset",
+        "description": "创建或更新 Skill 同包下的附属脚本或参考文件。",
+        "resource": "record",
+        "effect": "write",
+        "shareable": true,
+        "sharedName": "upsert_asset",
+        "annotations": {
+          "readOnlyHint": false
+        }
+      },
+      {
+        "name": "moon_ext__skill-workbench__publish_version",
+        "label": "Skill 工作台 · publish_version",
+        "operation": "tool_publish_version",
+        "description": "将当前草稿编译并封存为不可变版本快照（如 V1、V2）。",
+        "resource": "record",
+        "effect": "write",
+        "shareable": true,
+        "sharedName": "publish_version",
+        "annotations": {
+          "readOnlyHint": false
+        }
+      },
+      {
+        "name": "moon_ext__skill-workbench__list_library",
+        "label": "Skill 工作台 · list_library",
+        "operation": "tool_list_library",
+        "description": "读取技能库",
+        "resource": "file",
+        "effect": "read",
+        "shareable": false,
+        "sharedName": "list_library",
+        "annotations": {
+          "readOnlyHint": true
+        }
+      },
+      {
+        "name": "moon_ext__skill-workbench__list_installations",
+        "label": "Skill 工作台 · list_installations",
+        "operation": "tool_list_installations",
+        "description": "查看项目安装位置",
+        "resource": "file",
+        "effect": "read",
+        "shareable": false,
+        "sharedName": "list_installations",
+        "annotations": {
+          "readOnlyHint": true
+        }
+      },
+      {
+        "name": "moon_ext__skill-workbench__preview_import",
+        "label": "Skill 工作台 · preview_import",
+        "operation": "tool_preview_import",
+        "description": "预览外部来源",
+        "resource": "file",
+        "effect": "write",
+        "shareable": false,
+        "sharedName": "preview_import",
+        "annotations": {
+          "readOnlyHint": false
+        }
+      },
+      {
+        "name": "moon_ext__skill-workbench__apply_import",
+        "label": "Skill 工作台 · apply_import",
+        "operation": "tool_apply_import",
+        "description": "收入外部库",
+        "resource": "file",
+        "effect": "write",
+        "shareable": false,
+        "sharedName": "apply_import",
+        "annotations": {
+          "readOnlyHint": false
+        }
+      },
+      {
+        "name": "moon_ext__skill-workbench__preview_project_install",
+        "label": "Skill 工作台 · preview_project_install",
+        "operation": "tool_preview_project_install",
+        "description": "预览项目 Skill 操作",
+        "resource": "file",
+        "effect": "write",
+        "shareable": false,
+        "sharedName": "preview_project_install",
+        "annotations": {
+          "readOnlyHint": false
+        }
+      },
+      {
+        "name": "moon_ext__skill-workbench__apply_project_install",
+        "label": "Skill 工作台 · apply_project_install",
+        "operation": "tool_apply_project_install",
+        "description": "应用项目 Skill 操作",
+        "resource": "file",
+        "effect": "write",
+        "shareable": false,
+        "sharedName": "apply_project_install",
+        "annotations": {
+          "readOnlyHint": false
+        }
+      },
+      {
+        "name": "moon_ext__skill-workbench__read_install_receipt",
+        "label": "Skill 工作台 · read_install_receipt",
+        "operation": "tool_read_install_receipt",
+        "description": "读取项目 Skill 操作回执",
+        "resource": "file",
+        "effect": "read",
+        "shareable": false,
+        "sharedName": "read_install_receipt",
+        "annotations": {
+          "readOnlyHint": true
+        }
+      }
+    ]
+  }
+}

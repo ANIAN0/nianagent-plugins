@@ -8,8 +8,9 @@ import {
   previewPathHeader,
 } from "@/server/preview-routing"
 import { workbenchPort } from "@/server/workbench-port"
+import { enabledModules, moduleForPath, workbenchIsUpdating } from "@/server/workbench-modules"
 
-export function proxy(request: NextRequest) {
+export async function proxy(request: NextRequest) {
   const port = workbenchPort()
   const host = request.headers.get("host")
   if (host === `127.0.0.1:${port}` || host === `localhost:${port}`) {
@@ -67,6 +68,11 @@ export function proxy(request: NextRequest) {
         return new NextResponse(null, { status: 403 })
       headers.delete("x-moon-workbench-token")
     }
+    const owner = moduleForPath(request.nextUrl.pathname)
+    if (owner && await workbenchIsUpdating())
+      return NextResponse.json({ error: "工作台正在更新。" }, { status: 503 })
+    if (owner && !(await enabledModules()).includes(owner))
+      return NextResponse.json({ error: "工作台模块已停用。" }, { status: 404 })
     headers.delete(previewHostHeader)
     headers.delete(previewPathHeader)
     return NextResponse.next({
@@ -83,6 +89,9 @@ export function proxy(request: NextRequest) {
 
   const path = request.nextUrl.pathname
   if (!classifyPreviewPath(path)) return new NextResponse(null, { status: 404 })
+  if (await workbenchIsUpdating()) return new NextResponse(null, { status: 503 })
+  if (!(await enabledModules()).some(module => module.id === "notes"))
+    return new NextResponse(null, { status: 404 })
 
   const destination = new URL(previewContentRoute, request.url)
   // Next can replace Host during an internal rewrite. Preserve the checked value.

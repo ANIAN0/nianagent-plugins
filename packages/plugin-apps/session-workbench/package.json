@@ -1,0 +1,1080 @@
+{
+  "name": "@moon/session-workbench-app",
+  "displayName": "会话工作台",
+  "version": "0.1.0",
+  "private": true,
+  "description": "只读索引本机 Moon、Codex 与 Antigravity 会话，通过分层 MCP 工具与全宽工作台实现跨 Agent 零复制交接。",
+  "type": "module",
+  "scripts": {
+    "build:app": "node ../../../scripts/build-plugin-app.mjs session-workbench"
+  },
+  "devDependencies": {
+    "@moon/plugin-app-kit": "workspace:*"
+  },
+  "moon": {
+    "id": "session-workbench",
+    "apiVersion": 1,
+    "hostRange": "^1",
+    "minHostVersion": "0.3.4",
+    "app": "app.mjs",
+    "appRuntime": "on-demand-process",
+    "workbenchModule": "sessions",
+    "appStartup": "eager",
+    "defaultConfiguration": {},
+    "configurationSchema": {
+      "type": "object",
+      "properties": {},
+      "required": [],
+      "additionalProperties": false
+    },
+    "contributions": [
+      {
+        "id": "workbench",
+        "kind": "page",
+        "title": "管理会话工作台",
+        "version": 1,
+        "remote": false
+      }
+    ],
+    "effects": [
+      "仅以只读方式扫描本机 Moon、Codex 与 Antigravity 会话日志，绝不修改上游源文件",
+      "在共享工作台（127.0.0.1 可配置端口）维护可重建的脱敏 SQLite + FTS5 派生索引",
+      "通过 MCP 共享工具提供 L0–L3 分层只读检索，拒绝旧共享凭据并记录脱敏审计摘要"
+    ],
+    "operations": {
+      "status": {
+        "title": "读取工作台运行状态",
+        "input": {
+          "type": "object",
+          "properties": {},
+          "required": [],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "properties": {
+                "running": {
+                  "type": "boolean",
+                  "description": "工作台是否运行"
+                },
+                "url": {
+                  "type": "string",
+                  "description": "仅 loopback 的工作台地址"
+                },
+                "port": {
+                  "type": "integer",
+                  "description": "配置端口",
+                  "minimum": 1024,
+                  "maximum": 65535
+                },
+                "revision": {
+                  "type": "integer",
+                  "description": "配置版本",
+                  "minimum": 0
+                },
+                "issue": {
+                  "type": "string",
+                  "description": "监听错误"
+                },
+                "logIssue": {
+                  "type": "string",
+                  "description": "日志写入故障"
+                }
+              },
+              "required": [
+                "running",
+                "url",
+                "port",
+                "revision",
+                "issue",
+                "logIssue"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "documentationOutput": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "properties": {
+                "running": {
+                  "type": "boolean",
+                  "description": "工作台是否运行"
+                },
+                "url": {
+                  "type": "string",
+                  "description": "仅 loopback 的工作台地址"
+                },
+                "port": {
+                  "type": "integer",
+                  "description": "配置端口",
+                  "minimum": 1024,
+                  "maximum": 65535
+                },
+                "revision": {
+                  "type": "integer",
+                  "description": "配置版本",
+                  "minimum": 0
+                },
+                "issue": {
+                  "type": "string",
+                  "description": "监听错误"
+                },
+                "logIssue": {
+                  "type": "string",
+                  "description": "日志写入故障"
+                }
+              },
+              "required": [
+                "running",
+                "url",
+                "port",
+                "revision",
+                "issue",
+                "logIssue"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "module": "Moon 会话工作台",
+        "remote": false,
+        "effect": "读取端口与运行状态。",
+        "example": {},
+        "condition": "会话工作台插件已启用，仅本机插件页与授权工具可操作；上游会话文件严格只读。",
+        "errors": "服务未运行、来源已关闭或存储故障。"
+      },
+      "save": {
+        "title": "保存工作台端口",
+        "input": {
+          "type": "object",
+          "properties": {
+            "revision": {
+              "type": "integer",
+              "description": "读取时配置版本",
+              "minimum": 0
+            },
+            "port": {
+              "type": "integer",
+              "description": "固定监听端口",
+              "minimum": 1024,
+              "maximum": 65535
+            }
+          },
+          "required": [
+            "revision",
+            "port"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "properties": {
+                "running": {
+                  "type": "boolean",
+                  "description": "工作台是否运行"
+                },
+                "url": {
+                  "type": "string",
+                  "description": "仅 loopback 的工作台地址"
+                },
+                "port": {
+                  "type": "integer",
+                  "description": "配置端口",
+                  "minimum": 1024,
+                  "maximum": 65535
+                },
+                "revision": {
+                  "type": "integer",
+                  "description": "配置版本",
+                  "minimum": 0
+                },
+                "issue": {
+                  "type": "string",
+                  "description": "监听错误"
+                },
+                "logIssue": {
+                  "type": "string",
+                  "description": "日志写入故障"
+                }
+              },
+              "required": [
+                "running",
+                "url",
+                "port",
+                "revision",
+                "issue",
+                "logIssue"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "documentationOutput": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "properties": {
+                "running": {
+                  "type": "boolean",
+                  "description": "工作台是否运行"
+                },
+                "url": {
+                  "type": "string",
+                  "description": "仅 loopback 的工作台地址"
+                },
+                "port": {
+                  "type": "integer",
+                  "description": "配置端口",
+                  "minimum": 1024,
+                  "maximum": 65535
+                },
+                "revision": {
+                  "type": "integer",
+                  "description": "配置版本",
+                  "minimum": 0
+                },
+                "issue": {
+                  "type": "string",
+                  "description": "监听错误"
+                },
+                "logIssue": {
+                  "type": "string",
+                  "description": "日志写入故障"
+                }
+              },
+              "required": [
+                "running",
+                "url",
+                "port",
+                "revision",
+                "issue",
+                "logIssue"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "module": "Moon 会话工作台",
+        "remote": false,
+        "effect": "变更共享工作台端口并重启。",
+        "example": {
+          "revision": 0,
+          "port": 19830
+        },
+        "condition": "会话工作台插件已启用，仅本机插件页与授权工具可操作；上游会话文件严格只读。",
+        "errors": "服务未运行、来源已关闭或存储故障。"
+      },
+      "reload": {
+        "title": "重启或重新连接会话工作台",
+        "input": {
+          "type": "object",
+          "properties": {},
+          "required": [],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "properties": {
+                "version": {
+                  "type": "integer",
+                  "description": "完成重启或连接的时间戳",
+                  "minimum": 0
+                }
+              },
+              "required": [
+                "version"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "documentationOutput": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "properties": {
+                "version": {
+                  "type": "integer",
+                  "description": "完成重启或连接的时间戳",
+                  "minimum": 0
+                }
+              },
+              "required": [
+                "version"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "module": "Moon 会话工作台",
+        "remote": false,
+        "effect": "重启 Moon 启动的工作台，或重新连接匹配的服务。",
+        "example": {},
+        "condition": "会话工作台插件已启用，仅本机插件页与授权工具可操作；上游会话文件严格只读。",
+        "errors": "服务未运行、来源已关闭或存储故障。"
+      },
+      "getConfig": {
+        "title": "读取会话索引策略与同步状态",
+        "input": {
+          "type": "object",
+          "properties": {},
+          "required": [],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "properties": {
+                "moduleEnabled": {
+                  "type": "boolean",
+                  "description": "模块是否启用"
+                },
+                "policyVersion": {
+                  "type": "integer",
+                  "description": "策略版本",
+                  "minimum": 0
+                },
+                "config": {
+                  "type": "object"
+                },
+                "syncMeta": {
+                  "type": "array",
+                  "items": {
+                    "type": "object"
+                  }
+                }
+              },
+              "required": [
+                "moduleEnabled",
+                "policyVersion",
+                "config",
+                "syncMeta"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "documentationOutput": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "properties": {
+                "moduleEnabled": {
+                  "type": "boolean",
+                  "description": "模块是否启用"
+                },
+                "policyVersion": {
+                  "type": "integer",
+                  "description": "策略版本",
+                  "minimum": 0
+                },
+                "config": {
+                  "type": "object"
+                },
+                "syncMeta": {
+                  "type": "array",
+                  "items": {
+                    "type": "object"
+                  }
+                }
+              },
+              "required": [
+                "moduleEnabled",
+                "policyVersion",
+                "config",
+                "syncMeta"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "module": "Moon 会话工作台",
+        "remote": false,
+        "effect": "读取来源开关、排除目录、L3 可见性与同步状态。",
+        "example": {},
+        "condition": "会话工作台插件已启用，仅本机插件页与授权工具可操作；上游会话文件严格只读。",
+        "errors": "服务未运行、来源已关闭或存储故障。"
+      },
+      "saveConfig": {
+        "title": "更新会话索引策略",
+        "input": {
+          "type": "object",
+          "properties": {
+            "sources": {
+              "type": "object"
+            },
+            "excludePaths": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "description": "排除目录绝对路径"
+              }
+            },
+            "l3Visibility": {
+              "type": "object"
+            },
+            "overlayCopyMode": {
+              "type": "string",
+              "description": "浮窗默认复制模式"
+            }
+          },
+          "required": [],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "properties": {
+                "config": {
+                  "type": "object"
+                },
+                "policyVersion": {
+                  "type": "integer",
+                  "description": "策略版本",
+                  "minimum": 0
+                },
+                "purged": {
+                  "type": "integer",
+                  "description": "已清理记录数",
+                  "minimum": 0
+                }
+              },
+              "required": [
+                "config",
+                "policyVersion",
+                "purged"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "documentationOutput": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "properties": {
+                "config": {
+                  "type": "object"
+                },
+                "policyVersion": {
+                  "type": "integer",
+                  "description": "策略版本",
+                  "minimum": 0
+                },
+                "purged": {
+                  "type": "integer",
+                  "description": "已清理记录数",
+                  "minimum": 0
+                }
+              },
+              "required": [
+                "config",
+                "policyVersion",
+                "purged"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "module": "Moon 会话工作台",
+        "remote": false,
+        "effect": "更新策略并立即清理已禁用来源或排除目录的派生缓存。",
+        "example": {},
+        "condition": "会话工作台插件已启用，仅本机插件页与授权工具可操作；上游会话文件严格只读。",
+        "errors": "服务未运行、来源已关闭或存储故障。"
+      },
+      "reindex": {
+        "title": "触发全量重建会话索引",
+        "input": {
+          "type": "object",
+          "properties": {},
+          "required": [],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "properties": {
+                "ok": {
+                  "type": "boolean",
+                  "description": "是否已触发"
+                },
+                "status": {
+                  "type": "string",
+                  "description": "状态"
+                }
+              },
+              "required": [
+                "ok",
+                "status"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "documentationOutput": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "properties": {
+                "ok": {
+                  "type": "boolean",
+                  "description": "是否已触发"
+                },
+                "status": {
+                  "type": "string",
+                  "description": "状态"
+                }
+              },
+              "required": [
+                "ok",
+                "status"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "module": "Moon 会话工作台",
+        "remote": false,
+        "effect": "异步触发一次全量只读扫描。",
+        "example": {},
+        "condition": "会话工作台插件已启用，仅本机插件页与授权工具可操作；上游会话文件严格只读。",
+        "errors": "服务未运行、来源已关闭或存储故障。"
+      },
+      "tool_list_sessions": {
+        "input": {
+          "type": "object",
+          "properties": {
+            "source": {
+              "type": "string",
+              "description": "来源过滤：moon | codex | antigravity",
+              "enum": [
+                "moon",
+                "codex",
+                "antigravity"
+              ]
+            },
+            "project": {
+              "type": "string",
+              "description": "项目名或路径子串过滤",
+              "maxLength": 120
+            },
+            "query": {
+              "type": "string",
+              "description": "关键词全文检索（支持中英文及 1-2 字短词）",
+              "maxLength": 200
+            },
+            "since": {
+              "type": "string",
+              "description": "ISO 时间下界，如 2026-11-28T00:00:00Z",
+              "maxLength": 64
+            },
+            "current_session_id": {
+              "type": "string",
+              "description": "可选：排除调用方自身会话 ID",
+              "maxLength": 160
+            },
+            "limit": {
+              "type": "integer",
+              "description": "每页条数（默认 15，最大 50）",
+              "minimum": 1,
+              "maximum": 50
+            },
+            "cursor": {
+              "type": "string",
+              "description": "分页游标",
+              "maxLength": 512
+            }
+          },
+          "required": [],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "content": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            },
+            "details": {
+              "type": "object"
+            },
+            "structuredContent": {
+              "type": "object"
+            },
+            "isError": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "content"
+          ],
+          "additionalProperties": false
+        },
+        "readOnly": true,
+        "toolOnly": true
+      },
+      "tool_get_session_outline": {
+        "input": {
+          "type": "object",
+          "properties": {
+            "session_id": {
+              "type": "string",
+              "description": "规范 ID（如 moon:<id>）、裸 UUID 或 >=8 位前缀",
+              "minLength": 8,
+              "maxLength": 160
+            },
+            "turn_from": {
+              "type": "integer",
+              "description": "起始轮次（默认 1）",
+              "minimum": 1,
+              "maximum": 100000
+            },
+            "limit": {
+              "type": "integer",
+              "description": "每页轮次数（默认 40，最大 100）",
+              "minimum": 1,
+              "maximum": 100
+            },
+            "cursor": {
+              "type": "string",
+              "description": "大纲续页游标",
+              "maxLength": 512
+            }
+          },
+          "required": [
+            "session_id"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "content": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            },
+            "details": {
+              "type": "object"
+            },
+            "structuredContent": {
+              "type": "object"
+            },
+            "isError": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "content"
+          ],
+          "additionalProperties": false
+        },
+        "readOnly": true,
+        "toolOnly": true
+      },
+      "tool_get_session_messages": {
+        "input": {
+          "type": "object",
+          "properties": {
+            "session_id": {
+              "type": "string",
+              "description": "会话 ID 或前缀",
+              "minLength": 8,
+              "maxLength": 160
+            },
+            "from_ordinal": {
+              "type": "integer",
+              "description": "起始消息序号",
+              "minimum": 1,
+              "maximum": 1000000
+            },
+            "turn_from": {
+              "type": "integer",
+              "description": "起始轮次",
+              "minimum": 1,
+              "maximum": 100000
+            },
+            "turn_to": {
+              "type": "integer",
+              "description": "结束轮次",
+              "minimum": 1,
+              "maximum": 100000
+            },
+            "direction": {
+              "type": "string",
+              "description": "排序方向：asc | desc（默认 asc）",
+              "enum": [
+                "asc",
+                "desc"
+              ]
+            },
+            "limit": {
+              "type": "integer",
+              "description": "每页条数（默认 12，最大 50）",
+              "minimum": 1,
+              "maximum": 50
+            },
+            "max_chars_per_message": {
+              "type": "integer",
+              "description": "单条最大字符数（默认 2000，最大 12000）",
+              "minimum": 200,
+              "maximum": 12000
+            },
+            "cursor": {
+              "type": "string",
+              "description": "列表分页游标",
+              "maxLength": 512
+            },
+            "body_cursor": {
+              "type": "string",
+              "description": "超长单条消息续读游标",
+              "maxLength": 512
+            }
+          },
+          "required": [
+            "session_id"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "content": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            },
+            "details": {
+              "type": "object"
+            },
+            "structuredContent": {
+              "type": "object"
+            },
+            "isError": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "content"
+          ],
+          "additionalProperties": false
+        },
+        "readOnly": true,
+        "toolOnly": true
+      },
+      "tool_get_session_tools": {
+        "input": {
+          "type": "object",
+          "properties": {
+            "session_id": {
+              "type": "string",
+              "description": "会话 ID 或前缀",
+              "minLength": 8,
+              "maxLength": 160
+            },
+            "turn_index": {
+              "type": "integer",
+              "description": "指定单轮次",
+              "minimum": 1,
+              "maximum": 100000
+            },
+            "turn_from": {
+              "type": "integer",
+              "description": "起始轮次",
+              "minimum": 1,
+              "maximum": 100000
+            },
+            "turn_to": {
+              "type": "integer",
+              "description": "结束轮次",
+              "minimum": 1,
+              "maximum": 100000
+            },
+            "category": {
+              "type": "string",
+              "description": "类别：Read|Edit|Write|Search|Command|Browser|MCP|Other",
+              "enum": [
+                "Read",
+                "Edit",
+                "Write",
+                "Search",
+                "Command",
+                "Browser",
+                "MCP",
+                "Other"
+              ]
+            },
+            "only_errors": {
+              "type": "boolean",
+              "description": "仅返回失败的工具调用"
+            },
+            "limit": {
+              "type": "integer",
+              "description": "每页条数（默认 30，最大 100）",
+              "minimum": 1,
+              "maximum": 100
+            },
+            "cursor": {
+              "type": "string",
+              "description": "工具列表续页游标",
+              "maxLength": 512
+            }
+          },
+          "required": [
+            "session_id"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "content": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            },
+            "details": {
+              "type": "object"
+            },
+            "structuredContent": {
+              "type": "object"
+            },
+            "isError": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "content"
+          ],
+          "additionalProperties": false
+        },
+        "readOnly": true,
+        "toolOnly": true
+      },
+      "tool_get_session_detail": {
+        "input": {
+          "type": "object",
+          "properties": {
+            "session_id": {
+              "type": "string",
+              "description": "会话 ID 或前缀",
+              "minLength": 8,
+              "maxLength": 160
+            },
+            "target_type": {
+              "type": "string",
+              "description": "目标类型：tool_call | artifact | thinking",
+              "enum": [
+                "tool_call",
+                "artifact",
+                "thinking"
+              ]
+            },
+            "call_id": {
+              "type": "string",
+              "description": "target_type=tool_call 时的 call_id",
+              "maxLength": 120
+            },
+            "artifact_id": {
+              "type": "string",
+              "description": "target_type=artifact 时的 artifact_id",
+              "maxLength": 120
+            },
+            "ordinal": {
+              "type": "integer",
+              "description": "target_type=thinking 时的消息 ordinal",
+              "minimum": 1,
+              "maximum": 1000000
+            },
+            "detail_cursor": {
+              "type": "string",
+              "description": "超长详情续读游标",
+              "maxLength": 512
+            },
+            "max_chars": {
+              "type": "integer",
+              "description": "单次最大字符数（默认 4000，最大 12000）",
+              "minimum": 200,
+              "maximum": 12000
+            }
+          },
+          "required": [
+            "session_id",
+            "target_type"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "content": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            },
+            "details": {
+              "type": "object"
+            },
+            "structuredContent": {
+              "type": "object"
+            },
+            "isError": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "content"
+          ],
+          "additionalProperties": false
+        },
+        "readOnly": true,
+        "toolOnly": true
+      }
+    },
+    "piTools": [
+      {
+        "name": "moon_ext__session-workbench__list_sessions",
+        "label": "会话工作台 · list_sessions",
+        "operation": "tool_list_sessions",
+        "description": "发现与检索本机跨工具会话（默认包含刚结束的活跃会话）。返回规范 session_id、脱敏标题、项目与 web_url。",
+        "resource": "record",
+        "effect": "read",
+        "shareable": true,
+        "sharedName": "list_sessions",
+        "annotations": {
+          "readOnlyHint": true
+        }
+      },
+      {
+        "name": "moon_ext__session-workbench__get_session_outline",
+        "label": "会话工作台 · get_session_outline",
+        "operation": "tool_get_session_outline",
+        "description": "L0 结构大纲/交接视图：返回会话元信息、改动文件（confirmed/attempted/failed）、产物列表与逐轮摘要。",
+        "resource": "record",
+        "effect": "read",
+        "shareable": true,
+        "sharedName": "get_session_outline",
+        "annotations": {
+          "readOnlyHint": true
+        }
+      },
+      {
+        "name": "moon_ext__session-workbench__get_session_messages",
+        "label": "会话工作台 · get_session_messages",
+        "operation": "tool_get_session_messages",
+        "description": "L1 纯对话层：分页读取脱敏后的 user/assistant 纯对话；支持按轮次或 ordinal 切片及 body_cursor 续读超长单条。",
+        "resource": "record",
+        "effect": "read",
+        "shareable": true,
+        "sharedName": "get_session_messages",
+        "annotations": {
+          "readOnlyHint": true
+        }
+      },
+      {
+        "name": "moon_ext__session-workbench__get_session_tools",
+        "label": "会话工作台 · get_session_tools",
+        "operation": "tool_get_session_tools",
+        "description": "L2 工具调用结构层：按轮次或类别分页查看工具调用摘要，返回可用于 L3 的稳定 call_id。",
+        "resource": "record",
+        "effect": "read",
+        "shareable": true,
+        "sharedName": "get_session_tools",
+        "annotations": {
+          "readOnlyHint": true
+        }
+      },
+      {
+        "name": "moon_ext__session-workbench__get_session_detail",
+        "label": "会话工作台 · get_session_detail",
+        "operation": "tool_get_session_detail",
+        "description": "L3 完整详情与产物层：按需读取单次 tool_call 完整脱敏入参输出、artifact 产物正文或 thinking 推理内容。",
+        "resource": "record",
+        "effect": "read",
+        "shareable": true,
+        "sharedName": "get_session_detail",
+        "annotations": {
+          "readOnlyHint": true
+        }
+      }
+    ]
+  }
+}
