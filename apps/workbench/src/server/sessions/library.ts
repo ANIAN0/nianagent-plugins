@@ -14,12 +14,12 @@ import { SessionServiceError } from "./types"
 const prompt =
   "m.role='user' AND trim(m.text)<>'' AND m.text NOT LIKE '# AGENTS.md instructions%' AND m.text NOT LIKE '<environment_context>%' AND m.text NOT LIKE '<task-notification>%'"
 const activity =
-  "m.role='assistant' AND (trim(m.text)='' OR (m.has_tool_calls=1 AND m.text='（调用工具中）'))"
+  "m.role='assistant' AND trim(m.text)=''"
 const columns = `s.id,s.title,s.title_safe,s.source,s.project_name AS project,s.updated_at AS updated,
   s.turn_count AS turns,s.partial_history AS partial,s.cwd,s.source_path,
   coalesce(a.alias,'') AS alias,coalesce(a.starred,0) AS starred,coalesce(a.hidden,0) AS hidden`
 const tables = "sessions s LEFT JOIN library_sessions a ON a.id=s.id"
-const preview = `coalesce((SELECT substr(m.text,1,180) FROM messages m WHERE m.session_id=s.id AND ${prompt} ORDER BY m.ordinal LIMIT 1),'') AS preview`
+const preview = `coalesce(nullif(s.recent_preview,''),(SELECT substr(m.text,1,180) FROM messages m WHERE m.session_id=s.id AND ${prompt} ORDER BY m.ordinal LIMIT 1),'') AS preview`
 type Row = LibraryItem & {
   cwd: string
   source_path: string
@@ -54,11 +54,32 @@ export class SessionLibrary {
   constructor(private db: DatabaseSync) {
     db.exec(`CREATE TABLE IF NOT EXISTS library_sessions(id TEXT PRIMARY KEY,alias TEXT NOT NULL DEFAULT '',starred INTEGER NOT NULL DEFAULT 0,hidden INTEGER NOT NULL DEFAULT 0);
       CREATE TABLE IF NOT EXISTS library_pins(id TEXT NOT NULL,ordinal INTEGER NOT NULL,digest TEXT NOT NULL,PRIMARY KEY(id,ordinal));`)
+    const sessionCols = (
+      db.prepare("PRAGMA table_info(sessions)").all() as Array<{ name: string }>
+    ).map((c) => c.name)
+    if (sessionCols.length > 0) {
+      if (!sessionCols.includes("synced_level")) {
+        db.exec("ALTER TABLE sessions ADD COLUMN synced_level INTEGER NOT NULL DEFAULT 0")
+      }
+      if (!sessionCols.includes("recent_preview")) {
+        db.exec("ALTER TABLE sessions ADD COLUMN recent_preview TEXT NOT NULL DEFAULT ''")
+      }
+    }
+    const callCols = (
+      db.prepare("PRAGMA table_info(tool_calls)").all() as Array<{ name: string }>
+    ).map((c) => c.name)
+    if (callCols.length > 0 && !callCols.includes("detail_loaded")) {
+      db.exec("ALTER TABLE tool_calls ADD COLUMN detail_loaded INTEGER NOT NULL DEFAULT 0")
+    }
   }
 
   list(params: URLSearchParams, gate: SessionPolicyGate) {
     gate.assertModuleEnabled()
-    const clauses = ["coalesce(a.hidden,0)=?"]
+    const clauses = [
+      "coalesce(a.hidden,0)=?",
+      "NOT (s.synced_level>=1 AND s.message_count=0)",
+      "NOT (s.synced_level=0 AND s.turn_count=0 AND s.recent_preview='' AND s.title_safe=0)",
+    ]
     const values: (string | number)[] = [
       params.get("view") === "hidden" ? 1 : 0,
     ]
@@ -93,9 +114,9 @@ export class SessionLibrary {
         prefix.push(q)
       }
       clauses.push(
-        "(hit IS NOT NULL OR instr(lower(CASE WHEN s.title_safe THEN s.title ELSE '' END),lower(?)) OR instr(lower(a.alias),lower(?)))"
+        "(hit IS NOT NULL OR instr(lower(CASE WHEN s.title_safe THEN s.title ELSE '' END),lower(?)) OR instr(lower(a.alias),lower(?)) OR instr(lower(s.recent_preview),lower(?)) OR instr(lower(s.project_name),lower(?)))"
       )
-      values.push(q, q)
+      values.push(q, q, q, q)
     }
     const cursor = params.get("cursor")
     if (cursor) {

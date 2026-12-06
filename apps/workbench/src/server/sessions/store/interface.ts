@@ -7,6 +7,7 @@ import {
   SessionPolicySnapshot,
   SessionRecord,
   SessionSource,
+  SyncLevel,
   ToolCallRecord,
   TurnRecord,
 } from "../types"
@@ -61,7 +62,16 @@ export interface SessionIndexStore {
     idOrPrefix: string,
     policy: SessionPolicySnapshot
   ): ResolvedSessionResult
-  upsertSessionBundle(bundle: SessionBundle): boolean
+  upsertSessionL0(session: SessionRecord): boolean
+  upsertSessionBundle(bundle: SessionBundle, level?: SyncLevel): boolean
+  markToolCallDetailLoaded(
+    sessionId: string,
+    callId: string,
+    inputFull: string,
+    resultFull: string,
+    detailTruncated: boolean
+  ): void
+  markSessionLevel(sessionId: string, level: SyncLevel): void
   deleteMissingSessions(source: SessionSource, existingIds: Set<string>): number
   purgeByPolicy(policy: SessionPolicySnapshot): number
   listSessions(

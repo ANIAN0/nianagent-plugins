@@ -13,22 +13,23 @@ import {
   WorkbenchSegmented,
   WorkbenchStatusDot,
 } from "@/ui/workbench-shell"
-import { cn } from "cn"
 import {
   MoreHorizontal,
   ChevronRight,
   Copy,
   Pin,
+  Search,
+  X,
 } from "lucide-react"
 import {
   DropdownMenu,
   DropdownMenuTrigger,
   DropdownMenuContent,
   DropdownMenuItem,
-  DropdownMenuCheckboxItem,
   DropdownMenuSeparator,
 } from "@/ui/dropdown-menu"
 import { Input } from "@/ui/input"
+import { WorkbenchLoading } from "@/ui/workbench-shell"
 import { renderTranscriptMarkdown } from "@/workbench/markdown-renderer"
 import type { LibraryEdit, TranscriptPage } from "./library-types"
 import {
@@ -163,17 +164,15 @@ export function TranscriptReader({
   const [loadingMore, setLoadingMore] = useState(false)
   const [completion, setCompletion] = useState({ key: "", error: "" })
   const [notice, setNotice] = useState("")
-  const [toolsOpen, setToolsOpen] = useState(false)
-  const [activity, setActivity] = useState(false)
+  const [layer, setLayer] = useState<"L1" | "L2" | "L3">("L1")
+  const [selectedCallId, setSelectedCallId] = useState("")
   const [writing, setWriting] = useState(false)
   const [edit, setEdit] = useState(false)
   const [alias, setAlias] = useState("")
-  const [follow, setFollow] = useState(false)
-  const [expanded, setExpanded] = useState(false)
   const req = useRef<AbortController | null>(null)
   const scroll = useRef<HTMLDivElement>(null)
   const end = useRef(false)
-  const requestKey = JSON.stringify([id, start, anchor, search, rev, expanded])
+  const requestKey = JSON.stringify([id, start, anchor, search, rev])
   const busy = completion.key !== requestKey || loadingMore
   const error = completion.key === requestKey ? completion.error : ""
   const path = "/api/sessions/library"
@@ -183,7 +182,7 @@ export function TranscriptReader({
       new URLSearchParams({
         id,
         export: format,
-        mode: expanded ? "all" : "focus",
+        mode: "focus",
       })
     )
   }
@@ -200,7 +199,7 @@ export function TranscriptReader({
       id,
       start: String(start),
       find: search,
-      mode: expanded ? "all" : "focus",
+      mode: "focus",
     })
     if (end.current) params.set("latest", "1")
     void readJson<TranscriptPage>(localUrl(path, params), { signal: c.signal })
@@ -226,23 +225,12 @@ export function TranscriptReader({
       c.abort()
       req.current?.abort()
     }
-  }, [id, path, start, search, requestKey, expanded])
-  useEffect(() => {
-    if (!follow) return
-    const t = setInterval(() => {
-      if (!document.hidden) {
-        end.current = true
-        refresh((v) => v + 1)
-      }
-    }, 12000)
-    return () => clearInterval(t)
-  }, [follow])
+  }, [id, path, start, search, requestKey])
   function jump(n: number) {
     const url = new URL(location.href)
     url.searchParams.set("message", String(n))
     history.replaceState(history.state, "", url)
     end.current = false
-    setFollow(false)
     setStart(n)
     refresh((v) => v + 1)
   }
@@ -260,7 +248,7 @@ export function TranscriptReader({
             id,
             start: String(page.next),
             revision: page.revision,
-            mode: expanded ? "all" : "focus",
+            mode: "focus",
             find: search,
           })
         ),
@@ -343,6 +331,7 @@ export function TranscriptReader({
   }
   function renderMessage(page: TranscriptPage, i: number) {
     const m = page.messages[i]
+    if (m.activity || !m.text.trim()) return null
     const { context, request } =
       m.role === "user"
         ? requestParts(m.text)
@@ -403,7 +392,6 @@ export function TranscriptReader({
             {request && <Body text={request} query={search} />}
             <details
               open={
-                expanded ||
                 (!!search &&
                   context.toLowerCase().includes(search.toLowerCase())) ||
                 undefined
@@ -417,12 +405,6 @@ export function TranscriptReader({
               <Body text={context} query={search} />
             </details>
           </>
-        ) : m.activity ? (
-          <span className="text-sm text-muted-foreground">
-            <Button size="sm" variant="link" onClick={() => setActivity(true)}>
-              查看执行过程
-            </Button>
-          </span>
         ) : (
           <Body text={m.text} query={search} />
         )}
@@ -492,31 +474,36 @@ export function TranscriptReader({
 
           <div className="flex shrink-0 flex-wrap items-center gap-2">
             <WorkbenchSegmented
-              ariaLabel="会话视图切换"
-              value={activity ? "activity" : "transcript"}
-              onChange={(v) => setActivity(v === "activity")}
+              ariaLabel="会话层级切换"
+              value={layer}
+              onChange={(v) => setLayer(v as "L1" | "L2" | "L3")}
               options={[
-                { value: "transcript", label: "对话" },
-                { value: "activity", label: "执行详情" },
+                { value: "L1", label: "L1 对话" },
+                { value: "L2", label: "L2 执行记录" },
+                { value: "L3", label: "L3 工具详情" },
               ]}
             />
-            {!activity && (
-              <Button
-                type="button"
-                variant={toolsOpen ? "secondary" : "outline"}
-                className="h-8 gap-1.5 px-3 text-xs"
-                aria-expanded={toolsOpen}
-                onClick={() => setToolsOpen((v) => !v)}
-              >
-                <ChevronRight
-                  aria-hidden
-                  className={cn(
-                    "size-3.5 transition-transform",
-                    toolsOpen && "rotate-90"
-                  )}
+            {layer === "L1" && (
+              <div className="relative w-44 sm:w-52">
+                <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
+                <Input
+                  className="h-8 pr-7 pl-8 text-xs"
+                  placeholder="在对话中查找…"
+                  aria-label="在对话中查找"
+                  value={find}
+                  onChange={(e) => setFind(e.target.value)}
                 />
-                查找与导航
-              </Button>
+                {find && (
+                  <button
+                    type="button"
+                    aria-label="清除查找"
+                    onClick={() => setFind("")}
+                    className="absolute top-1/2 right-2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                  >
+                    <X className="size-3.5" />
+                  </button>
+                )}
+              </div>
             )}
             {s && (
               <DropdownMenu>
@@ -644,35 +631,39 @@ export function TranscriptReader({
           </Button>
         </div>
       )}
-      {activity ? (
-        <Suspense fallback={<p className="p-4">正在读取执行详情…</p>}>
+      {layer !== "L1" ? (
+        <Suspense
+          fallback={
+            <div className="p-6 sm:p-8">
+              <WorkbenchLoading label={`正在加载 ${layer}…`} rows={4} />
+            </div>
+          }
+        >
           <Activity
             selectedId={id}
+            mode={layer}
+            initialCallId={selectedCallId}
+            onSelectCall={(callId) => {
+              setSelectedCallId(callId)
+              setLayer("L3")
+            }}
             onRead={(n) => {
-              setActivity(false)
+              setLayer("L1")
               jump(n)
             }}
           />
         </Suspense>
       ) : (
         <>
-          {toolsOpen && (
-            <div className="flex flex-wrap items-center gap-2 border-b bg-card px-4 py-2 text-xs md:px-6">
-              <Input
-                autoFocus
-                className="h-8 w-40 max-w-full"
-                placeholder="在对话中查找"
-                aria-label="在对话中查找"
-                value={find}
-                onChange={(e) => setFind(e.target.value)}
-              />
-              {search && page && (
+          {search && page && (
+            <div className="flex items-center gap-2 border-b bg-muted/25 px-5 py-1.5 text-xs text-muted-foreground sm:px-7">
+              <span>{page.matches.length} 条匹配消息</span>
+              {page.matches.length > 0 && (
                 <>
-                  <span>{page.matches.length} 条匹配消息</span>
                   <Button
-                    size="sm"
+                    size="xs"
                     variant="ghost"
-                    disabled={busy || !page.matches.length}
+                    disabled={busy}
                     onClick={() =>
                       jump(
                         page.matches.filter((n) => n < start).at(-1) ??
@@ -683,9 +674,9 @@ export function TranscriptReader({
                     上一条
                   </Button>
                   <Button
-                    size="sm"
+                    size="xs"
                     variant="ghost"
-                    disabled={busy || !page.matches.length}
+                    disabled={busy}
                     onClick={() =>
                       jump(
                         page.matches.find((n) => n > start) ?? page.matches[0]
@@ -696,61 +687,6 @@ export function TranscriptReader({
                   </Button>
                 </>
               )}
-              <select
-                aria-label="按提问跳转"
-                disabled={!page?.prompts.length}
-                className="h-8 max-w-48 min-w-0 rounded-lg border bg-card px-2"
-                value=""
-                onChange={(e) => jump(Number(e.target.value))}
-              >
-                <option value="">按提问跳转</option>
-                {page?.prompts.map((p, i) => (
-                  <option key={p.ordinal} value={p.ordinal}>
-                    {i + 1}. {requestParts(p.label).request || "查看提问"}
-                  </option>
-                ))}
-              </select>
-              {!!page?.pins.length && (
-                <select
-                  className="h-8 max-w-40 rounded-lg border bg-card px-2"
-                  aria-label="已固定消息"
-                  value=""
-                  onChange={(e) => jump(Number(e.target.value))}
-                >
-                  <option value="">已固定消息</option>
-                  {page.pins.map((n) => (
-                    <option value={n} key={n}>
-                      消息 #{n}
-                    </option>
-                  ))}
-                </select>
-              )}
-              <DropdownMenu>
-                <DropdownMenuTrigger render={<Button variant="outline" />}>
-                  阅读选项
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="end">
-                  <DropdownMenuCheckboxItem
-                    value="expanded"
-                    checked={expanded}
-                    onCheckedChange={(value) => setExpanded(value === true)}
-                  >
-                    显示过程记录
-                  </DropdownMenuCheckboxItem>
-                  <DropdownMenuCheckboxItem
-                    value="follow"
-                    checked={follow}
-                    onCheckedChange={(value) => {
-                      const active = value === true
-                      setFollow(active)
-                      end.current = active
-                      if (active) refresh((v) => v + 1)
-                    }}
-                  >
-                    跟随最新
-                  </DropdownMenuCheckboxItem>
-                </DropdownMenuContent>
-              </DropdownMenu>
             </div>
           )}
           {error && (
@@ -787,7 +723,6 @@ export function TranscriptReader({
               {page &&
                 page.messages.map((m, i) => {
                   if (
-                    !expanded &&
                     !search &&
                     m.role === "assistant" &&
                     page.messages[i + 1]?.role === "assistant" &&
@@ -827,9 +762,9 @@ export function TranscriptReader({
                   <Button
                     size="sm"
                     variant="link"
-                    onClick={() => setActivity(true)}
+                    onClick={() => setLayer("L2")}
                   >
-                    查看执行过程
+                    查看 L2 执行记录
                   </Button>
                 </p>
               )}

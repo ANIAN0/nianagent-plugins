@@ -40,6 +40,8 @@ export interface EditedFileEntry {
   status: EditedFileStatus
 }
 
+export type SyncLevel = 0 | 1 | 2 | 3
+
 export interface SessionRecord {
   id: string
   source: SessionSource
@@ -61,6 +63,8 @@ export interface SessionRecord {
   sourcePath: string
   sourceVersion: string
   indexedAt: string
+  syncedLevel?: SyncLevel
+  recentPreview?: string
 }
 
 export interface TurnRecord {
@@ -120,6 +124,7 @@ export interface ToolCallRecord {
   detailTruncated?: boolean
   resultFull: string
   sourceLocator?: string
+  detailLoaded?: boolean
 }
 
 export interface ArtifactRecord {

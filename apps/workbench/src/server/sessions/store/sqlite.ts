@@ -14,6 +14,7 @@ import {
   SessionRecord,
   SessionServiceError,
   SessionSource,
+  SyncLevel,
   ToolCallRecord,
   TurnRecord,
 } from "../types"
@@ -27,7 +28,7 @@ import {
   ToolCallsPage,
 } from "./interface"
 
-const SCHEMA_VERSION = 2
+const SCHEMA_VERSION = 3
 const SESSION_ID_RE = /^[a-zA-Z0-9:_-]{8,160}$/
 
 function parseCursorPair(cursor?: string): { updatedAt: string; id: string } | null {
@@ -64,6 +65,7 @@ export class SqliteSessionStore implements SessionIndexStore {
   constructor(dbPath: string) {
     mkdirSync(dirname(dbPath), { recursive: true })
     this.db = new DatabaseSync(dbPath)
+    this.db.exec("PRAGMA busy_timeout = 3000;")
     this.db.exec("PRAGMA journal_mode = WAL;")
     this.db.exec("PRAGMA synchronous = NORMAL;")
     this.db.exec("PRAGMA foreign_keys = ON;")
@@ -123,7 +125,9 @@ export class SqliteSessionStore implements SessionIndexStore {
         content_revision TEXT NOT NULL,
         source_path TEXT NOT NULL,
         source_version TEXT NOT NULL,
-        indexed_at TEXT NOT NULL
+        indexed_at TEXT NOT NULL,
+        synced_level INTEGER NOT NULL DEFAULT 0,
+        recent_preview TEXT NOT NULL DEFAULT ''
       );
       CREATE INDEX IF NOT EXISTS idx_sessions_updated ON sessions(updated_at DESC, id ASC);
       CREATE INDEX IF NOT EXISTS idx_sessions_native ON sessions(native_id);
@@ -179,6 +183,7 @@ export class SqliteSessionStore implements SessionIndexStore {
         result_full TEXT NOT NULL,
         detail_truncated INTEGER NOT NULL,
         source_locator TEXT NOT NULL,
+        detail_loaded INTEGER NOT NULL DEFAULT 0,
         PRIMARY KEY (session_id, call_id)
       );
       CREATE INDEX IF NOT EXISTS idx_tool_calls_order ON tool_calls(session_id, call_index);
@@ -239,6 +244,8 @@ export class SqliteSessionStore implements SessionIndexStore {
       sourcePath: String(row.source_path),
       sourceVersion: String(row.source_version),
       indexedAt: String(row.indexed_at),
+      syncedLevel: (Number(row.synced_level ?? 0) as SyncLevel),
+      recentPreview: String(row.recent_preview ?? ""),
     }
   }
 
@@ -353,32 +360,26 @@ export class SqliteSessionStore implements SessionIndexStore {
     return { kind: "found", session: this.mapSessionRow(prefixRows[0]) }
   }
 
-  upsertSessionBundle(bundle: SessionBundle): boolean {
-    const { session, turns, messages, toolCalls, artifacts } = bundle
+  upsertSessionL0(session: SessionRecord): boolean {
     this.db.exec("BEGIN IMMEDIATE")
     try {
       const existing = this.db
-        .prepare("SELECT source_version, indexed_at FROM sessions WHERE id = ?")
+        .prepare("SELECT source_version, synced_level FROM sessions WHERE id = ?")
         .get(session.id) as
-        | { source_version: string; indexed_at: string }
+        | { source_version: string; synced_level: number }
         | undefined
-      if (
-        existing &&
-        existing.source_version === session.sourceVersion &&
-        existing.indexed_at > session.indexedAt
-      ) {
+      if (existing && existing.source_version === session.sourceVersion) {
         this.db.exec("ROLLBACK")
         return false
       }
-
       this.db
         .prepare(
           `INSERT OR REPLACE INTO sessions (
             id, source, native_id, title, title_safe, cwd, project_name, git_branch,
             parent_session_id, started_at, updated_at, turn_count, message_count,
             tool_call_count, partial_history, partial_reason, content_revision,
-            source_path, source_version, indexed_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+            source_path, source_version, indexed_at, synced_level, recent_preview
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
         )
         .run(
           session.id,
@@ -400,7 +401,77 @@ export class SqliteSessionStore implements SessionIndexStore {
           session.contentRevision,
           session.sourcePath,
           session.sourceVersion,
-          session.indexedAt
+          session.indexedAt,
+          0,
+          session.recentPreview ?? ""
+        )
+      // Source changed: clear stale detail rows so next open re-syncs cleanly
+      if (existing) {
+        this.db.prepare("DELETE FROM turns WHERE session_id = ?").run(session.id)
+        this.db.prepare("DELETE FROM messages WHERE session_id = ?").run(session.id)
+        this.db.prepare("DELETE FROM tool_calls WHERE session_id = ?").run(session.id)
+        this.db.prepare("DELETE FROM artifacts WHERE session_id = ?").run(session.id)
+        this.db.prepare("DELETE FROM messages_fts WHERE session_id = ?").run(session.id)
+      }
+      this.db.exec("COMMIT")
+      return true
+    } catch (error) {
+      this.db.exec("ROLLBACK")
+      throw error
+    }
+  }
+
+  upsertSessionBundle(bundle: SessionBundle, level: SyncLevel = 2): boolean {
+    const { session, turns, messages, toolCalls, artifacts } = bundle
+    this.db.exec("BEGIN IMMEDIATE")
+    try {
+      const existing = this.db
+        .prepare("SELECT source_version, indexed_at, synced_level FROM sessions WHERE id = ?")
+        .get(session.id) as
+        | { source_version: string; indexed_at: string; synced_level: number }
+        | undefined
+      if (
+        existing &&
+        existing.source_version === session.sourceVersion &&
+        existing.synced_level >= level &&
+        existing.indexed_at > session.indexedAt
+      ) {
+        this.db.exec("ROLLBACK")
+        return false
+      }
+
+      this.db
+        .prepare(
+          `INSERT OR REPLACE INTO sessions (
+            id, source, native_id, title, title_safe, cwd, project_name, git_branch,
+            parent_session_id, started_at, updated_at, turn_count, message_count,
+            tool_call_count, partial_history, partial_reason, content_revision,
+            source_path, source_version, indexed_at, synced_level, recent_preview
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        )
+        .run(
+          session.id,
+          session.source,
+          session.nativeId,
+          session.title,
+          session.titleSafe ? 1 : 0,
+          session.cwd,
+          session.projectName,
+          session.gitBranch,
+          session.parentSessionId,
+          session.startedAt,
+          session.updatedAt,
+          session.turnCount,
+          session.messageCount,
+          session.toolCallCount,
+          session.partialHistory ? 1 : 0,
+          session.partialReason,
+          session.contentRevision,
+          session.sourcePath,
+          session.sourceVersion,
+          session.indexedAt,
+          level,
+          session.recentPreview ?? ""
         )
 
       this.db.prepare("DELETE FROM turns WHERE session_id = ?").run(session.id)
@@ -469,50 +540,53 @@ export class SqliteSessionStore implements SessionIndexStore {
         }
       }
 
-      const insertCall = this.db.prepare(
-        `INSERT INTO tool_calls (
-          session_id, call_id, call_index, native_call_id, turn_index, ordinal,
-          tool_name, category, input_summary, status, result_bytes, detail_digest,
-          input_full, result_full, detail_truncated, source_locator
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-      )
-      for (const call of toolCalls) {
-        insertCall.run(
-          session.id,
-          call.callId,
-          call.callIndex,
-          call.nativeCallId,
-          call.turnIndex,
-          call.ordinal,
-          call.toolName,
-          call.category,
-          call.inputSummary,
-          call.status,
-          call.resultBytes,
-          call.detailDigest,
-          call.inputFull,
-          call.resultFull,
-          call.detailTruncated ? 1 : 0,
-          call.sourceLocator ?? ""
+      if (level >= 2) {
+        const insertCall = this.db.prepare(
+          `INSERT INTO tool_calls (
+            session_id, call_id, call_index, native_call_id, turn_index, ordinal,
+            tool_name, category, input_summary, status, result_bytes, detail_digest,
+            input_full, result_full, detail_truncated, source_locator, detail_loaded
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
         )
-      }
+        for (const call of toolCalls) {
+          insertCall.run(
+            session.id,
+            call.callId,
+            call.callIndex,
+            call.nativeCallId,
+            call.turnIndex,
+            call.ordinal,
+            call.toolName,
+            call.category,
+            call.inputSummary,
+            call.status,
+            call.resultBytes,
+            call.detailDigest,
+            call.inputFull,
+            call.resultFull,
+            call.detailTruncated ? 1 : 0,
+            call.sourceLocator ?? "",
+            level >= 3 && !call.detailTruncated ? 1 : 0
+          )
+        }
 
-      const insertArtifact = this.db.prepare(
-        `INSERT INTO artifacts (
-          session_id, artifact_id, name, rel_path, kind, size_bytes, updated_at, source_path
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
-      )
-      for (const art of artifacts) {
-        insertArtifact.run(
-          session.id,
-          art.artifactId,
-          art.name,
-          art.relPath,
-          art.kind,
-          art.sizeBytes,
-          art.updatedAt,
-          art.sourcePath
+        const insertArtifact = this.db.prepare(
+          `INSERT INTO artifacts (
+            session_id, artifact_id, name, rel_path, kind, size_bytes, updated_at, source_path
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
         )
+        for (const art of artifacts) {
+          insertArtifact.run(
+            session.id,
+            art.artifactId,
+            art.name,
+            art.relPath,
+            art.kind,
+            art.sizeBytes,
+            art.updatedAt,
+            art.sourcePath
+          )
+        }
       }
 
       this.db.exec("COMMIT")
@@ -597,16 +671,18 @@ export class SqliteSessionStore implements SessionIndexStore {
     policy: SessionPolicySnapshot
   ): SessionRecord[] {
     if (!policy.moduleEnabled) return []
+    const emptyFilter =
+      "NOT (synced_level >= 1 AND message_count = 0) AND NOT (synced_level = 0 AND turn_count = 0 AND recent_preview = '' AND title_safe = 0)"
     const rows = (
       source
         ? this.db
             .prepare(
-              "SELECT * FROM sessions WHERE source = ? ORDER BY updated_at DESC, id ASC LIMIT ?"
+              `SELECT * FROM sessions WHERE source = ? AND ${emptyFilter} ORDER BY updated_at DESC, id ASC LIMIT ?`
             )
             .all(source, Math.min(200, limit * 4))
         : this.db
             .prepare(
-              "SELECT * FROM sessions ORDER BY updated_at DESC, id ASC LIMIT ?"
+              `SELECT * FROM sessions WHERE ${emptyFilter} ORDER BY updated_at DESC, id ASC LIMIT ?`
             )
             .all(Math.min(200, limit * 4))
     ) as Array<Record<string, unknown>>
@@ -1062,6 +1138,7 @@ export class SqliteSessionStore implements SessionIndexStore {
       resultFull: String(r.result_full),
       detailTruncated: Boolean(r.detail_truncated),
       sourceLocator: String(r.source_locator),
+      detailLoaded: Boolean(r.detail_loaded),
     }))
     return {
       session,
@@ -1093,7 +1170,47 @@ export class SqliteSessionStore implements SessionIndexStore {
       resultFull: String(r.result_full),
       detailTruncated: Boolean(r.detail_truncated),
       sourceLocator: String(r.source_locator),
+      detailLoaded: Boolean(r.detail_loaded),
     }
+  }
+
+  markToolCallDetailLoaded(
+    sessionId: string,
+    callId: string,
+    inputFull: string,
+    resultFull: string,
+    detailTruncated: boolean
+  ): void {
+    this.db.exec("BEGIN IMMEDIATE")
+    try {
+      this.db
+        .prepare(
+          `UPDATE tool_calls
+           SET input_full = ?, result_full = ?, detail_truncated = ?, detail_loaded = 1
+           WHERE session_id = ? AND call_id = ?`
+        )
+        .run(inputFull, resultFull, detailTruncated ? 1 : 0, sessionId, callId)
+      const pending = this.db
+        .prepare(
+          "SELECT 1 FROM tool_calls WHERE session_id = ? AND detail_loaded = 0 LIMIT 1"
+        )
+        .get(sessionId)
+      if (!pending) {
+        this.db
+          .prepare("UPDATE sessions SET synced_level = MAX(synced_level, 3) WHERE id = ?")
+          .run(sessionId)
+      }
+      this.db.exec("COMMIT")
+    } catch (error) {
+      this.db.exec("ROLLBACK")
+      throw error
+    }
+  }
+
+  markSessionLevel(sessionId: string, level: SyncLevel): void {
+    this.db
+      .prepare("UPDATE sessions SET synced_level = MAX(synced_level, ?) WHERE id = ?")
+      .run(level, sessionId)
   }
 
   getMessageByOrdinal(sessionId: string, ordinal: number): MessageRecord | null {

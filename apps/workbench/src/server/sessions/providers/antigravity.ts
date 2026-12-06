@@ -8,6 +8,7 @@ import {
   EditedFileEntry,
   MessageRecord,
   SessionBundle,
+  SessionRecord,
   ToolCallRecord,
   TurnRecord,
 } from "../types"
@@ -18,6 +19,8 @@ import {
   MAX_RELOAD_DETAIL_CHARS,
   MAX_STORED_DETAIL_CHARS,
   PARSER_VERSION,
+  formatRecentPreview,
+  readHeadTailJsonlLines,
   readJsonlLinesStreaming,
   sha256Short,
 } from "../utils"
@@ -326,7 +329,7 @@ export async function parseAntigravitySession(
           ordinal,
           turnIndex: turn.turnIndex,
           role: "assistant",
-          text: redactedText || (hasCalls ? "（调用工具中）" : ""),
+          text: redactedText || "",
           contentDigest: sha256Short(redactedText || "tool_step"),
           thinkingRef: redactedThinking || thinkingTruncated ? `ordinal:${ordinal}` : "",
           thinkingTruncated,
@@ -460,10 +463,98 @@ export async function parseAntigravitySession(
       sourcePath: item.sourcePath,
       sourceVersion: item.sourceVersion,
       indexedAt: new Date().toISOString(),
+      recentPreview: formatRecentPreview(
+        turns.map((t) => ({ user: t.userSummary, assistant: t.assistantSummary }))
+      ),
     },
     turns,
     messages,
     toolCalls,
     artifacts,
+  }
+}
+
+export async function parseAntigravityL0(
+  item: DiscoveredAntigravitySession
+): Promise<SessionRecord> {
+  const { headLines, tailLines } = await readHeadTailJsonlLines(item.sourcePath)
+  const headSteps = parseSteps(headLines)
+  const tailSteps = tailLines === headLines ? headSteps : parseSteps(tailLines)
+
+  let rawTitle = ""
+  let cwdHint = ""
+  let firstTimestamp = ""
+  let lastTimestamp = ""
+
+  for (const step of headSteps) {
+    if (!firstTimestamp && step.created_at) firstTimestamp = step.created_at
+    if (!rawTitle && (step.type === "CORTEX_STEP_TYPE_USER_INPUT" || step.source === "USER")) {
+      const cleaned = cleanAgyUserRequest(step.content ?? "")
+      if (cleaned) rawTitle = cleaned
+    }
+    if (!cwdHint && Array.isArray(step.tool_calls)) {
+      for (const tc of step.tool_calls) {
+        const p = tc.args?.Path ?? tc.args?.TargetFile ?? tc.args?.DirectoryPath ?? tc.args?.SearchDirectory
+        if (typeof p === "string" && /^[a-zA-Z]:[\\/]|^\//.test(p)) {
+          cwdHint = p.split(/[\\/]/).slice(0, 4).join("/")
+          break
+        }
+      }
+    }
+  }
+
+  const recentTurns: Array<{ user?: string; assistant?: string }> = []
+  let cur: { user?: string; assistant?: string } | null = null
+  for (const step of tailSteps) {
+    if (step.created_at) lastTimestamp = step.created_at
+    if (!cwdHint && Array.isArray(step.tool_calls)) {
+      for (const tc of step.tool_calls) {
+        const p = tc.args?.Path ?? tc.args?.TargetFile ?? tc.args?.DirectoryPath ?? tc.args?.SearchDirectory
+        if (typeof p === "string" && /^[a-zA-Z]:[\\/]|^\//.test(p)) {
+          cwdHint = p.split(/[\\/]/).slice(0, 4).join("/")
+          break
+        }
+      }
+    }
+    const isUser = step.type === "CORTEX_STEP_TYPE_USER_INPUT" || step.source === "USER"
+    if (isUser) {
+      const cleaned = cleanAgyUserRequest(step.content ?? "")
+      if (cleaned) {
+        if (cur) recentTurns.push(cur)
+        cur = { user: redactAndClip(cleaned, 120) }
+      }
+    } else if (step.content?.trim()) {
+      const text = redactAndClip(step.content.trim(), 120)
+      if (!cur) cur = {}
+      cur.assistant = text
+    }
+  }
+  if (cur) recentTurns.push(cur)
+
+  if (!rawTitle) rawTitle = recentTurns[0]?.user || item.artifactFiles[0]?.name || ""
+  const { title, titleSafe } = sanitizeTitle(rawTitle)
+  return {
+    id: item.id,
+    source: "antigravity",
+    nativeId: item.nativeId,
+    title,
+    titleSafe,
+    cwd: cwdHint,
+    projectName: deriveProjectName(cwdHint),
+    gitBranch: "",
+    parentSessionId: "",
+    startedAt: firstTimestamp || new Date().toISOString(),
+    updatedAt: lastTimestamp || firstTimestamp || new Date().toISOString(),
+    turnCount: recentTurns.length,
+    messageCount: 0,
+    toolCallCount: 0,
+    partialHistory: false,
+    partialReason: "",
+    contentRevision: sha256Short(item.sourceVersion, 12),
+    sourcePath: item.sourcePath,
+    sourceVersion: item.sourceVersion,
+    indexedAt: new Date().toISOString(),
+    syncedLevel: 0,
+    recentPreview: formatRecentPreview(recentTurns),
   }
 }

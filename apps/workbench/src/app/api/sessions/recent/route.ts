@@ -26,7 +26,11 @@ export async function GET(request: Request) {
         ? (sourceParam as SessionSource)
         : undefined
     const policy = runtime.gate.getSnapshot()
-    const sessions = runtime.store.getRecentSessions(limit, source, policy)
+    let sessions = runtime.store.getRecentSessions(limit, source, policy)
+    if (!sessions.length) {
+      await runtime.indexer.ensureRecentFresh()
+      sessions = runtime.store.getRecentSessions(limit, source, policy)
+    }
     return NextResponse.json({
       available: true,
       policyVersion: policy.policyVersion,

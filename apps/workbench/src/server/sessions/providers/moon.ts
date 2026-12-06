@@ -6,6 +6,7 @@ import {
   EditedFileEntry,
   MessageRecord,
   SessionBundle,
+  SessionRecord,
   ToolCallRecord,
   TurnRecord,
 } from "../types"
@@ -13,9 +14,11 @@ import {
   classifyToolCategory,
   deriveProjectName,
   extractEditedFileFromTool,
+  formatRecentPreview,
   MAX_RELOAD_DETAIL_CHARS,
   MAX_STORED_DETAIL_CHARS,
   PARSER_VERSION,
+  readHeadTailJsonlLines,
   readJsonlLinesStreaming,
   sha256Short,
 } from "../utils"
@@ -528,10 +531,92 @@ export async function parseMoonSession(
       sourcePath: item.sourcePath,
       sourceVersion: item.sourceVersion,
       indexedAt: new Date().toISOString(),
+      recentPreview: formatRecentPreview(
+        turns.map((t) => ({ user: t.userSummary, assistant: t.assistantSummary }))
+      ),
     },
     turns,
     messages,
     toolCalls,
     artifacts: [],
+  }
+}
+
+export async function parseMoonL0(item: DiscoveredSessionFile): Promise<SessionRecord> {
+  const { headLines, tailLines } = await readHeadTailJsonlLines(item.sourcePath)
+  let rawTitle = item.meta.title || ""
+  let startedAt = item.meta.createdAt || ""
+  let updatedAt = item.meta.updatedAt || ""
+
+  const scanText = (entry: PiEntry): { role: string; text: string } | null => {
+    if (entry.type !== "message" || !entry.message) return null
+    const role = entry.message.role || ""
+    if (role !== "user" && role !== "assistant") return null
+    const extracted = extractPiText(entry.message.content)
+    return extracted.text ? { role, text: extracted.text } : null
+  }
+
+  for (const line of headLines) {
+    try {
+      const entry = JSON.parse(line) as PiEntry
+      if (!startedAt && entry.timestamp) startedAt = entry.timestamp
+      const msg = scanText(entry)
+      if (!rawTitle && msg?.role === "user") rawTitle = msg.text
+    } catch {
+      // ignore
+    }
+  }
+
+  const recentTurns: Array<{ user?: string; assistant?: string }> = []
+  let cur: { user?: string; assistant?: string } | null = null
+  for (const line of tailLines) {
+    try {
+      const entry = JSON.parse(line) as PiEntry
+      if (entry.timestamp) updatedAt = entry.timestamp
+      const msg = scanText(entry)
+      if (!msg) continue
+      if (msg.role === "user") {
+        if (cur) recentTurns.push(cur)
+        cur = { user: redactAndClip(msg.text, 120) }
+      } else {
+        if (!cur) cur = {}
+        cur.assistant = redactAndClip(msg.text, 120)
+      }
+    } catch {
+      // ignore
+    }
+  }
+  if (cur) recentTurns.push(cur)
+
+  if (!rawTitle) rawTitle = recentTurns[0]?.user || item.meta.lastMessage || ""
+  const { title, titleSafe } = sanitizeTitle(rawTitle)
+  const cwd = item.meta.cwd || ""
+  const fallbackPreview = item.meta.lastMessage
+    ? redactAndClip(item.meta.lastMessage, 180)
+    : ""
+
+  return {
+    id: item.id,
+    source: "moon",
+    nativeId: item.nativeId,
+    title,
+    titleSafe,
+    cwd,
+    projectName: deriveProjectName(cwd),
+    gitBranch: "",
+    parentSessionId: "",
+    startedAt: startedAt || new Date().toISOString(),
+    updatedAt: updatedAt || startedAt || new Date().toISOString(),
+    turnCount: recentTurns.length,
+    messageCount: 0,
+    toolCallCount: 0,
+    partialHistory: false,
+    partialReason: "",
+    contentRevision: sha256Short(item.sourceVersion, 12),
+    sourcePath: item.sourcePath,
+    sourceVersion: item.sourceVersion,
+    indexedAt: new Date().toISOString(),
+    syncedLevel: 0,
+    recentPreview: formatRecentPreview(recentTurns) || fallbackPreview,
   }
 }

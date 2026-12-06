@@ -1,13 +1,24 @@
 "use client"
 
-import { localUrl, readJson, requestParts } from "./library-client"
-import { useCallback, useEffect, useRef, useState } from "react"
-import { ChevronRight, FileText, RefreshCw } from "lucide-react"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import {
+  AlertCircle,
+  Check,
+  ChevronRight,
+  Copy,
+  FileCode2,
+  FileText,
+  RefreshCw,
+  Search,
+  Wrench,
+} from "lucide-react"
 import { Alert, AlertDescription, AlertTitle } from "@/ui/alert"
 import { Badge } from "@/ui/badge"
 import { Button } from "@/ui/button"
-
-type SessionSource = "moon" | "codex" | "antigravity"
+import { Input } from "@/ui/input"
+import { WorkbenchEmptyState, WorkbenchLoading } from "@/ui/workbench-shell"
+import { cn } from "cn"
+import { localUrl, readJson } from "./library-client"
 
 interface OutlineTurn {
   turn_index: number
@@ -21,16 +32,9 @@ interface OutlineTurn {
 
 interface SessionOutline {
   session_id: string
-  source: SessionSource
-  title: string
-  project: string
-  cwd: string
-  started_at: string
-  updated_at: string
   total_turns: number
   partial_history: boolean
   partial_reason?: string
-  stale_refreshing?: boolean
   edited_files: Array<{
     path: string
     status: "confirmed" | "attempted" | "failed"
@@ -45,16 +49,6 @@ interface SessionOutline {
   next_cursor?: string
 }
 
-interface SessionMessage {
-  ordinal: number
-  turn_index: number
-  role: "user" | "assistant"
-  content: string
-  char_length: number
-  truncated: boolean
-  body_cursor?: string
-}
-
 interface SessionToolCall {
   call_id: string
   call_index: number
@@ -67,925 +61,724 @@ interface SessionToolCall {
   result_bytes: number
 }
 
-interface TurnToolsPage {
-  calls: SessionToolCall[]
-  nextCursor?: string
+interface ToolDetailState {
   loading: boolean
+  content: string
+  truncated: boolean
+  incomplete?: boolean
+  incompleteReason?: string
+  detailCursor?: string
   error?: string
 }
 
-interface DetailBody {
-  content?: string
-  detail_cursor?: string
-  truncated?: boolean
-  total_chars?: number
-  incomplete?: boolean
-  incomplete_reason?: string
-  error?: string
+const FILE_STATUS_LABEL: Record<string, string> = {
+  confirmed: "已确认",
+  attempted: "尝试修改",
+  failed: "失败",
 }
+
+function formatBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
+}
+
 export function SessionActivity({
   selectedId,
+  mode,
+  initialCallId = "",
+  onSelectCall,
   onRead,
 }: {
   selectedId: string
-  onRead: (ordinal: number) => void
+  mode: "L2" | "L3"
+  initialCallId?: string
+  onSelectCall?: (callId: string) => void
+  onRead?: (ordinal: number) => void
+}) {
+  if (mode === "L2") {
+    return (
+      <L2ExecutionView
+        selectedId={selectedId}
+        onSelectCall={onSelectCall}
+        onRead={onRead}
+      />
+    )
+  }
+  return (
+    <L3ToolDetailView selectedId={selectedId} initialCallId={initialCallId} />
+  )
+}
+
+function L2ExecutionView({
+  selectedId,
+  onSelectCall,
+  onRead,
+}: {
+  selectedId: string
+  onSelectCall?: (callId: string) => void
+  onRead?: (ordinal: number) => void
 }) {
   const [outline, setOutline] = useState<SessionOutline | null>(null)
-  const [messages, setMessages] = useState<SessionMessage[]>([])
-  const [msgCursor, setMsgCursor] = useState<string | undefined>()
-  const [detailLoading, setDetailLoading] = useState(false)
-  const [detailError, setDetailError] = useState<string | null>(null)
-
-  const detailRequest = useRef<AbortController | null>(null)
-  const [outlinePageError, setOutlinePageError] = useState("")
-  const [view, setView] = useState<"outline" | "messages" | "files">("outline")
-  const showOutlinePanel = view !== "messages"
-  const [expandedTurnTools, setExpandedTurnTools] = useState<
-    Record<number, TurnToolsPage>
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState("")
+  const [expandedTurns, setExpandedTurns] = useState<Record<number, boolean>>({})
+  const [turnCalls, setTurnCalls] = useState<
+    Record<number, { loading: boolean; calls: SessionToolCall[]; error?: string }>
   >({})
-  const [toolDetails, setToolDetails] = useState<
-    Record<
-      string,
-      {
-        content: string
-        detailCursor?: string
-        truncated: boolean
-        totalChars: number
-        incomplete?: boolean
-        incompleteReason?: string
-        loadingMore?: boolean
-        error?: string
-      }
-    >
-  >({})
-  const [artifactPreview, setArtifactPreview] = useState<{
-    artifactId: string
-    name: string
-    content: string
-    detailCursor?: string
-    truncated: boolean
-    totalChars: number
-    incomplete?: boolean
-    incompleteReason?: string
-    loadingMore?: boolean
-    error?: string
-  } | null>(null)
-  const [loadingPart, setLoadingPart] = useState("")
-  const artifactRequest = useRef(0)
-  const loadSessionDetail = useCallback(async (id: string) => {
-    if (!id) return
-    detailRequest.current?.abort()
-    const controller = new AbortController()
-    detailRequest.current = controller
-    const { signal } = controller
-    setLoadingPart("")
-    setOutlinePageError("")
-    setOutline(null)
-    setDetailLoading(true)
-    setDetailError(null)
-    setExpandedTurnTools({})
-    setToolDetails({})
-    setArtifactPreview(null)
+  const reqRef = useRef<AbortController | null>(null)
+
+  const loadOutline = useCallback(async () => {
+    reqRef.current?.abort()
+    const ctrl = new AbortController()
+    reqRef.current = ctrl
+    setLoading(true)
+    setError("")
     try {
-      const enc = encodeURIComponent(id)
-      const [outRes, msgRes] = await Promise.all([
-        fetch(localUrl(`/api/sessions/${enc}/outline?limit=60`), { signal }),
-        fetch(
-          localUrl(
-            `/api/sessions/${enc}/messages?limit=20&max_chars_per_message=4000`
-          ),
-          { signal }
-        ),
-      ])
-      const outData = (await outRes.json()) as SessionOutline & {
-        error?: string
-        code?: string
-      }
-      if (signal.aborted) return
-      if (!outRes.ok) {
-        setOutline(null)
-        setMessages([])
-        setDetailError(outData.error || `读取失败 (${outRes.status})`)
-        return
-      }
-      const msgData = (await msgRes.json()) as {
-        messages?: SessionMessage[]
-        next_cursor?: string
-        error?: string
-      }
-      if (signal.aborted) return
-      if (!msgRes.ok)
-        throw new Error(msgData.error || `读取消息失败 (${msgRes.status})`)
-      setOutline(outData)
-      setMessages(msgData.messages ?? [])
-      setMsgCursor(msgData.next_cursor)
-    } catch (err) {
-      if (!signal.aborted)
-        setDetailError(err instanceof Error ? err.message : String(err))
-    } finally {
-      if (!signal.aborted) setDetailLoading(false)
-    }
-  }, [])
-
-  useEffect(() => {
-    if (!selectedId) return
-    const timer = setTimeout(() => {
-      void loadSessionDetail(selectedId)
-    }, 0)
-    return () => {
-      clearTimeout(timer)
-      detailRequest.current?.abort()
-    }
-  }, [selectedId, loadSessionDetail])
-
-  const lastVisibleTurn = messages.at(-1)?.turn_index ?? 0
-  const outlineCursor = outline?.next_cursor
-  const needsOutlinePage =
-    outline?.session_id === selectedId &&
-    (showOutlinePanel ||
-      lastVisibleTurn > (outline.turns.at(-1)?.turn_index ?? 0))
-
-  useEffect(() => {
-    if (!needsOutlinePage || !outlineCursor || outlinePageError) return
-    const controller = new AbortController()
-    const params = new URLSearchParams({ limit: "60", cursor: outlineCursor })
-    const readPage = async () => {
-      try {
-        const res = await fetch(
-          localUrl(
-            `/api/sessions/${encodeURIComponent(selectedId)}/outline?${params}`
-          ),
-          {
-            signal: controller.signal,
-          }
-        )
-        const page = (await res.json()) as SessionOutline & { error?: string }
-        if (!res.ok)
-          throw new Error(page.error || `读取大纲失败 (${res.status})`)
-        if (controller.signal.aborted) return
-        setOutline((prev) =>
-          prev?.session_id === page.session_id &&
-          prev.next_cursor === outlineCursor
-            ? {
-                ...page,
-                turns: prev.turns.concat(page.turns),
-                artifacts: prev.artifacts.concat(page.artifacts),
-                edited_files: prev.edited_files.concat(page.edited_files),
-              }
-            : prev
-        )
-      } catch (err) {
-        if (!controller.signal.aborted)
-          setOutlinePageError(err instanceof Error ? err.message : String(err))
-      }
-    }
-    void readPage()
-    return () => controller.abort()
-  }, [selectedId, outlineCursor, needsOutlinePage, outlinePageError])
-
-  async function readMessages(message?: SessionMessage) {
-    const signal = detailRequest.current?.signal
-    const cursor = message ? message.body_cursor : msgCursor
-    if (!signal || !cursor || loadingPart) return
-    setLoadingPart(message ? String(message.ordinal) : "next")
-    setOutlinePageError("")
-    try {
-      const params = new URLSearchParams({
-        [message ? "body_cursor" : "cursor"]: cursor,
-        max_chars_per_message: message ? "6000" : "4000",
-      })
-      const data = await readJson<{
-        messages: SessionMessage[]
-        next_cursor?: string
-      }>(
-        localUrl(
-          "/api/sessions/" + encodeURIComponent(selectedId) + "/messages",
-          params
-        ),
-        { signal }
+      const data = await readJson<SessionOutline>(
+        localUrl(`/api/sessions/${encodeURIComponent(selectedId)}/outline`),
+        { signal: ctrl.signal }
       )
-      if (signal.aborted) return
-      if (message) {
-        const part = data.messages[0]
-        if (!part) throw new Error("未读取到后续正文")
-        setMessages((prev) =>
-          prev.map((m) =>
-            m.ordinal === message.ordinal && m.body_cursor === cursor
-              ? {
-                  ...m,
-                  content: m.content + part.content,
-                  truncated: part.truncated,
-                  body_cursor: part.body_cursor,
-                }
-              : m
-          )
-        )
-      } else {
-        setMessages((prev) => prev.concat(data.messages))
-        setMsgCursor(data.next_cursor)
+      if (!ctrl.signal.aborted) {
+        setOutline(data)
       }
     } catch (e) {
-      if (!signal.aborted) setOutlinePageError(String(e))
+      if (!ctrl.signal.aborted) {
+        setError(e instanceof Error ? e.message : String(e))
+      }
     } finally {
-      if (!signal.aborted) setLoadingPart("")
+      if (!ctrl.signal.aborted) setLoading(false)
     }
-  }
+  }, [selectedId])
 
-  const toggleTurnTools = async (turnIndex: number, more = false) => {
-    const current = expandedTurnTools[turnIndex]
-    if (current?.loading) return
-    if (current && !more) {
-      setExpandedTurnTools((prev) => {
-        const next = { ...prev }
-        delete next[turnIndex]
-        return next
-      })
-      return
-    }
-    const signal = detailRequest.current?.signal
-    if (!selectedId || !signal || signal.aborted) return
-    const params = new URLSearchParams({
-      turn_index: String(turnIndex),
-      limit: "50",
-    })
-    if (current?.nextCursor) params.set("cursor", current.nextCursor)
-    const calls = current?.calls ?? []
-    setExpandedTurnTools((prev) => ({
+  useEffect(() => {
+    setExpandedTurns({})
+    setTurnCalls({})
+    void loadOutline()
+    return () => reqRef.current?.abort()
+  }, [loadOutline])
+
+  async function toggleTurn(turnIndex: number) {
+    const nextOpen = !expandedTurns[turnIndex]
+    setExpandedTurns((prev) => ({ ...prev, [turnIndex]: nextOpen }))
+    if (!nextOpen || turnCalls[turnIndex]?.calls.length) return
+
+    setTurnCalls((prev) => ({
       ...prev,
-      [turnIndex]: { ...current, calls, loading: true, error: undefined },
+      [turnIndex]: { loading: true, calls: [] },
     }))
     try {
-      const res = await fetch(
+      const data = await readJson<{ tool_calls: SessionToolCall[] }>(
         localUrl(
-          `/api/sessions/${encodeURIComponent(selectedId)}/tools?${params}`
-        ),
-        { signal }
+          `/api/sessions/${encodeURIComponent(selectedId)}/tools`,
+          new URLSearchParams({ turn_index: String(turnIndex), limit: "100" })
+        )
       )
-      const page = (await res.json()) as {
-        tool_calls: SessionToolCall[]
-        next_cursor?: string
-        error?: string
-      }
-      if (!res.ok)
-        throw new Error(page.error || `读取工具调用失败 (${res.status})`)
-      if (!signal.aborted)
-        setExpandedTurnTools((prev) => ({
-          ...prev,
-          [turnIndex]: {
-            calls: calls.concat(page.tool_calls),
-            nextCursor: page.next_cursor,
-            loading: false,
-          },
-        }))
-    } catch (err) {
-      if (!signal.aborted)
-        setExpandedTurnTools((prev) => ({
-          ...prev,
-          [turnIndex]: {
-            ...current,
-            calls,
-            loading: false,
-            error: err instanceof Error ? err.message : String(err),
-          },
-        }))
-    }
-  }
-
-  const loadToolDetail = async (callId: string, cursor?: string) => {
-    if (!selectedId) return
-    if (!cursor && toolDetails[callId]) {
-      setToolDetails((prev) => {
-        const next = { ...prev }
-        delete next[callId]
-        return next
-      })
-      return
-    }
-    if (cursor) {
-      setToolDetails((prev) =>
-        prev[callId]
-          ? {
-              ...prev,
-              [callId]: {
-                ...prev[callId],
-                loadingMore: true,
-                error: undefined,
-              },
-            }
-          : prev
-      )
-    }
-    const params = new URLSearchParams({
-      target_type: "tool_call",
-      call_id: callId,
-      max_chars: "8000",
-    })
-    if (cursor) params.set("detail_cursor", cursor)
-    const signal = detailRequest.current?.signal
-    if (!signal || signal.aborted) return
-    const data = await readJson<DetailBody>(
-      localUrl(
-        "/api/sessions/" + encodeURIComponent(selectedId) + "/detail",
-        params
-      ),
-      { signal }
-    ).catch((e): DetailBody => ({ error: String(e) }))
-    if (signal.aborted) return
-    setToolDetails((prev) => {
-      const existing = prev[callId]
-      if (data.error) {
-        return {
-          ...prev,
-          [callId]: {
-            content: existing?.content || "",
-            detailCursor: existing?.detailCursor,
-            truncated: Boolean(existing?.truncated),
-            totalChars: existing?.totalChars ?? 0,
-            incomplete: existing?.incomplete,
-            incompleteReason: existing?.incompleteReason,
-            loadingMore: false,
-            error: data.error || "无法读取工具详情",
-          },
-        }
-      }
-      const nextContent =
-        cursor && existing
-          ? existing.content + (data.content ?? "")
-          : data.content || "(空)"
-      return {
+      setTurnCalls((prev) => ({
         ...prev,
-        [callId]: {
-          content: nextContent,
-          detailCursor: data.detail_cursor,
-          truncated: Boolean(data.truncated),
-          totalChars: data.total_chars ?? nextContent.length,
-          incomplete: Boolean(data.incomplete || existing?.incomplete),
-          incompleteReason:
-            data.incomplete_reason || existing?.incompleteReason,
-          loadingMore: false,
+        [turnIndex]: { loading: false, calls: data.tool_calls || [] },
+      }))
+    } catch (e) {
+      setTurnCalls((prev) => ({
+        ...prev,
+        [turnIndex]: {
+          loading: false,
+          calls: [],
+          error: e instanceof Error ? e.message : String(e),
         },
-      }
-    })
+      }))
+    }
   }
 
-  const loadArtifact = async (
-    artifactId: string,
-    name: string,
-    cursor?: string
-  ) => {
-    if (!selectedId) return
-    if (cursor) {
-      setArtifactPreview((prev) =>
-        prev && prev.artifactId === artifactId
-          ? { ...prev, loadingMore: true, error: undefined }
-          : prev
-      )
-    }
-    const params = new URLSearchParams({
-      target_type: "artifact",
-      artifact_id: artifactId,
-      max_chars: "12000",
-    })
-    if (cursor) params.set("detail_cursor", cursor)
-    const requestId = ++artifactRequest.current
-    const signal = detailRequest.current?.signal
-    if (!signal || signal.aborted) return
-    const data = await readJson<DetailBody>(
-      localUrl(
-        "/api/sessions/" + encodeURIComponent(selectedId) + "/detail",
-        params
-      ),
-      { signal }
-    ).catch((e): DetailBody => ({ error: String(e) }))
-    if (signal.aborted) return
-    if (requestId !== artifactRequest.current) return
-    setArtifactPreview((prev) => {
-      const same = prev && prev.artifactId === artifactId ? prev : null
-      if (data.error) {
-        return {
-          artifactId,
-          name,
-          content: same?.content || "",
-          detailCursor: same?.detailCursor,
-          truncated: Boolean(same?.truncated),
-          totalChars: same?.totalChars ?? 0,
-          incomplete: same?.incomplete,
-          incompleteReason: same?.incompleteReason,
-          loadingMore: false,
-          error: data.error || "无法读取产物正文",
-        }
-      }
-      const nextContent =
-        cursor && same
-          ? same.content + (data.content ?? "")
-          : data.content || ""
-      return {
-        artifactId,
-        name,
-        content: nextContent,
-        detailCursor: data.detail_cursor,
-        truncated: Boolean(data.truncated),
-        totalChars: data.total_chars ?? nextContent.length,
-        incomplete: Boolean(data.incomplete || same?.incomplete),
-        incompleteReason: data.incomplete_reason || same?.incompleteReason,
-        loadingMore: false,
-      }
-    })
+  if (loading && !outline) {
+    return (
+      <div className="p-6 sm:p-8">
+        <WorkbenchLoading label="正在同步 L2 执行记录…" rows={4} />
+      </div>
+    )
+  }
+
+  if (error) {
+    return (
+      <div className="p-6 sm:p-8">
+        <Alert className="border-destructive/30 bg-destructive/5 text-destructive">
+          <AlertTitle>无法读取 L2 执行记录</AlertTitle>
+          <AlertDescription className="mt-1 flex flex-wrap items-center justify-between gap-2">
+            <span>{error}</span>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => void loadOutline()}
+            >
+              <RefreshCw className="mr-1.5 size-3.5" />
+              重试
+            </Button>
+          </AlertDescription>
+        </Alert>
+      </div>
+    )
+  }
+
+  if (!outline || (!outline.turns.length && !outline.edited_files.length && !outline.artifacts.length)) {
+    return (
+      <div className="p-6 sm:p-8">
+        <WorkbenchEmptyState
+          title="暂无执行记录"
+          description="该会话尚未产生工具调用、改动文件或产物记录。"
+        />
+      </div>
+    )
   }
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-      <section aria-label="执行详情" className="flex min-h-0 flex-1 flex-col">
-        {detailLoading ? (
-          <div className="flex flex-1 flex-col">
-            <div className="flex flex-1 items-center justify-center p-6 text-sm text-muted-foreground">
-              正在加载会话详情…
+    <div className="min-h-0 flex-1 overflow-auto px-5 py-6 sm:px-8">
+      <div className="mx-auto max-w-[54rem] space-y-6">
+        {/* 概览指标 */}
+        <div className="grid grid-cols-3 gap-3">
+          <div className="rounded-xl border bg-background/60 px-4 py-3">
+            <div className="text-xs text-muted-foreground">执行轮次</div>
+            <div className="mt-1 text-lg font-semibold tabular-nums">
+              {outline.total_turns}
             </div>
           </div>
-        ) : detailError ? (
-          <div className="flex flex-1 flex-col">
-            <div className="p-6">
-              <Alert>
-                <AlertTitle>无法读取会话</AlertTitle>
-                <AlertDescription>
-                  {detailError}
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    onClick={() => void loadSessionDetail(selectedId)}
-                  >
-                    重新读取
-                  </Button>
-                </AlertDescription>
-              </Alert>
+          <div className="rounded-xl border bg-background/60 px-4 py-3">
+            <div className="text-xs text-muted-foreground">涉及文件</div>
+            <div className="mt-1 text-lg font-semibold tabular-nums">
+              {outline.edited_files.length}
             </div>
           </div>
-        ) : outline ? (
-          <>
-            <header className="activity-toolbar flex flex-wrap items-center justify-between gap-2 border-b px-4 py-2 md:px-6">
-              <span
-                className="min-w-0 flex-1 truncate font-mono text-xs text-muted-foreground"
-                title={outline.cwd}
-              >
-                {outline.cwd}
-              </span>
-              <div className="flex items-center gap-2">
-                {(
-                  [
-                    ["outline", "轮次"],
-                    ["messages", "执行消息"],
-                    ["files", "文件与产物"],
-                  ] as const
-                ).map(([id, label]) => (
-                  <Button
-                    key={id}
-                    size="sm"
-                    aria-pressed={view === id}
-                    variant={view === id ? "secondary" : "ghost"}
-                    onClick={() => setView(id)}
-                  >
-                    {label}
-                  </Button>
-                ))}
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  onClick={() => void loadSessionDetail(outline.session_id)}
-                  aria-label="刷新执行详情"
-                  title="刷新执行详情"
-                >
-                  <RefreshCw className="h-3.5 w-3.5" />
-                </Button>
-              </div>
-            </header>
-            {outlinePageError && (
-              <Alert>
-                <AlertDescription>
-                  {outlinePageError}
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    onClick={() => void loadSessionDetail(selectedId)}
-                  >
-                    重新读取会话
-                  </Button>
-                </AlertDescription>
-              </Alert>
+          <div className="rounded-xl border bg-background/60 px-4 py-3">
+            <div className="text-xs text-muted-foreground">会话产物</div>
+            <div className="mt-1 text-lg font-semibold tabular-nums">
+              {outline.artifacts.length}
+            </div>
+          </div>
+        </div>
+
+        {/* 改动文件与产物 */}
+        {(outline.edited_files.length > 0 || outline.artifacts.length > 0) && (
+          <div className="grid gap-4 sm:grid-cols-2">
+            {outline.edited_files.length > 0 && (
+              <section className="rounded-xl border bg-background/50 p-4">
+                <h3 className="mb-2.5 flex items-center gap-1.5 text-xs font-semibold text-foreground">
+                  <FileCode2 className="size-3.5 text-muted-foreground" />
+                  改动文件
+                </h3>
+                <ul className="space-y-1.5 text-xs">
+                  {outline.edited_files.map((f) => (
+                    <li
+                      key={f.path}
+                      className="flex items-center justify-between gap-2"
+                    >
+                      <span
+                        title={f.path}
+                        className="min-w-0 truncate font-mono text-[11px] text-foreground/90"
+                      >
+                        {f.path}
+                      </span>
+                      <Badge
+                        variant={
+                          f.status === "failed" ? "destructive" : "secondary"
+                        }
+                        className="shrink-0 text-[10px]"
+                      >
+                        {FILE_STATUS_LABEL[f.status] ?? f.status}
+                      </Badge>
+                    </li>
+                  ))}
+                </ul>
+              </section>
             )}
 
-            <div className="relative flex min-h-0 flex-1 overflow-hidden">
-              {/* L1/L2/L3 Conversation Stream */}
-              <div
-                className={
-                  (showOutlinePanel ? "hidden " : "") +
-                  "min-w-0 flex-1 overflow-y-auto p-4 md:p-6"
-                }
-              >
-                <div className="mx-auto flex max-w-4xl flex-col gap-4">
-                  {!messages.length && (
-                    <p className="text-sm text-muted-foreground">
-                      暂无执行消息
-                    </p>
-                  )}
-                  {messages.map((msg) => {
-                    const turnInfo = outline.turns.find(
-                      (t) => t.turn_index === msg.turn_index
-                    )
-                    const isTurnEnd =
-                      turnInfo && turnInfo.end_ordinal === msg.ordinal
-                    const toolTotal = turnInfo
-                      ? Object.values(turnInfo.tool_counts).reduce(
-                          (a, b) => a + b,
-                          0
-                        )
-                      : 0
-                    const turnTools = expandedTurnTools[msg.turn_index]
+            {outline.artifacts.length > 0 && (
+              <section className="rounded-xl border bg-background/50 p-4">
+                <h3 className="mb-2.5 flex items-center gap-1.5 text-xs font-semibold text-foreground">
+                  <FileText className="size-3.5 text-muted-foreground" />
+                  产物清单
+                </h3>
+                <ul className="space-y-1.5 text-xs">
+                  {outline.artifacts.map((art) => (
+                    <li
+                      key={art.artifact_id}
+                      className="flex items-center justify-between gap-2"
+                    >
+                      <span className="min-w-0 truncate text-foreground/90">
+                        {art.name}
+                      </span>
+                      <span className="shrink-0 text-[11px] text-muted-foreground tabular-nums">
+                        {formatBytes(art.size_bytes)}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            )}
+          </div>
+        )}
 
-                    return (
-                      <div key={msg.ordinal} className="flex flex-col gap-2">
-                        <div
-                          className={`rounded-xl border p-3.5 ${
-                            msg.role === "user" ? "bg-muted/40" : "bg-card"
-                          }`}
+        {/* 按轮次执行记录 */}
+        <section className="space-y-3">
+          <h3 className="text-xs font-semibold text-muted-foreground">
+            轮次执行时间线
+          </h3>
+          <div className="space-y-2.5">
+            {outline.turns.map((turn) => {
+              const toolEntries = Object.entries(turn.tool_counts || {})
+              const totalTools = toolEntries.reduce((s, [, n]) => s + n, 0)
+              const open = Boolean(expandedTurns[turn.turn_index])
+              const state = turnCalls[turn.turn_index]
+              return (
+                <div
+                  key={turn.turn_index}
+                  className="overflow-hidden rounded-xl border bg-background/60"
+                >
+                  <div className="flex flex-wrap items-start justify-between gap-3 px-4 py-3">
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-xs font-semibold text-foreground tabular-nums">
+                          第 {turn.turn_index} 轮
+                        </span>
+                        {turn.has_error && (
+                          <Badge variant="destructive" className="text-[10px]">
+                            存在错误
+                          </Badge>
+                        )}
+                        {toolEntries.map(([cat, cnt]) => (
+                          <Badge
+                            key={cat}
+                            variant="secondary"
+                            className="text-[10px] font-normal tabular-nums"
+                          >
+                            {cat} · {cnt}
+                          </Badge>
+                        ))}
+                      </div>
+                      {turn.user_summary && (
+                        <p className="line-clamp-2 text-xs text-foreground/90">
+                          {turn.user_summary}
+                        </p>
+                      )}
+                      {turn.assistant_summary && (
+                        <p className="line-clamp-2 text-xs text-muted-foreground">
+                          {turn.assistant_summary}
+                        </p>
+                      )}
+                    </div>
+
+                    <div className="flex shrink-0 items-center gap-1.5">
+                      {onRead && (
+                        <Button
+                          type="button"
+                          size="xs"
+                          variant="ghost"
+                          onClick={() => onRead(turn.start_ordinal)}
                         >
-                          <div className="mb-1.5 flex items-center justify-between text-xs text-muted-foreground">
-                            <span className="font-medium uppercase">
-                              {msg.role === "user" ? "用户" : "助手"} · #
-                              {msg.ordinal}
-                            </span>
-                            <span>第 {msg.turn_index} 轮</span>
-                          </div>
-                          <div className="text-sm leading-relaxed wrap-anywhere whitespace-pre-wrap">
-                            {msg.content}
-                          </div>
-                          {msg.truncated && msg.body_cursor && (
-                            <Button
-                              size="sm"
-                              variant="outline"
-                              disabled={!!loadingPart}
-                              className="mt-2"
-                              onClick={() => void readMessages(msg)}
-                            >
-                              继续读取剩余正文 ({msg.char_length} 字符)
-                            </Button>
-                          )}
+                          查看对话
+                        </Button>
+                      )}
+                      {totalTools > 0 && (
+                        <Button
+                          type="button"
+                          size="xs"
+                          variant="outline"
+                          onClick={() => void toggleTurn(turn.turn_index)}
+                        >
+                          <ChevronRight
+                            className={cn(
+                              "mr-1 size-3 transition-transform",
+                              open && "rotate-90"
+                            )}
+                          />
+                          {totalTools} 次调用
+                        </Button>
+                      )}
+                    </div>
+                  </div>
+
+                  {open && (
+                    <div className="border-t bg-muted/20 px-4 py-2.5">
+                      {state?.loading ? (
+                        <div className="py-2 text-xs text-muted-foreground">
+                          正在加载工具调用列表…
                         </div>
-
-                        {isTurnEnd && toolTotal > 0 && (
-                          <div className="pl-2">
-                            <Button
-                              size="sm"
-                              variant="ghost"
-                              aria-expanded={!!turnTools}
-                              className="min-h-8 w-full justify-start text-xs text-muted-foreground"
-                              onClick={() =>
-                                void toggleTurnTools(msg.turn_index)
-                              }
+                      ) : state?.error ? (
+                        <div className="py-2 text-xs text-destructive">
+                          {state.error}
+                        </div>
+                      ) : (
+                        <ul className="divide-y divide-border/60">
+                          {(state?.calls ?? []).map((call) => (
+                            <li
+                              key={call.call_id}
+                              className="flex items-center justify-between gap-3 py-2 text-xs"
                             >
-                              <ChevronRight
-                                aria-hidden
-                                className={
-                                  turnTools ? "size-4 rotate-90" : "size-4"
-                                }
-                              />
-                              <span>本轮工具调用 ({toolTotal})</span>
-                            </Button>
-                            {turnTools && (
-                              <div className="mt-1.5 flex flex-col gap-1.5 border-l pl-3">
-                                {turnTools.calls.map((tc) => (
-                                  <div
-                                    key={tc.call_id}
-                                    className="rounded-lg border bg-card/70 p-2 text-xs"
-                                  >
-                                    <div className="flex flex-wrap items-center justify-between gap-2">
-                                      <div className="flex min-w-0 flex-wrap items-center gap-1.5 wrap-anywhere">
-                                        <Badge
-                                          variant="outline"
-                                          className="h-4 px-1 text-[10px]"
-                                        >
-                                          {tc.category}
-                                        </Badge>
-                                        <span className="font-mono font-medium">
-                                          {tc.tool_name}
-                                        </span>
-                                        <Badge
-                                          variant={
-                                            tc.status === "error"
-                                              ? "destructive"
-                                              : "secondary"
-                                          }
-                                          className="h-4 px-1 text-[10px]"
-                                        >
-                                          {tc.status === "error"
-                                            ? "失败"
-                                            : tc.status === "ok"
-                                              ? "完成"
-                                              : "未知"}
-                                        </Badge>
-                                      </div>
-                                      <Button
-                                        size="sm"
-                                        variant="ghost"
-
-                                        aria-expanded={
-                                          !!toolDetails[tc.call_id]
-                                        }
-                                        onClick={() =>
-                                          void loadToolDetail(tc.call_id)
-                                        }
-                                      >
-                                        <ChevronRight
-                                          aria-hidden
-                                          className={
-                                            toolDetails[tc.call_id]
-                                              ? "rotate-90"
-                                              : undefined
-                                          }
-                                        />
-                                        {toolDetails[tc.call_id]
-                                          ? "收起详情"
-                                          : "查看工具详情"}
-                                      </Button>
-                                    </div>
-                                    <div className="mt-1 font-mono text-xs break-all text-muted-foreground">
-                                      {tc.input_summary}
-                                    </div>
-                                    {toolDetails[tc.call_id] && (
-                                      <div className="mt-2 flex flex-col gap-1.5">
-                                        {toolDetails[tc.call_id].incomplete && (
-                                          <div className="rounded border border-amber-500/40 bg-amber-500/10 px-2 py-1 text-xs text-amber-700 dark:text-amber-300">
-                                            源内容不完整
-                                            {toolDetails[tc.call_id]
-                                              .incompleteReason
-                                              ? ` (${toolDetails[tc.call_id].incompleteReason})`
-                                              : ""}
-                                          </div>
-                                        )}
-                                        <pre className="max-h-80 overflow-auto rounded bg-muted/60 p-2 font-mono text-xs wrap-anywhere whitespace-pre-wrap">
-                                          {toolDetails[tc.call_id].content}
-                                        </pre>
-                                        {toolDetails[tc.call_id].error && (
-                                          <div className="text-xs text-destructive">
-                                            {toolDetails[tc.call_id].error}
-                                          </div>
-                                        )}
-                                        {toolDetails[tc.call_id].truncated &&
-                                          toolDetails[tc.call_id]
-                                            .detailCursor && (
-                                            <div className="flex flex-wrap items-center justify-between gap-2">
-                                              <span className="text-xs text-muted-foreground">
-                                                已显示{" "}
-                                                {
-                                                  toolDetails[tc.call_id]
-                                                    .content.length
-                                                }{" "}
-                                                /{" "}
-                                                {
-                                                  toolDetails[tc.call_id]
-                                                    .totalChars
-                                                }{" "}
-                                                字符
-                                              </span>
-                                              <Button
-                                                size="sm"
-                                                variant="outline"
-
-                                                disabled={
-                                                  toolDetails[tc.call_id]
-                                                    .loadingMore
-                                                }
-                                                onClick={() =>
-                                                  void loadToolDetail(
-                                                    tc.call_id,
-                                                    toolDetails[tc.call_id]
-                                                      .detailCursor
-                                                  )
-                                                }
-                                              >
-                                                {toolDetails[tc.call_id]
-                                                  .loadingMore
-                                                  ? "加载中…"
-                                                  : "继续读取工具详情"}
-                                              </Button>
-                                            </div>
-                                          )}
-                                      </div>
-                                    )}
-                                  </div>
-                                ))}
-                                {turnTools.error && (
-                                  <span role="alert">{turnTools.error}</span>
-                                )}
-                                {(turnTools.loading ||
-                                  turnTools.nextCursor ||
-                                  turnTools.error) && (
+                              <div className="flex min-w-0 flex-1 items-center gap-2">
+                                <span
+                                  className={cn(
+                                    "size-1.5 shrink-0 rounded-full",
+                                    call.status === "error"
+                                      ? "bg-destructive"
+                                      : "bg-emerald-500"
+                                  )}
+                                />
+                                <span className="shrink-0 font-mono text-[11px] font-medium text-foreground">
+                                  {call.tool_name}
+                                </span>
+                                <span className="min-w-0 truncate text-muted-foreground">
+                                  {call.input_summary || "—"}
+                                </span>
+                              </div>
+                              <div className="flex shrink-0 items-center gap-2">
+                                <span className="text-[11px] text-muted-foreground tabular-nums">
+                                  {formatBytes(call.result_bytes)}
+                                </span>
+                                {onSelectCall && (
                                   <Button
-                                    size="sm"
-                                    variant="outline"
-                                    disabled={turnTools.loading}
-                                    onClick={() =>
-                                      void toggleTurnTools(msg.turn_index, true)
-                                    }
+                                    type="button"
+                                    size="xs"
+                                    variant="ghost"
+                                    onClick={() => onSelectCall(call.call_id)}
                                   >
-                                    {turnTools.loading
-                                      ? "加载中…"
-                                      : turnTools.error
-                                        ? "重试"
-                                        : "加载后续工具调用"}
+                                    L3 详情
                                   </Button>
                                 )}
                               </div>
-                            )}
-                          </div>
-                        )}
-                      </div>
-                    )
-                  })}
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )
+            })}
+          </div>
+        </section>
+      </div>
+    </div>
+  )
+}
 
-                  {msgCursor && (
-                    <Button
-                      variant="outline"
-                      disabled={!!loadingPart}
-                      onClick={() => void readMessages()}
+function L3ToolDetailView({
+  selectedId,
+  initialCallId = "",
+}: {
+  selectedId: string
+  initialCallId?: string
+}) {
+  const [calls, setCalls] = useState<SessionToolCall[]>([])
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState("")
+  const [query, setQuery] = useState("")
+  const [onlyErrors, setOnlyErrors] = useState(false)
+  const [selectedCallId, setSelectedCallId] = useState(initialCallId)
+  const [details, setDetails] = useState<Record<string, ToolDetailState>>({})
+  const [copiedKey, setCopiedKey] = useState("")
+
+  const loadCalls = useCallback(async () => {
+    setLoading(true)
+    setError("")
+    try {
+      const data = await readJson<{ tool_calls: SessionToolCall[] }>(
+        localUrl(
+          `/api/sessions/${encodeURIComponent(selectedId)}/tools`,
+          new URLSearchParams({ limit: "100" })
+        )
+      )
+      const list = data.tool_calls || []
+      setCalls(list)
+      if (initialCallId && list.some((c) => c.call_id === initialCallId)) {
+        setSelectedCallId(initialCallId)
+      } else if (list.length > 0) {
+        setSelectedCallId((prev) =>
+          prev && list.some((c) => c.call_id === prev) ? prev : list[0].call_id
+        )
+      }
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e))
+    } finally {
+      setLoading(false)
+    }
+  }, [selectedId, initialCallId])
+
+  useEffect(() => {
+    void loadCalls()
+  }, [loadCalls])
+
+  const loadCallDetail = useCallback(
+    async (callId: string) => {
+      if (!callId) return
+      setDetails((prev) => {
+        if (prev[callId]?.content || prev[callId]?.loading) return prev
+        return {
+          ...prev,
+          [callId]: { loading: true, content: "", truncated: false },
+        }
+      })
+      try {
+        const res = await readJson<{
+          content?: string
+          truncated?: boolean
+          incomplete?: boolean
+          incomplete_reason?: string
+          detail_cursor?: string
+        }>(
+          localUrl(
+            `/api/sessions/${encodeURIComponent(selectedId)}/detail`,
+            new URLSearchParams({
+              target_type: "tool_call",
+              call_id: callId,
+              max_chars: "12000",
+            })
+          )
+        )
+        setDetails((prev) => ({
+          ...prev,
+          [callId]: {
+            loading: false,
+            content: res.content || "",
+            truncated: Boolean(res.truncated),
+            incomplete: res.incomplete,
+            incompleteReason: res.incomplete_reason,
+            detailCursor: res.detail_cursor,
+          },
+        }))
+      } catch (e) {
+        setDetails((prev) => ({
+          ...prev,
+          [callId]: {
+            loading: false,
+            content: "",
+            truncated: false,
+            error: e instanceof Error ? e.message : String(e),
+          },
+        }))
+      }
+    },
+    [selectedId]
+  )
+
+  useEffect(() => {
+    if (selectedCallId) {
+      void loadCallDetail(selectedCallId)
+    }
+  }, [selectedCallId, loadCallDetail])
+
+  const filteredCalls = useMemo(() => {
+    const q = query.trim().toLowerCase()
+    return calls.filter((c) => {
+      if (onlyErrors && c.status !== "error") return false
+      if (!q) return true
+      return (
+        c.tool_name.toLowerCase().includes(q) ||
+        c.input_summary.toLowerCase().includes(q) ||
+        c.category.toLowerCase().includes(q)
+      )
+    })
+  }, [calls, query, onlyErrors])
+
+  const activeCall =
+    filteredCalls.find((c) => c.call_id === selectedCallId) ??
+    calls.find((c) => c.call_id === selectedCallId)
+  const activeDetail = activeCall ? details[activeCall.call_id] : undefined
+
+  async function copyText(key: string, text: string) {
+    try {
+      await navigator.clipboard.writeText(text)
+      setCopiedKey(key)
+      setTimeout(() => setCopiedKey(""), 1500)
+    } catch {
+      // ignore
+    }
+  }
+
+  if (loading && !calls.length) {
+    return (
+      <div className="p-6 sm:p-8">
+        <WorkbenchLoading label="正在同步 L3 工具调用列表…" rows={4} />
+      </div>
+    )
+  }
+
+  if (error) {
+    return (
+      <div className="p-6 sm:p-8">
+        <Alert className="border-destructive/30 bg-destructive/5 text-destructive">
+          <AlertTitle>无法读取 L3 工具详情</AlertTitle>
+          <AlertDescription className="mt-1 flex items-center justify-between gap-2">
+            <span>{error}</span>
+            <Button size="sm" variant="outline" onClick={() => void loadCalls()}>
+              重试
+            </Button>
+          </AlertDescription>
+        </Alert>
+      </div>
+    )
+  }
+
+  if (!calls.length) {
+    return (
+      <div className="p-6 sm:p-8">
+        <WorkbenchEmptyState
+          title="暂无工具调用记录"
+          description="该会话没有产生任何工具调用。"
+        />
+      </div>
+    )
+  }
+
+  return (
+    <div className="grid min-h-0 flex-1 grid-cols-1 md:grid-cols-[300px_minmax(0,1fr)]">
+      {/* 左侧调用列表 */}
+      <aside className="flex min-h-0 flex-col border-b bg-muted/15 md:border-r md:border-b-0">
+        <div className="flex items-center gap-2 border-b p-3">
+          <div className="relative min-w-0 flex-1">
+            <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
+            <Input
+              className="h-8 pl-8 text-xs"
+              placeholder="筛选工具名或参数…"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+            />
+          </div>
+          <Button
+            type="button"
+            size="xs"
+            variant={onlyErrors ? "destructive" : "outline"}
+            className="h-8 shrink-0 px-2.5"
+            onClick={() => setOnlyErrors((v) => !v)}
+          >
+            仅错误
+          </Button>
+        </div>
+
+        <div className="min-h-0 flex-1 overflow-auto p-2">
+          {filteredCalls.length === 0 ? (
+            <div className="py-8 text-center text-xs text-muted-foreground">
+              无匹配的工具调用
+            </div>
+          ) : (
+            <ul className="space-y-1">
+              {filteredCalls.map((call) => {
+                const active = call.call_id === selectedCallId
+                return (
+                  <li key={call.call_id}>
+                    <button
+                      type="button"
+                      onClick={() => setSelectedCallId(call.call_id)}
+                      className={cn(
+                        "flex w-full cursor-pointer flex-col gap-0.5 rounded-lg px-2.5 py-2 text-left transition-colors",
+                        active
+                          ? "bg-primary/10 text-foreground"
+                          : "hover:bg-muted/60 text-foreground/85"
+                      )}
                     >
-                      加载后续消息
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="flex min-w-0 items-center gap-1.5 font-mono text-xs font-medium">
+                          <span
+                            className={cn(
+                              "size-1.5 shrink-0 rounded-full",
+                              call.status === "error"
+                                ? "bg-destructive"
+                                : "bg-emerald-500"
+                            )}
+                          />
+                          <span className="truncate">{call.tool_name}</span>
+                        </span>
+                        <span className="shrink-0 text-[10px] text-muted-foreground tabular-nums">
+                          #{call.turn_index}
+                        </span>
+                      </div>
+                      <span className="truncate text-[11px] text-muted-foreground">
+                        {call.input_summary || call.category}
+                      </span>
+                    </button>
+                  </li>
+                )
+              })}
+            </ul>
+          )}
+        </div>
+      </aside>
+
+      {/* 右侧完整输入输出 */}
+      <div className="min-h-0 overflow-auto p-5 sm:p-6">
+        {!activeCall ? (
+          <WorkbenchEmptyState title="请选择一次工具调用" />
+        ) : (
+          <div className="mx-auto max-w-[48rem] space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b pb-3">
+              <div className="flex min-w-0 items-center gap-2">
+                <Wrench className="size-4 shrink-0 text-muted-foreground" />
+                <h3 className="truncate font-mono text-sm font-semibold">
+                  {activeCall.tool_name}
+                </h3>
+                <Badge variant="secondary" className="text-[11px]">
+                  {activeCall.category}
+                </Badge>
+                <Badge
+                  variant={
+                    activeCall.status === "error" ? "destructive" : "outline"
+                  }
+                  className="text-[11px]"
+                >
+                  {activeCall.status === "error" ? "失败" : "成功"}
+                </Badge>
+              </div>
+              <span className="text-xs text-muted-foreground tabular-nums">
+                第 {activeCall.turn_index} 轮 · {formatBytes(activeCall.result_bytes)}
+              </span>
+            </div>
+
+            {activeDetail?.loading ? (
+              <WorkbenchLoading label="正在读取完整调用参数与结果…" rows={3} />
+            ) : activeDetail?.error ? (
+              <Alert className="border-destructive/30 bg-destructive/5 text-destructive">
+                <AlertCircle className="size-4" />
+                <AlertDescription>{activeDetail.error}</AlertDescription>
+              </Alert>
+            ) : (
+              <div className="space-y-3">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-medium text-muted-foreground">
+                    完整入参及返回内容（已持久化至本地缓存）
+                  </span>
+                  {activeDetail?.content && (
+                    <Button
+                      type="button"
+                      size="xs"
+                      variant="outline"
+                      onClick={() =>
+                        void copyText(activeCall.call_id, activeDetail.content)
+                      }
+                    >
+                      {copiedKey === activeCall.call_id ? (
+                        <>
+                          <Check className="mr-1 size-3" />
+                          已复制
+                        </>
+                      ) : (
+                        <>
+                          <Copy className="mr-1 size-3" />
+                          复制全部
+                        </>
+                      )}
                     </Button>
                   )}
                 </div>
+                <pre className="max-h-[65vh] overflow-auto rounded-xl border bg-muted/30 p-4 font-mono text-xs leading-relaxed whitespace-pre-wrap wrap-anywhere text-foreground">
+                  {activeDetail?.content || "（无内容）"}
+                </pre>
+                {activeDetail?.incomplete && (
+                  <p className="text-xs text-muted-foreground">
+                    注：内容已按安全上限截断（{activeDetail.incompleteReason || "partial"}）。
+                  </p>
+                )}
               </div>
-
-              {/* Optional Right Drawer: L0 Outline, Edited Files & Artifacts */}
-              {showOutlinePanel && (
-                <aside className="session-outline min-w-0 flex-1 overflow-y-auto bg-card px-5 py-6 sm:px-8">
-                  <div className="mx-auto flex max-w-3xl flex-col gap-4">
-                    {view === "outline" && (
-                      <section className="flex flex-col gap-1.5">
-                        <div className="text-xs font-semibold">
-                          轮次大纲{" "}
-                          {outline.turns.length < outline.total_turns
-                            ? `（已读 ${outline.turns.length}/${outline.total_turns}）`
-                            : ""}
-                        </div>
-                        {!outline.turns.length && (
-                          <p className="text-sm text-muted-foreground">
-                            暂无轮次记录
-                          </p>
-                        )}
-                        {outline.turns.map((t) => (
-                          <button
-                            type="button"
-                            onClick={() => onRead(t.start_ordinal)}
-                            key={t.turn_index}
-                            className="session-outline-turn grid min-w-0 grid-cols-[3.5rem_minmax(0,1fr)] items-baseline gap-3 border-b px-1 py-3 text-left hover:bg-muted"
-                          >
-                            <div className="text-xs font-medium text-muted-foreground tabular-nums">
-                              第 {t.turn_index} 轮
-                            </div>
-                            <div className="line-clamp-2 text-sm leading-6 wrap-anywhere">
-                              {requestParts(t.user_summary).request ||
-                                t.assistant_summary ||
-                                "查看本轮对话"}
-                            </div>
-                          </button>
-                        ))}
-                      </section>
-                    )}
-                    {view === "files" &&
-                      !outline.artifacts.length &&
-                      !outline.edited_files.length && (
-                        <p className="text-sm text-muted-foreground">
-                          本次会话没有记录文件改动或产物。
-                        </p>
-                      )}
-                    {view === "files" && outline.artifacts.length > 0 && (
-                      <section className="flex flex-col gap-1.5">
-                        <div className="text-xs font-semibold">
-                          产物文档 ({outline.artifacts.length})
-                        </div>
-                        {outline.artifacts.map((art) => (
-                          <Button
-                            key={art.artifact_id}
-                            size="sm"
-                            variant="outline"
-                            className="h-auto justify-start py-1.5 text-left text-xs"
-                            onClick={() =>
-                              void loadArtifact(art.artifact_id, art.name)
-                            }
-                          >
-                            <FileText className="mr-1.5 h-3.5 w-3.5 shrink-0" />
-                            <span className="truncate">{art.name}</span>
-                          </Button>
-                        ))}
-                      </section>
-                    )}
-
-                    {view === "files" && artifactPreview && (
-                      <section className="flex flex-col gap-1.5 rounded-lg border bg-background p-2.5">
-                        <div className="flex items-center justify-between text-xs font-semibold">
-                          <span className="truncate">
-                            <span title={artifactPreview.name}>
-                              {artifactPreview.name}
-                            </span>
-                          </span>
-                          <Button
-                            size="sm"
-                            variant="ghost"
-
-                            onClick={() => {
-                              artifactRequest.current++
-                              setArtifactPreview(null)
-                            }}
-                          >
-                            关闭
-                          </Button>
-                        </div>
-                        {artifactPreview.incomplete && (
-                          <div className="rounded border border-amber-500/40 bg-amber-500/10 px-2 py-1 text-xs text-amber-700 dark:text-amber-300">
-                            产物内容不完整
-                            {artifactPreview.incompleteReason
-                              ? ` (${artifactPreview.incompleteReason})`
-                              : ""}
-                          </div>
-                        )}
-                        <pre className="max-h-96 overflow-auto text-xs wrap-anywhere whitespace-pre-wrap">
-                          {artifactPreview.content}
-                        </pre>
-                        {artifactPreview.error && (
-                          <div className="text-xs text-destructive">
-                            {artifactPreview.error}
-                          </div>
-                        )}
-                        {artifactPreview.truncated &&
-                          artifactPreview.detailCursor && (
-                            <div className="flex flex-wrap items-center justify-between gap-2">
-                              <span className="text-xs text-muted-foreground">
-                                已显示 {artifactPreview.content.length} /{" "}
-                                {artifactPreview.totalChars} 字符
-                              </span>
-                              <Button
-                                size="sm"
-                                variant="outline"
-
-                                disabled={artifactPreview.loadingMore}
-                                onClick={() =>
-                                  void loadArtifact(
-                                    artifactPreview.artifactId,
-                                    artifactPreview.name,
-                                    artifactPreview.detailCursor
-                                  )
-                                }
-                              >
-                                {artifactPreview.loadingMore
-                                  ? "加载中…"
-                                  : "继续加载产物"}
-                              </Button>
-                            </div>
-                          )}
-                      </section>
-                    )}
-
-                    {view === "files" && outline.edited_files.length > 0 && (
-                      <section className="flex flex-col gap-1.5">
-                        <div className="text-xs font-semibold">
-                          改动文件 ({outline.edited_files.length})
-                        </div>
-                        <div className="flex flex-col gap-1">
-                          {outline.edited_files.map((f) => (
-                            <div
-                              key={f.path}
-                              className="flex items-center justify-between gap-2 rounded border px-2 py-1 text-xs"
-                            >
-                              <span className="min-w-0 font-mono wrap-anywhere">
-                                {f.path}
-                              </span>
-                              <Badge
-                                variant={
-                                  f.status === "failed"
-                                    ? "destructive"
-                                    : f.status === "confirmed"
-                                      ? "default"
-                                      : "secondary"
-                                }
-                                className="h-4 shrink-0 px-1 text-[10px]"
-                              >
-                                {f.status === "failed"
-                                  ? "失败"
-                                  : f.status === "confirmed"
-                                    ? "已确认"
-                                    : "已尝试"}
-                              </Badge>
-                            </div>
-                          ))}
-                        </div>
-                      </section>
-                    )}
-                  </div>
-                </aside>
-              )}
-            </div>
-          </>
-        ) : null}
-      </section>
+            )}
+          </div>
+        )}
+      </div>
     </div>
   )
 }

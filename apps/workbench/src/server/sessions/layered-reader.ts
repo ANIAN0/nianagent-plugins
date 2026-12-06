@@ -205,7 +205,7 @@ export class LayeredSessionReader {
     cursor?: string
   }) {
     const { session, staleRefreshing } =
-      await this.indexer.resolveAndRefreshSession(input.session_id)
+      await this.indexer.resolveAndRefreshSession(input.session_id, { minLevel: 2 })
     const limit = Math.max(1, Math.min(100, input.limit ?? 40))
     let turnFrom = Math.max(1, input.turn_from ?? 1)
     let fileOffset = 0
@@ -392,7 +392,8 @@ export class LayeredSessionReader {
     body_cursor?: string
   }) {
     const { session } = await this.indexer.resolveAndRefreshSession(
-      input.session_id
+      input.session_id,
+      { minLevel: 1 }
     )
 
     // Mode A: single oversized message continuation via body_cursor
@@ -634,7 +635,8 @@ export class LayeredSessionReader {
     cursor?: string
   }) {
     const { session } = await this.indexer.resolveAndRefreshSession(
-      input.session_id
+      input.session_id,
+      { minLevel: 2 }
     )
     const limit = Math.max(1, Math.min(100, input.limit ?? 30))
     let afterCallIndex: number | undefined
@@ -762,7 +764,8 @@ export class LayeredSessionReader {
     max_chars?: number
   }) {
     const { session } = await this.indexer.resolveAndRefreshSession(
-      input.session_id
+      input.session_id,
+      { minLevel: 2 }
     )
     this.gate.assertL3TargetAllowed(input.target_type)
 

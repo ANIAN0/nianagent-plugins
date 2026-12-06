@@ -13,6 +13,7 @@ export async function GET(req: Request) {
     const params = new URL(req.url).searchParams
     const id = params.get("id")
     if (id) {
+      await runtime.indexer.resolveAndRefreshSession(id, { minLevel: 1 })
       if (params.has("body"))
         return Response.json(
           getSessionLibrary().body(
@@ -44,8 +45,12 @@ export async function GET(req: Request) {
         getSessionLibrary().transcript(id, params, runtime.gate)
       )
     }
+    await runtime.indexer.ensureRecentFresh()
     const list = getSessionLibrary().list(params, runtime.gate)
     const first = list.items[0]
+    if (params.get("open") === "first" && first) {
+      await runtime.indexer.resolveAndRefreshSession(first.id, { minLevel: 1 })
+    }
     const firstPage =
       params.get("open") === "first" && first
         ? getSessionLibrary().transcript(

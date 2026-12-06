@@ -27,8 +27,8 @@ import {
 import {
   WorkbenchEmptyState,
   WorkbenchLoading,
+  WorkbenchSegmented,
   WorkbenchShell,
-  WorkbenchStatusDot,
   type WorkbenchNavGroup,
 } from "@/ui/workbench-shell"
 import { cn } from "cn"
@@ -221,7 +221,6 @@ export function SessionWorkbench({
     request.current?.abort()
     const c = new AbortController()
     request.current = c
-    let retry: ReturnType<typeof setTimeout>
     async function load() {
       setLoading(true)
       setError("")
@@ -240,8 +239,6 @@ export function SessionWorkbench({
             if (scroll.current) scroll.current.scrollTop = pos
           })
         }
-        if (!data.items.length && data.indexing)
-          retry = setTimeout(() => void load(), 2500)
       } catch (e) {
         if (!c.signal.aborted) setError(String(e))
       } finally {
@@ -254,7 +251,6 @@ export function SessionWorkbench({
     )
     return () => {
       clearTimeout(timer)
-      clearTimeout(retry)
       c.abort()
     }
   }, [ready, filters, rev])
@@ -435,29 +431,36 @@ export function SessionWorkbench({
       {/* 会话列表 */}
       {!selected && !settings && (
         <main ref={scroll} className="wb-main overflow-y-auto">
-          <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-3">
-              <h1
-                ref={listHeading}
-                tabIndex={-1}
-                className="text-xl font-semibold tracking-tight text-foreground outline-none"
-              >
-                {viewTitle}
-              </h1>
-              {result?.indexing && (
-                <WorkbenchStatusDot tone="info" label="正在索引…" />
-              )}
-            </div>
+          <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+            <h1
+              ref={listHeading}
+              tabIndex={-1}
+              className="text-xl font-semibold tracking-tight text-foreground outline-none"
+            >
+              {viewTitle}
+            </h1>
+            <WorkbenchSegmented
+              ariaLabel="按来源筛选"
+              value={filters.source || "all"}
+              onChange={(v) => filter({ source: v === "all" ? "" : v })}
+              options={[
+                { value: "all", label: "全部来源" },
+                ...Object.entries(labels).map(([value, label]) => ({
+                  value,
+                  label,
+                })),
+              ]}
+            />
           </div>
 
-          {/* 搜索与筛选栏 */}
+          {/* 搜索与扩展筛选栏 */}
           <div className="mb-4 flex flex-wrap items-center gap-2">
             <div className="relative min-w-[200px] flex-1 max-w-md">
               <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
               <Input
                 ref={searchBox}
                 className="h-8 pr-8 pl-8 text-xs"
-                placeholder="搜索标题或对话内容…"
+                placeholder="搜索标题、项目或近期对话…"
                 aria-label="搜索全部会话"
                 value={filters.q}
                 onChange={(e) => filter({ q: e.target.value })}
@@ -498,7 +501,7 @@ export function SessionWorkbench({
                   filterOpen && "rotate-90"
                 )}
               />
-              筛选
+              更多条件
               {activeFilterCount > 0 && (
                 <span className="inline-flex size-4 items-center justify-center rounded-full bg-primary/15 text-[10px] font-semibold text-primary tabular-nums">
                   {activeFilterCount}
@@ -704,6 +707,10 @@ export function SessionWorkbench({
                   <div className="overflow-hidden rounded-xl border border-border bg-card divide-y divide-border/70">
                     {items.map((s) => {
                       const excerpt = requestParts(s.preview).request
+                      const showExcerpt =
+                        Boolean(excerpt) &&
+                        excerpt !== s.title &&
+                        !s.title.startsWith(excerpt)
                       const isChecked = checked.includes(s.id)
                       const isActive = !batch && s.id === selected
                       return (
@@ -729,16 +736,16 @@ export function SessionWorkbench({
                             navigate(s.id, s.hit || 1, filters)
                           }}
                           className={cn(
-                            "grid w-full cursor-pointer grid-cols-1 items-center gap-2 px-4 py-3 text-left transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset sm:grid-cols-[minmax(0,1fr)_minmax(14rem,34%)] sm:gap-4",
+                            "flex w-full cursor-pointer flex-col gap-1.5 px-4 py-3 text-left transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset sm:flex-row sm:items-center sm:justify-between sm:gap-5",
                             isChecked
                               ? "bg-primary/5"
                               : "hover:bg-muted/40"
                           )}
                         >
-                          <span className="grid min-w-0 gap-0.5">
+                          <span className="flex min-w-0 flex-1 flex-col gap-0.5 overflow-hidden">
                             <span
                               title={s.title}
-                              className="flex items-center gap-2 text-sm font-medium text-foreground"
+                              className="flex min-w-0 items-center gap-2 text-[13px] font-medium text-foreground"
                             >
                               {batch && (
                                 <span
@@ -756,25 +763,30 @@ export function SessionWorkbench({
                               {s.starred ? (
                                 <Star className="size-3.5 shrink-0 fill-status-warning text-status-warning" />
                               ) : null}
-                              <span className="truncate">{s.title}</span>
+                              <span className="min-w-0 truncate">{s.title}</span>
                             </span>
-                            {excerpt && excerpt !== s.title && (
-                              <span className="truncate text-xs text-muted-foreground">
+                            {showExcerpt && (
+                              <span className="min-w-0 truncate text-xs text-muted-foreground">
                                 {excerpt}
                               </span>
                             )}
                           </span>
-                          <span className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 text-xs text-muted-foreground tabular-nums">
-                            <span className="rounded bg-muted px-1.5 py-0.5 text-[11px] font-medium text-foreground/80">
+                          <span className="flex shrink-0 items-center gap-3 text-xs text-muted-foreground tabular-nums sm:w-[230px] sm:justify-end">
+                            <span className="inline-flex h-5 items-center rounded-md bg-muted px-2 text-[11px] font-medium text-foreground/80">
                               {labels[s.source] || s.source}
                             </span>
-                            <span title={s.project} className="truncate">
-                              {s.project || "—"}
-                            </span>
+                            {s.project && (
+                              <span
+                                title={s.project}
+                                className="max-w-[100px] truncate text-right"
+                              >
+                                {s.project}
+                              </span>
+                            )}
                             <time
                               dateTime={s.updated}
                               title={new Date(s.updated).toLocaleString("zh-CN")}
-                              className="shrink-0"
+                              className="w-11 shrink-0 text-right"
                             >
                               {displayTime(s.updated).split(" ").at(-1)}
                             </time>

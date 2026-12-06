@@ -6,21 +6,24 @@ import {
   DiscoveredAntigravitySession,
   discoverAntigravitySessions,
   getAntigravityHome,
+  parseAntigravityL0,
   parseAntigravitySession,
 } from "./providers/antigravity"
 import {
   DiscoveredCodexFile,
   discoverCodexSessions,
   getCodexHome,
+  parseCodexL0,
   parseCodexSession,
 } from "./providers/codex"
 import {
   DiscoveredSessionFile,
   discoverMoonSessions,
+  parseMoonL0,
   parseMoonSession,
 } from "./providers/moon"
 import { SessionIndexStore } from "./store/interface"
-import { SessionRecord, SessionServiceError, SessionSource } from "./types"
+import { SessionRecord, SessionServiceError, SessionSource, SyncLevel } from "./types"
 import {
   MAX_RELOAD_DETAIL_CHARS,
   PARSER_VERSION,
@@ -62,16 +65,6 @@ export class SessionIndexer {
     if (this.started) return
     this.started = true
     await this.gate.load()
-    if (this.gate.isModuleEnabled()) {
-      void this.triggerFullScan().catch(() => {})
-    }
-    this.setupWatchers()
-    this.pollTimer = setInterval(() => {
-      if (this.gate.isModuleEnabled()) {
-        void this.triggerFullScan().catch(() => {})
-      }
-    }, 60_000)
-    this.pollTimer.unref?.()
   }
 
   stop(): void {
@@ -214,7 +207,7 @@ export class SessionIndexer {
       if (!force && existingVersions.get(item.id) === item.sourceVersion) {
         continue
       }
-      await this.refreshSingleItem(entry)
+      await this.refreshSingleItem(entry, 0)
       await new Promise((r) => setImmediate(r))
     }
 
@@ -228,12 +221,35 @@ export class SessionIndexer {
     })
   }
 
-  private refreshSingleItem(entry: AnyDiscoveredItem): Promise<void> {
+  private refreshSingleItem(
+    entry: AnyDiscoveredItem,
+    targetLevel: SyncLevel = 0
+  ): Promise<void> {
     const id = entry.item.id
-    const existing = this.inFlightById.get(id)
+    const key = `${id}:L${targetLevel}`
+    const existing = this.inFlightById.get(key)
     if (existing) return existing
 
     const task = (async () => {
+      if (targetLevel === 0) {
+        const session =
+          entry.source === "moon"
+            ? await parseMoonL0(entry.item)
+            : entry.source === "codex"
+              ? await parseCodexL0(entry.item)
+              : await parseAntigravityL0(entry.item)
+        if (
+          session &&
+          this.gate.isModuleEnabled() &&
+          this.gate.isSourceEnabled(session.source) &&
+          !this.gate.isPathExcluded(session.cwd) &&
+          !this.gate.isPathExcluded(session.sourcePath)
+        ) {
+          this.store.upsertSessionL0(session)
+        }
+        return
+      }
+
       const bundle =
         entry.source === "moon"
           ? await parseMoonSession(entry.item)
@@ -247,13 +263,13 @@ export class SessionIndexer {
         !this.gate.isPathExcluded(cwd) &&
         !this.gate.isPathExcluded(sourcePath)
       ) {
-        this.store.upsertSessionBundle(bundle)
+        this.store.upsertSessionBundle(bundle, targetLevel)
       }
     })().finally(() => {
-      this.inFlightById.delete(id)
+      this.inFlightById.delete(key)
     })
 
-    this.inFlightById.set(id, task)
+    this.inFlightById.set(key, task)
     return task
   }
 
@@ -272,23 +288,24 @@ export class SessionIndexer {
       const discovery = await this.discoverSource(source)
       if (!discovery.complete) continue
       const versions = this.store.getSessionVersionMap(source)
+      const validIds = new Set<string>()
       let sourceSync = 0
-      const sourceDeadline = Date.now() + 1000
+      const sourceDeadline = Date.now() + 800
       for (const entry of discovery.items) {
         const item = entry.item
         if (this.gate.isPathExcluded(item.sourcePath)) continue
+        validIds.add(item.id)
         if (versions.get(item.id) !== item.sourceVersion) {
-          if (
-            item.sizeBytes <= SYNC_REFRESH_MAX_BYTES &&
-            sourceSync < 4 &&
-            Date.now() < sourceDeadline
-          ) {
-            await this.refreshSingleItem(entry)
+          if (sourceSync < 20 && Date.now() < sourceDeadline) {
+            await this.refreshSingleItem(entry, 0)
             sourceSync += 1
           } else {
             hasMorePending = true
           }
         }
+      }
+      if (!hasMorePending) {
+        this.store.deleteMissingSessions(source, validIds)
       }
     }
     if (hasMorePending) {
@@ -296,11 +313,15 @@ export class SessionIndexer {
     }
   }
 
-  async resolveAndRefreshSession(idOrPrefix: string): Promise<{
+  async resolveAndRefreshSession(
+    idOrPrefix: string,
+    options?: { minLevel?: SyncLevel }
+  ): Promise<{
     session: SessionRecord
     staleRefreshing: boolean
   }> {
     this.gate.assertModuleEnabled()
+    const minLevel: SyncLevel = options?.minLevel ?? 2
     const policy = this.gate.getSnapshot()
 
     let resolved = this.store.resolveSession(idOrPrefix, policy)
@@ -318,16 +339,7 @@ export class SessionIndexer {
             e.item.nativeId.startsWith(idOrPrefix)
         )
         if (target) {
-          if (target.item.sizeBytes <= SYNC_REFRESH_MAX_BYTES) {
-            await this.refreshSingleItem(target)
-          } else {
-            void this.refreshSingleItem(target).catch(() => {})
-            throw new SessionServiceError(
-              "indexing",
-              "新发现的超大历史会话正在后台建立索引，请稍后重试。",
-              503
-            )
-          }
+          await this.refreshSingleItem(target, minLevel)
           break
         }
       }
@@ -357,12 +369,18 @@ export class SessionIndexer {
     try {
       const st = await stat(session.sourcePath)
       const currentVersionPrefix = `p${PARSER_VERSION}:${Math.floor(st.mtimeMs)}:${st.size}`
-      if (!session.sourceVersion.startsWith(currentVersionPrefix)) {
-        if (st.size <= SYNC_REFRESH_MAX_BYTES) {
+      const versionMatches = session.sourceVersion.startsWith(currentVersionPrefix)
+      const currentLevel = session.syncedLevel ?? 0
+      const effectiveTargetLevel: SyncLevel = versionMatches
+        ? (Math.max(currentLevel, minLevel) as SyncLevel)
+        : (Math.max(currentLevel, minLevel) as SyncLevel)
+
+      if (!versionMatches || currentLevel < minLevel) {
+        if (st.size <= SYNC_REFRESH_MAX_BYTES || currentLevel < minLevel) {
           const disc = await this.discoverSource(session.source)
           const match = disc.items.find((e) => e.item.id === session.id)
           if (match) {
-            await this.refreshSingleItem(match)
+            await this.refreshSingleItem(match, effectiveTargetLevel)
             const updated = this.store.getSessionById(session.id)
             if (updated) {
               this.gate.assertSessionAccessible(updated)
@@ -374,7 +392,7 @@ export class SessionIndexer {
           void this.discoverSource(session.source)
             .then((disc) => {
               const match = disc.items.find((e) => e.item.id === session.id)
-              if (match) return this.refreshSingleItem(match)
+              if (match) return this.refreshSingleItem(match, effectiveTargetLevel)
             })
             .catch(() => {})
         }
@@ -395,6 +413,16 @@ export class SessionIndexer {
     incomplete: boolean
     incompleteReason?: string
   }> {
+    const cached = this.store.getToolCallDetail(session.id, callId)
+    if (cached && cached.detailLoaded) {
+      const resultIncomplete =
+        cached.resultBytes > Buffer.byteLength(cached.resultFull, "utf8")
+      return {
+        inputFull: cached.inputFull,
+        resultFull: cached.resultFull,
+        incomplete: Boolean(cached.detailTruncated || resultIncomplete || session.partialHistory),
+      }
+    }
     try {
       const discovery = await this.discoverSource(session.source)
       const match = discovery.items.find((e) => e.item.id === session.id)
@@ -427,6 +455,13 @@ export class SessionIndexer {
       }
       const resultIncomplete =
         found.resultBytes > Buffer.byteLength(found.resultFull, "utf8")
+      this.store.markToolCallDetailLoaded(
+        session.id,
+        callId,
+        found.inputFull,
+        found.resultFull,
+        Boolean(found.detailTruncated)
+      )
       return {
         inputFull: found.inputFull,
         resultFull: found.resultFull,

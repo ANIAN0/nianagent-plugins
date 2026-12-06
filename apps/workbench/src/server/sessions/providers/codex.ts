@@ -10,6 +10,7 @@ import {
   EditedFileEntry,
   MessageRecord,
   SessionBundle,
+  SessionRecord,
   ToolCallRecord,
   TurnRecord,
 } from "../types"
@@ -17,12 +18,14 @@ import {
   classifyToolCategory,
   deriveProjectName,
   extractEditedFileFromTool,
+  formatRecentPreview,
   HEAD_WINDOW_BYTES,
   MAX_FILE_BYTES_FULL,
   MAX_LINE_BYTES,
   MAX_RELOAD_DETAIL_CHARS,
   MAX_STORED_DETAIL_CHARS,
   PARSER_VERSION,
+  readHeadTailJsonlLines,
   readJsonlLinesStreaming,
   sha256Short,
   StreamedJsonlResult,
@@ -518,6 +521,8 @@ export async function parseCodexSession(
         const rawText = extractCodexContentText(payload.content)
         if (role === "user" || role === "assistant")
           appendChat(role, rawText, "response", ts)
+      } else if (pType === "agent_message" && typeof payload.message === "string") {
+        appendChat("assistant", payload.message, "response", ts)
       } else if (pType === "reasoning") {
         const summary = extractCodexContentText(payload.summary)
         const content = extractCodexContentText(payload.content)
@@ -661,10 +666,190 @@ export async function parseCodexSession(
       sourcePath: item.sourcePath,
       sourceVersion: item.sourceVersion,
       indexedAt: new Date().toISOString(),
+      recentPreview: formatRecentPreview(
+        turns.map((t) => ({ user: t.userSummary, assistant: t.assistantSummary }))
+      ),
     },
     turns,
     messages,
     toolCalls,
     artifacts: [],
+  }
+}
+
+export async function parseCodexL0(item: DiscoveredCodexFile): Promise<SessionRecord | null> {
+  let headLines: string[] = []
+  let tailLines: string[] = []
+  if (item.isZst) {
+    if (item.sizeBytes <= 512 * 1024) {
+      try {
+        const streamed = await readZstJsonlLinesStreaming(item.sourcePath)
+        headLines = streamed.lines.slice(0, 120)
+        tailLines = streamed.lines.slice(-120)
+      } catch {
+        // fallback below
+      }
+    }
+    if (!headLines.length) {
+      if (!item.titleHint) return null
+      const { title, titleSafe } = sanitizeTitle(item.titleHint)
+      const ts = item.updatedHint || new Date().toISOString()
+      return {
+        id: item.id,
+        source: "codex",
+        nativeId: item.nativeId,
+        title,
+        titleSafe,
+        cwd: "",
+        projectName: "",
+        gitBranch: "",
+        parentSessionId: "",
+        startedAt: ts,
+        updatedAt: ts,
+        turnCount: 0,
+        messageCount: 0,
+        toolCallCount: 0,
+        partialHistory: false,
+        partialReason: "",
+        contentRevision: sha256Short(item.sourceVersion, 12),
+        sourcePath: item.sourcePath,
+        sourceVersion: item.sourceVersion,
+        indexedAt: new Date().toISOString(),
+        syncedLevel: 0,
+        recentPreview: "",
+      }
+    }
+  } else {
+    const res = await readHeadTailJsonlLines(item.sourcePath)
+    headLines = res.headLines
+    tailLines = res.tailLines
+  }
+  let rawTitle = item.titleHint || ""
+  let cwd = ""
+  let gitBranch = ""
+  let startedAt = ""
+  let updatedAt = item.updatedHint || ""
+
+  const parseCodexMsg = (
+    line: string
+  ): {
+    ts?: string
+    cwd?: string
+    branch?: string
+    role?: "user" | "assistant"
+    text?: string
+  } => {
+    try {
+      const obj = JSON.parse(line) as {
+        timestamp?: string
+        type?: string
+        payload?: Record<string, unknown>
+      }
+      const p = obj.payload ?? {}
+      if (obj.type === "session_meta") {
+        const git = p.git as Record<string, unknown> | undefined
+        return {
+          ts: obj.timestamp,
+          cwd: typeof p.cwd === "string" ? p.cwd : undefined,
+          branch: typeof git?.branch === "string" ? git.branch : undefined,
+        }
+      }
+      if (obj.type === "event_msg") {
+        if (p.type === "user_message" && typeof p.message === "string") {
+          return { ts: obj.timestamp, role: "user", text: p.message }
+        }
+        if (p.type === "agent_message" && typeof p.message === "string") {
+          return { ts: obj.timestamp, role: "assistant", text: p.message }
+        }
+      }
+      if (obj.type === "response_item" && p.type === "agent_message" && typeof p.message === "string") {
+        return { ts: obj.timestamp, role: "assistant", text: p.message }
+      }
+      if (obj.type === "response_item" && p.type === "message") {
+        const role = p.role === "user" || p.role === "assistant" ? p.role : undefined
+        if (role && Array.isArray(p.content)) {
+          const texts = p.content
+            .map((c) =>
+              c && typeof c === "object" && typeof (c as Record<string, unknown>).text === "string"
+                ? String((c as Record<string, unknown>).text)
+                : ""
+            )
+            .filter(Boolean)
+          if (texts.length) return { ts: obj.timestamp, role, text: texts.join("\n") }
+        }
+      }
+      return { ts: obj.timestamp }
+    } catch {
+      return {}
+    }
+  }
+
+  const isBoilerplatePrompt = (text: string): boolean => {
+    const t = text.trim()
+    return (
+      !t ||
+      t.startsWith("# AGENTS.md instructions") ||
+      t.startsWith("<environment_context>") ||
+      t.startsWith("<permissions instructions>") ||
+      t.startsWith("<INSTRUCTIONS>") ||
+      t.startsWith("<user_instructions>") ||
+      t.startsWith("<turn_aborted>")
+    )
+  }
+
+  for (const line of headLines) {
+    const info = parseCodexMsg(line)
+    if (!startedAt && info.ts) startedAt = info.ts
+    if (!cwd && info.cwd) cwd = info.cwd
+    if (!gitBranch && info.branch) gitBranch = info.branch
+    if (!rawTitle && info.role === "user" && info.text && !isBoilerplatePrompt(info.text)) {
+      rawTitle = info.text
+    }
+  }
+
+  const recentTurns: Array<{ user?: string; assistant?: string }> = []
+  let cur: { user?: string; assistant?: string } | null = null
+  for (const line of tailLines) {
+    const info = parseCodexMsg(line)
+    if (info.ts && !item.updatedHint) updatedAt = info.ts
+    if (info.role === "user" && info.text && !isBoilerplatePrompt(info.text)) {
+      if (cur) recentTurns.push(cur)
+      cur = { user: redactAndClip(info.text, 120) }
+    } else if (info.role === "assistant" && info.text) {
+      if (!cur) cur = {}
+      cur.assistant = redactAndClip(info.text, 120)
+    }
+  }
+  if (cur) recentTurns.push(cur)
+
+  if (!rawTitle) rawTitle = recentTurns[0]?.user || ""
+  const { title, titleSafe } = sanitizeTitle(rawTitle)
+  const preview = formatRecentPreview(recentTurns)
+  if (!titleSafe && !preview && recentTurns.length === 0) {
+    return null
+  }
+  return {
+    id: item.id,
+    source: "codex",
+    nativeId: item.nativeId,
+    title,
+    titleSafe,
+    cwd,
+    projectName: deriveProjectName(cwd),
+    gitBranch,
+    parentSessionId: "",
+    startedAt: startedAt || new Date().toISOString(),
+    updatedAt: updatedAt || startedAt || new Date().toISOString(),
+    turnCount: recentTurns.length,
+    messageCount: 0,
+    toolCallCount: 0,
+    partialHistory: false,
+    partialReason: "",
+    contentRevision: sha256Short(item.sourceVersion, 12),
+    sourcePath: item.sourcePath,
+    sourceVersion: item.sourceVersion,
+    indexedAt: new Date().toISOString(),
+    syncedLevel: 0,
+    recentPreview: formatRecentPreview(recentTurns),
   }
 }
