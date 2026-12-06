@@ -95,37 +95,6 @@ async function ensureCompiledExe(dataDir, sourceDir, onChild) {
   return exePath
 }
 
-function parseVisiblePinsXml(xml) {
-  if (!/<PinSession\b/i.test(xml)) return null
-  if (/<Hidden>\s*true\s*<\/Hidden>/i.test(xml)) return false
-  // 匹配根级当前分组（位于 Pins 之后或之前，排除 PinRecord 内部的 Group）
-  const withoutPins = xml.replace(/<Pins\b[\s\S]*?<\/Pins>/i, "")
-  const currentGroup =
-    withoutPins.match(/<Group>([\s\S]*?)<\/Group>/i)?.[1]?.trim() || "默认"
-  const records = xml.match(/<PinRecord\b[\s\S]*?<\/PinRecord>/gi) || []
-  for (const record of records) {
-    if (!/<Closed>\s*false\s*<\/Closed>/i.test(record)) continue
-    const group =
-      record.match(/<Group>([\s\S]*?)<\/Group>/i)?.[1]?.trim() || "默认"
-    if (group === currentGroup) return true
-  }
-  return false
-}
-
-async function hasVisibleSavedPins(dataDir) {
-  const base = join(dataDir, "screen-pin", "session.xml")
-  for (const file of [base, `${base}.bak`]) {
-    try {
-      const xml = await readFile(file, "utf8")
-      const parsed = parseVisiblePinsXml(xml)
-      if (parsed !== null) return parsed
-    } catch {
-      // 主文件不存在或损坏时尝试 .bak 回退
-    }
-  }
-  return false
-}
-
 export async function activate(host) {
   if (process.platform !== "win32")
     throw new Error("截图贴图需要 Windows 桌面。")
@@ -229,6 +198,8 @@ export async function activate(host) {
           )
 
       spawningChild = child
+      const releaseWindow = host.keepAlive()
+      child.once("close", releaseWindow)
       // 防止子进程空闲退出瞬间写入 stdin 触发未捕获的 EPIPE 导致共享 Node 宿主退出
       child.stdin?.on("error", () => {
         if (uiProcess === child) uiProcess = null
@@ -349,25 +320,11 @@ export async function activate(host) {
   }
 
   const stopHotkey = host.onScreenPinHotkey((action) => {
-    void dispatchAction(action)
+    const release = host.keepAlive()
+    const task = action === "restore" ? spawnUi() : dispatchAction(action)
+    void task.catch((error) => { lastUiError = String(error) }).finally(release)
   })
   host.scope.onDispose(stopHotkey)
-
-  try {
-    await host.setScreenPinHotkeysEnabled(true)
-  } catch (error) {
-    stopHotkey()
-    await host.setScreenPinHotkeysEnabled(false).catch(() => {})
-    throw error
-  }
-
-  // 仅当上次会话存在未隐藏、未关闭的可见贴图时才恢复界面；否则保持 0 常驻 UI 进程。
-  if (await hasVisibleSavedPins(host.directory)) {
-    void spawnUi().catch((error) => {
-      lastUiError = error instanceof Error ? error.message : String(error)
-    })
-  }
-  const releaseKeepAlive = host.keepAlive?.()
 
   return {
     status: () =>
@@ -375,11 +332,8 @@ export async function activate(host) {
         ? `截图界面异常：${lastUiError}`
         : "F1 截图、F3 剪贴板贴图已就绪（原生热键待命）",
     close: async () => {
-      releaseKeepAlive?.()
       closed = true
       stopHotkey()
-      // 先立即注销 Rust 全局热键，避免子进程退出超时导致热键残留占用
-      const unregister = host.setScreenPinHotkeysEnabled(false)
       const activeSpawn = spawningChild
       spawningChild = null
       if (activeSpawn && activeSpawn.exitCode === null && !activeSpawn.killed) {
@@ -392,7 +346,6 @@ export async function activate(host) {
       const proc = uiProcess
       uiProcess = null
       await Promise.all([
-        unregister,
         terminateChild(proc),
         uiStarting ? uiStarting.catch(() => {}) : Promise.resolve(),
       ])

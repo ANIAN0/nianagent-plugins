@@ -12,10 +12,10 @@
     "id": "screen-pin",
     "apiVersion": 1,
     "hostRange": "^1",
-    "minHostVersion": "0.3.4",
+    "minHostVersion": "0.3.6",
     "app": "app.mjs",
     "appRuntime": "on-demand-process",
-    "appStartup": "eager",
+    "desktopActivation": "host",
     "desktopCapabilities": [
       "screenPin"
     ],
