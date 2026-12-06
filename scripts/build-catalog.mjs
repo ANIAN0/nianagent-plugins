@@ -133,6 +133,10 @@ if (reusable("plugins", "moon-workbench", "apps/workbench")) {
   catalog.plugins[coordinate.id] = coordinate;
   await unlink(join(output, "workbench-coordinate.tmp"));
 }
+for (const [id, dependencies] of Object.entries(index.dependencies)) {
+  if (dependencies.includes("moon-workbench") && (!catalog.plugins[id] || !catalog.backends[id]))
+    throw new Error("工作台模块缺少前端或应用包坐标：" + id);
+}
 await writeFile(join(output, tag + ".json"), JSON.stringify(catalog, null, 2) + "\n", {
   flag: "wx",
 });
