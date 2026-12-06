@@ -8,9 +8,9 @@ const directory = dirname(fileURLToPath(import.meta.url))
 const prefsFile = "overlay-prefs.json"
 const limit = 256 * 1024
 const defaults = {
-  entryMode: "button",
+  entryMode: "pet",
   activeCharacterId: defaultCharacterId,
-  position: { monitorId: "", anchorX: 0, anchorY: 0, dockSide: "right", dockMode: "edge" },
+  position: { monitorId: "", anchorX: 0, anchorY: 0, dockSide: "right", dockMode: "free" },
   size: "md",
   opacity: 1,
   edgePeek: false,

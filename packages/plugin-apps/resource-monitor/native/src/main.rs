@@ -29,7 +29,12 @@ const TICK: usize = 1;
 const CLICK: usize = 2;
 const DRAG: usize = 3;
 const MAX_LINE: usize = 256 * 1024;
-const ALPHA_HIT: u8 = 24;
+const ALPHA_HIT: u8 = 32;
+const BAR_H: f64 = 42.0;
+const CAPSULE_W: f64 = 114.0;
+const CAPSULE_H: f64 = 32.0;
+const BUTTON_CANVAS_W: f64 = 136.0;
+const BUTTON_CANVAS_H: f64 = 52.0;
 
 thread_local! {
     static ENTRY: RefCell<Option<Entry>> = const { RefCell::new(None) };
@@ -40,6 +45,7 @@ enum Segment {
     App,
     Pet,
     Panel,
+    Body,
 }
 
 struct Drag {
@@ -296,7 +302,7 @@ impl Entry {
                 let position = &overlay["position"];
                 if self.position != *position && self.drag.is_none() {
                     self.position = position.clone();
-                    self.free = position["dockMode"] == "free";
+                    self.free = position["dockMode"] != "edge";
                     self.left = position["dockSide"] == "left";
                     let monitor_id = position["monitorId"].as_str().unwrap_or("");
                     let anchor = point(
@@ -311,18 +317,25 @@ impl Entry {
                     let (work, dpi, name) = work_area(monitor_probe);
                     self.dpi = dpi;
                     self.x = if monitor_id.is_empty() || name != monitor_id {
-                        work.right
+                        if self.free {
+                            work.right - 96
+                        } else if self.left {
+                            work.left
+                        } else {
+                            work.right
+                        }
                     } else {
                         anchor.x
                     };
                     self.y = if monitor_id.is_empty() || name != monitor_id {
-                        work.top + (work.bottom - work.top) / 2
+                        if self.free {
+                            work.bottom - 108
+                        } else {
+                            work.top + (work.bottom - work.top) / 2
+                        }
                     } else {
                         anchor.y
                     };
-                    if self.left && (monitor_id.is_empty() || name != monitor_id) {
-                        self.x = work.left;
-                    }
                 }
                 self.fit_current_size();
                 if !available && overlay["entryMode"] == "pet" {
@@ -338,42 +351,88 @@ impl Entry {
         }
     }
 
-    fn dimensions(&self) -> (i32, i32) {
-        let logical = if let Some(character) = self.character.as_ref().filter(|_| self.pet) {
-            let side = (self.size as f64
-                * (character.width.max(character.height) / 512.0).clamp(0.65, 1.5))
-            .round() as u32;
-            (side, side)
+    fn pet_logical_side(&self) -> f64 {
+        if let Some(character) = self.character.as_ref().filter(|_| self.pet) {
+            (self.size as f64 * (character.width.max(character.height) / 512.0).clamp(0.65, 1.5))
+                .round()
         } else {
-            (136, 44)
-        };
-        let scale = |value| ((value * self.dpi + 48) / 96) as i32;
-        (scale(logical.0), scale(logical.1))
+            0.0
+        }
+    }
+
+    fn logical_dimensions(&self) -> (f64, f64) {
+        if self.pet && self.character.is_some() {
+            let side = self.pet_logical_side();
+            (side.max(BUTTON_CANVAS_W), side + BAR_H)
+        } else {
+            (BUTTON_CANVAS_W, BUTTON_CANVAS_H)
+        }
+    }
+
+    fn dimensions(&self) -> (i32, i32) {
+        let (lw, lh) = self.logical_dimensions();
+        let scale = |value: f64| ((value * f64::from(self.dpi) + 48.0) / 96.0).round() as i32;
+        (scale(lw), scale(lh))
+    }
+
+    fn capsule_segment_at(
+        lx: f64,
+        ly: f64,
+        cx: f64,
+        cy: f64,
+        allow_bridge: bool,
+    ) -> Option<Segment> {
+        let d = rounded_rect_sd(
+            lx,
+            ly,
+            cx,
+            cy,
+            CAPSULE_W / 2.0,
+            CAPSULE_H / 2.0,
+            CAPSULE_H / 2.0,
+        );
+        let in_bridge = allow_bridge
+            && (cx - CAPSULE_W / 2.0..=cx + CAPSULE_W / 2.0).contains(&lx)
+            && ly >= cy
+            && ly <= BAR_H + 2.0;
+        if d > 0.0 && !in_bridge {
+            return None;
+        }
+        let third = CAPSULE_W / 3.0;
+        Some(if lx < cx - third * 0.5 {
+            Segment::App
+        } else if lx < cx + third * 0.5 {
+            Segment::Panel
+        } else {
+            Segment::Pet
+        })
     }
 
     fn segment_at(&self, x: i32, y: i32) -> Option<Segment> {
         if !(0..self.width).contains(&x) || !(0..self.height).contains(&y) {
             return None;
         }
+        let (lw, lh) = self.logical_dimensions();
+        let lx = (f64::from(x) + 0.5) * lw / f64::from(self.width);
+        let ly = (f64::from(y) + 0.5) * lh / f64::from(self.height);
         if self.pet {
-            return self
-                .pixels
-                .get(((y * self.width + x) * 4 + 3) as usize)
-                .filter(|&&alpha| alpha >= ALPHA_HIT)
-                .map(|_| Segment::Panel);
-        }
-        let x = (f64::from(x) + 0.5) * 136.0 / f64::from(self.width);
-        let y = (f64::from(y) + 0.5) * 44.0 / f64::from(self.height);
-        if capsule(x, y, 21.0) > 0.0 {
+            if (self.hovered.is_some() || self.pressed.is_some()) && ly < BAR_H {
+                if let Some(seg) = Self::capsule_segment_at(lx, ly, lw / 2.0, 20.0, true) {
+                    return Some(seg);
+                }
+            }
+            if ly >= BAR_H - 2.0 {
+                if self
+                    .pixels
+                    .get(((y * self.width + x) * 4 + 3) as usize)
+                    .is_some_and(|&alpha| alpha >= ALPHA_HIT)
+                {
+                    return Some(Segment::Body);
+                }
+            }
             return None;
         }
-        Some(if x < 48.0 {
-            Segment::App
-        } else if x < 88.0 {
-            Segment::Pet
-        } else {
-            Segment::Panel
-        })
+        Self::capsule_segment_at(lx, ly, BUTTON_CANVAS_W / 2.0, 23.0, false)
     }
 
     fn cursor_segment(&self) -> Option<Segment> {
@@ -495,17 +554,9 @@ impl Entry {
         if self.rendered.as_ref() != Some(&key) {
             (self.width, self.height) = self.dimensions();
             self.pixels = if let (Some(media), Some(character)) = (media, character) {
-                draw_pet(
-                    self.width as u32,
-                    media,
-                    frame,
-                    mood,
-                    self.approvals,
-                    self.opacity,
-                    character,
-                )
+                self.draw_pet_view(media, frame, mood, character)
             } else {
-                self.draw_button(mood, pulse)
+                self.draw_button(mood)
             };
             if self.paint(hwnd) {
                 self.rendered = Some(key);
@@ -665,15 +716,14 @@ impl Entry {
             if drag.moved {
                 self.snap(hwnd);
             } else if target.is_some() && target == self.pressed {
-                if self.pet {
-                    unsafe { SetTimer(hwnd, CLICK, GetDoubleClickTime(), None) };
-                } else {
-                    match target {
-                        Some(Segment::App) => self.open_main("active-project"),
-                        Some(Segment::Pet) => self.toggle_shape(),
-                        Some(Segment::Panel) => self.panel(),
-                        None => {}
+                match target {
+                    Some(Segment::Body) => {
+                        unsafe { SetTimer(hwnd, CLICK, GetDoubleClickTime(), None) };
                     }
+                    Some(Segment::App) => self.open_main("active-project"),
+                    Some(Segment::Pet) => self.toggle_shape(),
+                    Some(Segment::Panel) => self.panel(),
+                    None => {}
                 }
             }
         }
@@ -722,9 +772,15 @@ impl Entry {
             } else {
                 "开启勿扰"
             };
+            let dock = if self.free {
+                "切换为贴边吸附"
+            } else {
+                "切换为自由停放"
+            };
             for (id, title) in [
                 (1, shape),
                 (2, dnd),
+                (6, dock),
                 (3, "浮窗设置"),
                 (4, "角色管理"),
                 (5, "打开当前项目配置"),
@@ -750,6 +806,10 @@ impl Entry {
                 3 => self.open_main("pet-settings"),
                 4 => self.open_main("pet-characters"),
                 5 => self.open_main("active-project"),
+                6 => {
+                    self.free = !self.free;
+                    self.snap(hwnd);
+                }
                 _ => {}
             }
         }
@@ -826,8 +886,23 @@ const DIGITS: [[u8; 5]; 10] = [
     [7, 5, 7, 1, 7],
 ];
 
-fn capsule(x: f64, y: f64, center_y: f64) -> f64 {
-    ((x - 68.0).abs() - 45.0).max(0.0).hypot(y - center_y) - 15.0
+fn rounded_rect_sd(x: f64, y: f64, cx: f64, cy: f64, hw: f64, hh: f64, r: f64) -> f64 {
+    let qx = (x - cx).abs() - (hw - r);
+    let qy = (y - cy).abs() - (hh - r);
+    qx.max(0.0).hypot(qy.max(0.0)) + qx.max(qy).min(0.0) - r
+}
+
+fn round_rect_stroke_sd(
+    x: f64,
+    y: f64,
+    cx: f64,
+    cy: f64,
+    hw: f64,
+    hh: f64,
+    r: f64,
+    half_w: f64,
+) -> f64 {
+    rounded_rect_sd(x, y, cx, cy, hw, hh, r).abs() - half_w
 }
 
 fn stroke(x: f64, y: f64, a: (f64, f64), b: (f64, f64)) -> f64 {
@@ -870,129 +945,231 @@ fn status_color(mood: &str) -> [u8; 3] {
 }
 
 impl Entry {
-    fn draw_button(&self, mood: &str, pulse: u32) -> Vec<u8> {
-        let mut pixels = vec![0; (self.width * self.height * 4) as usize];
-        let px = 136.0 / f64::from(self.width);
-        let py = 44.0 / f64::from(self.height);
-        let edge = (px + py) / 2.0;
-        let (top, bottom, ink, divider, tint, rim) = if self.dark {
+    fn draw_capsule_pixel(
+        &self,
+        dst: &mut [u8],
+        x: f64,
+        y: f64,
+        cx: f64,
+        cy: f64,
+        edge: f64,
+        mood: &str,
+        badge: &str,
+    ) {
+        let (top, bottom, ink, border_col, hover_bg, press_bg) = if self.dark {
             (
-                [54, 60, 73],
-                [33, 37, 47],
-                [239, 243, 251],
-                [99, 108, 125],
-                [117, 151, 223],
-                [136, 145, 164],
+                [44, 49, 60],
+                [32, 36, 46],
+                [238, 242, 249],
+                [84, 93, 110],
+                [66, 74, 90],
+                [82, 92, 112],
             )
         } else {
             (
-                [255, 255, 255],
-                [232, 235, 242],
-                [46, 52, 69],
-                [161, 173, 192],
-                [79, 110, 175],
-                [173, 181, 196],
+                [253, 253, 255],
+                [241, 243, 248],
+                [42, 48, 62],
+                [205, 212, 224],
+                [229, 234, 243],
+                [214, 221, 234],
             )
         };
-        let status = status_color(mood);
+        let hw = CAPSULE_W / 2.0;
+        let hh = CAPSULE_H / 2.0;
+        let d = rounded_rect_sd(x, y, cx, cy, hw, hh, hh);
+        // Soft multi-layer drop shadow
+        let sd = rounded_rect_sd(x, y - 2.2, cx, cy, hw, hh, hh).max(0.0);
+        let shadow_a = (26.0 * (-(sd * sd) / 34.0).exp()) as u8;
+        if shadow_a > 0 {
+            over(dst, [15, 20, 34], shadow_a);
+        }
+        let fill = (0.5 - d / edge).clamp(0.0, 1.0);
+        if fill > 0.0 {
+            let t = ((y - (cy - hh)) / CAPSULE_H).clamp(0.0, 1.0);
+            over(dst, lerp_rgb(top, bottom, t), (fill * 246.0) as u8);
+            // Subtle 1px rim
+            let border = (0.85 - d.abs() / edge).clamp(0.0, 1.0);
+            over(dst, border_col, (border * 185.0) as u8);
+            // Top inner highlight
+            if y < cy {
+                let shine = (0.7 - (d + edge * 1.1).abs() / edge).clamp(0.0, 1.0);
+                over(
+                    dst,
+                    [255; 3],
+                    (shine * if self.dark { 36.0 } else { 150.0 } * fill) as u8,
+                );
+            }
+            let third = CAPSULE_W / 3.0;
+            let (segment, seg_cx) = if x < cx - third * 0.5 {
+                (Segment::App, cx - third)
+            } else if x < cx + third * 0.5 {
+                (Segment::Panel, cx)
+            } else {
+                (Segment::Pet, cx + third)
+            };
+            let pressed = self.pressed == Some(segment);
+            let hovered = self.hovered == Some(segment);
+            if pressed || hovered {
+                let pill_d = rounded_rect_sd(x, y, seg_cx, cy, third * 0.45, hh - 3.0, hh - 3.0);
+                let pill_a = (0.5 - pill_d / edge).clamp(0.0, 1.0);
+                if pill_a > 0.0 {
+                    over(
+                        dst,
+                        if pressed { press_bg } else { hover_bg },
+                        (pill_a * 210.0) as u8,
+                    );
+                }
+            }
+            let scale = if pressed { 0.90 } else { 1.0 };
+            let tx = (x - seg_cx) / scale;
+            let ty = (y - cy - if pressed { 0.5 } else { 0.0 }) / scale;
+            let alpha = match segment {
+                Segment::App => {
+                    // Clean crescent moon
+                    let outer = 5.8 - (tx + 1.1).hypot(ty);
+                    let inner = (tx - 1.6).hypot(ty + 1.8) - 4.7;
+                    let moon = ((outer.min(inner) / edge) + 0.5).clamp(0.0, 1.0);
+                    if mood != "idle" {
+                        let dot_a =
+                            ((2.1 - (tx - 5.4).hypot(ty + 4.4)) / edge + 0.5).clamp(0.0, 1.0);
+                        if dot_a > 0.0 {
+                            let color = match (self.character.as_ref(), mood) {
+                                (Some(character), "working" | "thinking") => character.ring[1],
+                                (Some(character), "attention" | "error") => character.ring[2],
+                                (Some(character), "idle") => character.ring[0],
+                                _ => status_color(mood),
+                            };
+                            over(dst, color, (dot_a * 245.0) as u8);
+                        }
+                    }
+                    moon
+                }
+                Segment::Panel => {
+                    // Crisp window/panel with sidebar & list lines
+                    let frame = -round_rect_stroke_sd(tx, ty, 0.0, 0.0, 5.8, 4.6, 1.4, 0.65);
+                    let divider = 0.6 - stroke(tx, ty, (-1.6, -4.0), (-1.6, 4.0));
+                    let l1 = 0.6 - stroke(tx, ty, (0.4, -1.6), (3.6, -1.6));
+                    let l2 = 0.6 - stroke(tx, ty, (0.4, 1.4), (3.6, 1.4));
+                    ((frame.max(divider).max(l1).max(l2) / edge) + 0.5).clamp(0.0, 1.0)
+                }
+                Segment::Pet => {
+                    if self.pet {
+                        // Collapse to capsule icon: downward chevron over pill bar
+                        let chev = 0.72
+                            - stroke(tx, ty, (-3.4, -3.2), (0.0, 0.2)).min(stroke(
+                                tx,
+                                ty,
+                                (0.0, 0.2),
+                                (3.4, -3.2),
+                            ));
+                        let bar = -rounded_rect_sd(tx, ty, 0.0, 3.6, 4.2, 0.9, 0.9);
+                        ((chev.max(bar) / edge) + 0.5).clamp(0.0, 1.0)
+                    } else {
+                        // Expand pet icon: crisp paw
+                        let pad = 3.0 - (tx / 1.15).hypot(ty - 1.8);
+                        let t1 = 1.35 - (tx + 3.6).hypot(ty + 1.8);
+                        let t2 = 1.45 - (tx / 1.0).hypot(ty + 3.4);
+                        let t3 = 1.35 - (tx - 3.6).hypot(ty + 1.8);
+                        ((pad.max(t1).max(t2).max(t3) / edge) + 0.5).clamp(0.0, 1.0)
+                    }
+                }
+                Segment::Body => 0.0,
+            };
+            if alpha > 0.0 {
+                over(dst, ink, (alpha * 255.0) as u8);
+            }
+        }
+        if self.approvals > 0 && !self.pet {
+            badge_pixel(dst, x, y, (cx + hw - 6.0, cy - hh + 3.0), 6.5, edge, badge);
+        }
+    }
+
+    fn draw_button(&self, mood: &str) -> Vec<u8> {
+        let mut pixels = vec![0; (self.width * self.height * 4) as usize];
+        let px = BUTTON_CANVAS_W / f64::from(self.width);
+        let py = BUTTON_CANVAS_H / f64::from(self.height);
+        let edge = (px + py) / 2.0;
         let badge = self.approvals.min(99).to_string();
-        let glow = 2.6 + 0.55 * (f64::from(pulse) * std::f64::consts::TAU / 12.0).sin();
         for row in 0..self.height {
             for col in 0..self.width {
                 let dst = &mut pixels[((row * self.width + col) * 4) as usize..][..4];
                 let (x, y) = ((f64::from(col) + 0.5) * px, (f64::from(row) + 0.5) * py);
-                let d = capsule(x, y, 21.0);
-                let shadow = capsule(x, y, 24.0).max(0.0);
-                over(
-                    dst,
-                    [25, 31, 53],
-                    (48.0 * (-(shadow * shadow) / 29.0).exp()) as u8,
-                );
-                let fill = (0.5 - d / edge).clamp(0.0, 1.0);
-                if fill > 0.0 {
-                    let segment = if x < 48.0 {
-                        Segment::App
-                    } else if x < 88.0 {
-                        Segment::Pet
-                    } else {
-                        Segment::Panel
-                    };
-                    let cx = match segment {
-                        Segment::App => 28.0,
-                        Segment::Pet => 68.0,
-                        Segment::Panel => 108.0,
-                    };
-                    let pressed = self.pressed == Some(segment);
-                    let emphasis = if pressed {
-                        0.20
-                    } else if self.hovered == Some(segment) {
-                        0.12
-                    } else {
-                        0.0
-                    };
-                    let t = ((y - 6.0) / 30.0).clamp(0.0, 1.0);
-                    over(
-                        dst,
-                        lerp_rgb(lerp_rgb(top, bottom, t), tint, emphasis),
-                        (fill * 255.0) as u8,
-                    );
-                    let border = (1.0 - d.abs() / edge).clamp(0.0, 1.0);
-                    over(dst, rim, (border * 175.0) as u8);
-                    if y < 18.0 {
-                        let shine = (1.0 - (d + edge * 1.5).abs() / edge).clamp(0.0, 1.0);
-                        over(dst, [255; 3], (shine * 110.0 * fill) as u8);
-                    }
-                    if (12.0..30.0).contains(&y) {
-                        let line =
-                            ((0.7 - (x - 48.0).abs().min((x - 88.0).abs())) / edge).clamp(0.0, 1.0);
-                        over(dst, divider, (line * 145.0) as u8);
-                    }
-                    let scale = if pressed { 0.89 } else { 1.0 };
-                    let tx = (x - cx) / scale;
-                    let ty = (y - 21.0 - if pressed { 0.8 } else { 0.0 }) / scale;
-                    let alpha = match segment {
-                        Segment::App => {
-                            disc(
-                                dst,
-                                tx,
-                                ty,
-                                10.0,
-                                2.0,
-                                glow + 1.1,
-                                1.6,
-                                lerp_rgb(bottom, status, 0.32),
-                            );
-                            disc(dst, tx, ty, 10.0, 2.0, glow, edge, status);
-                            let outer = ((7.2 - (tx + 3.0).hypot(ty)) / edge + 0.5).clamp(0.0, 1.0);
-                            outer
-                                * (((tx - 0.2).hypot(ty + 3.7) - 6.0) / edge + 0.5).clamp(0.0, 1.0)
-                        }
-                        Segment::Pet => {
-                            let head = 6.0 - tx.hypot(ty - 1.1);
-                            let ears = (2.5 - (tx.abs() - 4.0).hypot(ty + 4.1)).max(head);
-                            let eyes = (tx.abs() - 2.1).hypot(ty - 1.25) - 0.9;
-                            ((ears.min(eyes) / edge) + 0.5).clamp(0.0, 1.0)
-                        }
-                        Segment::Panel => {
-                            let direction = if self.panel_open { -1.0 } else { 1.0 };
-                            let px = tx * direction;
-                            let chevron = |cx| {
-                                stroke(px, ty, (cx + 2.7, -4.0), (cx - 1.6, 0.0)).min(stroke(
-                                    px,
-                                    ty,
-                                    (cx - 1.6, 0.0),
-                                    (cx + 2.7, 4.0),
-                                ))
-                            };
-                            ((0.9 - chevron(-3.2).min(chevron(1.8))) / edge + 0.5).clamp(0.0, 1.0)
-                        }
-                    };
-                    over(dst, ink, (alpha * 255.0) as u8);
-                }
-                if self.approvals > 0 {
-                    badge_pixel(dst, x, y, (122.0, 9.0), 7.1, edge, &badge);
-                }
+                self.draw_capsule_pixel(dst, x, y, BUTTON_CANVAS_W / 2.0, 23.0, edge, mood, &badge);
                 for value in dst.iter_mut() {
+                    *value = (f64::from(*value) * self.opacity).round() as u8;
+                }
+            }
+        }
+        pixels
+    }
+
+    fn draw_pet_view(
+        &self,
+        asset: &Media,
+        frame: u32,
+        mood: &str,
+        character: &Character,
+    ) -> Vec<u8> {
+        let mut pixels = vec![0; (self.width * self.height * 4) as usize];
+        let (lw, lh) = self.logical_dimensions();
+        let px = lw / f64::from(self.width);
+        let py = lh / f64::from(self.height);
+        let edge = (px + py) / 2.0;
+        let side = self.pet_logical_side();
+        let pet_x0 = (lw - side) / 2.0;
+        let pet_y0 = BAR_H;
+        let show_bar = self.hovered.is_some() || self.pressed.is_some();
+        let badge = self.approvals.min(99).to_string();
+
+        let fit = 0.92 / character.width.max(character.height);
+        let cw = character.width * fit;
+        let ch = character.height * fit;
+        let cx = (0.5 - character.anchor.0 * cw).clamp(0.02, 0.98 - cw);
+        let cy = (0.90 - character.anchor.1 * ch).clamp(0.02, 0.96 - ch);
+        let frame_width = asset.sheet.width() / asset.frames;
+        let frame_height = asset.sheet.height();
+
+        for row in 0..self.height {
+            for col in 0..self.width {
+                let dst = &mut pixels[((row * self.width + col) * 4) as usize..][..4];
+                let lx = (f64::from(col) + 0.5) * px;
+                let ly = (f64::from(row) + 0.5) * py;
+
+                if ly >= pet_y0 && lx >= pet_x0 && lx <= pet_x0 + side {
+                    let nx = (lx - pet_x0) / side;
+                    let ny = (ly - pet_y0) / side;
+                    // Soft ambient contact shadow under feet (no ring!)
+                    let sd = ((nx - 0.5) / 0.28).hypot((ny - 0.92) / 0.042);
+                    let sa = (26.0 * (-sd * sd * 1.4).exp()) as u8;
+                    if sa > 0 {
+                        over(dst, [12, 16, 24], sa);
+                    }
+                    if (cx..cx + cw).contains(&nx) && (cy..cy + ch).contains(&ny) {
+                        let sx = (((nx - cx) / cw) * f64::from(frame_width)) as u32;
+                        let sy = (((ny - cy) / ch) * f64::from(frame_height)) as u32;
+                        let [r, g, b, a] = asset
+                            .sheet
+                            .get_pixel(
+                                frame * frame_width + sx.min(frame_width - 1),
+                                sy.min(frame_height - 1),
+                            )
+                            .0;
+                        over(dst, [r, g, b], a);
+                    }
+                    if self.approvals > 0 {
+                        badge_pixel(dst, nx, ny, (0.80, 0.18), 0.14, 1.0 / side, &badge);
+                    }
+                    if dst[3] < ALPHA_HIT && !show_bar {
+                        dst.fill(0);
+                    }
+                }
+
+                if show_bar && ly < BAR_H + 10.0 {
+                    self.draw_capsule_pixel(dst, lx, ly, lw / 2.0, 20.0, edge, mood, &badge);
+                }
+
+                for value in &mut *dst {
                     *value = (f64::from(*value) * self.opacity).round() as u8;
                 }
             }
@@ -1008,70 +1185,6 @@ fn lerp_rgb(a: [u8; 3], b: [u8; 3], t: f64) -> [u8; 3] {
         (f64::from(a[1]) + (f64::from(b[1]) - f64::from(a[1])) * t).round() as u8,
         (f64::from(a[2]) + (f64::from(b[2]) - f64::from(a[2])) * t).round() as u8,
     ]
-}
-
-fn draw_pet(
-    side: u32,
-    asset: &Media,
-    frame: u32,
-    mood: &str,
-    approvals: u64,
-    opacity: f64,
-    character: &Character,
-) -> Vec<u8> {
-    let mut pixels = vec![0; (side * side * 4) as usize];
-    let ring = status_color(mood);
-    let edge = 1.0 / f64::from(side);
-    let badge = approvals.min(99).to_string();
-    let (left, top, width, height, ring) = {
-        let fit = 0.90 / character.width.max(character.height);
-        let width = character.width * fit;
-        let height = character.height * fit;
-        let x = (0.5 - character.anchor.0 * width).clamp(0.02, 0.98 - width);
-        let y = (0.86 - character.anchor.1 * height).clamp(0.02, 0.93 - height);
-        let ring = match mood {
-            "working" | "thinking" => character.ring[1],
-            "attention" | "error" => character.ring[2],
-            "success" => ring,
-            _ => character.ring[0],
-        };
-        (x, y, width, height, ring)
-    };
-    for row in 0..side {
-        for col in 0..side {
-            let dst = &mut pixels[((row * side + col) * 4) as usize..][..4];
-            let x = (f64::from(col) + 0.5) * edge;
-            let y = (f64::from(row) + 0.5) * edge;
-            if (left..left + width).contains(&x) && (top..top + height).contains(&y) {
-                let frame_width = asset.sheet.width() / asset.frames;
-                let frame_height = asset.sheet.height();
-                let sx = (((x - left) / width) * f64::from(frame_width)) as u32;
-                let sy = (((y - top) / height) * f64::from(frame_height)) as u32;
-                let [r, g, b, a] = asset
-                    .sheet
-                    .get_pixel(
-                        frame * frame_width + sx.min(frame_width - 1),
-                        sy.min(frame_height - 1),
-                    )
-                    .0;
-                over(dst, [r, g, b], a);
-            }
-            let distance = ((x - 0.5) / 0.40).hypot((y - 0.91) / 0.06);
-            let edge_alpha = ((0.18 - (distance - 0.82).abs()) * 13.0).clamp(0.0, 1.0);
-            over(dst, ring, (edge_alpha * 210.0) as u8);
-            if approvals > 0 {
-                badge_pixel(dst, x, y, (0.79, 0.21), 0.145, edge, &badge);
-            }
-            for value in &mut *dst {
-                *value = (f64::from(*value) * opacity).round() as u8;
-            }
-            // Windows also uses zero alpha for cross-thread layered hit testing.
-            if dst[3] < ALPHA_HIT {
-                dst.fill(0);
-            }
-        }
-    }
-    pixels
 }
 
 unsafe extern "system" fn wnd_proc(
@@ -1319,7 +1432,7 @@ fn run() -> io::Result<()> {
             height: 0,
             dpi: 96,
             left: false,
-            free: false,
+            free: true,
             position: Value::Null,
             pixels: Vec::new(),
             drag: None,

@@ -18,9 +18,17 @@ type Pack = {
   stateMap: Record<string, string[]>
 }
 type Catalog = { packs: Pack[]; issues: { id: string; message: string }[] }
+type Position = {
+  monitorId: string
+  anchorX: number
+  anchorY: number
+  dockSide: "left" | "right"
+  dockMode: "edge" | "free"
+}
 type Overlay = {
   entryMode: "button" | "pet"
   activeCharacterId: string
+  position?: Position
   size: "sm" | "md" | "lg"
   opacity: number
   avoidFullscreen: boolean
@@ -30,6 +38,7 @@ type Overlay = {
   dnd: boolean
 }
 type Preferences = { overlay: Overlay }
+
 const groups = new Map([["idle", "待机"], ["work", "工作"], ["feedback", "状态反馈"], ["status", "状态反馈"], ["interaction", "互动"]])
 const errorText = (error: unknown) => error instanceof Error ? error.message : "操作失败，请重试。"
 
@@ -97,9 +106,9 @@ export default function createPlugin(sdk: PluginWebSDK): PluginWebModule {
             } as CSSProperties}
           />
         ) : result.path === media.src ? (
-          <span className="absolute inset-0 grid place-items-center text-xs text-muted-foreground">素材不可用</span>
+          <span className="absolute inset-0 grid place-items-center text-xs text-muted-foreground">不可用</span>
         ) : (
-          <span className="absolute inset-0 grid place-items-center text-xs text-muted-foreground">加载素材中</span>
+          <span className="absolute inset-0 grid place-items-center text-xs text-muted-foreground">加载中</span>
         )}
       </div>
     )
@@ -109,80 +118,222 @@ export default function createPlugin(sdk: PluginWebSDK): PluginWebModule {
     return <Alert><AlertDescription>{children}</AlertDescription></Alert>
   }
 
+  function Segmented<T extends string>({
+    value,
+    options,
+    disabled,
+    onChange,
+  }: {
+    value: T
+    options: readonly { value: T; label: string }[]
+    disabled?: boolean
+    onChange: (next: T) => void
+  }) {
+    return (
+      <div className="inline-flex h-8 shrink-0 items-center rounded-lg border bg-muted/50 p-0.5">
+        {options.map((option) => {
+          const active = value === option.value
+          return (
+            <button
+              key={option.value}
+              type="button"
+              disabled={disabled}
+              aria-pressed={active}
+              onClick={() => onChange(option.value)}
+              className={`h-full cursor-pointer rounded-md px-3 text-xs font-medium transition-colors whitespace-nowrap ${
+                active
+                  ? "bg-background text-foreground shadow-xs"
+                  : "text-muted-foreground hover:text-foreground"
+              }`}
+            >
+              {option.label}
+            </button>
+          )
+        })}
+      </div>
+    )
+  }
+
+  function SettingsRow({ label, children }: { label: string; children: React.ReactNode }) {
+    return (
+      <div className="flex min-h-12 items-center justify-between gap-4 px-4 py-2.5">
+        <span className="text-sm font-medium text-foreground">{label}</span>
+        <div className="flex shrink-0 items-center gap-3">{children}</div>
+      </div>
+    )
+  }
+
   function SettingsForm({ initial }: { initial: Overlay }) {
     const [value, setValue] = useState(initial)
-    const [saved, setSaved] = useState(initial)
-    const [busy, setBusy] = useState(false)
-    const [message, setMessage] = useState("")
-    const changed = JSON.stringify(value) !== JSON.stringify(saved)
-    const change = <Key extends keyof Overlay>(key: Key, item: Overlay[Key]) => {
-      setMessage("")
-      setValue((previous) => ({ ...previous, [key]: item }))
-    }
-    async function save() {
-      setBusy(true)
-      setMessage("")
+    const [error, setError] = useState("")
+
+    useEffect(() => {
+      return sdk.onEvent?.("prefs.updated", (payload) => {
+        if (payload && typeof payload === "object" && "overlay" in payload) {
+          setValue((payload as Preferences).overlay)
+        }
+      })
+    }, [])
+
+    const [saving, setSaving] = useState(false)
+    const savingRef = useRef(false)
+    async function patch(partial: Partial<Overlay>) {
+      if (savingRef.current) return
+      savingRef.current = true
+      setSaving(true)
+      setError("")
       try {
-        const { entryMode, size, opacity, avoidFullscreen, muteSounds, dnd, clipboardSource, clipboardLimit } = value
-        const { overlay } = await sdk.call<Preferences>("prefsPatch", { entryMode, size, opacity, avoidFullscreen, muteSounds, dnd, clipboardSource, clipboardLimit })
+        const { overlay } = await sdk.call<Preferences>("prefsPatch", partial)
         setValue(overlay)
-        setSaved(overlay)
-        setMessage("已保存设置。")
-      } catch (error) {
-        setMessage(errorText(error))
+      } catch (reason) {
+        setError(errorText(reason))
       } finally {
-        setBusy(false)
+        savingRef.current = false
+        setSaving(false)
       }
     }
+
+    const dockMode: "free" | "edge" = value.position?.dockMode === "edge" ? "edge" : "free"
+
     return (
-      <div className="grid max-w-xl gap-5">
-        <label className="grid gap-2 text-sm font-medium">
-          常驻入口
-          <select className="rounded-md border bg-background px-3 py-2 font-normal" value={value.entryMode} onChange={(event) => change("entryMode", event.target.value === "pet" ? "pet" : "button")}>
-            <option value="button">Moon 按钮</option><option value="pet">桌宠</option>
-          </select>
-        </label>
-        <label className="grid gap-2 text-sm font-medium">
-          桌宠大小
-          <select className="rounded-md border bg-background px-3 py-2 font-normal" value={value.size} onChange={(event) => change("size", event.target.value as Overlay["size"])}>
-            <option value="sm">小</option><option value="md">中</option><option value="lg">大</option>
-          </select>
-        </label>
-        <label className="grid gap-2 text-sm font-medium">
-          透明度 {Math.round(value.opacity * 100)}%
-          <input className="w-full accent-primary" type="range" min="0.2" max="1" step="0.05" value={value.opacity} onChange={(event) => change("opacity", Number(event.target.value))} />
-        </label>
-        {([["avoidFullscreen", "全屏避让"], ["muteSounds", "关闭桌宠音效"], ["dnd", "勿扰"]] as const).map(([key, label]) => (
-          <label key={key} className="flex items-center justify-between border-t pt-3 text-sm">
-            {label}
-            <Switch checked={value[key]} onCheckedChange={(checked: boolean) => change(key, checked)} />
-          </label>
-        ))}
-        <label className="grid gap-2 text-sm font-medium">
-          剪贴板记录来源
-          <select className="rounded-md border bg-background px-3 py-2 font-normal" value={value.clipboardSource ?? "system"}
-            onChange={(event) => change("clipboardSource", event.target.value === "local" ? "local" : "system")}>
-            <option value="system">Windows 历史优先</option>
-            <option value="local">仅 Moon 本地记录</option>
-          </select>
-        </label>
-        <label className="grid gap-2 text-sm font-medium">
-          本地剪贴板条数上限 {value.clipboardLimit ?? 50}
-          <input type="range" className="w-full accent-primary" min={10} max={100} step={5}
-            value={value.clipboardLimit ?? 50} onChange={(event) => change("clipboardLimit", Number(event.target.value))} />
-        </label>
-        <div className="flex items-center gap-3">
-          <Button disabled={!changed || busy} onClick={() => void save()}>{busy ? "正在保存…" : "保存设置"}</Button>
-          <p role="status" className="text-sm text-muted-foreground">{message}</p>
-        </div>
-      </div>
+      <fieldset disabled={saving} className="grid min-w-0 max-w-2xl gap-5">
+        {error && <Feedback>{error}</Feedback>}
+
+        <section className="grid gap-2">
+          <h3 className="text-xs font-medium text-muted-foreground">外观与停放</h3>
+          <div className="divide-y rounded-xl border bg-card">
+            <SettingsRow label="浮窗形态">
+              <Segmented
+                value={value.entryMode}
+                options={[
+                  { value: "pet", label: "桌宠" },
+                  { value: "button", label: "仅胶囊" },
+                ]}
+                onChange={(entryMode) => void patch({ entryMode })}
+              />
+            </SettingsRow>
+            <SettingsRow label="停放方式">
+              <Segmented
+                value={dockMode}
+                options={[
+                  { value: "free", label: "自由停放" },
+                  { value: "edge", label: "贴边吸附" },
+                ]}
+                onChange={(nextMode) =>
+                  void patch({
+                    position: {
+                      monitorId: value.position?.monitorId ?? "",
+                      anchorX: value.position?.anchorX ?? 0,
+                      anchorY: value.position?.anchorY ?? 0,
+                      dockSide: value.position?.dockSide ?? "right",
+                      dockMode: nextMode,
+                    },
+                  })
+                }
+              />
+            </SettingsRow>
+            <SettingsRow label="桌宠大小">
+              <Segmented
+                value={value.size}
+                options={[
+                  { value: "sm", label: "小" },
+                  { value: "md", label: "中" },
+                  { value: "lg", label: "大" },
+                ]}
+                onChange={(size) => void patch({ size })}
+              />
+            </SettingsRow>
+            <SettingsRow label="不透明度">
+              <input
+                aria-label="不透明度"
+                className="w-32 accent-primary"
+                type="range"
+                min="0.2"
+                max="1"
+                step="0.05"
+                value={value.opacity}
+                onChange={(event) => void patch({ opacity: Number(event.target.value) })}
+              />
+              <span className="w-10 text-right text-xs text-muted-foreground tabular-nums">
+                {Math.round(value.opacity * 100)}%
+              </span>
+            </SettingsRow>
+          </div>
+        </section>
+
+        <section className="grid gap-2">
+          <h3 className="text-xs font-medium text-muted-foreground">互动与提醒</h3>
+          <div className="divide-y rounded-xl border bg-card">
+            <SettingsRow label="全屏时自动隐藏">
+              <Switch
+                checked={value.avoidFullscreen}
+                onCheckedChange={(avoidFullscreen: boolean) => void patch({ avoidFullscreen })}
+              />
+            </SettingsRow>
+            <SettingsRow label="关闭桌宠音效">
+              <Switch
+                checked={value.muteSounds}
+                onCheckedChange={(muteSounds: boolean) => void patch({ muteSounds })}
+              />
+            </SettingsRow>
+            <SettingsRow label="勿扰模式">
+              <Switch
+                checked={value.dnd}
+                onCheckedChange={(dnd: boolean) => void patch({ dnd })}
+              />
+            </SettingsRow>
+          </div>
+        </section>
+
+        <section className="grid gap-2">
+          <h3 className="text-xs font-medium text-muted-foreground">剪贴板</h3>
+          <div className="divide-y rounded-xl border bg-card">
+            <SettingsRow label="记录来源">
+              <Segmented
+                value={value.clipboardSource ?? "system"}
+                options={[
+                  { value: "system", label: "Windows 历史" },
+                  { value: "local", label: "Moon 本地" },
+                ]}
+                onChange={(clipboardSource) => void patch({ clipboardSource })}
+              />
+            </SettingsRow>
+            <SettingsRow label="本地保留上限">
+              <input
+                aria-label="本地保留上限"
+                className="w-32 accent-primary"
+                type="range"
+                min={10}
+                max={100}
+                step={5}
+                value={value.clipboardLimit ?? 50}
+                onChange={(event) => void patch({ clipboardLimit: Number(event.target.value) })}
+              />
+              <span className="w-10 text-right text-xs text-muted-foreground tabular-nums">
+                {value.clipboardLimit ?? 50} 条
+              </span>
+            </SettingsRow>
+          </div>
+        </section>
+      </fieldset>
     )
   }
 
   function SettingsPage() {
     const settings = useData(loadSettings)
-    if (settings.error) return <div className="grid gap-3"><Feedback>{settings.error}</Feedback><Button variant="outline" onClick={settings.refresh}>重试</Button></div>
-    if (!settings.value) return <p role="status">正在读取浮窗设置…</p>
+    if (settings.error) {
+      return (
+        <div className="grid gap-3">
+          <Feedback>{settings.error}</Feedback>
+          <div>
+            <Button size="sm" variant="outline" className="h-8" onClick={settings.refresh}>
+              重试
+            </Button>
+          </div>
+        </div>
+      )
+    }
+    if (!settings.value) return <p role="status" className="text-sm text-muted-foreground">正在读取设置…</p>
     return <SettingsForm initial={settings.value.overlay} />
   }
 
@@ -191,7 +342,9 @@ export default function createPlugin(sdk: PluginWebSDK): PluginWebModule {
   }) {
     const input = useRef<HTMLInputElement>(null)
     return <>
-      <Button size="sm" variant="outline" disabled={disabled} onClick={() => input.current?.click()}>{label}</Button>
+      <Button size="sm" variant="outline" className="h-7 px-2.5 text-xs" disabled={disabled} onClick={() => input.current?.click()}>
+        {label}
+      </Button>
       <input ref={input} type="file" accept={accept} className="hidden" onChange={(event) => {
         const file = event.target.files?.[0]
         event.target.value = ""
@@ -210,40 +363,63 @@ export default function createPlugin(sdk: PluginWebSDK): PluginWebModule {
     const [height, setHeight] = useState(512)
     const [busy, setBusy] = useState(false)
     const [error, setError] = useState("")
-    return <form className="grid gap-3 rounded-xl border p-4" onSubmit={async (event) => {
-      event.preventDefault()
-      setBusy(true)
-      setError("")
-      try {
-        await sdk.call("characterSave", {
-          id, name: name.trim(), stylePrompt, mode: pack && !copy ? "edit" : "create",
-          ...(copy && pack && { copyFrom: pack.id }),
-          ...(!pack && { naturalSize: { width, height } }),
-        })
-        saved(id)
-      } catch (e) {
-        setError(errorText(e))
-      } finally {
-        setBusy(false)
-      }
-    }}>
-      <label className="grid gap-1 text-sm">角色 ID
-        <Input value={id} required pattern="[a-z0-9][a-z0-9-]{0,63}" readOnly={!!pack && !copy}
-          onChange={(event: ChangeEvent<HTMLInputElement>) => setId(event.target.value)} />
-      </label>
-      <label className="grid gap-1 text-sm">角色名称
-        <Input value={name} required maxLength={80} onChange={(event: ChangeEvent<HTMLInputElement>) => setName(event.target.value)} />
-      </label>
-      {!pack && <div className="grid grid-cols-2 gap-3">
-        <label className="grid gap-1 text-sm">画布宽度 <Input type="number" min={32} max={1536} value={width} onChange={(event: ChangeEvent<HTMLInputElement>) => setWidth(Number(event.target.value))} /></label>
-        <label className="grid gap-1 text-sm">画布高度 <Input type="number" min={32} max={1536} value={height} onChange={(event: ChangeEvent<HTMLInputElement>) => setHeight(Number(event.target.value))} /></label>
-      </div>}
-      <label className="grid gap-1 text-sm">角色画风提示词
-        <textarea className="min-h-24 resize-y rounded-md border bg-background px-3 py-2" value={stylePrompt} maxLength={4000} onChange={(event) => setStylePrompt(event.target.value)} />
-      </label>
-      {error && <Feedback>{error}</Feedback>}
-      <div className="flex gap-2"><Button type="submit" disabled={busy}>保存角色</Button><Button type="button" variant="outline" onClick={close}>取消</Button></div>
-    </form>
+    return (
+      <form className="grid max-w-xl gap-4 rounded-xl border bg-card p-4" onSubmit={async (event) => {
+        event.preventDefault()
+        setBusy(true)
+        setError("")
+        try {
+          await sdk.call("characterSave", {
+            id, name: name.trim(), stylePrompt, mode: pack && !copy ? "edit" : "create",
+            ...(copy && pack && { copyFrom: pack.id }),
+            ...(!pack && { naturalSize: { width, height } }),
+          })
+          saved(id)
+        } catch (e) {
+          setError(errorText(e))
+        } finally {
+          setBusy(false)
+        }
+      }}>
+        <h3 className="text-sm font-semibold">{copy ? "复制角色" : pack ? "编辑角色" : "新建角色"}</h3>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <label className="grid gap-1.5 text-xs font-medium">
+            角色 ID
+            <Input className="h-8 text-sm" value={id} required pattern="[a-z0-9][a-z0-9-]{0,63}" readOnly={!!pack && !copy}
+              onChange={(event: ChangeEvent<HTMLInputElement>) => setId(event.target.value)} />
+          </label>
+          <label className="grid gap-1.5 text-xs font-medium">
+            角色名称
+            <Input className="h-8 text-sm" value={name} required maxLength={80}
+              onChange={(event: ChangeEvent<HTMLInputElement>) => setName(event.target.value)} />
+          </label>
+        </div>
+        {!pack && (
+          <div className="grid grid-cols-2 gap-3">
+            <label className="grid gap-1.5 text-xs font-medium">
+              画布宽度
+              <Input className="h-8 text-sm" type="number" min={32} max={1536} value={width}
+                onChange={(event: ChangeEvent<HTMLInputElement>) => setWidth(Number(event.target.value))} />
+            </label>
+            <label className="grid gap-1.5 text-xs font-medium">
+              画布高度
+              <Input className="h-8 text-sm" type="number" min={32} max={1536} value={height}
+                onChange={(event: ChangeEvent<HTMLInputElement>) => setHeight(Number(event.target.value))} />
+            </label>
+          </div>
+        )}
+        <label className="grid gap-1.5 text-xs font-medium">
+          角色画风提示词
+          <textarea className="min-h-24 resize-y rounded-lg border bg-background px-3 py-2 text-sm font-normal outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            value={stylePrompt} maxLength={4000} onChange={(event) => setStylePrompt(event.target.value)} />
+        </label>
+        {error && <Feedback>{error}</Feedback>}
+        <div className="flex gap-2">
+          <Button size="sm" className="h-8" type="submit" disabled={busy}>保存</Button>
+          <Button size="sm" className="h-8" type="button" variant="outline" onClick={close}>取消</Button>
+        </div>
+      </form>
+    )
   }
 
   async function copyImage(url: string) {
@@ -276,13 +452,22 @@ export default function createPlugin(sdk: PluginWebSDK): PluginWebModule {
       })
       return () => controller.abort()
     }, [id, path])
-    return <>
-      {url ? <img src={url} alt={`角色三视图 ${index + 1}`} className="h-36 w-full object-contain" />
-        : <p role="status" className="text-sm text-muted-foreground">{failed ? "无法读取三视图" : "正在读取三视图…"}</p>}
-      <Button size="sm" variant="outline" disabled={!url} onClick={() => {
-        void copyImage(url).then(() => report("已复制三视图。"), (error) => report(errorText(error)))
-      }}>复制基准图</Button>
-    </>
+    return (
+      <>
+        <div className="grid h-28 place-items-center overflow-hidden rounded-lg bg-muted/35 p-1">
+          {url ? (
+            <img src={url} alt={`三视图 ${index + 1}`} className="h-full w-full object-contain" />
+          ) : (
+            <span className="text-xs text-muted-foreground">{failed ? "读取失败" : "加载中…"}</span>
+          )}
+        </div>
+        <Button size="sm" variant="outline" className="h-7 px-2.5 text-xs" disabled={!url} onClick={() => {
+          void copyImage(url).then(() => report("已复制三视图。"), (error) => report(errorText(error)))
+        }}>
+          复制
+        </Button>
+      </>
+    )
   }
 
   function CharacterDetail({ pack, active, apply }: {
@@ -368,59 +553,103 @@ export default function createPlugin(sdk: PluginWebSDK): PluginWebModule {
       byGroup.set(group, [...(byGroup.get(group) ?? []), action])
     }
     return (
-      <section className="grid min-w-0 gap-5">
-        <div className="grid gap-4 rounded-xl border bg-muted/35 p-4 sm:grid-cols-[minmax(0,15rem)_1fr] sm:items-center">
-          <div className="mx-auto w-full min-w-0 max-w-60">
+      <section className="grid min-w-0 gap-6">
+        <div className="flex flex-col gap-4 rounded-xl border bg-card p-4 sm:flex-row sm:items-center">
+          <div className="grid size-32 shrink-0 place-items-center overflow-hidden rounded-lg border bg-muted/35 p-2">
             <Asset key={selected?.play ?? "preview"} pack={pack} media={selectedAction?.media ?? previewMedia} play={!!selected} />
           </div>
-          <div className="grid min-w-0 gap-3">
-            <h2 className="text-base font-semibold break-words">{pack.name}</h2>
-            <p className="text-sm text-muted-foreground">{selectedAction?.name ?? "角色预览"}</p>
-            <label className="flex items-center gap-2 text-sm">
-              <Switch checked={soundEnabled} onCheckedChange={(on: boolean) => { silence(); setSoundEnabled(on) }} />
-              预览音效
-            </label>
-            <div>
-              <Button disabled={active || busy || pack.ready === false} onClick={() => void applySelection()}>{active ? "正在桌面使用" : busy ? "正在应用…" : "应用到浮窗"}</Button>
+          <div className="grid min-w-0 flex-1 gap-3">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <h2 className="text-base font-semibold break-words">{pack.name}</h2>
+              {active && (
+                <span className="inline-flex items-center gap-1.5 text-xs font-medium text-emerald-600 dark:text-emerald-400">
+                  <span className="size-1.5 rounded-full bg-current" />
+                  使用中
+                </span>
+              )}
+              {selectedAction && (
+                <span className="text-xs text-muted-foreground">· {selectedAction.name}</span>
+              )}
             </div>
-            {pack.ready === false && <p className="text-sm text-muted-foreground">上传待机素材后可应用。</p>}
-            {message && <p role="status" className="text-sm break-words">{message}</p>}
+            <div className="flex flex-wrap items-center gap-4">
+              {!active && (
+                <Button size="sm" className="h-8" disabled={busy || pack.ready === false} onClick={() => void applySelection()}>
+                  {busy ? "应用中…" : "应用到浮窗"}
+                </Button>
+              )}
+              <label className="flex cursor-pointer items-center gap-2 text-xs text-muted-foreground">
+                <Switch checked={soundEnabled} onCheckedChange={(on: boolean) => { silence(); setSoundEnabled(on) }} />
+                预览音效
+              </label>
+            </div>
+            {pack.ready === false && <p className="text-xs text-muted-foreground">上传待机素材后可应用。</p>}
+            {message && <p role="status" className="text-xs text-muted-foreground break-words">{message}</p>}
           </div>
         </div>
-        <section className="grid gap-2">
-          <h3 className="text-sm font-semibold">三视图基准</h3>
-          {!(pack.referenceSheets?.length) && <p className="text-sm text-muted-foreground">暂无基准图</p>}
-          <div className="grid gap-2 sm:grid-cols-2">
-            {pack.referenceSheets?.map((path, index) => <div key={path} className="grid gap-2 rounded-lg border p-2">
-              <ReferenceImage id={pack.id} path={path} index={index} report={setMessage} />
-              {!pack.builtin && <UploadButton label="替换基准图" accept=".png,.webp" disabled={busy}
-                upload={(file) => void upload(file, "reference", { referenceIndex: index })} />}
-            </div>)}
-          </div>
-          {!pack.builtin && (pack.referenceSheets?.length ?? 0) < 8 && <div>
-            <UploadButton label="上传基准图" accept=".png,.webp" disabled={busy} upload={(file) => void upload(file, "reference")} />
-          </div>}
-        </section>
+
+        {(Boolean(pack.referenceSheets?.length) || !pack.builtin) && (
+          <section className="grid gap-2">
+            <div className="flex items-center justify-between">
+              <h3 className="text-xs font-medium text-muted-foreground">三视图基准</h3>
+              {!pack.builtin && (pack.referenceSheets?.length ?? 0) < 8 && (
+                <UploadButton label="上传基准图" accept=".png,.webp" disabled={busy} upload={(file) => void upload(file, "reference")} />
+              )}
+            </div>
+            {pack.referenceSheets?.length ? (
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                {pack.referenceSheets.map((path, index) => (
+                  <div key={path} className="grid gap-2 rounded-xl border bg-card p-2.5">
+                    <ReferenceImage id={pack.id} path={path} index={index} report={setMessage} />
+                    {!pack.builtin && (
+                      <UploadButton label="替换" accept=".png,.webp" disabled={busy}
+                        upload={(file) => void upload(file, "reference", { referenceIndex: index })} />
+                    )}
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <p className="rounded-xl border border-dashed py-6 text-center text-xs text-muted-foreground">暂无基准图</p>
+            )}
+          </section>
+        )}
+
         {[...byGroup].map(([group, actions]) => (
           <section key={group} className="grid gap-2">
-            <h3 className="text-sm font-semibold">{group}</h3>
-            <div className="grid grid-cols-[repeat(auto-fill,minmax(min(11rem,100%),1fr))] gap-2">
+            <h3 className="text-xs font-medium text-muted-foreground">{group}</h3>
+            <div className="grid grid-cols-[repeat(auto-fill,minmax(min(10.5rem,100%),1fr))] gap-3">
               {actions.map((action) => (
-                <div key={action.id} className="grid content-start gap-2 rounded-lg border p-2">
-                <button type="button" disabled={!action.available}
-                  className="grid min-w-0 cursor-pointer content-start gap-2 rounded-lg border bg-background p-2 text-left hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 disabled:cursor-default disabled:opacity-60 aria-pressed:border-primary"
-                  aria-pressed={selectedAction?.id === action.id} onClick={() => preview(action)}>
-                  {action.available && <Asset pack={pack} media={action.media} />}
-                  <span className="break-words text-sm">{action.name}</span>
-                  {!action.available && <span className="text-xs text-muted-foreground">素材缺失</span>}
-                </button>
-                <Button size="sm" variant="outline" onClick={() => void copyPrompt(action)}>复制生图提示词</Button>
-                {!pack.builtin && <>
-                  <UploadButton label="上传替换素材" accept=".png,.webp" disabled={busy}
-                    upload={(file) => void upload(file, "action", { actionId: action.id })} />
-                  <UploadButton label="上传音效" accept=".wav" disabled={busy}
-                    upload={(file) => void upload(file, "sound", { actionId: action.id })} />
-                </>}
+                <div key={action.id} className="flex flex-col gap-2 rounded-xl border bg-card p-2.5">
+                  <button
+                    type="button"
+                    disabled={!action.available}
+                    className={`grid cursor-pointer place-items-center gap-2 rounded-lg border bg-muted/30 p-2 text-left transition-colors hover:bg-muted/60 focus-visible:outline-2 focus-visible:outline-offset-2 disabled:cursor-default disabled:opacity-50 ${
+                      selectedAction?.id === action.id ? "border-primary bg-muted/50" : "border-transparent"
+                    }`}
+                    aria-pressed={selectedAction?.id === action.id}
+                    onClick={() => preview(action)}
+                  >
+                    {action.available ? (
+                      <div className="w-full max-w-24">
+                        <Asset pack={pack} media={action.media} />
+                      </div>
+                    ) : (
+                      <div className="grid h-20 w-full place-items-center text-xs text-muted-foreground">缺失</div>
+                    )}
+                  </button>
+                  <span className="truncate text-xs font-medium">{action.name}</span>
+                  <div className="mt-auto flex flex-wrap gap-1.5">
+                    <Button size="sm" variant="outline" className="h-7 px-2 text-xs" onClick={() => void copyPrompt(action)}>
+                      提示词
+                    </Button>
+                    {!pack.builtin && (
+                      <>
+                        <UploadButton label="换图" accept=".png,.webp" disabled={busy}
+                          upload={(file) => void upload(file, "action", { actionId: action.id })} />
+                        <UploadButton label="音效" accept=".wav" disabled={busy}
+                          upload={(file) => void upload(file, "sound", { actionId: action.id })} />
+                      </>
+                    )}
+                  </div>
                 </div>
               ))}
             </div>
@@ -441,46 +670,91 @@ export default function createPlugin(sdk: PluginWebSDK): PluginWebModule {
       if (payload && typeof payload === "object" && "overlay" in payload)
         setPreferences(payload as Preferences)
     }), [])
-    if (data.error) return <div className="grid gap-3"><Feedback>{data.error}</Feedback><Button variant="outline" onClick={data.refresh}>重试</Button></div>
-    if (!data.value) return <p role="status">正在读取角色目录…</p>
+
+    if (data.error) {
+      return (
+        <div className="grid gap-3">
+          <Feedback>{data.error}</Feedback>
+          <div><Button size="sm" variant="outline" className="h-8" onClick={data.refresh}>重试</Button></div>
+        </div>
+      )
+    }
+    if (!data.value) return <p role="status" className="text-sm text-muted-foreground">正在读取角色…</p>
     const { catalog, prefs } = data.value
     const current = (preferences ?? prefs).overlay
     const pack = catalog.packs.find((item) => item.id === selected) ??
       catalog.packs.find((item) => item.id === current.activeCharacterId) ?? catalog.packs[0]
+
     return (
-      <div className="grid gap-4">
+      <div className="grid min-w-0 gap-5">
         {catalog.issues.length > 0 && <Feedback>{catalog.issues.map((item) => `${item.id}：${item.message}`).join("；")}</Feedback>}
-        <div className="grid min-w-0 items-start gap-4 md:grid-cols-[minmax(8rem,11rem)_minmax(0,1fr)]">
-          <nav className="grid gap-2" aria-label="角色列表">
-            {catalog.packs.map((item) => (
-              <Button key={item.id} variant={pack?.id === item.id ? "secondary" : "ghost"}
-                className="h-auto min-h-9 justify-start whitespace-normal text-left break-words"
-                aria-pressed={pack?.id === item.id} onClick={() => { setSelected(item.id); setForm(undefined) }}>
-                {item.name}
-              </Button>
-            ))}
-            <Button variant="outline" onClick={() => setForm("new")}>新建角色</Button>
-            {pack && <Button variant="outline" onClick={() => setForm("copy")}>复制为自定义角色</Button>}
-            {pack && !pack.builtin && <Button variant="outline" onClick={() => setForm("edit")}>编辑角色</Button>}
-            <Button variant="outline" onClick={() => { setPreferences(undefined); data.refresh() }}>刷新角色</Button>
-          </nav>
-          {form ? <CharacterForm key={form + (pack?.id ?? "")} pack={form === "new" ? undefined : pack}
-            copy={form === "copy"} close={() => setForm(undefined)} saved={(id) => {
+
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="inline-flex min-h-8 flex-wrap items-center gap-1 rounded-lg border bg-muted/50 p-0.5" role="tablist" aria-label="角色列表">
+            {catalog.packs.map((item) => {
+              const isSelected = pack?.id === item.id && !form
+              const isUsing = current.entryMode === "pet" && current.activeCharacterId === item.id
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={isSelected}
+                  onClick={() => { setSelected(item.id); setForm(undefined) }}
+                  className={`inline-flex h-[26px] cursor-pointer items-center gap-1.5 rounded-md px-3 text-xs font-medium transition-colors ${
+                    isSelected ? "bg-background text-foreground shadow-xs" : "text-muted-foreground hover:text-foreground"
+                  }`}
+                >
+                  {isUsing && <span className="size-1.5 rounded-full bg-emerald-500" />}
+                  <span>{item.name}</span>
+                </button>
+              )
+            })}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <Button size="sm" variant="outline" className="h-8" onClick={() => setForm("new")}>新建</Button>
+            {pack && <Button size="sm" variant="outline" className="h-8" onClick={() => setForm("copy")}>复制</Button>}
+            {pack && !pack.builtin && <Button size="sm" variant="outline" className="h-8" onClick={() => setForm("edit")}>编辑</Button>}
+            <Button size="sm" variant="outline" className="h-8" onClick={() => { setPreferences(undefined); data.refresh() }}>刷新</Button>
+          </div>
+        </div>
+
+        {form ? (
+          <CharacterForm
+            key={form + (pack?.id ?? "")}
+            pack={form === "new" ? undefined : pack}
+            copy={form === "copy"}
+            close={() => setForm(undefined)}
+            saved={(id) => {
               setSelected(id)
               setForm(undefined)
               data.refresh()
-            }} /> : pack ? (
-            <CharacterDetail key={pack.id} pack={pack} active={current.entryMode === "pet" && current.activeCharacterId === pack.id}
-              apply={async () => { setPreferences(await sdk.call<Preferences>("characterApply", { id: pack.id })) }} />
-          ) : <p role="status" className="text-sm text-muted-foreground">当前没有可用角色，桌面可继续使用 Moon 按钮。</p>}
-        </div>
+            }}
+          />
+        ) : pack ? (
+          <CharacterDetail
+            key={pack.id}
+            pack={pack}
+            active={current.entryMode === "pet" && current.activeCharacterId === pack.id}
+            apply={async () => { setPreferences(await sdk.call<Preferences>("characterApply", { id: pack.id })) }}
+          />
+        ) : (
+          <p role="status" className="rounded-xl border border-dashed py-8 text-center text-sm text-muted-foreground">
+            暂无可用角色
+          </p>
+        )}
       </div>
     )
   }
 
-  return { apiVersion: 1, id: "resource-monitor", pages: [
-    { id: "pet-settings", component: SettingsPage },
-    { id: "pet-characters", component: CharacterPage },
-    { id: "pet-snippets", component: SnippetPage },
-  ] }
+  return {
+    apiVersion: 1,
+    id: "resource-monitor",
+    pages: [
+      { id: "pet-settings", component: SettingsPage },
+      { id: "pet-characters", component: CharacterPage },
+      { id: "pet-snippets", component: SnippetPage },
+    ],
+  }
 }
