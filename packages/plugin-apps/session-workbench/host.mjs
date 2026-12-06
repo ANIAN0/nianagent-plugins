@@ -7,7 +7,7 @@ export async function activate(host) {
   const supervisor = host.workbench(sessionWorkbenchOperations)
   let disposed = false
 
-  const syncModuleState = async (enabled) => {
+  const syncModuleState = async (enabled, closing = false) => {
     try {
       const url = await supervisor.resolvedBaseUrl()
       await fetch(`${url}/api/sessions/module-state`, {
@@ -17,7 +17,7 @@ export async function activate(host) {
           ...supervisor.requestHeaders?.(),
           "content-type": "application/json",
         },
-        body: JSON.stringify({ enabled }),
+        body: JSON.stringify({ enabled, closing }),
         signal: AbortSignal.timeout(1500),
       })
     } catch {
@@ -30,7 +30,7 @@ export async function activate(host) {
 
   host.scope.onDispose(async () => {
     disposed = true
-    await syncModuleState(false)
+    await syncModuleState(false, true)
     await supervisor.close()
   })
 
@@ -187,7 +187,7 @@ export async function activate(host) {
     },
     close: async () => {
       disposed = true
-      await syncModuleState(false)
+      await syncModuleState(false, true)
       return supervisor.close()
     },
   }

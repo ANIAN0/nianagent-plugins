@@ -19,7 +19,6 @@
     "app": "app.mjs",
     "appRuntime": "on-demand-process",
     "workbenchModule": "sessions",
-    "appStartup": "eager",
     "defaultConfiguration": {},
     "configurationSchema": {
       "type": "object",

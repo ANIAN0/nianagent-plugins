@@ -1,3 +1,4 @@
+import { watchFile } from "node:fs"
 import { mkdir } from "node:fs/promises"
 import { enabledModules } from "./workbench-modules"
 import { join } from "node:path"
@@ -15,6 +16,8 @@ export type SessionToolResult = {
 }
 
 export type SessionsRuntime = {
+  refreshModuleState: () => Promise<void>
+  setWorkerState: (enabled: boolean, closing: boolean) => void
   port: number
   gate: SessionPolicyGate
   store: SqliteSessionStore
@@ -44,7 +47,43 @@ async function createSessionsRuntime(): Promise<SessionsRuntime> {
     gate,
     moonConversationsDir: core.moonConversationsDir,
   })
+  const configFile = process.env.MOON_WORKBENCH_PLUGIN_CONFIG
+  let configured = initialEnabled
+  let paused = false
+  function updateGate(enabled: boolean) {
+    if (gate.isModuleEnabled() === enabled) return
+    gate.setModuleEnabled(enabled)
+    if (enabled) void indexer.triggerFullScan().catch(() => {})
+  }
+  function setWorkerState(enabled: boolean, closing: boolean) {
+    if (!configFile) return updateGate(enabled)
+    // A closing worker releases its pause. The saved plugin configuration owns availability.
+    paused = !closing && !enabled
+    updateGate(configured && !paused)
+  }
+  let pendingRefresh: Promise<void> | undefined
+  function refreshModuleState() {
+    if (!configFile) return Promise.resolve()
+    if (pendingRefresh) return pendingRefresh
+    pendingRefresh = (async () => {
+      try {
+        const enabled = (await enabledModules()).some(module => module.id === "sessions")
+        if (configured !== enabled) paused = false
+        configured = enabled
+        updateGate(enabled && !paused)
+      } catch (error) {
+        configured = false
+        updateGate(false)
+        throw error
+      }
+    })().finally(() => { pendingRefresh = undefined })
+    return pendingRefresh
+  }
   await indexer.start()
+  // The worker can stay cold while a page, index scan or overlay long poll is active.
+  if (configFile) watchFile(configFile, { interval: 250, persistent: false }, () => {
+    void Promise.resolve(pendingRefresh).catch(() => {}).then(refreshModuleState).catch(() => {})
+  })
 
   const reader = new LayeredSessionReader({
     store,
@@ -128,6 +167,8 @@ async function createSessionsRuntime(): Promise<SessionsRuntime> {
 
   return {
     port: core.port,
+    refreshModuleState,
+    setWorkerState,
     gate,
     store,
     indexer,
@@ -156,7 +197,7 @@ export function sessionErrorResponse(error: unknown) {
   )
 }
 
-export function getSessionsRuntime(request: Request): Promise<SessionsRuntime> {
+export async function getSessionsRuntime(request: Request): Promise<SessionsRuntime> {
   if (!matchesWorkbenchProcess(new URL(request.url).searchParams.get("workbenchPid"))) {
     throw new SessionServiceError("workbench_unavailable", "工作台实例已切换，请重新打开。", 409)
   }
@@ -165,5 +206,7 @@ export function getSessionsRuntime(request: Request): Promise<SessionsRuntime> {
       globalForSessions.__moonSessionsWorkbenchRuntime = undefined
       throw error
     })
-  return globalForSessions.__moonSessionsWorkbenchRuntime
+  const runtime = await globalForSessions.__moonSessionsWorkbenchRuntime
+  await runtime.refreshModuleState()
+  return runtime
 }

@@ -8,6 +8,7 @@ export async function POST(request: Request) {
     const runtime = await getSessionsRuntime(request)
     const body = (await request.json().catch(() => ({}))) as {
       enabled?: boolean
+      closing?: boolean
     }
     if (typeof body.enabled !== "boolean") {
       return NextResponse.json(
@@ -15,10 +16,7 @@ export async function POST(request: Request) {
         { status: 400 }
       )
     }
-    runtime.gate.setModuleEnabled(body.enabled)
-    if (body.enabled) {
-      void runtime.indexer.triggerFullScan().catch(() => {})
-    }
+    runtime.setWorkerState(body.enabled, body.closing === true)
     return NextResponse.json({
       ok: true,
       moduleEnabled: runtime.gate.isModuleEnabled(),
