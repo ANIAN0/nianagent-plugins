@@ -97,9 +97,10 @@ function DismissibleError({ error, onDismiss }: { error: string; onDismiss: () =
   );
 }
 
-function Page({ openPlugin }: PluginPageProps) {
+function Page({ openPlugin, navigationTarget }: PluginPageProps & { navigationTarget?: { id: string } }) {
   const [projects, setProjects] = useState<Project[]>([]);
-  const [projectId, setProjectId] = useState("");
+  const [projectId, setProjectId] = useState(navigationTarget?.id ?? "");
+  const [handledTarget, setHandledTarget] = useState(navigationTarget);
   const [activeTab, setActiveTab] = useState<DetailTab>("skills");
   const [query, setQuery] = useState("");
   const [version, setVersion] = useState(0);
@@ -172,6 +173,12 @@ function Page({ openPlugin }: PluginPageProps) {
     setError("");
     setActiveTab(next as DetailTab);
   }
+
+  useEffect(() => {
+    if (navigationTarget === handledTarget) return;
+    setHandledTarget(navigationTarget);
+    if (navigationTarget && navigationTarget.id !== projectId) void navigate(navigationTarget.id);
+  });
 
   useEffect(() => {
     const controller = new AbortController();
