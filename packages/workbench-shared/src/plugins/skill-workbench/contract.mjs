@@ -364,20 +364,4 @@ export const skillWorkbenchOperations = {
     serviceStatus,
     "读取端口与运行状态。"
   ),
-  save: operation(
-    "保存 Skill 工作台端口",
-    object({
-      revision: int("读取时配置版本", 0),
-      port: int("固定监听端口", 1024, 65535),
-    }),
-    serviceStatus,
-    "端口变更先确认新监听可用，再一起切换笔记和 Skill 的地址。",
-    { revision: 0, port: 19830 }
-  ),
-  reload: operation(
-    "重启 Skill 工作台进程",
-    object(),
-    object({ version: int("重启后的实例版本", 0) }),
-    "重启 Moon 启动的共享工作台，或重新连接匹配的服务。笔记和 Skill 会短暂中断。在线的外部工作台由原启动者重启。"
-  ),
 }

@@ -145,8 +145,6 @@ export async function activate(host) {
     sharedTools,
     operations: {
       status: wrapLifecycleOp(supervisor.baseOperations.status),
-      reload: wrapLifecycleOp(supervisor.baseOperations.reload),
-      save: wrapLifecycleOp(supervisor.baseOperations.save),
       getConfig: {
         ...sessionWorkbenchOperations.getConfig,
         execute: async (_input, _context, signal) => ({

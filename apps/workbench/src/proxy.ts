@@ -1,4 +1,6 @@
-import { timingSafeEqual } from "node:crypto"
+import { createHash } from "node:crypto"
+import { readFile, unlink } from "node:fs/promises"
+import { dirname, join } from "node:path"
 import { NextResponse, type NextRequest } from "next/server"
 import { isPreviewHost } from "./server/notes/preview.mjs"
 import {
@@ -8,7 +10,33 @@ import {
   previewPathHeader,
 } from "@/server/preview-routing"
 import { workbenchPort } from "@/server/workbench-port"
-import { enabledModules, moduleForPath, workbenchIsUpdating } from "@/server/workbench-modules"
+import {
+  enabledModules,
+  isPluginRpcPath,
+  moduleForPath,
+  workbenchIsUpdating,
+} from "@/server/workbench-modules"
+import {
+  matchesWorkbenchToken,
+  workbenchCookie,
+  workbenchTokenHeader,
+} from "@/server/workbench-auth"
+
+async function consumeInvitation(invitation: string, path: string, token: string) {
+  const config = process.env.MOON_WORKBENCH_PLUGIN_CONFIG
+  if (!config || !/^[A-Za-z0-9_-]{32}$/.test(invitation)) return false
+  const file = join(dirname(config), "workbench-invitations", invitation)
+  try {
+    const grant = JSON.parse(await readFile(file, "utf8"))
+    if (grant.path !== path || !(grant.expires > Date.now()) ||
+      grant.instance !== createHash("sha256").update(token).digest("hex")) return false
+    // Only the request that removes the invitation can claim it.
+    await unlink(file)
+    return true
+  } catch {
+    return false
+  }
+}
 
 export async function proxy(request: NextRequest) {
   const port = workbenchPort()
@@ -18,7 +46,9 @@ export async function proxy(request: NextRequest) {
       return new NextResponse(null, { status: 404 })
     }
     const origin = request.headers.get("origin")
+    const pluginRpc = isPluginRpcPath(request.nextUrl.pathname)
     if (
+      !pluginRpc &&
       request.nextUrl.pathname.startsWith("/api/") &&
       origin !== null &&
       origin !== `http://127.0.0.1:${port}` &&
@@ -32,24 +62,19 @@ export async function proxy(request: NextRequest) {
     const headers = new Headers(request.headers)
     const token = process.env.MOON_WORKBENCH_LINK_TOKEN
     if (token) {
-      const matches = (value: string | null | undefined) => {
-        const actual = Buffer.from(value ?? "")
-        const expected = Buffer.from(token)
-        return (
-          actual.length === expected.length && timingSafeEqual(actual, expected)
-        )
-      }
-      const cookie = `moon_workbench_${port}`
+      const cookie = workbenchCookie(port)
       const invitation = request.nextUrl.searchParams.get(
         "moonWorkbenchSession"
       )
       if (invitation !== null) {
-        if (request.method !== "GET" || !matches(invitation))
+        if (request.method !== "GET" ||
+          !(await consumeInvitation(invitation, request.nextUrl.pathname, token)))
           return new NextResponse(null, { status: 403 })
         const clean = request.nextUrl.clone()
         clean.searchParams.delete("moonWorkbenchSession")
         const response = NextResponse.redirect(clean, {
           headers: {
+            "content-security-policy": "frame-ancestors 'none'",
             "referrer-policy": "no-referrer",
             "cache-control": "no-store",
           },
@@ -61,12 +86,15 @@ export async function proxy(request: NextRequest) {
         })
         return response
       }
-      if (
-        !matches(headers.get("x-moon-workbench-token")) &&
-        !matches(request.cookies.get(cookie)?.value)
-      )
-        return new NextResponse(null, { status: 403 })
-      headers.delete("x-moon-workbench-token")
+      // The plugin gateway checks its own credentials and exact origin.
+      if (!pluginRpc) {
+        if (
+          !matchesWorkbenchToken(headers.get(workbenchTokenHeader), token) &&
+          !matchesWorkbenchToken(request.cookies.get(cookie)?.value, token)
+        )
+          return new NextResponse(null, { status: 403 })
+        headers.delete(workbenchTokenHeader)
+      }
     }
     const owner = moduleForPath(request.nextUrl.pathname)
     if (owner && await workbenchIsUpdating())

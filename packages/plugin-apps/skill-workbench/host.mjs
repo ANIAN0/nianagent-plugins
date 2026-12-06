@@ -65,7 +65,7 @@ export async function activate(host) {
     },
   }))
 
-  const operations = { ...supervisor.baseOperations }
+  const operations = { status: supervisor.baseOperations.status }
   for (const [name, definition] of Object.entries(skillWorkbenchOperations)) {
     if (Object.hasOwn(operations, name)) continue
     operations[name] = {

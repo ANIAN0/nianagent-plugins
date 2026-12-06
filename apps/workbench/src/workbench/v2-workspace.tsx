@@ -41,6 +41,7 @@ import {
   MoreHorizontal,
   Pencil,
   Plus,
+  FolderPlus,
   Link2,
   Trash2,
   Check,
@@ -286,6 +287,7 @@ export function V2Workspace() {
   )
   const [loading, setLoading] = useState(true)
   const [contentLoading, setContentLoading] = useState(false)
+  const [createProjectSignal, setCreateProjectSignal] = useState(0)
   const readerRef = useRef<HTMLDivElement>(null)
   const leftRef = useRef<HTMLDivElement>(null)
   const rightRef = useRef<HTMLDivElement>(null)
@@ -1512,13 +1514,27 @@ export function V2Workspace() {
       onCreateDraft={(directoryId, projectId) =>
         setCreateDraftTarget({ directoryId, projectId })
       }
+      createProjectSignal={createProjectSignal}
     />
   )
 
   return (
     <WorkbenchShell
       title="笔记工作台"
-      mastWidth="260px"
+      mastWidth="272px"
+      headerAction={
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon-xs"
+          aria-label="新建项目"
+          title="新建项目"
+          className="text-muted-foreground hover:text-foreground"
+          onClick={() => setCreateProjectSignal((n) => n + 1)}
+        >
+          <FolderPlus />
+        </Button>
+      }
       sidebarBody={sidebarEl}
       topbarLeft={
         <div className="flex min-w-0 items-center gap-2">

@@ -3,13 +3,17 @@
 // 左侧导航（T08）：项目 → 目录树 → 草稿；搜索/类型筛选/改名/移动/归档恢复。
 // 草稿元数据操作经 update_draft（metadataRevision 并发保护 + requestKey 幂等）。
 import {
-  Search,
+  Archive,
+  ChevronRight,
   Folder,
+  FolderOpen,
   FileText,
-  Workflow,
-  PanelsTopLeft,
   MoreHorizontal,
+  PanelsTopLeft,
   Plus,
+  Search,
+  Workflow,
+  X,
 } from "lucide-react"
 import { Button } from "@/ui/button"
 import { Input } from "@/ui/input"
@@ -32,7 +36,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/ui/dialog"
-import { memo, useRef, useState, type ReactNode } from "react"
+import { memo, useEffect, useRef, useState, type ReactNode } from "react"
 import { kindLabel } from "./reader-registry"
 import {
   newRequestKey,
@@ -72,6 +76,7 @@ export type SidebarProps = {
   onCopyDraftLink?: (draft: V2Draft) => Promise<void>
   onRefresh: () => Promise<void>
   onCreateDraft?: (directoryId: string, projectId: string) => void
+  createProjectSignal?: number
 }
 
 const kindIcons = { markdown: FileText, board: Workflow, ui: PanelsTopLeft }
@@ -80,16 +85,34 @@ export const NavigationSidebar = memo(function NavigationSidebar(
   props: SidebarProps
 ) {
   const [editing, setEditing] = useState<OrganizationAction | null>(null)
+  const [collapsedProjects, setCollapsedProjects] = useState<
+    Record<string, boolean>
+  >({})
+  const [collapsedDirs, setCollapsedDirs] = useState<Record<string, boolean>>(
+    {}
+  )
+  const [archivedOpen, setArchivedOpen] = useState(false)
+  const lastCreateSignal = useRef(props.createProjectSignal ?? 0)
+  useEffect(() => {
+    if (
+      props.createProjectSignal !== undefined &&
+      props.createProjectSignal !== lastCreateSignal.current
+    ) {
+      lastCreateSignal.current = props.createProjectSignal
+      setEditing({ kind: "createProject" })
+    }
+  }, [props.createProjectSignal])
   const kinds: ("" | "markdown" | "board" | "ui")[] = [
     "",
     "markdown",
     "board",
     "ui",
   ]
+  const hasFilter = Boolean(props.search.trim() || props.kindFilter !== "")
   const matches = (draft: V2Draft) =>
     (props.kindFilter === "" || draft.kind === props.kindFilter) &&
-    (!props.search ||
-      draft.title.toLowerCase().includes(props.search.toLowerCase()))
+    (!props.search.trim() ||
+      draft.title.toLowerCase().includes(props.search.trim().toLowerCase()))
   const filtered = props.drafts.filter(matches)
   const archived = props.archivedDrafts.filter(matches)
   const childrenOf = (parentId: string | null, projectId: string) =>
@@ -101,9 +124,31 @@ export const NavigationSidebar = memo(function NavigationSidebar(
     )
   const draftsIn = (directoryId: string) =>
     filtered.filter((draft) => draft.directoryId === directoryId)
+  const dirHasMatches = (directoryId: string, projectId: string): boolean => {
+    if (draftsIn(directoryId).length > 0) return true
+    return childrenOf(directoryId, projectId).some((child) =>
+      dirHasMatches(child.id, projectId)
+    )
+  }
   const orphans = filtered.filter(
     (draft) => !props.projects.some((project) => project.id === draft.projectId)
   )
+  const activeProjects = props.projects.filter((project) => !project.archivedAt)
+  const visibleProjects = hasFilter
+    ? activeProjects.filter((project) => {
+        const hasDirMatches = childrenOf(null, project.id).some((root) =>
+          dirHasMatches(root.id, project.id)
+        )
+        const hasDirectDrafts = filtered.some(
+          (draft) =>
+            draft.projectId === project.id &&
+            !props.directories.some(
+              (directory) => directory.id === draft.directoryId
+            )
+        )
+        return hasDirMatches || hasDirectDrafts
+      })
+    : activeProjects
 
   const renderDirectory = (
     directory: V2Directory,
@@ -111,86 +156,128 @@ export const NavigationSidebar = memo(function NavigationSidebar(
   ): ReactNode => {
     const children = childrenOf(directory.id, directory.projectId)
     const drafts = draftsIn(directory.id)
+    if (hasFilter && !dirHasMatches(directory.id, directory.projectId)) {
+      return null
+    }
+    const isCollapsed = !hasFilter && Boolean(collapsedDirs[directory.id])
+    const FolderIcon = isCollapsed ? Folder : FolderOpen
     return (
       <div key={directory.id}>
         <div
-          className="group flex items-center gap-1.5 py-1.5 pr-1 text-xs font-medium text-muted-foreground"
-          style={{ paddingLeft: 12 + depth * 12 }}
+          className="group flex h-7 items-center gap-1 rounded-md pr-1 text-[13px] transition-colors hover:bg-muted/50"
+          style={{ paddingLeft: 18 + depth * 18 }}
         >
-          <Folder className="size-3.5 shrink-0" />
-          <span className="min-w-0 flex-1 truncate">{directory.name}</span>
-          {props.onCreateDraft && (
-            <Button
-              variant="ghost"
-              size="icon-xs"
-              className="opacity-70 hover:opacity-100"
-              aria-label={`在${directory.name}中新建草稿`}
-              title="新建草稿"
-              onClick={() =>
-                props.onCreateDraft?.(directory.id, directory.projectId)
-              }
-            >
-              <Plus />
-            </Button>
-          )}
-          <DropdownMenu>
-            <DropdownMenuTrigger
-              render={
-                <Button
-                  variant="ghost"
-                  size="icon-xs"
-                  className="opacity-70 hover:opacity-100"
-                  aria-label={`管理目录${directory.name}`}
-                />
-              }
-            >
-              <MoreHorizontal />
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end">
-              {props.onCreateDraft && (
+          <button
+            type="button"
+            aria-expanded={!isCollapsed}
+            onClick={() =>
+              setCollapsedDirs((prev) => ({
+                ...prev,
+                [directory.id]: !prev[directory.id],
+              }))
+            }
+            className="flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 text-left font-medium text-muted-foreground outline-none hover:text-foreground focus-visible:text-foreground"
+          >
+            <ChevronRight
+              aria-hidden="true"
+              className={cn(
+                "size-3 shrink-0 text-muted-foreground/70 transition-transform duration-150",
+                !isCollapsed && "rotate-90"
+              )}
+            />
+            <FolderIcon
+              aria-hidden="true"
+              className="size-3.5 shrink-0 text-muted-foreground/80"
+            />
+            <span className="min-w-0 flex-1 truncate">{directory.name}</span>
+          </button>
+          <div className="hidden shrink-0 items-center gap-0.5 group-focus-within:flex group-hover:flex group-has-[[data-open]]:flex">
+            {props.onCreateDraft && (
+              <Button
+                variant="ghost"
+                size="icon-xs"
+                aria-label={`在${directory.name}中新建草稿`}
+                title="新建草稿"
+                onClick={() =>
+                  props.onCreateDraft?.(directory.id, directory.projectId)
+                }
+              >
+                <Plus />
+              </Button>
+            )}
+            <DropdownMenu>
+              <DropdownMenuTrigger
+                render={
+                  <Button
+                    variant="ghost"
+                    size="icon-xs"
+                    className="data-open:opacity-100"
+                    aria-label={`管理目录${directory.name}`}
+                  />
+                }
+              >
+                <MoreHorizontal />
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                {props.onCreateDraft && (
+                  <DropdownMenuItem
+                    onClick={() =>
+                      props.onCreateDraft?.(directory.id, directory.projectId)
+                    }
+                  >
+                    新建草稿
+                  </DropdownMenuItem>
+                )}
                 <DropdownMenuItem
                   onClick={() =>
-                    props.onCreateDraft?.(directory.id, directory.projectId)
+                    setEditing({
+                      kind: "createDirectory",
+                      projectId: directory.projectId,
+                      parentId: directory.id,
+                    })
                   }
                 >
-                  新建草稿
+                  新建子目录
                 </DropdownMenuItem>
-              )}
-              <DropdownMenuItem
-                onClick={() =>
-                  setEditing({
-                    kind: "createDirectory",
-                    projectId: directory.projectId,
-                    parentId: directory.id,
-                  })
-                }
-              >
-                新建子目录
-              </DropdownMenuItem>
-              <DropdownMenuItem
-                onClick={() =>
-                  setEditing({ kind: "directory", item: directory })
-                }
-              >
-                管理目录
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
+                <DropdownMenuItem
+                  onClick={() =>
+                    setEditing({ kind: "directory", item: directory })
+                  }
+                >
+                  管理目录
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </div>
         </div>
-        {children.map((child) => renderDirectory(child, depth + 1))}
-        {drafts.map((draft) => (
-          <DraftRow key={draft.id} draft={draft} depth={depth + 1} {...props} />
-        ))}
+        {!isCollapsed && (
+          <div className="mt-0.5 flex flex-col gap-0.5">
+            {children.map((child) => renderDirectory(child, depth + 1))}
+            {drafts.map((draft) => (
+              <DraftRow
+                key={draft.id}
+                draft={draft}
+                depth={depth + 1}
+                {...props}
+              />
+            ))}
+          </div>
+        )}
       </div>
     )
   }
+
+  const hasArchivedSection =
+    props.archivedDrafts.length > 0 ||
+    props.projects.some((project) => project.archivedAt) ||
+    props.directories.some((directory) => directory.archivedAt)
 
   return (
     <nav
       aria-label="项目与草稿"
       className="flex min-h-0 w-full flex-1 flex-col text-sidebar-foreground"
     >
-      <div className="flex flex-col gap-2.5 pb-3">
+      <div className="flex flex-col gap-2 pb-3">
         <div className="relative">
           <Search
             aria-hidden="true"
@@ -198,11 +285,21 @@ export const NavigationSidebar = memo(function NavigationSidebar(
           />
           <Input
             aria-label="搜索草稿"
-            className="h-8 bg-card pl-8 text-xs"
+            className="h-8 bg-card pr-7 pl-8 text-xs"
             placeholder="搜索草稿…"
             value={props.search}
             onChange={(event) => props.onSearch(event.target.value)}
           />
+          {props.search && (
+            <button
+              type="button"
+              aria-label="清空搜索"
+              onClick={() => props.onSearch("")}
+              className="absolute top-1/2 right-1.5 -translate-y-1/2 rounded p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground"
+            >
+              <X className="size-3.5" />
+            </button>
+          )}
         </div>
         <WorkbenchSegmented
           ariaLabel="内容类型"
@@ -220,14 +317,6 @@ export const NavigationSidebar = memo(function NavigationSidebar(
         />
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto pr-0.5 pb-4">
-        <Button
-          variant="ghost"
-          className="mb-1.5 h-8 w-full justify-start gap-2 rounded-lg px-2.5 text-xs font-medium text-muted-foreground hover:bg-muted/60 hover:text-foreground"
-          onClick={() => setEditing({ kind: "createProject" })}
-        >
-          <Plus className="size-3.5" />
-          新建项目
-        </Button>
         {editing && (
           <OrganizationEditor
             key={JSON.stringify(editing)}
@@ -237,28 +326,77 @@ export const NavigationSidebar = memo(function NavigationSidebar(
             onClose={() => setEditing(null)}
           />
         )}
-        {props.projects.length === 0 && props.drafts.length === 0 && (
-          <p className="px-3 py-4 text-xs leading-5 text-muted-foreground">
-            还没有项目。点击「新建项目」或让 Agent 发布草稿后，即可在这里协作。
-          </p>
-        )}
-        {props.projects
-          .filter((project) => !project.archivedAt)
-          .map((project) => {
-            const roots = childrenOf(null, project.id)
-            const projectDrafts = filtered.filter(
-              (draft) =>
-                draft.projectId === project.id &&
-                !props.directories.some(
-                  (directory) => directory.id === draft.directoryId
-                )
-            )
-            return (
-              <div key={project.id} className="mb-1">
-                <div className="flex items-center gap-1 pt-3 pr-1 pl-3 text-xs font-semibold text-muted-foreground">
+        {props.projects.length === 0 && props.drafts.length === 0 ? (
+          <div className="flex flex-col items-start gap-2 rounded-lg border border-dashed border-border/70 bg-card/40 p-3.5 text-xs leading-5 text-muted-foreground">
+            <p>还没有项目。新建项目或让 Agent 发布草稿后，即可在这里协作。</p>
+            <Button
+              type="button"
+              variant="outline"
+              size="xs"
+              onClick={() => setEditing({ kind: "createProject" })}
+            >
+              <Plus className="size-3" />
+              新建项目
+            </Button>
+          </div>
+        ) : hasFilter &&
+          visibleProjects.length === 0 &&
+          orphans.length === 0 &&
+          archived.length === 0 ? (
+          <div className="flex flex-col items-center gap-2 px-3 py-6 text-center text-xs text-muted-foreground">
+            <p>没有匹配的草稿</p>
+            <Button
+              type="button"
+              variant="ghost"
+              size="xs"
+              onClick={() => {
+                props.onSearch("")
+                props.onKindFilter("")
+              }}
+            >
+              清除筛选
+            </Button>
+          </div>
+        ) : null}
+        {visibleProjects.map((project, index) => {
+          const roots = childrenOf(null, project.id)
+          const projectDrafts = filtered.filter(
+            (draft) =>
+              draft.projectId === project.id &&
+              !props.directories.some(
+                (directory) => directory.id === draft.directoryId
+              )
+          )
+          const isCollapsed = !hasFilter && Boolean(collapsedProjects[project.id])
+          return (
+            <div
+              key={project.id}
+              className={cn(index > 0 && "mt-2 border-t border-border/50 pt-2")}
+            >
+              <div className="group flex h-7 items-center gap-1 rounded-md pr-1 pl-1.5 hover:bg-muted/50">
+                <button
+                  type="button"
+                  aria-expanded={!isCollapsed}
+                  onClick={() =>
+                    setCollapsedProjects((prev) => ({
+                      ...prev,
+                      [project.id]: !prev[project.id],
+                    }))
+                  }
+                  className="flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 text-left text-[13px] font-semibold text-foreground/85 outline-none hover:text-foreground"
+                >
+                  <ChevronRight
+                    aria-hidden="true"
+                    className={cn(
+                      "size-3 shrink-0 text-muted-foreground/75 transition-transform duration-150",
+                      !isCollapsed && "rotate-90"
+                    )}
+                  />
                   <span className="min-w-0 flex-1 truncate">
                     {project.name}
                   </span>
+                </button>
+                <div className="hidden shrink-0 items-center gap-0.5 group-focus-within:flex group-hover:flex group-has-[[data-open]]:flex">
                   <Button
                     variant="ghost"
                     size="icon-xs"
@@ -285,55 +423,82 @@ export const NavigationSidebar = memo(function NavigationSidebar(
                     <MoreHorizontal />
                   </Button>
                 </div>
-                {roots.map((root) => renderDirectory(root, 0))}
-                {projectDrafts.map((draft) => (
-                  <DraftRow key={draft.id} draft={draft} depth={0} {...props} />
-                ))}
               </div>
-            )
-          })}
+              {!isCollapsed && (
+                <div className="mt-0.5 flex flex-col gap-0.5">
+                  {roots.map((root) => renderDirectory(root, 0))}
+                  {projectDrafts.map((draft) => (
+                    <DraftRow key={draft.id} draft={draft} depth={0} {...props} />
+                  ))}
+                </div>
+              )}
+            </div>
+          )
+        })}
         {orphans.map((draft) => (
           <DraftRow key={draft.id} draft={draft} depth={0} {...props} />
         ))}
-        {(props.archivedDrafts.length > 0 ||
-          props.projects.some((project) => project.archivedAt) ||
-          props.directories.some((directory) => directory.archivedAt)) && (
-          <details className="mt-2 border-t pt-2">
-            <summary className="cursor-pointer px-2 py-1 text-xs text-muted-foreground">
-              已归档
-            </summary>
-            {props.projects
-              .filter((project) => project.archivedAt)
-              .map((project) => (
-                <Button
-                  key={project.id}
-                  variant="ghost"
-                  size="sm"
-                  className="w-full justify-start"
-                  onClick={() => setEditing({ kind: "project", item: project })}
-                >
-                  项目 · {project.name}
-                </Button>
-              ))}
-            {props.directories
-              .filter((directory) => directory.archivedAt)
-              .map((directory) => (
-                <Button
-                  key={directory.id}
-                  variant="ghost"
-                  size="sm"
-                  className="w-full justify-start"
-                  onClick={() =>
-                    setEditing({ kind: "directory", item: directory })
-                  }
-                >
-                  目录 · {directory.name}
-                </Button>
-              ))}
-            {archived.map((draft) => (
-              <DraftRow key={draft.id} draft={draft} depth={0} {...props} />
-            ))}
-          </details>
+        {hasArchivedSection && (
+          <div className="mt-3 border-t border-border/60 pt-2">
+            <button
+              type="button"
+              aria-expanded={archivedOpen}
+              onClick={() => setArchivedOpen((open) => !open)}
+              className="flex h-7 w-full cursor-pointer items-center gap-1.5 rounded-md px-1.5 text-[13px] font-medium text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground"
+            >
+              <ChevronRight
+                aria-hidden="true"
+                className={cn(
+                  "size-3 shrink-0 transition-transform duration-150",
+                  archivedOpen && "rotate-90"
+                )}
+              />
+              <Archive aria-hidden="true" className="size-3.5 shrink-0" />
+              <span className="flex-1 text-left">已归档</span>
+              <span className="text-[11px] font-normal text-muted-foreground/70 tabular-nums">
+                {archived.length +
+                  props.projects.filter((p) => p.archivedAt).length +
+                  props.directories.filter((d) => d.archivedAt).length}
+              </span>
+            </button>
+            {archivedOpen && (
+              <div className="mt-1 flex flex-col gap-0.5">
+                {props.projects
+                  .filter((project) => project.archivedAt)
+                  .map((project) => (
+                    <Button
+                      key={project.id}
+                      variant="ghost"
+                      size="sm"
+                      className="h-7 w-full justify-start px-3 text-[13px] text-muted-foreground"
+                      onClick={() =>
+                        setEditing({ kind: "project", item: project })
+                      }
+                    >
+                      项目 · {project.name}
+                    </Button>
+                  ))}
+                {props.directories
+                  .filter((directory) => directory.archivedAt)
+                  .map((directory) => (
+                    <Button
+                      key={directory.id}
+                      variant="ghost"
+                      size="sm"
+                      className="h-7 w-full justify-start px-3 text-[13px] text-muted-foreground"
+                      onClick={() =>
+                        setEditing({ kind: "directory", item: directory })
+                      }
+                    >
+                      目录 · {directory.name}
+                    </Button>
+                  ))}
+                {archived.map((draft) => (
+                  <DraftRow key={draft.id} draft={draft} depth={0} {...props} />
+                ))}
+              </div>
+            )}
+          </div>
         )}
       </div>
     </nav>
@@ -403,30 +568,33 @@ function DraftRow(
     !draft.archivedAt
   const isArchived = Boolean(draft.archivedAt) || parentArchived
 
+  const active = props.draftId === draft.id
+
   return (
     <div>
       <div
-        className="group flex items-center gap-1 py-0.5 pr-1"
-        style={{ paddingLeft: 6 + props.depth * 10 }}
+        className={cn(
+          "group flex h-8 items-center gap-1 rounded-lg pr-1 transition-colors duration-150",
+          active
+            ? "bg-card text-foreground shadow-[0_1px_2px_rgb(15_23_42/0.04)] ring-1 ring-border/80"
+            : "text-muted-foreground hover:bg-muted/60 hover:text-foreground"
+        )}
+        style={{ paddingLeft: 36 + props.depth * 18 }}
       >
         <button
           type="button"
-          aria-current={props.draftId === draft.id ? "page" : undefined}
+          aria-current={active ? "page" : undefined}
           onClick={() => props.onSelectDraft(draft.id)}
           className={cn(
-            "flex h-8 min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-lg px-2 text-left text-[13px] transition-colors duration-150 outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring",
-            props.draftId === draft.id
-              ? "bg-card font-medium text-foreground shadow-[0_1px_2px_rgb(15_23_42/0.04)] ring-1 ring-border/80"
-              : "font-normal text-muted-foreground hover:bg-muted/60 hover:text-foreground"
+            "flex h-full min-w-0 flex-1 cursor-pointer items-center gap-1.5 pr-1.5 text-left text-[13px] outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring",
+            active ? "font-medium text-foreground" : "font-normal"
           )}
         >
           <KindIcon
             aria-hidden="true"
             className={cn(
               "size-3.5 shrink-0",
-              props.draftId === draft.id
-                ? "text-primary"
-                : "text-muted-foreground/80"
+              active ? "text-primary" : "text-muted-foreground/80"
             )}
           />
           <span
@@ -441,7 +609,7 @@ function DraftRow(
               <Button
                 variant="ghost"
                 size="icon-xs"
-                className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100 data-open:opacity-100"
+                className="shrink-0 opacity-0 hover:bg-transparent hover:text-foreground focus-visible:opacity-100 group-focus-within:opacity-100 group-hover:opacity-100 data-open:opacity-100"
                 aria-label={`${draft.title}的操作`}
               />
             }

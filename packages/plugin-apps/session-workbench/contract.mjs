@@ -48,22 +48,6 @@ export const sessionWorkbenchOperations = {
     serviceStatus,
     "读取端口与运行状态。"
   ),
-  save: operation(
-    "保存工作台端口",
-    object({
-      revision: int("读取时配置版本", 0),
-      port: int("固定监听端口", 1024, 65535),
-    }),
-    serviceStatus,
-    "变更共享工作台端口并重启。",
-    { revision: 0, port: 19830 }
-  ),
-  reload: operation(
-    "重启或重新连接会话工作台",
-    object(),
-    object({ version: int("完成重启或连接的时间戳", 0) }),
-    "重启 Moon 启动的工作台，或重新连接匹配的服务。"
-  ),
   getConfig: operation(
     "读取会话索引策略与同步状态",
     object(),
