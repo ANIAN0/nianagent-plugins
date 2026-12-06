@@ -14,6 +14,7 @@
   "moon": {
     "id": "desktop-control",
     "apiVersion": 1,
+    "minHostVersion": "0.3.4",
     "defaultConfiguration": {
       "readOnly": false,
       "allowHeaded": false,
@@ -91,6 +92,9 @@
     "hostRange": "^1",
     "app": "app.mjs",
     "appRuntime": "on-demand-process",
+    "sessionHooks": {
+      "shutdown": "endChatSession"
+    },
     "operations": {
       "status": {
         "title": "读取桌面控制状态",

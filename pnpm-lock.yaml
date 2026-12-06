@@ -184,6 +184,10 @@ importers:
         specifier: 1.9.1
         version: 1.9.1
 
+  packages/plugin-apps/screen-pin: {}
+
+  packages/plugin-apps/selection-translate: {}
+
   packages/plugin-apps/session-workbench:
     devDependencies:
       '@moon/plugin-app-kit':

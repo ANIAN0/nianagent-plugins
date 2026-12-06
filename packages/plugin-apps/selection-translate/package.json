@@ -1,0 +1,35 @@
+{
+  "name": "@moon/selection-translate-app",
+  "displayName": "划词翻译",
+  "version": "0.1.0",
+  "private": true,
+  "description": "在任意应用选中文字后按划词翻译快捷键查看译文（默认 Alt+1）。含汉字的选区译成英文，其他选区按英文译成简体中文。",
+  "type": "module",
+  "scripts": {
+    "build:app": "node ../../../scripts/build-plugin-app.mjs selection-translate"
+  },
+  "moon": {
+    "id": "selection-translate",
+    "apiVersion": 1,
+    "hostRange": "^1",
+    "minHostVersion": "0.3.4",
+    "app": "app.mjs",
+    "appRuntime": "on-demand-process",
+    "appStartup": "eager",
+    "desktopCapabilities": [
+      "translation"
+    ],
+    "defaultConfiguration": {},
+    "configurationSchema": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "contributions": [],
+    "effects": [
+      "由 Moon 注册划词翻译快捷键，停用时释放绑定并关闭浮窗",
+      "按键时将选区发往 Google 翻译网页接口；无法直接读取选区时尝试模拟复制"
+    ],
+    "operations": {}
+  }
+}
