@@ -1,0 +1,2394 @@
+{
+  "name": "@moon/resource-monitor-app",
+  "displayName": "桌面浮窗",
+  "version": "0.3.0",
+  "private": true,
+  "description": "在桌面常驻显示 Moon 按钮或桌宠，按需打开最近会话与实例性能面板。",
+  "type": "module",
+  "scripts": {
+    "build:app": "node ../../../scripts/build-plugin-app.mjs resource-monitor"
+  },
+  "moon": {
+    "id": "resource-monitor",
+    "apiVersion": 1,
+    "hostRange": "^1",
+    "minHostVersion": "0.3.4",
+    "app": "app.mjs",
+    "appRuntime": "on-demand-process",
+    "appStartup": "eager",
+    "desktopCapabilities": [
+      "petOverlay"
+    ],
+    "defaultConfiguration": {},
+    "configurationSchema": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "contributions": [],
+    "effects": [
+      "启用期间显示独立原生入口，支持 Moon 按钮与桌宠切换、拖动吸边和真实对话终态反馈",
+      "通过宿主代理按需拉取本地工作台最近会话摘要与性能采样，浮窗不直连主窗口敏感能力",
+      "停用后立即销毁浮窗并释放内存"
+    ],
+    "operations": {
+      "clipboardLocalList": {
+        "title": "读取 Moon 本地剪贴板记录",
+        "input": {
+          "type": "object",
+          "properties": {},
+          "required": [],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "maxLength": 36
+                  },
+                  "text": {
+                    "type": "string",
+                    "maxLength": 16384
+                  }
+                },
+                "required": [
+                  "id",
+                  "text"
+                ],
+                "additionalProperties": false
+              },
+              "maxItems": 100
+            }
+          },
+          "required": [
+            "items"
+          ],
+          "additionalProperties": false
+        },
+        "documentationOutput": {
+          "type": "object",
+          "properties": {
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "maxLength": 36
+                  },
+                  "text": {
+                    "type": "string",
+                    "maxLength": 16384
+                  }
+                },
+                "required": [
+                  "id",
+                  "text"
+                ],
+                "additionalProperties": false
+              },
+              "maxItems": 100
+            }
+          },
+          "required": [
+            "items"
+          ],
+          "additionalProperties": false
+        },
+        "example": {},
+        "readOnly": true,
+        "module": "桌面浮窗",
+        "remote": false,
+        "effect": "只读本地数据。",
+        "condition": "桌面浮窗插件已启用。",
+        "errors": "文本为空、超过限制、记录不存在或本地数据不可用。"
+      },
+      "clipboardLocalClear": {
+        "title": "清空 Moon 本地剪贴板记录",
+        "input": {
+          "type": "object",
+          "properties": {},
+          "required": [],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "documentationOutput": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "example": {},
+        "readOnly": false,
+        "module": "桌面浮窗",
+        "remote": false,
+        "effect": "只更改本地数据。",
+        "condition": "桌面浮窗插件已启用。",
+        "errors": "文本为空、超过限制、记录不存在或本地数据不可用。"
+      },
+      "snippetList": {
+        "title": "读取常用文本",
+        "input": {
+          "type": "object",
+          "properties": {
+            "query": {
+              "type": "string",
+              "maxLength": 200
+            },
+            "group": {
+              "type": "string",
+              "maxLength": 64
+            }
+          },
+          "required": [],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "maxLength": 36
+                  },
+                  "title": {
+                    "type": "string",
+                    "maxLength": 100
+                  },
+                  "text": {
+                    "type": "string",
+                    "maxLength": 16384
+                  },
+                  "group": {
+                    "type": "string",
+                    "maxLength": 64
+                  },
+                  "tags": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "maxLength": 32
+                    },
+                    "maxItems": 12
+                  },
+                  "pinned": {
+                    "type": "boolean"
+                  },
+                  "updatedAt": {
+                    "type": "string",
+                    "maxLength": 40
+                  }
+                },
+                "required": [
+                  "id",
+                  "title",
+                  "text",
+                  "group",
+                  "tags",
+                  "pinned",
+                  "updatedAt"
+                ],
+                "additionalProperties": false
+              },
+              "maxItems": 500
+            },
+            "groups": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "maxLength": 64
+              },
+              "maxItems": 500
+            }
+          },
+          "required": [
+            "items",
+            "groups"
+          ],
+          "additionalProperties": false
+        },
+        "documentationOutput": {
+          "type": "object",
+          "properties": {
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "maxLength": 36
+                  },
+                  "title": {
+                    "type": "string",
+                    "maxLength": 100
+                  },
+                  "text": {
+                    "type": "string",
+                    "maxLength": 16384
+                  },
+                  "group": {
+                    "type": "string",
+                    "maxLength": 64
+                  },
+                  "tags": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "maxLength": 32
+                    },
+                    "maxItems": 12
+                  },
+                  "pinned": {
+                    "type": "boolean"
+                  },
+                  "updatedAt": {
+                    "type": "string",
+                    "maxLength": 40
+                  }
+                },
+                "required": [
+                  "id",
+                  "title",
+                  "text",
+                  "group",
+                  "tags",
+                  "pinned",
+                  "updatedAt"
+                ],
+                "additionalProperties": false
+              },
+              "maxItems": 500
+            },
+            "groups": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "maxLength": 64
+              },
+              "maxItems": 500
+            }
+          },
+          "required": [
+            "items",
+            "groups"
+          ],
+          "additionalProperties": false
+        },
+        "example": {},
+        "readOnly": true,
+        "module": "桌面浮窗",
+        "remote": false,
+        "effect": "只读本地数据。",
+        "condition": "桌面浮窗插件已启用。",
+        "errors": "文本为空、超过限制、记录不存在或本地数据不可用。"
+      },
+      "snippetSave": {
+        "title": "保存常用文本",
+        "input": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "maxLength": 36
+            },
+            "title": {
+              "type": "string",
+              "maxLength": 100
+            },
+            "text": {
+              "type": "string",
+              "maxLength": 16384
+            },
+            "group": {
+              "type": "string",
+              "maxLength": 64
+            },
+            "tags": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "maxLength": 32
+              },
+              "maxItems": 12
+            },
+            "pinned": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "title",
+            "text",
+            "group",
+            "tags",
+            "pinned"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "maxLength": 36
+            },
+            "title": {
+              "type": "string",
+              "maxLength": 100
+            },
+            "text": {
+              "type": "string",
+              "maxLength": 16384
+            },
+            "group": {
+              "type": "string",
+              "maxLength": 64
+            },
+            "tags": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "maxLength": 32
+              },
+              "maxItems": 12
+            },
+            "pinned": {
+              "type": "boolean"
+            },
+            "updatedAt": {
+              "type": "string",
+              "maxLength": 40
+            }
+          },
+          "required": [
+            "id",
+            "title",
+            "text",
+            "group",
+            "tags",
+            "pinned",
+            "updatedAt"
+          ],
+          "additionalProperties": false
+        },
+        "documentationOutput": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "maxLength": 36
+            },
+            "title": {
+              "type": "string",
+              "maxLength": 100
+            },
+            "text": {
+              "type": "string",
+              "maxLength": 16384
+            },
+            "group": {
+              "type": "string",
+              "maxLength": 64
+            },
+            "tags": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "maxLength": 32
+              },
+              "maxItems": 12
+            },
+            "pinned": {
+              "type": "boolean"
+            },
+            "updatedAt": {
+              "type": "string",
+              "maxLength": 40
+            }
+          },
+          "required": [
+            "id",
+            "title",
+            "text",
+            "group",
+            "tags",
+            "pinned",
+            "updatedAt"
+          ],
+          "additionalProperties": false
+        },
+        "example": {
+          "title": "复习",
+          "text": "列出三个要点",
+          "group": "学习",
+          "tags": [],
+          "pinned": false
+        },
+        "readOnly": false,
+        "module": "桌面浮窗",
+        "remote": false,
+        "effect": "只更改本地数据。",
+        "condition": "桌面浮窗插件已启用。",
+        "errors": "文本为空、超过限制、记录不存在或本地数据不可用。"
+      },
+      "snippetDelete": {
+        "title": "删除常用文本",
+        "input": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "maxLength": 36
+            }
+          },
+          "required": [
+            "id"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "documentationOutput": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "example": {
+          "id": "00000000-0000-0000-0000-000000000000"
+        },
+        "readOnly": false,
+        "module": "桌面浮窗",
+        "remote": false,
+        "effect": "只更改本地数据。",
+        "condition": "桌面浮窗插件已启用。",
+        "errors": "文本为空、超过限制、记录不存在或本地数据不可用。"
+      },
+      "stagedList": {
+        "title": "读取暂存草稿",
+        "input": {
+          "type": "object",
+          "properties": {},
+          "required": [],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "maxLength": 36
+                  },
+                  "text": {
+                    "type": "string",
+                    "maxLength": 16384
+                  },
+                  "source": {
+                    "type": "string",
+                    "enum": [
+                      "staged"
+                    ]
+                  },
+                  "createdAt": {
+                    "type": "string",
+                    "maxLength": 40
+                  }
+                },
+                "required": [
+                  "id",
+                  "text",
+                  "source",
+                  "createdAt"
+                ],
+                "additionalProperties": false
+              },
+              "maxItems": 50
+            }
+          },
+          "required": [
+            "items"
+          ],
+          "additionalProperties": false
+        },
+        "documentationOutput": {
+          "type": "object",
+          "properties": {
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "maxLength": 36
+                  },
+                  "text": {
+                    "type": "string",
+                    "maxLength": 16384
+                  },
+                  "source": {
+                    "type": "string",
+                    "enum": [
+                      "staged"
+                    ]
+                  },
+                  "createdAt": {
+                    "type": "string",
+                    "maxLength": 40
+                  }
+                },
+                "required": [
+                  "id",
+                  "text",
+                  "source",
+                  "createdAt"
+                ],
+                "additionalProperties": false
+              },
+              "maxItems": 50
+            }
+          },
+          "required": [
+            "items"
+          ],
+          "additionalProperties": false
+        },
+        "example": {},
+        "readOnly": true,
+        "module": "桌面浮窗",
+        "remote": false,
+        "effect": "只读本地数据。",
+        "condition": "桌面浮窗插件已启用。",
+        "errors": "文本为空、超过限制、记录不存在或本地数据不可用。"
+      },
+      "stagedAdd": {
+        "title": "暂存草稿到浮窗",
+        "input": {
+          "type": "object",
+          "properties": {
+            "text": {
+              "type": "string",
+              "maxLength": 16384
+            }
+          },
+          "required": [
+            "text"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "maxLength": 36
+            },
+            "text": {
+              "type": "string",
+              "maxLength": 16384
+            },
+            "source": {
+              "type": "string",
+              "enum": [
+                "staged"
+              ]
+            },
+            "createdAt": {
+              "type": "string",
+              "maxLength": 40
+            }
+          },
+          "required": [
+            "id",
+            "text",
+            "source",
+            "createdAt"
+          ],
+          "additionalProperties": false
+        },
+        "documentationOutput": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "maxLength": 36
+            },
+            "text": {
+              "type": "string",
+              "maxLength": 16384
+            },
+            "source": {
+              "type": "string",
+              "enum": [
+                "staged"
+              ]
+            },
+            "createdAt": {
+              "type": "string",
+              "maxLength": 40
+            }
+          },
+          "required": [
+            "id",
+            "text",
+            "source",
+            "createdAt"
+          ],
+          "additionalProperties": false
+        },
+        "example": {
+          "text": "草稿"
+        },
+        "readOnly": false,
+        "module": "桌面浮窗",
+        "remote": false,
+        "effect": "只更改本地数据。",
+        "condition": "桌面浮窗插件已启用。",
+        "errors": "文本为空、超过限制、记录不存在或本地数据不可用。"
+      },
+      "stagedClear": {
+        "title": "清空暂存草稿",
+        "input": {
+          "type": "object",
+          "properties": {},
+          "required": [],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "documentationOutput": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "example": {},
+        "readOnly": false,
+        "module": "桌面浮窗",
+        "remote": false,
+        "effect": "只更改本地数据。",
+        "condition": "桌面浮窗插件已启用。",
+        "errors": "文本为空、超过限制、记录不存在或本地数据不可用。"
+      },
+      "characterList": {
+        "title": "读取角色目录",
+        "input": {
+          "type": "object",
+          "properties": {},
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "packs",
+            "issues"
+          ],
+          "properties": {
+            "packs": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": true
+              }
+            },
+            "issues": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": true
+              }
+            }
+          }
+        },
+        "documentationOutput": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "packs",
+            "issues"
+          ],
+          "properties": {
+            "packs": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": true
+              }
+            },
+            "issues": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": true
+              }
+            }
+          }
+        },
+        "module": "资源监视器",
+        "remote": false,
+        "readOnly": true,
+        "effect": "重新检查角色清单和素材。",
+        "example": {},
+        "condition": "桌面浮窗插件已启用。",
+        "errors": "不可用角色作为目录诊断返回。"
+      },
+      "characterMedia": {
+        "title": "读取页面预览素材",
+        "input": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "id",
+            "path"
+          ],
+          "properties": {
+            "id": {
+              "type": "string",
+              "maxLength": 64,
+              "pattern": "^[a-z0-9][a-z0-9-]{0,63}$"
+            },
+            "path": {
+              "type": "string",
+              "maxLength": 180
+            }
+          }
+        },
+        "output": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "url"
+          ],
+          "properties": {
+            "url": {
+              "type": "string",
+              "maxLength": 2800000
+            }
+          }
+        },
+        "documentationOutput": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "url"
+          ],
+          "properties": {
+            "url": {
+              "type": "string",
+              "maxLength": 2800000
+            }
+          }
+        },
+        "module": "资源监视器",
+        "remote": false,
+        "readOnly": true,
+        "effect": "只读当前角色目录中已登记的素材。",
+        "example": {
+          "id": "shima-rin-chibi",
+          "path": "preview.webp"
+        },
+        "condition": "角色包已经过检查。",
+        "errors": "角色包或素材不存在、路径未登记或素材已损坏。"
+      },
+      "characterSave": {
+        "title": "新建、复制或编辑角色",
+        "input": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "maxLength": 64,
+              "pattern": "^[a-z0-9][a-z0-9-]{0,63}$"
+            },
+            "name": {
+              "type": "string",
+              "maxLength": 80
+            },
+            "copyFrom": {
+              "type": "string",
+              "maxLength": 64,
+              "pattern": "^[a-z0-9][a-z0-9-]{0,63}$"
+            },
+            "mode": {
+              "type": "string",
+              "enum": [
+                "create",
+                "edit"
+              ]
+            },
+            "naturalSize": {
+              "type": "object",
+              "properties": {
+                "width": {
+                  "type": "integer",
+                  "minimum": 32,
+                  "maximum": 1536
+                },
+                "height": {
+                  "type": "integer",
+                  "minimum": 32,
+                  "maximum": 1536
+                }
+              },
+              "required": [
+                "width",
+                "height"
+              ],
+              "additionalProperties": false
+            },
+            "stylePrompt": {
+              "type": "string",
+              "maxLength": 4000
+            },
+            "prompts": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "string",
+                "maxLength": 2000
+              }
+            }
+          },
+          "required": [
+            "id",
+            "name"
+          ],
+          "additionalProperties": false
+        },
+        "example": {
+          "id": "my-character",
+          "name": "自定义角色"
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "pack": {
+              "type": "object",
+              "additionalProperties": true
+            }
+          },
+          "required": [
+            "pack"
+          ],
+          "additionalProperties": false
+        },
+        "documentationOutput": {
+          "type": "object",
+          "properties": {
+            "pack": {
+              "type": "object",
+              "additionalProperties": true
+            }
+          },
+          "required": [
+            "pack"
+          ],
+          "additionalProperties": false
+        },
+        "module": "桌面浮窗",
+        "remote": false,
+        "readOnly": false,
+        "condition": "桌面浮窗插件已启用。",
+        "effect": "仅写入自定义角色目录，正在使用的该角色会热更新。",
+        "errors": "角色只读、参数或素材无效、容量不足或原生入口未连接。"
+      },
+      "characterUploadAsset": {
+        "title": "上传角色基准图、动作或音效",
+        "input": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "maxLength": 64,
+              "pattern": "^[a-z0-9][a-z0-9-]{0,63}$"
+            },
+            "kind": {
+              "type": "string",
+              "enum": [
+                "reference",
+                "action",
+                "sound"
+              ]
+            },
+            "actionId": {
+              "type": "string",
+              "maxLength": 64,
+              "pattern": "^[a-z0-9][a-z0-9-]{0,63}$"
+            },
+            "referenceIndex": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 7
+            },
+            "extension": {
+              "type": "string",
+              "enum": [
+                "png",
+                "webp",
+                "wav"
+              ]
+            },
+            "data": {
+              "type": "string",
+              "maxLength": 2796204
+            }
+          },
+          "required": [
+            "id",
+            "kind",
+            "extension",
+            "data"
+          ],
+          "additionalProperties": false
+        },
+        "example": {
+          "id": "my-character",
+          "kind": "reference",
+          "extension": "png",
+          "data": ""
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "pack": {
+              "type": "object",
+              "additionalProperties": true
+            }
+          },
+          "required": [
+            "pack"
+          ],
+          "additionalProperties": false
+        },
+        "documentationOutput": {
+          "type": "object",
+          "properties": {
+            "pack": {
+              "type": "object",
+              "additionalProperties": true
+            }
+          },
+          "required": [
+            "pack"
+          ],
+          "additionalProperties": false
+        },
+        "module": "桌面浮窗",
+        "remote": false,
+        "readOnly": false,
+        "condition": "桌面浮窗插件已启用。",
+        "effect": "仅写入自定义角色目录，正在使用的该角色会热更新。",
+        "errors": "角色只读、参数或素材无效、容量不足或原生入口未连接。"
+      },
+      "characterApply": {
+        "title": "应用角色到桌面浮窗",
+        "input": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "id"
+          ],
+          "properties": {
+            "id": {
+              "type": "string",
+              "maxLength": 64,
+              "pattern": "^[a-z0-9][a-z0-9-]{0,63}$"
+            }
+          }
+        },
+        "output": {
+          "type": "object",
+          "required": [
+            "schemaVersion",
+            "overlay",
+            "characters"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "schemaVersion": {
+              "type": "integer",
+              "enum": [
+                1
+              ]
+            },
+            "overlay": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "entryMode": {
+                  "type": "string",
+                  "enum": [
+                    "button",
+                    "pet"
+                  ]
+                },
+                "activeCharacterId": {
+                  "type": "string",
+                  "maxLength": 64,
+                  "pattern": "^[a-z0-9][a-z0-9-]{0,63}$"
+                },
+                "position": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "monitorId": {
+                      "type": "string",
+                      "maxLength": 128
+                    },
+                    "anchorX": {
+                      "type": "integer",
+                      "minimum": -2147483648,
+                      "maximum": 2147483647
+                    },
+                    "anchorY": {
+                      "type": "integer",
+                      "minimum": -2147483648,
+                      "maximum": 2147483647
+                    },
+                    "dockSide": {
+                      "type": "string",
+                      "enum": [
+                        "left",
+                        "right"
+                      ]
+                    },
+                    "dockMode": {
+                      "type": "string",
+                      "enum": [
+                        "edge",
+                        "free"
+                      ]
+                    }
+                  }
+                },
+                "size": {
+                  "type": "string",
+                  "enum": [
+                    "sm",
+                    "md",
+                    "lg"
+                  ]
+                },
+                "opacity": {
+                  "type": "number",
+                  "minimum": 0.2,
+                  "maximum": 1
+                },
+                "edgePeek": {
+                  "type": "boolean"
+                },
+                "roamEnabled": {
+                  "type": "boolean"
+                },
+                "avoidFullscreen": {
+                  "type": "boolean"
+                },
+                "powerSave": {
+                  "type": "string",
+                  "enum": [
+                    "auto",
+                    "on",
+                    "off"
+                  ]
+                },
+                "dnd": {
+                  "type": "boolean"
+                },
+                "muteBubbles": {
+                  "type": "boolean"
+                },
+                "muteSounds": {
+                  "type": "boolean"
+                },
+                "clipboardSource": {
+                  "type": "string",
+                  "enum": [
+                    "system",
+                    "local"
+                  ]
+                },
+                "clipboardLimit": {
+                  "type": "integer",
+                  "minimum": 10,
+                  "maximum": 100
+                }
+              }
+            },
+            "characters": {
+              "type": "object",
+              "additionalProperties": true
+            }
+          }
+        },
+        "documentationOutput": {
+          "type": "object",
+          "required": [
+            "schemaVersion",
+            "overlay",
+            "characters"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "schemaVersion": {
+              "type": "integer",
+              "enum": [
+                1
+              ]
+            },
+            "overlay": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "entryMode": {
+                  "type": "string",
+                  "enum": [
+                    "button",
+                    "pet"
+                  ]
+                },
+                "activeCharacterId": {
+                  "type": "string",
+                  "maxLength": 64,
+                  "pattern": "^[a-z0-9][a-z0-9-]{0,63}$"
+                },
+                "position": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "monitorId": {
+                      "type": "string",
+                      "maxLength": 128
+                    },
+                    "anchorX": {
+                      "type": "integer",
+                      "minimum": -2147483648,
+                      "maximum": 2147483647
+                    },
+                    "anchorY": {
+                      "type": "integer",
+                      "minimum": -2147483648,
+                      "maximum": 2147483647
+                    },
+                    "dockSide": {
+                      "type": "string",
+                      "enum": [
+                        "left",
+                        "right"
+                      ]
+                    },
+                    "dockMode": {
+                      "type": "string",
+                      "enum": [
+                        "edge",
+                        "free"
+                      ]
+                    }
+                  }
+                },
+                "size": {
+                  "type": "string",
+                  "enum": [
+                    "sm",
+                    "md",
+                    "lg"
+                  ]
+                },
+                "opacity": {
+                  "type": "number",
+                  "minimum": 0.2,
+                  "maximum": 1
+                },
+                "edgePeek": {
+                  "type": "boolean"
+                },
+                "roamEnabled": {
+                  "type": "boolean"
+                },
+                "avoidFullscreen": {
+                  "type": "boolean"
+                },
+                "powerSave": {
+                  "type": "string",
+                  "enum": [
+                    "auto",
+                    "on",
+                    "off"
+                  ]
+                },
+                "dnd": {
+                  "type": "boolean"
+                },
+                "muteBubbles": {
+                  "type": "boolean"
+                },
+                "muteSounds": {
+                  "type": "boolean"
+                },
+                "clipboardSource": {
+                  "type": "string",
+                  "enum": [
+                    "system",
+                    "local"
+                  ]
+                },
+                "clipboardLimit": {
+                  "type": "integer",
+                  "minimum": 10,
+                  "maximum": 100
+                }
+              }
+            },
+            "characters": {
+              "type": "object",
+              "additionalProperties": true
+            }
+          }
+        },
+        "module": "资源监视器",
+        "remote": false,
+        "effect": "验证待机素材后保存角色并启用桌宠态。",
+        "example": {
+          "id": "moon-rover"
+        },
+        "condition": "原生桌面浮窗已连接。",
+        "errors": "角色缺失、待机解码失败、原生入口断开或偏好保存失败。"
+      },
+      "frontend": {
+        "title": "更新浮窗中的主窗口性能",
+        "input": {
+          "type": "object",
+          "properties": {
+            "fps": {
+              "type": "integer",
+              "minimum": -1,
+              "maximum": 9007199254740991
+            },
+            "heap": {
+              "type": "integer",
+              "minimum": -1,
+              "maximum": 9007199254740991
+            },
+            "resources": {
+              "type": "integer",
+              "minimum": -1,
+              "maximum": 9007199254740991
+            }
+          },
+          "required": [
+            "fps",
+            "heap",
+            "resources"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "documentationOutput": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "module": "资源监视器",
+        "remote": false,
+        "effect": "仅向当前浮窗写入本次采样。",
+        "example": {
+          "fps": 60,
+          "heap": 10485760,
+          "resources": 42
+        },
+        "condition": "Windows 桌面插件已启用。fps 为帧率，heap 为 JS 堆字节数，resources 为资源时间条目数；-1 表示不可用。",
+        "errors": "样本无效、代次过期、插件停用或浮窗退出。"
+      },
+      "prefsGet": {
+        "title": "读取桌面浮窗偏好",
+        "input": {
+          "type": "object",
+          "properties": {},
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "required": [
+            "schemaVersion",
+            "overlay",
+            "characters"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "schemaVersion": {
+              "type": "integer",
+              "enum": [
+                1
+              ]
+            },
+            "overlay": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "entryMode": {
+                  "type": "string",
+                  "enum": [
+                    "button",
+                    "pet"
+                  ]
+                },
+                "activeCharacterId": {
+                  "type": "string",
+                  "maxLength": 64,
+                  "pattern": "^[a-z0-9][a-z0-9-]{0,63}$"
+                },
+                "position": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "monitorId": {
+                      "type": "string",
+                      "maxLength": 128
+                    },
+                    "anchorX": {
+                      "type": "integer",
+                      "minimum": -2147483648,
+                      "maximum": 2147483647
+                    },
+                    "anchorY": {
+                      "type": "integer",
+                      "minimum": -2147483648,
+                      "maximum": 2147483647
+                    },
+                    "dockSide": {
+                      "type": "string",
+                      "enum": [
+                        "left",
+                        "right"
+                      ]
+                    },
+                    "dockMode": {
+                      "type": "string",
+                      "enum": [
+                        "edge",
+                        "free"
+                      ]
+                    }
+                  }
+                },
+                "size": {
+                  "type": "string",
+                  "enum": [
+                    "sm",
+                    "md",
+                    "lg"
+                  ]
+                },
+                "opacity": {
+                  "type": "number",
+                  "minimum": 0.2,
+                  "maximum": 1
+                },
+                "edgePeek": {
+                  "type": "boolean"
+                },
+                "roamEnabled": {
+                  "type": "boolean"
+                },
+                "avoidFullscreen": {
+                  "type": "boolean"
+                },
+                "powerSave": {
+                  "type": "string",
+                  "enum": [
+                    "auto",
+                    "on",
+                    "off"
+                  ]
+                },
+                "dnd": {
+                  "type": "boolean"
+                },
+                "muteBubbles": {
+                  "type": "boolean"
+                },
+                "muteSounds": {
+                  "type": "boolean"
+                },
+                "clipboardSource": {
+                  "type": "string",
+                  "enum": [
+                    "system",
+                    "local"
+                  ]
+                },
+                "clipboardLimit": {
+                  "type": "integer",
+                  "minimum": 10,
+                  "maximum": 100
+                }
+              }
+            },
+            "characters": {
+              "type": "object",
+              "additionalProperties": true
+            }
+          }
+        },
+        "documentationOutput": {
+          "type": "object",
+          "required": [
+            "schemaVersion",
+            "overlay",
+            "characters"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "schemaVersion": {
+              "type": "integer",
+              "enum": [
+                1
+              ]
+            },
+            "overlay": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "entryMode": {
+                  "type": "string",
+                  "enum": [
+                    "button",
+                    "pet"
+                  ]
+                },
+                "activeCharacterId": {
+                  "type": "string",
+                  "maxLength": 64,
+                  "pattern": "^[a-z0-9][a-z0-9-]{0,63}$"
+                },
+                "position": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "monitorId": {
+                      "type": "string",
+                      "maxLength": 128
+                    },
+                    "anchorX": {
+                      "type": "integer",
+                      "minimum": -2147483648,
+                      "maximum": 2147483647
+                    },
+                    "anchorY": {
+                      "type": "integer",
+                      "minimum": -2147483648,
+                      "maximum": 2147483647
+                    },
+                    "dockSide": {
+                      "type": "string",
+                      "enum": [
+                        "left",
+                        "right"
+                      ]
+                    },
+                    "dockMode": {
+                      "type": "string",
+                      "enum": [
+                        "edge",
+                        "free"
+                      ]
+                    }
+                  }
+                },
+                "size": {
+                  "type": "string",
+                  "enum": [
+                    "sm",
+                    "md",
+                    "lg"
+                  ]
+                },
+                "opacity": {
+                  "type": "number",
+                  "minimum": 0.2,
+                  "maximum": 1
+                },
+                "edgePeek": {
+                  "type": "boolean"
+                },
+                "roamEnabled": {
+                  "type": "boolean"
+                },
+                "avoidFullscreen": {
+                  "type": "boolean"
+                },
+                "powerSave": {
+                  "type": "string",
+                  "enum": [
+                    "auto",
+                    "on",
+                    "off"
+                  ]
+                },
+                "dnd": {
+                  "type": "boolean"
+                },
+                "muteBubbles": {
+                  "type": "boolean"
+                },
+                "muteSounds": {
+                  "type": "boolean"
+                },
+                "clipboardSource": {
+                  "type": "string",
+                  "enum": [
+                    "system",
+                    "local"
+                  ]
+                },
+                "clipboardLimit": {
+                  "type": "integer",
+                  "minimum": 10,
+                  "maximum": 100
+                }
+              }
+            },
+            "characters": {
+              "type": "object",
+              "additionalProperties": true
+            }
+          }
+        },
+        "module": "资源监视器",
+        "remote": false,
+        "readOnly": true,
+        "effect": "只读。",
+        "example": {},
+        "condition": "桌面浮窗插件已启用。",
+        "errors": "插件停用或偏好文件格式无效。"
+      },
+      "prefsPatch": {
+        "title": "更新桌面浮窗偏好",
+        "input": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "entryMode": {
+              "type": "string",
+              "enum": [
+                "button",
+                "pet"
+              ]
+            },
+            "activeCharacterId": {
+              "type": "string",
+              "maxLength": 64,
+              "pattern": "^[a-z0-9][a-z0-9-]{0,63}$"
+            },
+            "position": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "monitorId": {
+                  "type": "string",
+                  "maxLength": 128
+                },
+                "anchorX": {
+                  "type": "integer",
+                  "minimum": -2147483648,
+                  "maximum": 2147483647
+                },
+                "anchorY": {
+                  "type": "integer",
+                  "minimum": -2147483648,
+                  "maximum": 2147483647
+                },
+                "dockSide": {
+                  "type": "string",
+                  "enum": [
+                    "left",
+                    "right"
+                  ]
+                },
+                "dockMode": {
+                  "type": "string",
+                  "enum": [
+                    "edge",
+                    "free"
+                  ]
+                }
+              }
+            },
+            "size": {
+              "type": "string",
+              "enum": [
+                "sm",
+                "md",
+                "lg"
+              ]
+            },
+            "opacity": {
+              "type": "number",
+              "minimum": 0.2,
+              "maximum": 1
+            },
+            "edgePeek": {
+              "type": "boolean"
+            },
+            "roamEnabled": {
+              "type": "boolean"
+            },
+            "avoidFullscreen": {
+              "type": "boolean"
+            },
+            "powerSave": {
+              "type": "string",
+              "enum": [
+                "auto",
+                "on",
+                "off"
+              ]
+            },
+            "dnd": {
+              "type": "boolean"
+            },
+            "muteBubbles": {
+              "type": "boolean"
+            },
+            "muteSounds": {
+              "type": "boolean"
+            },
+            "clipboardSource": {
+              "type": "string",
+              "enum": [
+                "system",
+                "local"
+              ]
+            },
+            "clipboardLimit": {
+              "type": "integer",
+              "minimum": 10,
+              "maximum": 100
+            }
+          }
+        },
+        "output": {
+          "type": "object",
+          "required": [
+            "schemaVersion",
+            "overlay",
+            "characters"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "schemaVersion": {
+              "type": "integer",
+              "enum": [
+                1
+              ]
+            },
+            "overlay": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "entryMode": {
+                  "type": "string",
+                  "enum": [
+                    "button",
+                    "pet"
+                  ]
+                },
+                "activeCharacterId": {
+                  "type": "string",
+                  "maxLength": 64,
+                  "pattern": "^[a-z0-9][a-z0-9-]{0,63}$"
+                },
+                "position": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "monitorId": {
+                      "type": "string",
+                      "maxLength": 128
+                    },
+                    "anchorX": {
+                      "type": "integer",
+                      "minimum": -2147483648,
+                      "maximum": 2147483647
+                    },
+                    "anchorY": {
+                      "type": "integer",
+                      "minimum": -2147483648,
+                      "maximum": 2147483647
+                    },
+                    "dockSide": {
+                      "type": "string",
+                      "enum": [
+                        "left",
+                        "right"
+                      ]
+                    },
+                    "dockMode": {
+                      "type": "string",
+                      "enum": [
+                        "edge",
+                        "free"
+                      ]
+                    }
+                  }
+                },
+                "size": {
+                  "type": "string",
+                  "enum": [
+                    "sm",
+                    "md",
+                    "lg"
+                  ]
+                },
+                "opacity": {
+                  "type": "number",
+                  "minimum": 0.2,
+                  "maximum": 1
+                },
+                "edgePeek": {
+                  "type": "boolean"
+                },
+                "roamEnabled": {
+                  "type": "boolean"
+                },
+                "avoidFullscreen": {
+                  "type": "boolean"
+                },
+                "powerSave": {
+                  "type": "string",
+                  "enum": [
+                    "auto",
+                    "on",
+                    "off"
+                  ]
+                },
+                "dnd": {
+                  "type": "boolean"
+                },
+                "muteBubbles": {
+                  "type": "boolean"
+                },
+                "muteSounds": {
+                  "type": "boolean"
+                },
+                "clipboardSource": {
+                  "type": "string",
+                  "enum": [
+                    "system",
+                    "local"
+                  ]
+                },
+                "clipboardLimit": {
+                  "type": "integer",
+                  "minimum": 10,
+                  "maximum": 100
+                }
+              }
+            },
+            "characters": {
+              "type": "object",
+              "additionalProperties": true
+            }
+          }
+        },
+        "documentationOutput": {
+          "type": "object",
+          "required": [
+            "schemaVersion",
+            "overlay",
+            "characters"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "schemaVersion": {
+              "type": "integer",
+              "enum": [
+                1
+              ]
+            },
+            "overlay": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "entryMode": {
+                  "type": "string",
+                  "enum": [
+                    "button",
+                    "pet"
+                  ]
+                },
+                "activeCharacterId": {
+                  "type": "string",
+                  "maxLength": 64,
+                  "pattern": "^[a-z0-9][a-z0-9-]{0,63}$"
+                },
+                "position": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "monitorId": {
+                      "type": "string",
+                      "maxLength": 128
+                    },
+                    "anchorX": {
+                      "type": "integer",
+                      "minimum": -2147483648,
+                      "maximum": 2147483647
+                    },
+                    "anchorY": {
+                      "type": "integer",
+                      "minimum": -2147483648,
+                      "maximum": 2147483647
+                    },
+                    "dockSide": {
+                      "type": "string",
+                      "enum": [
+                        "left",
+                        "right"
+                      ]
+                    },
+                    "dockMode": {
+                      "type": "string",
+                      "enum": [
+                        "edge",
+                        "free"
+                      ]
+                    }
+                  }
+                },
+                "size": {
+                  "type": "string",
+                  "enum": [
+                    "sm",
+                    "md",
+                    "lg"
+                  ]
+                },
+                "opacity": {
+                  "type": "number",
+                  "minimum": 0.2,
+                  "maximum": 1
+                },
+                "edgePeek": {
+                  "type": "boolean"
+                },
+                "roamEnabled": {
+                  "type": "boolean"
+                },
+                "avoidFullscreen": {
+                  "type": "boolean"
+                },
+                "powerSave": {
+                  "type": "string",
+                  "enum": [
+                    "auto",
+                    "on",
+                    "off"
+                  ]
+                },
+                "dnd": {
+                  "type": "boolean"
+                },
+                "muteBubbles": {
+                  "type": "boolean"
+                },
+                "muteSounds": {
+                  "type": "boolean"
+                },
+                "clipboardSource": {
+                  "type": "string",
+                  "enum": [
+                    "system",
+                    "local"
+                  ]
+                },
+                "clipboardLimit": {
+                  "type": "integer",
+                  "minimum": 10,
+                  "maximum": 100
+                }
+              }
+            },
+            "characters": {
+              "type": "object",
+              "additionalProperties": true
+            }
+          }
+        },
+        "module": "资源监视器",
+        "remote": false,
+        "effect": "保存偏好并向浮窗进程和界面广播。",
+        "example": {
+          "entryMode": "button"
+        },
+        "condition": "桌面浮窗插件已启用。",
+        "errors": "参数无效、插件停用或偏好无法保存。"
+      },
+      "prefsMigrate": {
+        "title": "迁移旧版桌宠偏好",
+        "input": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "entryMode": {
+              "type": "string",
+              "enum": [
+                "button",
+                "pet"
+              ]
+            },
+            "activeCharacterId": {
+              "type": "string",
+              "maxLength": 64,
+              "pattern": "^[a-z0-9][a-z0-9-]{0,63}$"
+            },
+            "position": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "monitorId": {
+                  "type": "string",
+                  "maxLength": 128
+                },
+                "anchorX": {
+                  "type": "integer",
+                  "minimum": -2147483648,
+                  "maximum": 2147483647
+                },
+                "anchorY": {
+                  "type": "integer",
+                  "minimum": -2147483648,
+                  "maximum": 2147483647
+                },
+                "dockSide": {
+                  "type": "string",
+                  "enum": [
+                    "left",
+                    "right"
+                  ]
+                },
+                "dockMode": {
+                  "type": "string",
+                  "enum": [
+                    "edge",
+                    "free"
+                  ]
+                }
+              }
+            },
+            "size": {
+              "type": "string",
+              "enum": [
+                "sm",
+                "md",
+                "lg"
+              ]
+            },
+            "opacity": {
+              "type": "number",
+              "minimum": 0.2,
+              "maximum": 1
+            },
+            "edgePeek": {
+              "type": "boolean"
+            },
+            "roamEnabled": {
+              "type": "boolean"
+            },
+            "avoidFullscreen": {
+              "type": "boolean"
+            },
+            "powerSave": {
+              "type": "string",
+              "enum": [
+                "auto",
+                "on",
+                "off"
+              ]
+            },
+            "dnd": {
+              "type": "boolean"
+            },
+            "muteBubbles": {
+              "type": "boolean"
+            },
+            "muteSounds": {
+              "type": "boolean"
+            },
+            "clipboardSource": {
+              "type": "string",
+              "enum": [
+                "system",
+                "local"
+              ]
+            },
+            "clipboardLimit": {
+              "type": "integer",
+              "minimum": 10,
+              "maximum": 100
+            }
+          }
+        },
+        "output": {
+          "type": "object",
+          "required": [
+            "schemaVersion",
+            "overlay",
+            "characters"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "schemaVersion": {
+              "type": "integer",
+              "enum": [
+                1
+              ]
+            },
+            "overlay": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "entryMode": {
+                  "type": "string",
+                  "enum": [
+                    "button",
+                    "pet"
+                  ]
+                },
+                "activeCharacterId": {
+                  "type": "string",
+                  "maxLength": 64,
+                  "pattern": "^[a-z0-9][a-z0-9-]{0,63}$"
+                },
+                "position": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "monitorId": {
+                      "type": "string",
+                      "maxLength": 128
+                    },
+                    "anchorX": {
+                      "type": "integer",
+                      "minimum": -2147483648,
+                      "maximum": 2147483647
+                    },
+                    "anchorY": {
+                      "type": "integer",
+                      "minimum": -2147483648,
+                      "maximum": 2147483647
+                    },
+                    "dockSide": {
+                      "type": "string",
+                      "enum": [
+                        "left",
+                        "right"
+                      ]
+                    },
+                    "dockMode": {
+                      "type": "string",
+                      "enum": [
+                        "edge",
+                        "free"
+                      ]
+                    }
+                  }
+                },
+                "size": {
+                  "type": "string",
+                  "enum": [
+                    "sm",
+                    "md",
+                    "lg"
+                  ]
+                },
+                "opacity": {
+                  "type": "number",
+                  "minimum": 0.2,
+                  "maximum": 1
+                },
+                "edgePeek": {
+                  "type": "boolean"
+                },
+                "roamEnabled": {
+                  "type": "boolean"
+                },
+                "avoidFullscreen": {
+                  "type": "boolean"
+                },
+                "powerSave": {
+                  "type": "string",
+                  "enum": [
+                    "auto",
+                    "on",
+                    "off"
+                  ]
+                },
+                "dnd": {
+                  "type": "boolean"
+                },
+                "muteBubbles": {
+                  "type": "boolean"
+                },
+                "muteSounds": {
+                  "type": "boolean"
+                },
+                "clipboardSource": {
+                  "type": "string",
+                  "enum": [
+                    "system",
+                    "local"
+                  ]
+                },
+                "clipboardLimit": {
+                  "type": "integer",
+                  "minimum": 10,
+                  "maximum": 100
+                }
+              }
+            },
+            "characters": {
+              "type": "object",
+              "additionalProperties": true
+            }
+          }
+        },
+        "documentationOutput": {
+          "type": "object",
+          "required": [
+            "schemaVersion",
+            "overlay",
+            "characters"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "schemaVersion": {
+              "type": "integer",
+              "enum": [
+                1
+              ]
+            },
+            "overlay": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "entryMode": {
+                  "type": "string",
+                  "enum": [
+                    "button",
+                    "pet"
+                  ]
+                },
+                "activeCharacterId": {
+                  "type": "string",
+                  "maxLength": 64,
+                  "pattern": "^[a-z0-9][a-z0-9-]{0,63}$"
+                },
+                "position": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "monitorId": {
+                      "type": "string",
+                      "maxLength": 128
+                    },
+                    "anchorX": {
+                      "type": "integer",
+                      "minimum": -2147483648,
+                      "maximum": 2147483647
+                    },
+                    "anchorY": {
+                      "type": "integer",
+                      "minimum": -2147483648,
+                      "maximum": 2147483647
+                    },
+                    "dockSide": {
+                      "type": "string",
+                      "enum": [
+                        "left",
+                        "right"
+                      ]
+                    },
+                    "dockMode": {
+                      "type": "string",
+                      "enum": [
+                        "edge",
+                        "free"
+                      ]
+                    }
+                  }
+                },
+                "size": {
+                  "type": "string",
+                  "enum": [
+                    "sm",
+                    "md",
+                    "lg"
+                  ]
+                },
+                "opacity": {
+                  "type": "number",
+                  "minimum": 0.2,
+                  "maximum": 1
+                },
+                "edgePeek": {
+                  "type": "boolean"
+                },
+                "roamEnabled": {
+                  "type": "boolean"
+                },
+                "avoidFullscreen": {
+                  "type": "boolean"
+                },
+                "powerSave": {
+                  "type": "string",
+                  "enum": [
+                    "auto",
+                    "on",
+                    "off"
+                  ]
+                },
+                "dnd": {
+                  "type": "boolean"
+                },
+                "muteBubbles": {
+                  "type": "boolean"
+                },
+                "muteSounds": {
+                  "type": "boolean"
+                },
+                "clipboardSource": {
+                  "type": "string",
+                  "enum": [
+                    "system",
+                    "local"
+                  ]
+                },
+                "clipboardLimit": {
+                  "type": "integer",
+                  "minimum": 10,
+                  "maximum": 100
+                }
+              }
+            },
+            "characters": {
+              "type": "object",
+              "additionalProperties": true
+            }
+          }
+        },
+        "module": "资源监视器",
+        "remote": false,
+        "effect": "仅在浮窗尚无持久化偏好时迁移。",
+        "example": {
+          "size": "lg",
+          "position": {
+            "dockSide": "left"
+          }
+        },
+        "condition": "桌面浮窗插件已启用。",
+        "errors": "参数无效、插件停用或偏好无法保存。"
+      }
+    },
+    "piTools": [
+      {
+        "name": "moon_ext__resource-monitor__character_save",
+        "label": "桌面浮窗 · 保存角色",
+        "operation": "characterSave",
+        "description": "新建、复制或编辑自定义桌宠。可通过 prompts 按动作 ID 写入提示词，使用 mode=edit 编辑已有角色。",
+        "resource": "record",
+        "effect": "write"
+      },
+      {
+        "name": "moon_ext__resource-monitor__character_upload_asset",
+        "label": "桌面浮窗 · 上传角色素材",
+        "operation": "characterUploadAsset",
+        "description": "上传已生成的角色素材。data 为文件原始字节的 Base64；动作图像需符合角色画布和帧数。",
+        "resource": "record",
+        "effect": "write"
+      }
+    ]
+  }
+}

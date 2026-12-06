@@ -1,0 +1,19 @@
+@import "tailwindcss/theme.css" layer(theme);
+@import "tailwindcss/utilities.css" layer(utilities);
+@import "../../packages/plugin-style/theme.css";
+
+@source "./web.tsx";
+@source "./snippet-page.tsx";
+
+@keyframes moon-pet-preview-strip {
+  to { transform: translateX(var(--pet-strip-end)); }
+}
+
+.moon-pet-preview-strip[data-playing] {
+  animation: moon-pet-preview-strip var(--pet-strip-duration) steps(var(--pet-strip-steps)) var(--pet-strip-repeat);
+  animation-fill-mode: forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .moon-pet-preview-strip[data-playing] { animation: none; }
+}

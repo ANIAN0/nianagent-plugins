@@ -5,4 +5,5 @@ node_modules/
 .moon-build-error.json
 .next/
 .dev/
+/packages/plugin-apps/resource-monitor/native/target/
 *.tsbuildinfo

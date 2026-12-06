@@ -1,0 +1,153 @@
+{
+  "manifestVersion": 1,
+  "id": "shima-rin-chibi",
+  "version": "1.0.0",
+  "name": "志摩凛（冬日露营）",
+  "preview": "preview.webp",
+  "naturalSize": {
+    "width": 512,
+    "height": 512
+  },
+  "anchor": {
+    "x": 0.5,
+    "y": 0.92
+  },
+  "theme": {
+    "ringIdle": "#5e8c7a",
+    "ringWork": "#e6933a",
+    "ringAlert": "#e05a4f"
+  },
+  "actions": [
+    {
+      "id": "tea-idle",
+      "name": "捧茶待机",
+      "group": "idle",
+      "media": {
+        "kind": "strip",
+        "src": "actions/tea.webp",
+        "frames": 4,
+        "fps": 2,
+        "loop": true
+      },
+      "prompt": "表现「捧茶待机」动作，保持与原角色一致的构图、轮廓和锚点。"
+    },
+    {
+      "id": "thinking",
+      "name": "凝神思考",
+      "group": "work",
+      "media": {
+        "kind": "image",
+        "src": "actions/thinking.webp"
+      },
+      "prompt": "表现「凝神思考」动作，保持与原角色一致的构图、轮廓和锚点。"
+    },
+    {
+      "id": "map-work",
+      "name": "研究地图",
+      "group": "work",
+      "media": {
+        "kind": "strip",
+        "src": "actions/map.webp",
+        "frames": 4,
+        "fps": 4,
+        "loop": true
+      },
+      "prompt": "表现「研究地图」动作，保持与原角色一致的构图、轮廓和锚点。"
+    },
+    {
+      "id": "attention",
+      "name": "等待确认",
+      "group": "feedback",
+      "media": {
+        "kind": "image",
+        "src": "actions/attention.webp"
+      },
+      "prompt": "表现「等待确认」动作，保持与原角色一致的构图、轮廓和锚点。"
+    },
+    {
+      "id": "success",
+      "name": "任务完成",
+      "group": "feedback",
+      "media": {
+        "kind": "image",
+        "src": "actions/success.webp"
+      },
+      "prompt": "表现「任务完成」动作，保持与原角色一致的构图、轮廓和锚点。"
+    },
+    {
+      "id": "error",
+      "name": "遇到困难",
+      "group": "feedback",
+      "media": {
+        "kind": "image",
+        "src": "actions/error.webp"
+      },
+      "prompt": "表现「遇到困难」动作，保持与原角色一致的构图、轮廓和锚点。"
+    },
+    {
+      "id": "sleep",
+      "name": "打个盹",
+      "group": "idle",
+      "media": {
+        "kind": "image",
+        "src": "actions/sleep.webp"
+      },
+      "prompt": "表现「打个盹」动作，保持与原角色一致的构图、轮廓和锚点。"
+    },
+    {
+      "id": "poked",
+      "name": "戳一戳",
+      "group": "interaction",
+      "media": {
+        "kind": "image",
+        "src": "actions/poked.webp"
+      },
+      "prompt": "表现「戳一戳」动作，保持与原角色一致的构图、轮廓和锚点。"
+    },
+    {
+      "id": "head-pat",
+      "name": "摸摸头",
+      "group": "interaction",
+      "media": {
+        "kind": "strip",
+        "src": "actions/pat.webp",
+        "frames": 4,
+        "fps": 5,
+        "loop": false
+      },
+      "sound": "sounds/tea.wav",
+      "prompt": "表现「摸摸头」动作，保持与原角色一致的构图、轮廓和锚点。"
+    }
+  ],
+  "stateMap": {
+    "idle": [
+      "tea-idle"
+    ],
+    "thinking": [
+      "thinking"
+    ],
+    "working": [
+      "map-work"
+    ],
+    "attention": [
+      "attention"
+    ],
+    "success": [
+      "success"
+    ],
+    "error": [
+      "error"
+    ],
+    "sleep": [
+      "sleep"
+    ],
+    "poked": [
+      "poked"
+    ],
+    "petted": [
+      "head-pat"
+    ]
+  },
+  "referenceSheets": [],
+  "stylePrompt": "志摩凛冬季露营 Q 版角色。保持深蓝丸子头、冬季围巾与外套的配色、头身比、线条粗细和面部特征。整体使用柔和的日系赛璐璐着色。"
+}

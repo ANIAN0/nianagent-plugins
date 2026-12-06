@@ -184,6 +184,8 @@ importers:
         specifier: 1.9.1
         version: 1.9.1
 
+  packages/plugin-apps/resource-monitor: {}
+
   packages/plugin-apps/screen-pin: {}
 
   packages/plugin-apps/selection-translate: {}
@@ -459,6 +461,30 @@ importers:
         version: 8.3.1(@types/node@20.19.43)(jiti@2.7.0)
 
   plugins/memos:
+    devDependencies:
+      '@moon/plugin-sdk':
+        specifier: file:../../vendor/moon-plugin-sdk-1.3.1.tgz
+        version: file:vendor/moon-plugin-sdk-1.3.1.tgz(react-dom@19.3.0(react@19.3.0))(react@19.3.0)(vite@8.3.1(@types/node@20.19.43)(jiti@2.7.0))
+      '@tailwindcss/vite':
+        specifier: 4.3.3
+        version: 4.3.3(vite@8.3.1(@types/node@20.19.43)(jiti@2.7.0))
+      lucide-react:
+        specifier: 1.49.0
+        version: 1.49.0(@types/react@19.3.0)(react@19.3.0)
+      react:
+        specifier: 19.3.0
+        version: 19.3.0
+      react-dom:
+        specifier: 19.3.0
+        version: 19.3.0(react@19.3.0)
+      tailwindcss:
+        specifier: 4.3.3
+        version: 4.3.3
+      vite:
+        specifier: 8.3.1
+        version: 8.3.1(@types/node@20.19.43)(jiti@2.7.0)
+
+  plugins/resource-monitor:
     devDependencies:
       '@moon/plugin-sdk':
         specifier: file:../../vendor/moon-plugin-sdk-1.3.1.tgz

@@ -1,0 +1,75 @@
+{
+  "manifestVersion": 1,
+  "id": "moon-rover",
+  "version": "1.0.0",
+  "name": "月面巡逻车",
+  "preview": "preview.webp",
+  "naturalSize": {
+    "width": 384,
+    "height": 244
+  },
+  "anchor": {
+    "x": 0.5,
+    "y": 0.92
+  },
+  "theme": {
+    "ringIdle": "#62aeb4",
+    "ringWork": "#f6ae69",
+    "ringAlert": "#e37266"
+  },
+  "actions": [
+    {
+      "id": "standby",
+      "name": "驻车待机",
+      "group": "idle",
+      "media": {
+        "kind": "image",
+        "src": "actions/standby.webp"
+      },
+      "prompt": "表现「驻车待机」动作，保持与原角色一致的构图、轮廓和锚点。"
+    },
+    {
+      "id": "drive",
+      "name": "巡视月面",
+      "group": "work",
+      "media": {
+        "kind": "strip",
+        "src": "actions/drive.webp",
+        "frames": 4,
+        "fps": 5,
+        "loop": true
+      },
+      "prompt": "表现「巡视月面」动作，保持与原角色一致的构图、轮廓和锚点。"
+    },
+    {
+      "id": "radio-ping",
+      "name": "无线电回应",
+      "group": "interaction",
+      "media": {
+        "kind": "image",
+        "src": "actions/ping.webp"
+      },
+      "sound": "sounds/radio.wav",
+      "prompt": "表现「无线电回应」动作，保持与原角色一致的构图、轮廓和锚点。"
+    }
+  ],
+  "stateMap": {
+    "idle": [
+      "standby"
+    ],
+    "working": [
+      "drive"
+    ],
+    "petted": [
+      "radio-ping"
+    ],
+    "poked": [
+      "radio-ping"
+    ],
+    "success": [
+      "radio-ping"
+    ]
+  },
+  "referenceSheets": [],
+  "stylePrompt": "月面巡逻车。保持圆角青灰色机身、黄色灯光、双履带、厚度与比例，使用柔和的像素边缘和低饱和月面配色。"
+}
