@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
-import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
-import { join, resolve } from "node:path";
+import { copyFile, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { rolldown } from "rolldown";
 
@@ -47,6 +47,15 @@ try {
   } finally {
     await bundle.close();
   }
+  if (Array.isArray(configuration.assets)) {
+    const sources = await configuration.prepareAssets?.();
+    for (const asset of configuration.assets) {
+      if (!/^(?:[\w.-]+\/)*[\w.-]+$/.test(asset) || asset.split("/").some((part) => part === "." || part === ".."))
+        throw new Error("后台资产路径无效。");
+      await mkdir(dirname(join(stage, asset)), { recursive: true });
+      await copyFile(sources?.[asset] ?? join(source, asset), join(stage, asset));
+    }
+  }
   await writeFile(join(stage, ".moon-generated"), buildId);
   await rename(stage, destination);
   await writeFile(
@@ -55,6 +64,7 @@ try {
       buildId,
       directory,
       app: "app.mjs",
+      ...(Array.isArray(configuration.assets) ? { assets: configuration.assets } : {}),
       changedEntries: ["app"],
     }),
     { flag: "wx" },

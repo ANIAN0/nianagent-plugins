@@ -7,7 +7,7 @@ import {
   rm,
   writeFile,
 } from "node:fs/promises";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 
 export const root = resolve(import.meta.dirname, "..");
 export function run(command, args, cwd = root, inherit = false) {
@@ -60,6 +60,17 @@ export async function packagePlugin(source, id, backend, context) {
         join(source, marker.directory, marker[field]),
         join(stage, marker[field]),
       );
+    }
+    if (Array.isArray(marker.assets)) {
+      for (const extra of marker.assets) {
+        if (!/^(?:[\w.-]+\/)*[\w.-]+$/.test(extra) || extra.split("/").some((part) => part === "." || part === ".."))
+          throw new Error("插件资产路径无效。");
+        await mkdir(dirname(join(stage, extra)), { recursive: true });
+        await copyFile(
+          join(source, marker.directory, extra),
+          join(stage, extra),
+        );
+      }
     }
     if (moon.legacyPi) {
       if (moon.legacyPi !== "pi.mjs")
