@@ -22,6 +22,25 @@ public sealed partial class MoonScreenPin
     }
     [DllImport("user32.dll")]
     static extern bool GetWindowRect(IntPtr hwnd, out NativeRect rect);
+    [DllImport("dwmapi.dll")]
+    static extern int DwmGetWindowAttribute(IntPtr hwnd, int attr, out NativeRect rect, int size);
+    [DllImport("dwmapi.dll")]
+    static extern int DwmGetWindowAttribute(IntPtr hwnd, int attr, out int value, int size);
+    static bool TryGetWindowBounds(IntPtr hwnd, out Rectangle bounds)
+    {
+        bounds = Rectangle.Empty;
+        int cloaked = 0;
+        if (DwmGetWindowAttribute(hwnd, 14, out cloaked, Marshal.SizeOf(typeof(int))) == 0 && cloaked != 0)
+            return false;
+        NativeRect r;
+        if (DwmGetWindowAttribute(hwnd, 9, out r, Marshal.SizeOf(typeof(NativeRect))) != 0 &&
+            !GetWindowRect(hwnd, out r))
+            return false;
+        if (r.Right <= r.Left || r.Bottom <= r.Top)
+            return false;
+        bounds = Rectangle.FromLTRB(r.Left, r.Top, r.Right, r.Bottom);
+        return true;
+    }
     [StructLayout(LayoutKind.Sequential)]
     struct CursorInfo
     {
@@ -116,11 +135,9 @@ public sealed partial class MoonScreenPin
         Rectangle b = SystemInformation.VirtualScreen;
         var targets = new List<Target>();
         EnumWindows(delegate(IntPtr h, IntPtr arg) {
-            NativeRect r;
-            if (IsWindowVisible(h) && !IsIconic(h) && GetWindowRect(h, out r) && r.Right > r.Left &&
-                r.Bottom > r.Top)
-                targets.Add(new Target { Handle = h,
-                                         Bounds = Rectangle.FromLTRB(r.Left, r.Top, r.Right, r.Bottom) });
+            Rectangle winBounds;
+            if (IsWindowVisible(h) && !IsIconic(h) && TryGetWindowBounds(h, out winBounds))
+                targets.Add(new Target { Handle = h, Bounds = winBounds });
             return true;
         }, IntPtr.Zero);
         var image = new Bitmap(b.Width, b.Height);

@@ -35,11 +35,46 @@ public sealed partial class MoonScreenPin
         }
         Point grip, resizeEdge, dragOrigin;
         Rectangle dragBounds;
-        bool moving, playAnimation;
+        bool moving, playAnimation, lockWindowSize;
+        double contentZoom = 1;
+        PointF contentPan, panOrigin;
+        float lastPinDpi = 1f;
+        SnapGuide guideX, guideY;
+        sealed class SnapGuide : Form
+        {
+            public SnapGuide()
+            {
+                FormBorderStyle = FormBorderStyle.None;
+                ShowInTaskbar = false;
+                TopMost = true;
+                BackColor = Color.FromArgb(65, 118, 230);
+                Opacity = 0.85;
+            }
+            protected override bool ShowWithoutActivation { get { return true; } }
+            protected override CreateParams CreateParams
+            {
+                get
+                {
+                    var cp = base.CreateParams;
+                    cp.ExStyle |= 0x08000000 | 0x00000080 | 0x00000020 | 0x00080000;
+                    return cp;
+                }
+            }
+            public void ShowAt(int x, int y, int w, int h)
+            {
+                if (!Visible) Show();
+                SetWindowPos(Handle, new IntPtr(-1), x, y, w, h, 0x0010);
+            }
+        }
         [DllImport("user32.dll", SetLastError=true)]
         static extern bool SetWindowPos(IntPtr hwnd, IntPtr after, int x, int y, int w, int h, uint flags);
         void ApplyImageBounds(Rectangle bounds)
         {
+            var vs = SystemInformation.VirtualScreen;
+            int keepW = Math.Min(32, Math.Max(8, bounds.Width / 3));
+            int keepH = Math.Min(32, Math.Max(8, bounds.Height / 3));
+            bounds.X = Math.Max(vs.Left - bounds.Width + keepW, Math.Min(bounds.X, vs.Right - keepW));
+            bounds.Y = Math.Max(vs.Top - bounds.Height + keepH, Math.Min(bounds.Y, vs.Bottom - keepH));
             // Form.Bounds caps the two axes independently at MaxWindowTrackSize.
             // Preserve the requested image aspect, including when one edge is off-screen.
             // A zoomed desktop capture may be much larger than the monitor. Avoid
@@ -76,6 +111,7 @@ public sealed partial class MoonScreenPin
             Opacity = Math.Max(.15, Math.Min(1, record.Opacity));
             Reload();
             ApplyImageBounds(record.Bounds);
+            lastPinDpi = Editor.GetDpiScale(Bounds.Location);
             var area = Screen.FromRectangle(record.Bounds).WorkingArea;
             if (!Screen.AllScreens.Any(s => s.WorkingArea.IntersectsWith(record.Bounds)))
                 Location = area.Location;
@@ -103,6 +139,11 @@ public sealed partial class MoonScreenPin
                 Item(menu.Items, "水平翻转  3", delegate { Flip(true); });
                 Item(menu.Items, "垂直翻转  4", delegate { Flip(false); });
                 Item(menu.Items, "缩略图  Shift+双击", Thumbnail).Checked = record.Small;
+                Item(menu.Items, "锁定窗口大小（框内缩放漫游）", delegate {
+                    lockWindowSize = !lockWindowSize;
+                    if (!lockWindowSize) { contentZoom = 1; contentPan = PointF.Empty; }
+                    Invalidate();
+                }).Checked = lockWindowSize;
                 Item(menu.Items, "原始尺寸与透明度  中键", ResetView);
                 Item(menu.Items, "鼠标穿透（可用 Moon 快捷键恢复）", delegate {
                     PassThrough(true);
@@ -266,6 +307,9 @@ public sealed partial class MoonScreenPin
             record.Small = false;
             record.Zoom = 1;
             record.Opacity = Opacity = 1;
+            lockWindowSize = false;
+            contentZoom = 1;
+            contentPan = PointF.Empty;
             ResizeView();
         }
         void Thumbnail()
@@ -293,8 +337,25 @@ public sealed partial class MoonScreenPin
         {
             if (frame == null)
                 return;
-            e.Graphics.InterpolationMode = InterpolationMode.HighQualityBicubic;
-            if (ClientSize == frame.Size)
+            double totalScale = (double)ClientSize.Width / frame.Width * (lockWindowSize ? contentZoom : 1.0);
+            if (totalScale > 1.01)
+            {
+                e.Graphics.InterpolationMode = InterpolationMode.NearestNeighbor;
+                e.Graphics.PixelOffsetMode = PixelOffsetMode.Half;
+            }
+            else
+            {
+                e.Graphics.InterpolationMode = InterpolationMode.HighQualityBicubic;
+            }
+            if (lockWindowSize && (Math.Abs(contentZoom - 1.0) > 0.001 || contentPan != PointF.Empty))
+            {
+                e.Graphics.Clear(Color.FromArgb(24, 28, 36));
+                float dw = (float)(ClientSize.Width * contentZoom);
+                float dh = (float)(ClientSize.Height * contentZoom);
+                e.Graphics.DrawImage(frame, new RectangleF(contentPan.X, contentPan.Y, dw, dh),
+                                     new RectangleF(0, 0, frame.Width, frame.Height), GraphicsUnit.Pixel);
+            }
+            else if (ClientSize == frame.Size)
                 e.Graphics.DrawImageUnscaled(frame, 0, 0);
             else
             {
@@ -317,8 +378,18 @@ public sealed partial class MoonScreenPin
             }
             if (!hintBounds.IsEmpty)
             {
-                using (var brush = new SolidBrush(Color.FromArgb(215,35,42,54)))
-                    e.Graphics.FillRectangle(brush,hintBounds);
+                using (var path = new GraphicsPath())
+                using (var brush = new SolidBrush(Color.FromArgb(220, 24, 28, 36)))
+                {
+                    int r = 4, d = r * 2;
+                    path.AddArc(hintBounds.Left, hintBounds.Top, d, d, 180, 90);
+                    path.AddArc(hintBounds.Right - d, hintBounds.Top, d, d, 270, 90);
+                    path.AddArc(hintBounds.Right - d, hintBounds.Bottom - d, d, d, 0, 90);
+                    path.AddArc(hintBounds.Left, hintBounds.Bottom - d, d, d, 90, 90);
+                    path.CloseFigure();
+                    e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+                    e.Graphics.FillPath(brush, path);
+                }
                 TextRenderer.DrawText(e.Graphics, Math.Round(DisplayZoom*100) + "%", Font, hintBounds,
                     Color.White, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
             }
@@ -338,6 +409,17 @@ public sealed partial class MoonScreenPin
                     record.Opacity = Opacity =
                         Math.Max(.15, Math.Min(1, Opacity + .05 * e.Delta / 120.0));
                     app.SaveViewSoon();
+                }
+                else if (lockWindowSize)
+                {
+                    double nextZoom = Math.Max(0.5, Math.Min(16.0, contentZoom * Math.Pow(1.12, e.Delta / 120.0)));
+                    double ratio = nextZoom / contentZoom;
+                    contentPan = new PointF(
+                        (float)(e.X - (e.X - contentPan.X) * ratio),
+                        (float)(e.Y - (e.Y - contentPan.Y) * ratio));
+                    contentZoom = nextZoom;
+                    ClampPan();
+                    Invalidate();
                 }
                 else
                 {
@@ -389,9 +471,45 @@ public sealed partial class MoonScreenPin
                 (!best.HasValue || Math.Abs(raw-candidate) < Math.Abs(raw-best.Value)))
                 best = candidate;
         }
+        void ClampPan()
+        {
+            float dw = (float)(ClientSize.Width * contentZoom);
+            float dh = (float)(ClientSize.Height * contentZoom);
+            float minX = Math.Min(0f, ClientSize.Width - dw);
+            float maxX = Math.Max(0f, ClientSize.Width - dw);
+            float minY = Math.Min(0f, ClientSize.Height - dh);
+            float maxY = Math.Max(0f, ClientSize.Height - dh);
+            contentPan = new PointF(
+                Math.Max(minX, Math.Min(maxX, contentPan.X)),
+                Math.Max(minY, Math.Min(maxY, contentPan.Y)));
+        }
+        void UpdateSnapGuides(Rectangle placed, Rectangle area)
+        {
+            if (snapX.HasValue)
+            {
+                if (guideX == null) guideX = new SnapGuide();
+                int gx = snapX.Value;
+                if (gx == area.Right - Width) gx = area.Right - 1;
+                guideX.ShowAt(gx, area.Top, 1, area.Height);
+            }
+            else if (guideX != null && guideX.Visible) guideX.Hide();
+            if (snapY.HasValue)
+            {
+                if (guideY == null) guideY = new SnapGuide();
+                int gy = snapY.Value;
+                if (gy == area.Bottom - Height) gy = area.Bottom - 1;
+                guideY.ShowAt(area.Left, gy, area.Width, 1);
+            }
+            else if (guideY != null && guideY.Visible) guideY.Hide();
+        }
+        void HideSnapGuides()
+        {
+            if (guideX != null && guideX.Visible) guideX.Hide();
+            if (guideY != null && guideY.Visible) guideY.Hide();
+        }
         Point SnapPosition(Point raw)
         {
-            if ((ModifierKeys & Keys.Alt) != 0) { snapX = snapY = null; return raw; }
+            if ((ModifierKeys & Keys.Alt) != 0) { snapX = snapY = null; HideSnapGuides(); return raw; }
             var area = Screen.FromPoint(Cursor.Position).WorkingArea;
             int distance = Math.Max(6, SystemInformation.DragSize.Width * 2);
             int? x = null, y = null;
@@ -420,7 +538,9 @@ public sealed partial class MoonScreenPin
             }
             if (!snapX.HasValue || Math.Abs(raw.X-snapX.Value)>distance+4) snapX=x;
             if (!snapY.HasValue || Math.Abs(raw.Y-snapY.Value)>distance+4) snapY=y;
-            return new Point(snapX ?? raw.X,snapY ?? raw.Y);
+            var pt = new Point(snapX ?? raw.X, snapY ?? raw.Y);
+            UpdateSnapGuides(new Rectangle(pt, Size), area);
+            return pt;
         }
         protected override void OnMouseDown(MouseEventArgs e)
         {
@@ -441,6 +561,7 @@ public sealed partial class MoonScreenPin
                 resizeEdge = HitEdge(grip);
                 dragOrigin = PointToScreen(grip);
                 dragBounds = Bounds;
+                panOrigin = contentPan;
                 moving = Capture = true;
             }
         }
@@ -449,7 +570,20 @@ public sealed partial class MoonScreenPin
             if (moving && Capture)
             {
                 if (resizeEdge.IsEmpty)
-                    ApplyImageBounds(new Rectangle(SnapPosition(new Point(Cursor.Position.X - grip.X, Cursor.Position.Y - grip.Y)),Size));
+                {
+                    if (lockWindowSize && (ModifierKeys & Keys.Shift) == 0 && contentZoom > 1.0)
+                    {
+                        contentPan = new PointF(
+                            panOrigin.X + (Cursor.Position.X - dragOrigin.X),
+                            panOrigin.Y + (Cursor.Position.Y - dragOrigin.Y));
+                        ClampPan();
+                        Invalidate();
+                    }
+                    else
+                    {
+                        ApplyImageBounds(new Rectangle(SnapPosition(new Point(Cursor.Position.X - grip.X, Cursor.Position.Y - grip.Y)), Size));
+                    }
+                }
                 else
                     ResizeFromEdge(Cursor.Position);
             }
@@ -466,6 +600,18 @@ public sealed partial class MoonScreenPin
             base.OnMouseCaptureChanged(e);
             if (!moving || Capture) return;
             moving = false;
+            HideSnapGuides();
+            float nextDpi = Editor.GetDpiScale(Location);
+            if (!record.Small && !lockWindowSize && Math.Abs(nextDpi - lastPinDpi) > 0.01f && lastPinDpi > 0)
+            {
+                record.Zoom = Math.Max(.05, Math.Min(8, record.Zoom * (nextDpi / lastPinDpi)));
+                lastPinDpi = nextDpi;
+                ResizeView();
+            }
+            else
+            {
+                lastPinDpi = nextDpi;
+            }
             record.Bounds = Bounds;
             if (Bounds != dragBounds) Safe(app.Save);
         }
@@ -574,6 +720,8 @@ public sealed partial class MoonScreenPin
         {
             if (disposing)
             {
+                if (guideX != null) guideX.Dispose();
+                if (guideY != null) guideY.Dispose();
                 zoomHint.Dispose();
                 animation.Dispose();
                 if (frame != null)

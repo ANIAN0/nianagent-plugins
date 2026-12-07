@@ -19,6 +19,7 @@ public sealed partial class MoonScreenPin
         Pen,
         Marker,
         Text,
+        Number,
         Mosaic,
         Blur,
         Erase
@@ -28,9 +29,40 @@ public sealed partial class MoonScreenPin
         internal Tool Kind;
         internal Color Color;
         internal int Width;
+        internal int Number;
         internal string Text;
         internal readonly List<Point> Points = new List<Point>();
         internal Rectangle Clip;
+        internal Rectangle Bounds()
+        {
+            if (Points.Count == 0) return Rectangle.Empty;
+            if (Kind == Tool.Number)
+            {
+                int r = Math.Max(11, 8 + Width * 2);
+                return new Rectangle(Points[0].X - r, Points[0].Y - r, r * 2, r * 2);
+            }
+            if (Kind == Tool.Text)
+            {
+                int h = 14 + Width * 2;
+                int w = Math.Max(24, (Text ?? "").Length * (h * 2 / 3));
+                return new Rectangle(Points[0].X, Points[0].Y, w, h);
+            }
+            int minX = int.MaxValue, minY = int.MaxValue, maxX = int.MinValue, maxY = int.MinValue;
+            foreach (var p in Points)
+            {
+                if (p.X < minX) minX = p.X;
+                if (p.Y < minY) minY = p.Y;
+                if (p.X > maxX) maxX = p.X;
+                if (p.Y > maxY) maxY = p.Y;
+            }
+            int pad = Math.Max(4, Width);
+            return Rectangle.FromLTRB(minX - pad, minY - pad, maxX + pad + 1, maxY + pad + 1);
+        }
+        internal void Offset(int dx, int dy)
+        {
+            for (int i = 0; i < Points.Count; i++)
+                Points[i] = new Point(Points[i].X + dx, Points[i].Y + dy);
+        }
         internal void Draw(Bitmap surface, Bitmap original)
         {
             Point a = Points[0], b = Points[Points.Count - 1];
@@ -63,14 +95,24 @@ public sealed partial class MoonScreenPin
         }
         static void MosaicArea(Bitmap surface, Rectangle edit, int step)
         {
-            using (var sample = surface.Clone(edit, PixelFormat.Format32bppArgb))
+            if (edit.Width <= 0 || edit.Height <= 0) return;
+            int columns = (edit.Width + step - 1) / step, rows = (edit.Height + step - 1) / step;
+            using (var blocks = new Bitmap(columns, rows))
             using (var g = Graphics.FromImage(surface))
             {
-                for (int y = 0; y < edit.Height; y += step)
-                    for (int x = 0; x < edit.Width; x += step)
-                        using (var brush = new SolidBrush(sample.GetPixel(x, y)))
-                            g.FillRectangle(brush, edit.X + x, edit.Y + y,
-                                            Math.Min(step, edit.Width-x), Math.Min(step, edit.Height-y));
+                using (var target = Graphics.FromImage(blocks))
+                {
+                    target.InterpolationMode = InterpolationMode.NearestNeighbor;
+                    target.PixelOffsetMode = PixelOffsetMode.Half;
+                    target.DrawImage(surface, new Rectangle(0, 0, columns, rows),
+                        new Rectangle(edit.X - step / 2, edit.Y - step / 2, columns * step, rows * step),
+                        GraphicsUnit.Pixel);
+                }
+                g.SetClip(edit, CombineMode.Intersect);
+                g.InterpolationMode = InterpolationMode.NearestNeighbor;
+                g.PixelOffsetMode = PixelOffsetMode.Half;
+                g.DrawImage(blocks, new Rectangle(edit.X, edit.Y, columns * step, rows * step),
+                            new Rectangle(Point.Empty, blocks.Size), GraphicsUnit.Pixel);
             }
         }
         internal void Preview(Graphics g, Point pointer, Bitmap canvas)
@@ -131,6 +173,19 @@ public sealed partial class MoonScreenPin
                                                GraphicsUnit.Pixel)) using (var brush =
                                                                                new SolidBrush(Color))
                         g.DrawString(Text, font, brush, a);
+                    break;
+                case Tool.Number:
+                    int nr = Math.Max(11, 8 + Width * 2);
+                    var nb = new RectangleF(a.X - nr, a.Y - nr, nr * 2f, nr * 2f);
+                    using (var fill = new SolidBrush(Color))
+                    using (var ring = new Pen(System.Drawing.Color.White, 1.5f))
+                    using (var nf = new Font("Microsoft YaHei UI", Math.Max(10f, nr * 1.15f), FontStyle.Bold, GraphicsUnit.Pixel))
+                    using (var sf = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
+                    {
+                        g.FillEllipse(fill, nb);
+                        g.DrawEllipse(ring, nb);
+                        g.DrawString(Number.ToString(), nf, Brushes.White, nb, sf);
+                    }
                     break;
                 default:
                     if (Points.Count > 1)
