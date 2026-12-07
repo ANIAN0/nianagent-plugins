@@ -5,11 +5,20 @@ import { join } from "node:path"
 import { createMcpChanges } from "./mcp-changes.mjs"
 import { summarizeMcp } from "./mcp-files.mjs"
 import { globalSources, importDefinition } from "./mcp-sources.mjs"
-import { inspect } from "./inspect.mjs"
+import { contentDigest, inspect, readLocal } from "./inspect.mjs"
 import { projectManagerOperations } from "./contract.mjs"
 
 export async function activate(host) {
-  const observations = new Map()
+  const saved = await host.storage.readJson("observation-digests.json", {})
+  const observations = new Map(Object.entries(saved))
+  let saving = Promise.resolve()
+  function saveObservations(signal) {
+    const write = saving.then(() =>
+      host.storage.writeJson("observation-digests.json", Object.fromEntries(observations), { signal })
+    )
+    saving = write.catch(() => {})
+    return write
+  }
   async function project(id, signal) {
     host.scope.guard()
     const entry = (await host.projects.list(signal)).find((row) =>
@@ -159,11 +168,15 @@ export async function activate(host) {
       observations.set(revision, {
         projectId,
         path: entry.path,
-        ino: info.ino,
-        dev: info.dev,
-        mcpFiles,
-        agents: detail.agents,
+        ino: String(info.ino),
+        dev: String(info.dev),
+        mcpFiles: Object.fromEntries(Array.from(mcpFiles, ([path, raw]) => [path, contentDigest(raw)])),
+        agents: {
+          digest: contentDigest(detail.agents.exists ? detail.agents.content : null),
+          error: detail.agents.error,
+        },
       })
+      await saveObservations(signal)
       return { revision, ...detail }
     },
     async listLibrary({ projectId }, signal) {
@@ -188,8 +201,8 @@ export async function activate(host) {
         !seen ||
         seen.projectId !== projectId ||
         seen.path !== entry.path ||
-        seen.dev !== info.dev ||
-        seen.ino !== info.ino
+        String(seen.dev) !== String(info.dev) ||
+        String(seen.ino) !== String(info.ino)
       )
         throw new Error("项目已变化，请刷新后重新预览。")
       if (change.kind === "skill.bind") {
@@ -213,10 +226,20 @@ export async function activate(host) {
           signal
         )
       if (seen.agents.error) throw new Error(seen.agents.error)
+      let currentAgents
+      try {
+        currentAgents = await readLocal(entry.path, "AGENTS.md")
+      } catch {
+        throw new Error("AGENTS.md 在读取后已变化，请刷新并重新预览。")
+      }
+      if (
+        contentDigest(currentAgents) !== seen.agents.digest
+      )
+        throw new Error("AGENTS.md 在读取后已变化，请刷新并重新预览。")
       const payload = {
         projectId,
-        original: seen.agents.content,
-        exists: seen.agents.exists,
+        original: currentAgents ?? "",
+        exists: currentAgents !== null,
       }
       if (change.kind === "agents.edit") {
         payload.content = change.content ?? ""

@@ -16,7 +16,6 @@ export function useProjectChange({
 }) {
   const [preview, setPreview] = useState<Preview>();
   const [pending, setPending] = useState(false);
-  const [error, setError] = useState("");
   const [requestId, setRequestId] = useState("");
   const [lastResult, setLastResult] = useState("");
 
@@ -25,11 +24,10 @@ export function useProjectChange({
 
   async function run(action: () => Promise<void>) {
     setPending(true);
-    setError("");
     try {
       await action();
     } catch (e) {
-      setError(errorMessage(e));
+      notifyToast(errorMessage(e), { tone: "error" });
     } finally {
       setPending(false);
     }
@@ -74,6 +72,8 @@ export function useProjectChange({
           diff: r.reason || "核对并继续原操作",
         });
         setRequestId(saved.requestId);
+      } else {
+        profileLocalStorage.setItem(receiptKey, "");
       }
     });
   }
@@ -90,6 +90,7 @@ export function useProjectChange({
       });
       if (!["created", "replaced", "written"].includes(result.outcome))
         throw new Error(result.reason || result.outcome);
+      profileLocalStorage.setItem(receiptKey, "");
       notifyToast("修改已应用", { tone: "success" });
       setLastResult(result.reason || "修改已应用。");
       setPreview(undefined);
@@ -98,7 +99,6 @@ export function useProjectChange({
   }
 
   function reset() {
-    setError("");
     setPreview(undefined);
     setLastResult("");
   }
@@ -106,8 +106,6 @@ export function useProjectChange({
   return {
     preview,
     pending,
-    error,
-    setError,
     lastResult,
     setLastResult,
     hasReceipt,

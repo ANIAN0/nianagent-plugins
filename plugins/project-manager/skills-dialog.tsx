@@ -145,7 +145,7 @@ export const SkillsPanel = forwardRef<
     openPlugin?: (pluginId: string) => void;
   }
 >(function SkillsPanel(
-  { projectId, pending, error, run, buildPreview, disabled, data, openPlugin },
+  { projectId, pending, run, buildPreview, disabled, data, openPlugin },
   ref,
 ) {
   const [query, setQuery] = useState("");
@@ -332,7 +332,7 @@ export const SkillsPanel = forwardRef<
 
       {data.error && (
         <Alert className="border-destructive/50 text-destructive">
-          <AlertDescription>{data.error}</AlertDescription>
+          <AlertDescription className="text-destructive">{data.error}</AlertDescription>
         </Alert>
       )}
 
@@ -557,11 +557,6 @@ export const SkillsPanel = forwardRef<
                 />
               </Field>
             </FieldGroup>
-            {error && (
-              <Alert className="border-destructive/50 text-destructive">
-                <AlertDescription className="whitespace-pre-wrap">{error}</AlertDescription>
-              </Alert>
-            )}
             <DialogFooter>
               <Button
                 variant="outline"
@@ -641,11 +636,6 @@ export const SkillsPanel = forwardRef<
                 </Field>
               ))}
             </FieldGroup>
-            {error && (
-              <Alert className="border-destructive/50 text-destructive">
-                <AlertDescription className="whitespace-pre-wrap">{error}</AlertDescription>
-              </Alert>
-            )}
             <DialogFooter>
               <Button
                 variant="outline"

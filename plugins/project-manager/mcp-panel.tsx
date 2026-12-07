@@ -192,12 +192,12 @@ export const McpPanel = forwardRef<
 
       {data.error && (
         <Alert className="border-destructive/50 text-destructive">
-          <AlertDescription>{data.error}</AlertDescription>
+          <AlertDescription className="text-destructive">{data.error}</AlertDescription>
         </Alert>
       )}
       {statusError && (
         <Alert className="border-destructive/50 text-destructive">
-          <AlertDescription>{statusError}</AlertDescription>
+          <AlertDescription className="text-destructive">{statusError}</AlertDescription>
         </Alert>
       )}
 
@@ -451,7 +451,7 @@ export const McpPanel = forwardRef<
           ) : inherited?.error ? (
             <div className="p-3">
               <Alert className="border-destructive/50 text-destructive">
-                <AlertDescription>{inherited.error}</AlertDescription>
+                <AlertDescription className="text-destructive">{inherited.error}</AlertDescription>
               </Alert>
             </div>
           ) : !inherited?.items.length ? (
@@ -654,7 +654,7 @@ export const McpPanel = forwardRef<
 
             {statusError && (
               <Alert className="border-destructive/50 text-destructive">
-                <AlertDescription>{statusError}</AlertDescription>
+                <AlertDescription className="text-destructive">{statusError}</AlertDescription>
               </Alert>
             )}
 

@@ -1,6 +1,5 @@
 import { forwardRef, useImperativeHandle, useState } from "react";
-import { ArrowDown, ArrowUp, ExternalLink } from "lucide-react";
-import { Alert, AlertDescription } from "./sdk-bridge";
+import { ArrowDown, ArrowLeft, ArrowUp, ExternalLink, Plus } from "lucide-react";
 import { Button } from "./sdk-bridge";
 import { Checkbox } from "./sdk-bridge";
 import { DialogFooter } from "./sdk-bridge";
@@ -26,7 +25,7 @@ export const AgentsComposeDialog = forwardRef<
     openPlugin?: (pluginId: string) => void;
   }
 >(function AgentsComposeDialog(
-  { projectId, pending, error, run, buildPreview, original, openPlugin },
+  { projectId, pending, run, buildPreview, original, openPlugin },
   ref,
 ) {
   const [library, setLibrary] = useState<Snippet[]>();
@@ -34,6 +33,11 @@ export const AgentsComposeDialog = forwardRef<
   const [selectedTemplateId, setSelectedTemplateId] = useState("");
   const [merge, setMerge] = useState<string>();
   const [chosen, setChosen] = useState<string[]>([]);
+
+  function close() {
+    setLibrary(undefined);
+    setMerge(undefined);
+  }
 
   function openDialog(options?: { startWithMerge?: boolean }) {
     void run(async () => {
@@ -57,7 +61,7 @@ export const AgentsComposeDialog = forwardRef<
   async function prepare(change: object) {
     await run(async () => {
       await buildPreview(change);
-      setLibrary(undefined);
+      close();
     });
   }
 
@@ -74,156 +78,203 @@ export const AgentsComposeDialog = forwardRef<
     setSelectedTemplateId(matched?.id ?? "");
   }
 
+  function appendSnippetToMerge(snippet: Snippet) {
+    const text = snippet.content.trim();
+    if (!text) return;
+    setMerge((prev) => {
+      const base = prev ?? original;
+      if (!base.trim()) return text;
+      const eol = base.includes("\r\n") ? "\r\n" : "\n";
+      const sep = base.endsWith(eol + eol) ? "" : base.endsWith(eol) ? eol : eol + eol;
+      return base + sep + text.replace(/\r?\n/g, eol);
+    });
+  }
+
+  const chosenSnippets = chosen
+    .map((id) => library?.find((s) => s.id === id))
+    .filter((s): s is Snippet => Boolean(s));
+  const isMergeMode = merge !== undefined;
+
   return (
     <ProjectDialog
       open={Boolean(library)}
       onOpenChange={(v) => {
-        if (!v && !pending) setLibrary(undefined);
+        if (!v && !pending) close();
       }}
-      title={merge !== undefined ? "手工合并 AGENTS.md" : "选用 AGENTS.md 模板或片段"}
+      title={isMergeMode ? "手工合并 AGENTS.md" : "选用 AGENTS.md 模板或片段"}
+      contentClassName={isMergeMode ? "sm:max-w-3xl" : "sm:max-w-lg"}
     >
-      <FieldGroup>
-        {templates.length > 0 && (
-          <Field>
-            <FieldLabel>模板</FieldLabel>
-            <Choice
-              label="选用模板"
-              value={selectedTemplateId || undefined}
-              placeholder="选择模板"
-              options={templates.map((t) => ({ value: t.id, label: t.name }))}
-              onChange={applyTemplate}
-            />
-          </Field>
-        )}
-
-        <Field>
-          <FieldLabel>可选片段</FieldLabel>
-          <div className="flex max-h-[36vh] flex-col gap-0.5 overflow-auto rounded-lg border p-2">
-            {library?.length === 0 ? (
-              <div className="flex flex-col items-center gap-2 py-4 text-xs text-muted-foreground">
-                <span>片段库为空</span>
-                {openPlugin && (
+      {isMergeMode ? (
+        <div className="flex flex-col gap-3">
+          {chosenSnippets.length > 0 && (
+            <div className="flex flex-col gap-1.5 rounded-lg border bg-muted/30 p-2.5">
+              <span className="text-xs font-medium text-muted-foreground">
+                已选片段（点击追加到文末）
+              </span>
+              <div className="flex flex-wrap gap-1.5">
+                {chosenSnippets.map((snippet) => (
                   <Button
+                    key={snippet.id}
+                    type="button"
                     variant="outline"
-                    className="h-8 text-xs"
-                    onClick={() => {
-                      setLibrary(undefined);
-                      openPlugin("agents-md");
-                    }}
+                    size="xs"
+                    disabled={pending}
+                    onClick={() => appendSnippetToMerge(snippet)}
                   >
-                    <ExternalLink data-icon="inline-start" />
-                    管理模板库
+                    <Plus data-icon="inline-start" />
+                    {snippet.name}
                   </Button>
-                )}
+                ))}
               </div>
-            ) : (
-              library?.map((s) => (
-                <label
-                  key={s.id}
-                  className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-xs hover:bg-muted/50"
-                >
-                  <Checkbox
-                    checked={chosen.includes(s.id)}
-                    onCheckedChange={(v) =>
-                      updateChosen(
-                        v === true ? [...chosen, s.id] : chosen.filter((id) => id !== s.id),
-                      )
-                    }
-                  />
-                  <span className="truncate">{s.name}</span>
-                </label>
-              ))
-            )}
-          </div>
-        </Field>
-
-        {chosen.length > 0 && (
-          <Field>
-            <FieldLabel>已选顺序</FieldLabel>
-            <ol className="max-h-36 divide-y overflow-y-auto rounded-lg border">
-              {chosen.map((id, i) => (
-                <li
-                  key={id}
-                  className="flex items-center justify-between gap-2 px-2.5 py-1.5 text-xs"
-                >
-                  <span className="min-w-0 flex-1 truncate tabular-nums">
-                    {i + 1}. {library?.find((s) => s.id === id)?.name ?? "已删除的片段"}
-                  </span>
-                  <div className="flex shrink-0 items-center gap-1">
-                    <Button
-                      size="icon-xs"
-                      variant="outline"
-                      aria-label="上移"
-                      disabled={i === 0}
-                      onClick={() => {
-                        const next = [...chosen];
-                        [next[i - 1], next[i]] = [next[i], next[i - 1]];
-                        updateChosen(next);
-                      }}
-                    >
-                      <ArrowUp />
-                    </Button>
-                    <Button
-                      size="icon-xs"
-                      variant="outline"
-                      aria-label="下移"
-                      disabled={i === chosen.length - 1}
-                      onClick={() => {
-                        const next = [...chosen];
-                        [next[i], next[i + 1]] = [next[i + 1], next[i]];
-                        updateChosen(next);
-                      }}
-                    >
-                      <ArrowDown />
-                    </Button>
-                  </div>
-                </li>
-              ))}
-            </ol>
-          </Field>
-        )}
-      </FieldGroup>
-
-      {error && (
-        <Alert className="border-destructive/50 text-destructive">
-          <AlertDescription>{error}</AlertDescription>
-        </Alert>
-      )}
-      {error && merge === undefined && (
-        <div>
-          <Button variant="outline" className="h-8 text-xs" onClick={() => setMerge(original)}>
-            手工合并原文
-          </Button>
+            </div>
+          )}
+          <MarkdownEditor value={merge} onChange={setMerge} ariaLabel="手工合并全文" />
         </div>
-      )}
-      {merge !== undefined && (
-        <MarkdownEditor value={merge} onChange={setMerge} ariaLabel="手工合并全文" />
+      ) : (
+        <FieldGroup>
+          {templates.length > 0 && (
+            <Field>
+              <FieldLabel>模板</FieldLabel>
+              <Choice
+                label="选用模板"
+                value={selectedTemplateId || undefined}
+                placeholder="选择模板"
+                options={templates.map((t) => ({ value: t.id, label: t.name }))}
+                onChange={applyTemplate}
+              />
+            </Field>
+          )}
+
+          <Field>
+            <FieldLabel>可选片段</FieldLabel>
+            <div className="flex max-h-[36vh] flex-col gap-0.5 overflow-auto rounded-lg border p-2">
+              {library?.length === 0 ? (
+                <div className="flex flex-col items-center gap-2 py-4 text-xs text-muted-foreground">
+                  <span>片段库为空</span>
+                  {openPlugin && (
+                    <Button
+                      variant="outline"
+                      className="h-8 text-xs"
+                      onClick={() => {
+                        close();
+                        openPlugin("agents-md");
+                      }}
+                    >
+                      <ExternalLink data-icon="inline-start" />
+                      管理模板库
+                    </Button>
+                  )}
+                </div>
+              ) : (
+                library?.map((s) => (
+                  <label
+                    key={s.id}
+                    className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-xs hover:bg-muted/50"
+                  >
+                    <Checkbox
+                      checked={chosen.includes(s.id)}
+                      onCheckedChange={(v) =>
+                        updateChosen(
+                          v === true ? [...chosen, s.id] : chosen.filter((id) => id !== s.id),
+                        )
+                      }
+                    />
+                    <span className="truncate">{s.name}</span>
+                  </label>
+                ))
+              )}
+            </div>
+          </Field>
+
+          {chosen.length > 0 && (
+            <Field>
+              <FieldLabel>已选顺序</FieldLabel>
+              <ol className="max-h-36 divide-y overflow-y-auto rounded-lg border">
+                {chosen.map((id, i) => (
+                  <li
+                    key={id}
+                    className="flex items-center justify-between gap-2 px-2.5 py-1.5 text-xs"
+                  >
+                    <span className="min-w-0 flex-1 truncate tabular-nums">
+                      {i + 1}. {library?.find((s) => s.id === id)?.name ?? "已删除的片段"}
+                    </span>
+                    <div className="flex shrink-0 items-center gap-1">
+                      <Button
+                        size="icon-xs"
+                        variant="outline"
+                        aria-label="上移"
+                        disabled={i === 0}
+                        onClick={() => {
+                          const next = [...chosen];
+                          [next[i - 1], next[i]] = [next[i], next[i - 1]];
+                          updateChosen(next);
+                        }}
+                      >
+                        <ArrowUp />
+                      </Button>
+                      <Button
+                        size="icon-xs"
+                        variant="outline"
+                        aria-label="下移"
+                        disabled={i === chosen.length - 1}
+                        onClick={() => {
+                          const next = [...chosen];
+                          [next[i], next[i + 1]] = [next[i + 1], next[i]];
+                          updateChosen(next);
+                        }}
+                      >
+                        <ArrowDown />
+                      </Button>
+                    </div>
+                  </li>
+                ))}
+              </ol>
+            </Field>
+          )}
+        </FieldGroup>
       )}
 
       <DialogFooter className="flex flex-wrap items-center justify-between gap-2 sm:justify-between">
         <div>
-          {openPlugin && (
+          {isMergeMode ? (
+            <Button
+              variant="ghost"
+              className="h-8 text-xs"
+              disabled={pending}
+              onClick={() => setMerge(undefined)}
+            >
+              <ArrowLeft data-icon="inline-start" />
+              返回重选
+            </Button>
+          ) : (
+            openPlugin && (
+              <Button
+                variant="outline"
+                className="h-8 text-xs"
+                disabled={pending}
+                onClick={() => {
+                  close();
+                  openPlugin("agents-md");
+                }}
+              >
+                <ExternalLink data-icon="inline-start" />
+                管理模板库
+              </Button>
+            )
+          )}
+        </div>
+        <div className="flex items-center gap-2">
+          {!isMergeMode && (original.trim().length > 0 || chosen.length > 0) && (
             <Button
               variant="outline"
               className="h-8 text-xs"
               disabled={pending}
-              onClick={() => {
-                setLibrary(undefined);
-                openPlugin("agents-md");
-              }}
+              onClick={() => setMerge(original)}
             >
-              <ExternalLink data-icon="inline-start" />
-              管理模板库
+              手工合并
             </Button>
           )}
-        </div>
-        <div className="flex items-center gap-2">
-          <Button
-            variant="outline"
-            className="h-8 text-xs"
-            disabled={pending}
-            onClick={() => setLibrary(undefined)}
-          >
+          <Button variant="outline" className="h-8 text-xs" disabled={pending} onClick={close}>
             取消
           </Button>
           <Button
@@ -234,11 +285,11 @@ export const AgentsComposeDialog = forwardRef<
                 kind: "agents.compose",
                 ...(selectedTemplateId ? { templateId: selectedTemplateId } : {}),
                 snippetIds: chosen,
-                ...(merge !== undefined ? { resolution: merge } : {}),
+                ...(isMergeMode ? { resolution: merge } : {}),
               })
             }
           >
-            {merge !== undefined ? "预览合并" : "预览组合"}
+            {isMergeMode ? "预览合并" : "预览组合"}
           </Button>
         </div>
       </DialogFooter>

@@ -1,3 +1,4 @@
+import { contentDigest } from "./inspect.mjs"
 import { randomUUID } from "node:crypto"
 import { join } from "node:path"
 import lockfile from "proper-lockfile"
@@ -54,7 +55,7 @@ export function createMcpChanges(host, project) {
         )
       )
     )
-    if (files.some((f) => seen.mcpFiles.get(f.file) !== f.before))
+    if (files.some((f) => seen.mcpFiles[f.file] !== contentDigest(f.before)))
       throw new Error("MCP 配置在读取后已变化，请刷新并重新预览。")
     const previewId = randomUUID()
     await replaceJson(

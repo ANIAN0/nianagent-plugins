@@ -1,7 +1,8 @@
+import { createHash } from "node:crypto"
 import { inspectSkills } from "@moon/workbench-shared/project-skill-inventory.mjs"
 export { inspectSkills }
 import { lstat, open, realpath } from "node:fs/promises"
-import { join } from "node:path"
+import { isAbsolute, join, relative } from "node:path"
 import { parse } from "smol-toml"
 
 export const targets = {
@@ -11,10 +12,18 @@ export const targets = {
   Antigravity: ".agents/mcp_config.json",
 }
 
-export async function readLocal(root, relative) {
-  const file = join(root, relative)
+export function contentDigest(text) {
+  return text === null ? null : createHash("sha256").update(text).digest("hex")
+}
+
+export async function readLocal(root, relativePath) {
+  const file = join(root, relativePath)
   try {
-    if (!(await lstat(file)).isFile() || (await realpath(file)) !== file)
+    if (!(await lstat(file)).isFile())
+      throw new Error("配置路径不是项目内的普通文件")
+    const [realRoot, realFile] = await Promise.all([realpath(root), realpath(file)])
+    const rel = relative(realRoot, realFile)
+    if (!rel || rel.startsWith("..") || isAbsolute(rel))
       throw new Error("配置路径不是项目内的普通文件")
     const handle = await open(file, "r")
     try {

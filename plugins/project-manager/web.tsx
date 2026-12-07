@@ -24,7 +24,6 @@ import {
   RefreshCw,
   Search,
   Trash2,
-  X,
 } from "lucide-react";
 import { Alert, AlertDescription } from "./sdk-bridge";
 import { Button } from "./sdk-bridge";
@@ -77,26 +76,6 @@ function AgentsMarkdown({ content }: { content: string }) {
   );
 }
 
-function DismissibleError({ error, onDismiss }: { error: string; onDismiss: () => void }) {
-  if (!error) return null;
-  return (
-    <Alert className="border-destructive/50 text-destructive">
-      <AlertDescription className="flex items-start justify-between gap-2 text-xs">
-        <span className="min-w-0 flex-1 break-words whitespace-pre-wrap">{error}</span>
-        <Button
-          variant="ghost"
-          size="icon-xs"
-          aria-label="关闭错误提示"
-          className="shrink-0 text-destructive hover:bg-destructive/10 hover:text-destructive"
-          onClick={onDismiss}
-        >
-          <X />
-        </Button>
-      </AlertDescription>
-    </Alert>
-  );
-}
-
 function Page({ openPlugin, navigationTarget }: PluginPageProps & { navigationTarget?: { id: string } }) {
   const [projects, setProjects] = useState<Project[]>([]);
   const [projectId, setProjectId] = useState(navigationTarget?.id ?? "");
@@ -124,8 +103,6 @@ function Page({ openPlugin, navigationTarget }: PluginPageProps & { navigationTa
   const {
     preview,
     pending,
-    error,
-    setError,
     lastResult,
     setLastResult,
     hasReceipt,
@@ -170,7 +147,6 @@ function Page({ openPlugin, navigationTarget }: PluginPageProps & { navigationTa
       setEditing(false);
       setDraft(detail?.agents.content ?? "");
     }
-    setError("");
     setActiveTab(next as DetailTab);
   }
 
@@ -304,7 +280,7 @@ function Page({ openPlugin, navigationTarget }: PluginPageProps & { navigationTa
 
           {listError && (
             <Alert className="border-destructive/50 text-destructive">
-              <AlertDescription className="flex items-center justify-between gap-2">
+              <AlertDescription className="flex items-center justify-between gap-2 text-destructive">
                 <span className="min-w-0 flex-1">{listError}</span>
                 <Button variant="outline" size="xs" onClick={() => setVersion((v) => v + 1)}>
                   重试
@@ -556,7 +532,7 @@ function Page({ openPlugin, navigationTarget }: PluginPageProps & { navigationTa
 
           {detailError && !detail ? (
             <Alert className="border-destructive/50 text-destructive">
-              <AlertDescription className="flex items-center justify-between gap-2 text-xs">
+              <AlertDescription className="flex items-center justify-between gap-2 text-xs text-destructive">
                 <span className="min-w-0 flex-1">{detailError}</span>
                 <Button
                   variant="outline"
@@ -738,13 +714,11 @@ function Page({ openPlugin, navigationTarget }: PluginPageProps & { navigationTa
 
               <TabsContent value="skills">
                 <div className="flex flex-col gap-3">
-                  <DismissibleError error={error} onDismiss={() => setError("")} />
                   <SkillsPanel
                     ref={skillsPanelRef}
                     key={`skills-${projectId}`}
                     projectId={projectId}
                     pending={pending}
-                    error={error}
                     run={run}
                     buildPreview={buildPreview}
                     disabled={editing}
@@ -756,7 +730,6 @@ function Page({ openPlugin, navigationTarget }: PluginPageProps & { navigationTa
 
               <TabsContent value="mcp">
                 <div className="flex flex-col gap-3">
-                  <DismissibleError error={error} onDismiss={() => setError("")} />
                   <McpPanel
                     ref={mcpPanelRef}
                     key={`mcp-${projectId}`}
@@ -770,8 +743,6 @@ function Page({ openPlugin, navigationTarget }: PluginPageProps & { navigationTa
 
               <TabsContent value="agents">
                 <div className="flex flex-col gap-3">
-                  <DismissibleError error={error} onDismiss={() => setError("")} />
-
                   {detail.agents.libraryError && (
                     <Alert>
                       <AlertDescription className="text-xs">
@@ -782,7 +753,9 @@ function Page({ openPlugin, navigationTarget }: PluginPageProps & { navigationTa
 
                   {detail.agents.error ? (
                     <Alert className="border-destructive/50 text-destructive">
-                      <AlertDescription>{detail.agents.error}</AlertDescription>
+                      <AlertDescription className="text-destructive">
+                        {detail.agents.error}
+                      </AlertDescription>
                     </Alert>
                   ) : editing ? (
                     <MarkdownEditor ariaLabel="项目指令" value={draft} onChange={setDraft} />
@@ -896,7 +869,6 @@ function Page({ openPlugin, navigationTarget }: PluginPageProps & { navigationTa
                     key={`agents-${projectId}`}
                     projectId={projectId}
                     pending={pending}
-                    error={error}
                     run={run}
                     buildPreview={buildPreview}
                     original={detail.agents.content}
@@ -913,7 +885,6 @@ function Page({ openPlugin, navigationTarget }: PluginPageProps & { navigationTa
         projectName={selected?.name ?? ""}
         preview={preview}
         pending={pending}
-        error={error}
         onClose={closePreview}
         onApply={apply}
       />

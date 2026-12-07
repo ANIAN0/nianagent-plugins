@@ -82,7 +82,6 @@ export async function invoke<T>(name: string, input: object = {}, signal?: Abort
 export type ResourceDialogProps = {
   projectId: string;
   pending: boolean;
-  error: string;
   run: (action: () => Promise<void>) => Promise<void>;
   buildPreview: (change: object) => Promise<string[]>;
 };

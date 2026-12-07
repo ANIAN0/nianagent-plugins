@@ -193,7 +193,9 @@ export function DefinitionForm({
 
       {!valid && (
         <Alert className="border-destructive/50 text-destructive">
-          <AlertDescription>请填写每行的名称和来源环境变量，且名称须唯一。</AlertDescription>
+          <AlertDescription className="text-destructive">
+            请填写每行的名称和来源环境变量，且名称须唯一。
+          </AlertDescription>
         </Alert>
       )}
 

@@ -1,4 +1,3 @@
-import { Alert, AlertDescription } from "./sdk-bridge";
 import { Button } from "./sdk-bridge";
 import { DialogFooter } from "./sdk-bridge";
 import { ProjectDialog, useRetainedValue } from "./panel-controls";
@@ -63,14 +62,12 @@ export function PreviewDialog({
   projectName,
   preview,
   pending,
-  error,
   onClose,
   onApply,
 }: {
   projectName: string;
   preview?: Preview;
   pending: boolean;
-  error: string;
   onClose: () => void;
   onApply: () => void;
 }) {
@@ -95,11 +92,6 @@ export function PreviewDialog({
           </p>
         )}
       </div>
-      {error && (
-        <Alert className="border-destructive/50 text-destructive">
-          <AlertDescription>{error}</AlertDescription>
-        </Alert>
-      )}
       <DialogFooter>
         <Button variant="outline" className="text-xs" disabled={pending} onClick={onClose}>
           取消
