@@ -116,13 +116,44 @@ export const isPreviewHost = (hostHeader, httpPort) => {
   return null
 }
 
-/** 桥脚本：体验/评论模式分离；评论模式捕获点击、描述目标并发回父页（工作台外壳）。 */
+/** 桥脚本：体验/评论模式分离；评论模式支持悬停预览、语义归约、已有评论角标与滚动跟随高亮。 */
 /** @param {string[]} parentOrigins */
 export const bridgeScript = (parentOrigins) => `(() => {
   const parentOrigins = ${JSON.stringify(parentOrigins)};
   let mode = "experience";
   let overlay;
-  const clearOverlay = () => { if (overlay) { overlay.remove(); overlay = undefined; } };
+  let overlayTarget = null;
+  let hoverOverlay;
+  let hoverLabel;
+  let badgeNodes = [];
+  let currentThreads = [];
+  const normText = (value) => (value || "").replace(/\\s+/g, " ").trim();
+  const clearOverlay = () => {
+    if (overlay) { overlay.remove(); overlay = undefined; }
+    overlayTarget = null;
+  };
+  const clearHover = () => {
+    if (hoverOverlay) { hoverOverlay.remove(); hoverOverlay = undefined; }
+    if (hoverLabel) { hoverLabel.remove(); hoverLabel = undefined; }
+  };
+  const clearBadges = () => {
+    for (const node of badgeNodes) node.remove();
+    badgeNodes = [];
+  };
+  const isBridgeNode = (el) =>
+    !el || el === overlay || el === hoverOverlay || el === hoverLabel || badgeNodes.includes(el);
+  const pickTargetElement = (raw) => {
+    let el = raw && raw.nodeType === 3 ? raw.parentElement : raw;
+    if (!el || el.nodeType !== 1 || isBridgeNode(el)) return null;
+    const interactive = el.closest("button,a,input,select,textarea,[role='button'],[role='link'],[role='menuitem'],[role='tab']");
+    if (interactive) return interactive;
+    const tag = el.tagName ? el.tagName.toLowerCase() : "";
+    if (/^(svg|path|circle|rect|line|polygon|polyline|g|use|span|i|em|strong|b|small)$/.test(tag)) {
+      const identified = el.closest("[id],h1,h2,h3,h4,p,li,td,th,label,section,article,header,footer,nav,main");
+      if (identified && identified !== document.documentElement && identified !== document.body) return identified;
+    }
+    return el;
+  };
   const describe = (element) => {
     const rect = element.getBoundingClientRect();
     return {
@@ -131,7 +162,7 @@ export const bridgeScript = (parentOrigins) => `(() => {
       tag: element.tagName.toLowerCase(),
       id: element.id || "",
       classes: typeof element.className === "string" ? element.className.slice(0, 120) : "",
-      text: (element.textContent || "").replace(/\\s+/g, " ").trim().slice(0, 200),
+      text: normText(element.textContent).slice(0, 200),
       attributes: Object.fromEntries(
         Array.from(element.attributes)
           .filter((attribute) => attribute.name !== "style")
@@ -153,7 +184,7 @@ export const bridgeScript = (parentOrigins) => `(() => {
         return {
           tag: element.tagName.toLowerCase(),
           id: element.id || "",
-          text: (element.textContent || "").replace(/\\s+/g, " ").trim().slice(0, 120),
+          text: normText(element.textContent).slice(0, 120),
           rect: { x: Math.round(rect.x), y: Math.round(rect.y), width: Math.round(rect.width), height: Math.round(rect.height) },
         };
       }),
@@ -167,16 +198,106 @@ export const bridgeScript = (parentOrigins) => `(() => {
     completedRequest = { type: "moon-preview-focus-miss", requestId: message.requestId, reason };
     reply(completedRequest);
   };
+  const positionBox = (box, rect) => {
+    box.style.left = (rect.left + window.scrollX) + "px";
+    box.style.top = (rect.top + window.scrollY) + "px";
+    box.style.width = Math.max(rect.width, 4) + "px";
+    box.style.height = Math.max(rect.height, 4) + "px";
+  };
   const paint = (element) => {
     const rect = element.getBoundingClientRect();
     clearOverlay();
+    overlayTarget = element;
     overlay = document.createElement("div");
-    overlay.style.cssText = "position:fixed;pointer-events:none;z-index:2147483647;border:2px solid #f59e0b;background:rgba(245,158,11,.15);";
-    overlay.style.left = rect.x + "px";
-    overlay.style.top = rect.y + "px";
-    overlay.style.width = rect.width + "px";
-    overlay.style.height = rect.height + "px";
+    overlay.style.cssText = "position:absolute;pointer-events:none;z-index:2147483647;border:2px solid #f59e0b;border-radius:4px;background:rgba(245,158,11,.15);box-shadow:0 0 0 3px rgba(245,158,11,.2);";
+    positionBox(overlay, rect);
     document.documentElement.appendChild(overlay);
+  };
+  const paintHover = (element) => {
+    const rect = element.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) { clearHover(); return; }
+    if (!hoverOverlay) {
+      hoverOverlay = document.createElement("div");
+      hoverOverlay.style.cssText = "position:absolute;pointer-events:none;z-index:2147483646;border:2px dashed #0ea5e9;border-radius:4px;background:rgba(14,165,233,.08);";
+      document.documentElement.appendChild(hoverOverlay);
+    }
+    positionBox(hoverOverlay, rect);
+    if (!hoverLabel) {
+      hoverLabel = document.createElement("div");
+      hoverLabel.style.cssText = "position:absolute;pointer-events:none;z-index:2147483647;background:#0f172a;color:#f8fafc;font:600 11px/1.2 ui-monospace,monospace;padding:2px 6px;border-radius:4px;white-space:nowrap;box-shadow:0 2px 6px rgba(0,0,0,.2);";
+      document.documentElement.appendChild(hoverLabel);
+    }
+    const idPart = element.id ? "#" + element.id : "";
+    hoverLabel.textContent = "<" + element.tagName.toLowerCase() + idPart + ">";
+    const labelTop = Math.max(4, rect.top + window.scrollY - 22);
+    hoverLabel.style.left = Math.max(4, rect.left + window.scrollX) + "px";
+    hoverLabel.style.top = labelTop + "px";
+  };
+  const locateElement = (target) => {
+    if (!target || typeof target !== "object") return null;
+    if (typeof target.id === "string" && target.id) {
+      return document.getElementById(target.id);
+    }
+    if (typeof target.tag !== "string" || !/^[a-z][a-z0-9-]*$/i.test(target.tag)) return null;
+    const all = Array.from(document.getElementsByTagName(target.tag));
+    if (all.length === 0) return null;
+    const wantText = normText(target.text).slice(0, 120);
+    const textMatches = wantText
+      ? all.filter((el) => normText(el.textContent).slice(0, 120) === wantText)
+      : all;
+    if (wantText && textMatches.length === 1) return textMatches[0];
+    const pool = textMatches.length > 0 ? textMatches : (wantText ? [] : all);
+    if (pool.length === 0) return null;
+    const wantClasses = typeof target.classes === "string" ? target.classes.split(/\\s+/).filter(Boolean) : [];
+    const wantAttrs = target.attributes && typeof target.attributes === "object" ? target.attributes : {};
+    const wantRect = target.rect && typeof target.rect === "object" ? target.rect : null;
+    let best = null;
+    let bestScore = -Infinity;
+    for (const el of pool) {
+      let score = 0;
+      for (const attr of ["name", "aria-label", "placeholder", "type", "href"]) {
+        if (typeof wantAttrs[attr] === "string" && wantAttrs[attr] && el.getAttribute(attr) === wantAttrs[attr]) {
+          score += 100;
+        }
+      }
+      if (wantClasses.length > 0 && typeof el.className === "string") {
+        const clsSet = new Set(el.className.split(/\\s+/));
+        for (const token of wantClasses) if (clsSet.has(token)) score += 10;
+      }
+      if (wantRect && typeof wantRect.x === "number" && typeof wantRect.y === "number") {
+        const r = el.getBoundingClientRect();
+        const dist = Math.abs(r.x - wantRect.x) + Math.abs(r.y - wantRect.y);
+        score -= dist * 0.01;
+      }
+      if (score > bestScore) { bestScore = score; best = el; }
+    }
+    return best;
+  };
+  const renderBadges = () => {
+    clearBadges();
+    if (!domReady || !Array.isArray(currentThreads) || currentThreads.length === 0) return;
+    const grouped = new Map();
+    for (const item of currentThreads) {
+      if (!item || item.page !== location.pathname) continue;
+      const el = locateElement(item);
+      if (!el) continue;
+      const entry = grouped.get(el) || { open: 0, total: 0 };
+      entry.total += 1;
+      if (item.open) entry.open += 1;
+      grouped.set(el, entry);
+    }
+    for (const [el, counts] of grouped.entries()) {
+      const rect = el.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) continue;
+      const badge = document.createElement("div");
+      badge.style.cssText = "position:absolute;pointer-events:none;z-index:2147483645;font:600 10px/1 sans-serif;padding:2px 6px;border-radius:9999px;box-shadow:0 1px 4px rgba(0,0,0,.22);color:#fff;" +
+        (counts.open > 0 ? "background:#f59e0b;" : "background:#64748b;");
+      badge.textContent = String(counts.open > 0 ? counts.open : counts.total);
+      badge.style.left = Math.max(2, rect.right + window.scrollX - 18) + "px";
+      badge.style.top = Math.max(2, rect.top + window.scrollY - 8) + "px";
+      document.documentElement.appendChild(badge);
+      badgeNodes.push(badge);
+    }
   };
   const applyFocus = (message) => {
     if (typeof message.requestId !== "string" || !message.requestId) return;
@@ -197,15 +318,7 @@ export const bridgeScript = (parentOrigins) => `(() => {
       } catch { failFocus(message, "page"); }
       return;
     }
-    // 有明确ID时不得退回到同文案的另一个元素；无ID仅接受唯一匹配。
-    let element = null;
-    if (typeof target.id === "string" && target.id) element = document.getElementById(target.id);
-    else if (typeof target.tag === "string" && /^[a-z][a-z0-9-]*$/i.test(target.tag)) {
-      const matches = Array.from(document.getElementsByTagName(target.tag)).filter(
-        el => (el.textContent || "").replace(/\\s+/g, " ").trim().slice(0, 120) === (target.text || "").slice(0, 120)
-      );
-      if (matches.length === 1) element = matches[0];
-    }
+    const element = locateElement(target);
     if (!element) { failFocus(message, "element"); return; }
     element.scrollIntoView({ block: "center" });
     paint(element);
@@ -223,29 +336,83 @@ export const bridgeScript = (parentOrigins) => `(() => {
       if (message.mode !== "comment" && message.mode !== "experience") return;
       const changed = mode !== message.mode;
       mode = message.mode;
-      if (changed && mode === "experience") clearOverlay();
+      document.documentElement.style.cursor = mode === "comment" ? "crosshair" : "";
+      if (changed && mode === "experience") { clearOverlay(); clearHover(); }
     } else if (message.type === "moon-preview-collect") {
       if (domReady) reply({ type: "moon-preview-inventory", ...collect() });
+    } else if (message.type === "moon-preview-threads") {
+      currentThreads = Array.isArray(message.threads) ? message.threads : [];
+      renderBadges();
     } else if (message.type === "moon-preview-focus") applyFocus(message);
   });
+  document.addEventListener(
+    "mousemove",
+    (event) => {
+      if (mode !== "comment") return;
+      const target = pickTargetElement(event.target);
+      if (!target || target === document.documentElement || target === document.body) {
+        clearHover();
+        return;
+      }
+      paintHover(target);
+    },
+    true
+  );
+  document.addEventListener(
+    "mouseleave",
+    () => { if (mode === "comment") clearHover(); },
+    true
+  );
   document.addEventListener(
     "click",
     (event) => {
       if (mode !== "comment") return;
       event.preventDefault();
       event.stopPropagation();
-      const target = describe(event.target);
-      paint(event.target);
+      const chosen = pickTargetElement(event.target);
+      if (!chosen) return;
+      const target = describe(chosen);
+      clearHover();
+      paint(chosen);
       reply({ type: "moon-preview-target", target });
     },
     true
   );
-  const postInventory = () => reply({ type: "moon-preview-inventory", ...collect() });
+  const postInventory = () => {
+    reply({ type: "moon-preview-inventory", ...collect() });
+    renderBadges();
+    if (overlayTarget && overlay) positionBox(overlay, overlayTarget.getBoundingClientRect());
+  };
   let inventoryTimer;
-  const observer = new MutationObserver(() => {
+  const observer = new MutationObserver((mutations) => {
+    if (mutations.every((m) => isBridgeNode(m.target))) return;
     clearTimeout(inventoryTimer);
     inventoryTimer = setTimeout(postInventory, 800);
   });
+  window.addEventListener("resize", () => {
+    renderBadges();
+    if (overlayTarget && overlay) positionBox(overlay, overlayTarget.getBoundingClientRect());
+  });
+  const notifyRouteChange = () => {
+    clearOverlay();
+    clearHover();
+    reply({ type: "moon-preview-route", page: location.pathname });
+    if (domReady) postInventory();
+  };
+  const wrapHistory = (fnName) => {
+    const orig = history[fnName];
+    if (typeof orig !== "function") return;
+    history[fnName] = function (...args) {
+      const prevPath = location.pathname;
+      const ret = orig.apply(this, args);
+      if (location.pathname !== prevPath) notifyRouteChange();
+      return ret;
+    };
+  };
+  wrapHistory("pushState");
+  wrapHistory("replaceState");
+  window.addEventListener("popstate", notifyRouteChange);
+  window.addEventListener("hashchange", notifyRouteChange);
   const ready = () => {
     domReady = true;
     let restored;
@@ -262,6 +429,7 @@ export const bridgeScript = (parentOrigins) => `(() => {
     pendingFocus = null;
     if (request) applyFocus(request);
     observer.observe(document.documentElement, { childList: true, subtree: true, attributes: true, characterData: true });
+    renderBadges();
     reply({ type: "moon-preview-ready", page: location.pathname });
   };
   if (domReady) ready();

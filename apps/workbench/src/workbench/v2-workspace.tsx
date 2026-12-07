@@ -3,6 +3,7 @@
 // 工作台 v2 协作视图（唯一产品入口，Q01/Q02）：
 // 项目/目录/草稿导航 → 版本阅读（冻结块投影 + 锚点高亮 + 授权图片）→ 划选评论/整篇评论 →
 // 回复与状态 → 版本比较与两版分别评论。未提交评论在切换版本与失败重试时保留。
+import { Alert, AlertAction, AlertDescription } from "@/ui/alert"
 import { Button } from "@/ui/button"
 import { Input } from "@/ui/input"
 import { Textarea } from "@/ui/textarea"
@@ -33,8 +34,10 @@ import {
 } from "@/ui/dropdown-menu"
 import { WorkbenchEmptyState, WorkbenchShell } from "@/ui/workbench-shell"
 import {
+  AlertCircle,
   MessageSquare,
   ArrowLeft,
+  ChevronRight,
   GitCompareArrows,
   PanelLeft,
   Copy,
@@ -45,6 +48,7 @@ import {
   Link2,
   Trash2,
   Check,
+  X,
 } from "lucide-react"
 import { DialogContent as CommentDialogContent } from "@ui-sdk/react/dialog"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
@@ -58,6 +62,7 @@ import {
   type V2Block,
   type BoardCanvas,
   type BoardDiff,
+  type UiDiff,
   type V2Directory,
   type V2Draft,
   type V2Project,
@@ -117,7 +122,7 @@ const anchorTitle = (anchor: V2Anchor) => {
   if (anchor.kind === "board")
     return `${anchor.objectType === "edge" ? "连线" : anchor.objectType === "group" ? "分组" : "节点"} ${anchor.quote || anchor.objectId.slice(0, 8)}`
   if (anchor.kind === "ui")
-    return `${anchor.page} · <${anchor.tag}> ${anchor.text || anchor.id || ""}`
+    return `${anchor.page} · <${anchor.tag || "element"}> ${anchor.text || anchor.id || ""}`
   if (anchor.kind === "corrupt") return "定位快照损坏"
   if ("segments" in anchor)
     return anchor.segments.map((s) => s.quote).join(" … ")
@@ -174,8 +179,13 @@ type CompareSide = {
   kind: string
   blocks?: V2Block[]
   canvas?: BoardCanvas
+  manifest?: { routes: Record<string, string> }
 }
-type CompareState = { left: CompareSide; right: CompareSide; diff?: BoardDiff }
+type CompareState = {
+  left: CompareSide
+  right: CompareSide
+  diff?: BoardDiff | UiDiff
+}
 /** 块级差异行：同/改（成对）/仅左/仅右；成对来自 LCS 空档两侧按序配对（确定性展示，不猜测语义）。 */
 type CompareRow = {
   status: "same" | "changed" | "left-only" | "right-only"
@@ -278,9 +288,19 @@ export function V2Workspace() {
   const [selectionConfirm, setSelectionConfirm] = useState<{
     scope: PendingComment["scope"]
     target: Record<string, unknown>
+    quoteText: string
+    copied?: boolean
     x: number
     y: number
   } | null>(null)
+  const [confirmState, setConfirmState] = useState<{
+    title: string
+    description: string
+    confirmLabel?: string
+    destructive?: boolean
+    onConfirm: () => void | Promise<void>
+  } | null>(null)
+  const [confirmBusy, setConfirmBusy] = useState(false)
   const selectionBubbleRef = useRef<HTMLDivElement>(null)
   const autoNoticeTimer = useRef<ReturnType<typeof setTimeout> | undefined>(
     undefined
@@ -534,6 +554,7 @@ export function V2Workspace() {
               kind: compareResult.kind,
               blocks: leftVersion.blocks,
               canvas: leftVersion.canvas,
+              manifest: leftVersion.manifest,
             },
             right: {
               versionId: compareResult.right.versionId,
@@ -541,6 +562,7 @@ export function V2Workspace() {
               kind: compareResult.kind,
               blocks: rightVersion.blocks,
               canvas: rightVersion.canvas,
+              manifest: rightVersion.manifest,
             },
             diff: compareResult.diff,
           })
@@ -800,12 +822,13 @@ export function V2Workspace() {
       return
     }
     const rect = selection.getRangeAt(0).getBoundingClientRect()
+    const quoteText = selection.toString()
     const x = Math.min(
-      Math.max(rect.left + rect.width / 2, 72),
-      window.innerWidth - 72
+      Math.max(rect.left + rect.width / 2, 88),
+      window.innerWidth - 88
     )
     const y = rect.top > 56 ? rect.top - 10 : rect.bottom + 42
-    setSelectionConfirm({ scope, target, x, y })
+    setSelectionConfirm({ scope, target, quoteText, x, y })
   }
 
   useEffect(() => {
@@ -866,30 +889,40 @@ export function V2Workspace() {
     const target = overrideTarget ?? selectionTarget(container, sideBlocks)
     // 无有效选区时静默返回，不打断阅读，也不丢弃已打开的评论输入；整篇评论走显式按钮
     if (!target) return
+    const applyTarget = () => {
+      setError("")
+      setPending((prev) =>
+        prev &&
+        prev.versionId === targetVersionId &&
+        JSON.stringify(prev.target) === JSON.stringify(target)
+          ? { ...prev, scope }
+          : {
+              versionId: targetVersionId,
+              sequence: targetSequence ?? 0,
+              target,
+              body: "",
+              requestKey: newRequestKey(),
+              scope,
+            }
+      )
+    }
     // AC19：更换评论目标不丢未提交正文——有输入时先确认
     if (
       pending &&
       pending.body.trim() &&
       (pending.versionId !== targetVersionId ||
-        JSON.stringify(pending.target) !== JSON.stringify(target)) &&
-      !window.confirm("当前评论尚未提交，更换目标将丢弃输入。确定更换？")
-    )
+        JSON.stringify(pending.target) !== JSON.stringify(target))
+    ) {
+      setConfirmState({
+        title: "更换评论目标",
+        description: "当前评论尚未提交，更换目标将丢弃已有输入。",
+        confirmLabel: "确定更换",
+        destructive: true,
+        onConfirm: applyTarget,
+      })
       return
-    setError("")
-    setPending((prev) =>
-      prev &&
-      prev.versionId === targetVersionId &&
-      JSON.stringify(prev.target) === JSON.stringify(target)
-        ? { ...prev, scope }
-        : {
-            versionId: targetVersionId,
-            sequence: targetSequence ?? 0,
-            target,
-            body: "",
-            requestKey: newRequestKey(),
-            scope,
-          }
-    )
+    }
+    applyTarget()
   }
 
   const submitComment = async () => {
@@ -1301,14 +1334,8 @@ export function V2Workspace() {
     [draft, version, loadVersion]
   )
 
-  const selectDraft = useCallback(
+  const applySelectDraft = useCallback(
     (next: string | null) => {
-      // AC19：切换草稿不丢未提交正文——有输入先确认
-      if (
-        pending?.body.trim() &&
-        !window.confirm("当前评论尚未提交，切换草稿将丢弃输入。确定切换？")
-      )
-        return
       navigationRevision.current++
       window.history.replaceState(
         null,
@@ -1337,7 +1364,25 @@ export function V2Workspace() {
       setFocusRequest(null)
       if (next) void reloadDraft(next)
     },
-    [pending, reloadDraft]
+    [reloadDraft]
+  )
+
+  const selectDraft = useCallback(
+    (next: string | null) => {
+      // AC19：切换草稿不丢未提交正文——有输入先确认
+      if (pending?.body.trim()) {
+        setConfirmState({
+          title: "切换草稿",
+          description: "当前评论尚未提交，切换草稿将丢弃已有输入。",
+          confirmLabel: "确定切换",
+          destructive: true,
+          onConfirm: () => applySelectDraft(next),
+        })
+        return
+      }
+      applySelectDraft(next)
+    },
+    [pending, applySelectDraft]
   )
 
   const deleteDraft = useCallback(
@@ -1390,6 +1435,7 @@ export function V2Workspace() {
           kind: result.kind,
           blocks: leftVersion.blocks,
           canvas: leftVersion.canvas,
+          manifest: leftVersion.manifest,
         },
         right: {
           versionId: result.right.versionId,
@@ -1397,6 +1443,7 @@ export function V2Workspace() {
           kind: result.kind,
           blocks: rightVersion.blocks,
           canvas: rightVersion.canvas,
+          manifest: rightVersion.manifest,
         },
         diff: result.diff,
       })
@@ -1526,13 +1573,13 @@ export function V2Workspace() {
         <Button
           type="button"
           variant="ghost"
-          size="icon-xs"
+          size="icon"
           aria-label="新建项目"
           title="新建项目"
           className="text-muted-foreground hover:text-foreground"
           onClick={() => setCreateProjectSignal((n) => n + 1)}
         >
-          <FolderPlus />
+          <FolderPlus className="size-4" />
         </Button>
       }
       sidebarBody={sidebarEl}
@@ -1574,23 +1621,17 @@ export function V2Workspace() {
       topbarActions={
         <>
           {contentLoading && (
-            <span role="status" className="text-xs text-muted-foreground">
-              正在读取…
-            </span>
-          )}
-          {autoNotice && (
             <span
               role="status"
-              className="rounded-md bg-emerald-500/10 px-2 py-1 text-xs font-medium text-emerald-700 dark:text-emerald-400"
+              className="hidden text-xs text-muted-foreground sm:inline"
             >
-              {autoNotice}
+              正在读取…
             </span>
           )}
           {staleNotice && (
             <Button
               type="button"
               variant="outline"
-              className="h-8 px-3 text-xs"
               onClick={() =>
                 draftId && void reloadDraft(draftId, undefined, compare)
               }
@@ -1601,6 +1642,11 @@ export function V2Workspace() {
           {draft && !compare && !editingContent && (
             <Select
               value={draft.consensusStatus ?? "discussing"}
+              items={[
+                { value: "discussing", label: "讨论中" },
+                { value: "pending_confirm", label: "待确认" },
+                { value: "agreed", label: "已达成共识" },
+              ]}
               onValueChange={(nextStatus) => {
                 void patchDraft(
                   draft.id,
@@ -1614,7 +1660,7 @@ export function V2Workspace() {
             >
               <SelectTrigger
                 aria-label="共识状态"
-                className="h-8 min-w-26 bg-card text-xs"
+                className="min-w-26 bg-card text-xs"
               >
                 <SelectValue />
               </SelectTrigger>
@@ -1628,6 +1674,10 @@ export function V2Workspace() {
           {draft && version && !compare && !editingContent && (
             <Select
               value={version.versionId}
+              items={versions.map((item) => ({
+                value: item.id,
+                label: `V${item.sequence}${item.summary ? ` · ${item.summary}` : ""}`,
+              }))}
               onValueChange={(nextVersionId) => {
                 setCompare(null)
                 setFocusRequest((prev) =>
@@ -1647,7 +1697,7 @@ export function V2Workspace() {
             >
               <SelectTrigger
                 aria-label="当前版本"
-                className="h-8 min-w-24 bg-card text-xs"
+                className="min-w-24 bg-card text-xs"
               >
                 <SelectValue />
               </SelectTrigger>
@@ -1668,29 +1718,18 @@ export function V2Workspace() {
             !editingContent && (
               <Button
                 type="button"
-                className="h-8 gap-1.5 px-3 text-xs"
+                className="px-3 text-xs"
                 onClick={() => setEditingContent(true)}
               >
                 <Pencil className="size-3.5" />
                 {version ? "编辑" : "开始编写"}
               </Button>
             )}
-          {draft && version && !compare && !editingContent && (
-            <Button
-              type="button"
-              variant="outline"
-              className="h-8 gap-1.5 px-3 text-xs"
-              onClick={() => beginComment("reading", { kind: "document" })}
-            >
-              <MessageSquare className="size-3.5" />
-              整篇评论
-            </Button>
-          )}
           {compare && (
             <Button
               type="button"
               variant="outline"
-              className="h-8 gap-1.5 px-3 text-xs"
+              className="px-3 text-xs"
               onClick={() => {
                 setCompare(null)
                 if (draftId && version) syncLocation(draftId, version.versionId)
@@ -1828,16 +1867,24 @@ export function V2Workspace() {
           </p>
         )}
         {error && (
-          <div className="flex items-center justify-between border-b bg-destructive/10 px-4 py-2 text-xs text-destructive">
-            <span>{error}</span>
-            <Button
-              type="button"
-              variant="ghost"
-              size="xs"
-              onClick={() => setError("")}
-            >
-              关闭
-            </Button>
+          <div className="border-b px-4 py-2">
+            <Alert className="border-destructive/40 bg-destructive/5 py-1.5 text-destructive">
+              <AlertCircle className="size-4" />
+              <AlertDescription className="text-xs text-destructive">
+                {error}
+              </AlertDescription>
+              <AlertAction>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-xs"
+                  aria-label="关闭错误提示"
+                  onClick={() => setError("")}
+                >
+                  <X className="size-3.5" />
+                </Button>
+              </AlertAction>
+            </Alert>
           </div>
         )}
         {!draft ? (
@@ -2008,12 +2055,22 @@ export function V2Workspace() {
                   onTargetSelect={(target) => beginComment("reading", target)}
                   focusRequest={focusRequest}
                   onReport={reportFocus}
+                  onEdit={
+                    draft.kind === "board"
+                      ? () => setEditingContent(true)
+                      : undefined
+                  }
                 />
               )
             })()}
             <ThreadPanel
               filters={threadFilters}
               authors={threadAuthors}
+              canCommentDocument={Boolean(draft && version && !compare && !editingContent)}
+              onCommentDocument={() =>
+                beginComment("reading", { kind: "document" })
+              }
+              onRequestConfirm={setConfirmState}
               onFilters={(filters) => {
                 threadQuery.current = filters
                 setThreadFilters(filters)
@@ -2051,19 +2108,61 @@ export function V2Workspace() {
             />
           </div>
         )}
+        {autoNotice && (
+          <div
+            role="status"
+            className="fixed right-5 bottom-5 z-40 flex items-center gap-1.5 rounded-lg border border-border/80 bg-popover px-3 py-2 text-xs font-medium text-popover-foreground shadow-md"
+          >
+            <Check className="size-3.5 text-emerald-600 dark:text-emerald-400" />
+            <span>{autoNotice}</span>
+          </div>
+        )}
         {selectionConfirm && (
           <div
             ref={selectionBubbleRef}
             role="toolbar"
             aria-label="划词操作"
-            className="fixed z-30 flex -translate-x-1/2 -translate-y-full items-center gap-1 rounded-lg border bg-popover p-1 shadow-lg"
+            className="fixed z-30 flex -translate-x-1/2 -translate-y-full items-center gap-0.5 rounded-lg border border-border/80 bg-popover p-1 text-popover-foreground shadow-md"
             style={{ left: selectionConfirm.x, top: selectionConfirm.y }}
           >
             <Button
               type="button"
               size="sm"
-              variant="default"
-              className="h-7 px-2.5 text-xs"
+              variant="ghost"
+              className="px-2 text-xs font-medium"
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={async () => {
+                const picked = selectionConfirm
+                if (!picked.quoteText) return
+                try {
+                  await navigator.clipboard.writeText(picked.quoteText)
+                  setSelectionConfirm((prev) =>
+                    prev === picked ? { ...prev, copied: true } : prev
+                  )
+                  setTimeout(() => {
+                    setSelectionConfirm((prev) =>
+                      prev?.copied ? null : prev
+                    )
+                  }, 700)
+                } catch {
+                  setSelectionConfirm(null)
+                  setError("无法写入剪贴板，请允许浏览器访问剪贴板后重试。")
+                }
+              }}
+            >
+              {selectionConfirm.copied ? (
+                <Check className="size-3.5 text-emerald-600 dark:text-emerald-400" />
+              ) : (
+                <Copy className="size-3.5" />
+              )}
+              {selectionConfirm.copied ? "已复制" : "复制"}
+            </Button>
+            <span aria-hidden="true" className="h-4 w-px bg-border" />
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              className="px-2 text-xs font-medium"
               onMouseDown={(event) => event.preventDefault()}
               onClick={() => {
                 const picked = selectionConfirm
@@ -2072,7 +2171,7 @@ export function V2Workspace() {
               }}
             >
               <MessageSquare className="size-3.5" />
-              添加评论
+              评论
             </Button>
           </div>
         )}
@@ -2110,6 +2209,52 @@ export function V2Workspace() {
             }}
             onClose={() => setCreateDraftTarget(null)}
           />
+        )}
+        {confirmState && (
+          <Dialog
+            open
+            onOpenChange={(open) => {
+              if (!open && !confirmBusy) setConfirmState(null)
+            }}
+          >
+            <DialogContent className="sm:max-w-sm">
+              <DialogHeader>
+                <DialogTitle>{confirmState.title}</DialogTitle>
+              </DialogHeader>
+              <p className="text-sm leading-relaxed text-muted-foreground">
+                {confirmState.description}
+              </p>
+              <DialogFooter>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  disabled={confirmBusy}
+                  onClick={() => setConfirmState(null)}
+                >
+                  取消
+                </Button>
+                <Button
+                  type="button"
+                  variant={confirmState.destructive ? "destructive" : "default"}
+                  disabled={confirmBusy}
+                  onClick={async () => {
+                    if (confirmBusy) return
+                    setConfirmBusy(true)
+                    try {
+                      await confirmState.onConfirm()
+                      setConfirmState(null)
+                    } finally {
+                      setConfirmBusy(false)
+                    }
+                  }}
+                >
+                  {confirmBusy
+                    ? "处理中…"
+                    : (confirmState.confirmLabel ?? "确定")}
+                </Button>
+              </DialogFooter>
+            </DialogContent>
+          </Dialog>
         )}
       </div>
     </WorkbenchShell>
@@ -2224,6 +2369,10 @@ function CreateDraftDialog({
               </span>
               <Select
                 value={kind}
+                items={[
+                  { value: "markdown", label: "文档（Markdown）" },
+                  { value: "board", label: "白板（无限画布）" },
+                ]}
                 disabled={saving || created}
                 onValueChange={(value) =>
                   setKind(value as "markdown" | "board")
@@ -2347,7 +2496,11 @@ function CompareView(props: {
         </div>
         <div
           ref={ref}
-          className="min-h-0 flex-1 overflow-auto rounded border bg-card p-2"
+          className={`min-h-0 flex-1 rounded border bg-card ${
+            isBoard || compare.left.kind === "ui"
+              ? "overflow-hidden"
+              : "overflow-auto p-2"
+          }`}
           onMouseUp={() => props.onSelect(side)}
         >
           {compare.left.kind === "ui" ? (
@@ -2357,6 +2510,7 @@ function CompareView(props: {
                   versionId: compare[side].versionId,
                   sequence: compare[side].sequence,
                   kind: "ui",
+                  manifest: compare[side].manifest,
                 }}
                 threads={
                   side === "left" ? props.leftThreads : props.rightThreads
@@ -2364,6 +2518,7 @@ function CompareView(props: {
                 containerRef={ref}
                 onSelect={() => props.onSelect(side)}
                 onTargetSelect={(target) => props.onTargetSelect(side, target)}
+                compact
               />
             </div>
           ) : isBoard ? (
@@ -2381,6 +2536,7 @@ function CompareView(props: {
                 containerRef={ref}
                 onSelect={() => props.onSelect(side)}
                 onTargetSelect={(target) => props.onTargetSelect(side, target)}
+                compact
               />
             </div>
           ) : (
@@ -2453,38 +2609,69 @@ function CompareView(props: {
   const pruneRef = (element: HTMLDivElement | null) => {
     if (element) pruneStructuralWhitespace(element)
   }
+  const boardDiff =
+    isBoard && props.compare.diff && "contentChanged" in props.compare.diff
+      ? props.compare.diff
+      : null
+  const uiDiff =
+    compare.left.kind === "ui" &&
+    props.compare.diff &&
+    "changed" in props.compare.diff
+      ? props.compare.diff
+      : null
   const diffGroups: {
     title: string
     tone: string
-    items: NonNullable<CompareState["diff"]>[keyof NonNullable<
-      CompareState["diff"]
-    >]
-  }[] = props.compare.diff
+    items: BoardDiff[keyof BoardDiff]
+  }[] = boardDiff
     ? [
         {
           title: "新增",
           tone: "text-emerald-600 dark:text-emerald-400",
-          items: props.compare.diff.added,
+          items: boardDiff.added,
         },
         {
           title: "删除",
           tone: "text-red-600 dark:text-red-400",
-          items: props.compare.diff.removed,
+          items: boardDiff.removed,
         },
         {
           title: "内容变化",
           tone: "text-amber-600 dark:text-amber-400",
-          items: props.compare.diff.contentChanged,
+          items: boardDiff.contentChanged,
         },
         {
           title: "连接变化",
           tone: "text-sky-600 dark:text-sky-400",
-          items: props.compare.diff.connectionChanged,
+          items: boardDiff.connectionChanged,
         },
         {
           title: "布局变化",
           tone: "text-violet-600 dark:text-violet-400",
-          items: props.compare.diff.layoutChanged,
+          items: boardDiff.layoutChanged,
+        },
+      ]
+    : []
+  const uiDiffGroups: {
+    title: string
+    tone: string
+    items: { page: string }[]
+  }[] = uiDiff
+    ? [
+        {
+          title: "新增页面",
+          tone: "text-emerald-600 dark:text-emerald-400",
+          items: uiDiff.added,
+        },
+        {
+          title: "删除页面",
+          tone: "text-red-600 dark:text-red-400",
+          items: uiDiff.removed,
+        },
+        {
+          title: "入口变化",
+          tone: "text-amber-600 dark:text-amber-400",
+          items: uiDiff.changed,
         },
       ]
     : []
@@ -2494,7 +2681,7 @@ function CompareView(props: {
         {column("left")}
         {column("right")}
       </div>
-      {isBoard && props.compare.diff && (
+      {boardDiff && (
         <div className="mt-2 max-h-40 overflow-auto rounded border p-2 text-xs">
           {diffGroups.map((group) =>
             group.items.length === 0 ? null : (
@@ -2506,6 +2693,27 @@ function CompareView(props: {
                   <p key={item.id} className="truncate text-muted-foreground">
                     {item.text}
                     {item.after && item.before ? "（变化详情见两侧画布）" : ""}
+                  </p>
+                ))}
+              </div>
+            )
+          )}
+        </div>
+      )}
+      {uiDiff && uiDiffGroups.some((group) => group.items.length > 0) && (
+        <div className="mt-2 max-h-40 overflow-auto rounded border p-2 text-xs">
+          {uiDiffGroups.map((group) =>
+            group.items.length === 0 ? null : (
+              <div key={group.title} className="mb-1">
+                <p className={`font-medium ${group.tone}`}>
+                  {group.title}（{group.items.length}）
+                </p>
+                {group.items.map((item) => (
+                  <p
+                    key={item.page}
+                    className="truncate font-mono text-muted-foreground"
+                  >
+                    {item.page}
                   </p>
                 ))}
               </div>
@@ -2538,6 +2746,15 @@ function CompareView(props: {
 function ThreadPanel(props: {
   filters: V2ThreadFilter
   authors: string[]
+  canCommentDocument?: boolean
+  onCommentDocument?: () => void
+  onRequestConfirm?: (confirm: {
+    title: string
+    description: string
+    confirmLabel?: string
+    destructive?: boolean
+    onConfirm: () => void | Promise<void>
+  }) => void
   onFilters: (filters: V2ThreadFilter) => void
   threads: V2Thread[]
   details: Record<string, ThreadDetail>
@@ -2562,19 +2779,53 @@ function ThreadPanel(props: {
   const visible = props.threads
   const open = visible.filter((thread) => thread.status === "open")
   const resolved = visible.filter((thread) => thread.status === "resolved")
+  const [resolvedOpen, setResolvedOpen] = useState(false)
+  const showResolved = props.filters.status === "resolved" || resolvedOpen
+  const authorItems = [
+    { value: "__all__", label: "全部作者" },
+    ...props.authors.map((item) => ({ value: item, label: authorLabel(item) })),
+  ]
+  const versionItems = [
+    { value: "__all__", label: "全部版本" },
+    ...props.versions.map((version) => ({
+      value: version.id,
+      label: `V${version.sequence}`,
+    })),
+  ]
+  const statusItems = [
+    { value: "__all__", label: "全部状态" },
+    { value: "open", label: "未解决" },
+    { value: "resolved", label: "已解决" },
+  ]
   return (
     <aside
       aria-label="讨论"
       className="max-h-[35vh] w-full shrink-0 overflow-auto border-t bg-sidebar/40 p-5 lg:max-h-none lg:w-96 lg:border-t-0 lg:border-l xl:w-[400px]"
     >
-      <div className="mb-4 flex items-center justify-between gap-2">
+      <div className="mb-3 flex items-center justify-between gap-2">
         <h2 className="flex items-center gap-2 text-sm font-semibold">
           <MessageSquare className="size-4 text-muted-foreground" />
-          讨论{" "}
-          <span className="text-muted-foreground">{props.threads.length}</span>
+          讨论
+          <span className="text-xs font-normal text-muted-foreground tabular-nums">
+            {props.threads.length}
+          </span>
         </h2>
+        {props.canCommentDocument && props.onCommentDocument && (
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={props.onCommentDocument}
+          >
+            <MessageSquare className="size-3.5" />
+            整篇评论
+          </Button>
+        )}
+      </div>
+      <div className="mb-4 grid grid-cols-3 gap-1.5">
         <Select
           value={props.filters.authorActor ?? "__all__"}
+          items={authorItems}
           onValueChange={(value) =>
             props.onFilters({
               ...props.filters,
@@ -2582,7 +2833,7 @@ function ThreadPanel(props: {
             })
           }
         >
-          <SelectTrigger size="sm" aria-label="讨论作者" className="min-w-24">
+          <SelectTrigger size="sm" aria-label="讨论作者" className="w-full text-xs">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
@@ -2594,10 +2845,9 @@ function ThreadPanel(props: {
             ))}
           </SelectContent>
         </Select>
-      </div>
-      <div className="mb-4 grid grid-cols-2 gap-2">
         <Select
           value={props.filters.versionId ?? "__all__"}
+          items={versionItems}
           onValueChange={(value) =>
             props.onFilters({
               ...props.filters,
@@ -2605,7 +2855,7 @@ function ThreadPanel(props: {
             })
           }
         >
-          <SelectTrigger size="sm" aria-label="讨论版本" className="w-full">
+          <SelectTrigger size="sm" aria-label="讨论版本" className="w-full text-xs">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
@@ -2619,6 +2869,7 @@ function ThreadPanel(props: {
         </Select>
         <Select
           value={props.filters.status ?? "__all__"}
+          items={statusItems}
           onValueChange={(value) =>
             props.onFilters({
               ...props.filters,
@@ -2626,7 +2877,7 @@ function ThreadPanel(props: {
             })
           }
         >
-          <SelectTrigger size="sm" aria-label="讨论状态" className="w-full">
+          <SelectTrigger size="sm" aria-label="讨论状态" className="w-full text-xs">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
@@ -2640,7 +2891,7 @@ function ThreadPanel(props: {
         <p className="text-sm text-muted-foreground">
           {Object.values(props.filters).some(Boolean)
             ? "没有符合筛选条件的讨论。"
-            : "划选正文或整篇评论开始讨论。"}
+            : "划选正文或点击「整篇评论」开始讨论。"}
         </p>
       )}
       {open.map((thread) => (
@@ -2655,35 +2906,45 @@ function ThreadPanel(props: {
           onUpdateReply={props.onUpdateReply}
           onDeleteReply={props.onDeleteReply}
           onDeleteThread={props.onDeleteThread}
+          onRequestConfirm={props.onRequestConfirm}
           onToggle={props.onToggle}
           onJump={props.onJump}
         />
       ))}
       {resolved.length > 0 && (
-        <details
-          className="mt-2"
-          open={props.filters.status === "resolved" ? true : undefined}
-        >
-          <summary className="cursor-pointer text-xs text-muted-foreground">
-            已解决（{resolved.length}）
-          </summary>
-          {resolved.map((thread) => (
-            <ThreadCard
-              key={thread.id}
-              thread={thread}
-              detail={props.details[thread.id]}
-              versions={props.versions}
-              replyDraft={props.replyDrafts[thread.id]?.body ?? ""}
-              onReplyDraft={props.onReplyDraft}
-              onReply={props.onReply}
-              onUpdateReply={props.onUpdateReply}
-              onDeleteReply={props.onDeleteReply}
-              onDeleteThread={props.onDeleteThread}
-              onToggle={props.onToggle}
-              onJump={props.onJump}
+        <div className="mt-2">
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="mb-2 h-7 px-1.5 text-xs text-muted-foreground"
+            aria-expanded={showResolved}
+            onClick={() => setResolvedOpen((v) => !v)}
+          >
+            <ChevronRight
+              className={`size-3.5 transition-transform ${showResolved ? "rotate-90" : ""}`}
             />
-          ))}
-        </details>
+            已解决（{resolved.length}）
+          </Button>
+          {showResolved &&
+            resolved.map((thread) => (
+              <ThreadCard
+                key={thread.id}
+                thread={thread}
+                detail={props.details[thread.id]}
+                versions={props.versions}
+                replyDraft={props.replyDrafts[thread.id]?.body ?? ""}
+                onReplyDraft={props.onReplyDraft}
+                onReply={props.onReply}
+                onUpdateReply={props.onUpdateReply}
+                onDeleteReply={props.onDeleteReply}
+                onDeleteThread={props.onDeleteThread}
+                onRequestConfirm={props.onRequestConfirm}
+                onToggle={props.onToggle}
+                onJump={props.onJump}
+              />
+            ))}
+        </div>
       )}
       {!props.pages.complete && (
         <Button
@@ -2714,6 +2975,13 @@ function ThreadCard(props: {
   ) => Promise<void>
   onDeleteReply: (threadId: string, replyId: string) => Promise<void>
   onDeleteThread: (thread: V2Thread) => Promise<void>
+  onRequestConfirm?: (confirm: {
+    title: string
+    description: string
+    confirmLabel?: string
+    destructive?: boolean
+    onConfirm: () => void | Promise<void>
+  }) => void
   onToggle: (thread: V2Thread) => Promise<void>
   onJump?: (thread: V2Thread) => Promise<void>
   onLoadReplies?: (thread: V2Thread) => Promise<void>
@@ -2744,9 +3012,7 @@ function ThreadCard(props: {
       setBusyReplyId(null)
     }
   }
-  const removeReply = async (replyId: string) => {
-    if (busyReplyId) return
-    if (!window.confirm("确定删除这条评论？")) return
+  const executeDeleteReply = async (replyId: string) => {
     setBusyReplyId(replyId)
     try {
       await props.onDeleteReply(thread.id, replyId)
@@ -2758,15 +3024,42 @@ function ThreadCard(props: {
       setBusyReplyId(null)
     }
   }
-  const removeThread = async () => {
-    if (deletingThread) return
-    if (!window.confirm("确定删除整条讨论及其全部回复？此操作不可撤销。"))
+  const removeReply = (replyId: string) => {
+    if (busyReplyId) return
+    if (props.onRequestConfirm) {
+      props.onRequestConfirm({
+        title: "删除评论",
+        description: "确定删除这条评论？",
+        confirmLabel: "删除",
+        destructive: true,
+        onConfirm: () => executeDeleteReply(replyId),
+      })
       return
+    }
+    if (window.confirm("确定删除这条评论？")) void executeDeleteReply(replyId)
+  }
+  const executeDeleteThread = async () => {
     setDeletingThread(true)
     try {
       await props.onDeleteThread(thread)
     } finally {
       setDeletingThread(false)
+    }
+  }
+  const removeThread = () => {
+    if (deletingThread) return
+    if (props.onRequestConfirm) {
+      props.onRequestConfirm({
+        title: "删除讨论",
+        description: "确定删除整条讨论及其全部回复？此操作不可撤销。",
+        confirmLabel: "删除",
+        destructive: true,
+        onConfirm: executeDeleteThread,
+      })
+      return
+    }
+    if (window.confirm("确定删除整条讨论及其全部回复？此操作不可撤销。")) {
+      void executeDeleteThread()
     }
   }
   return (

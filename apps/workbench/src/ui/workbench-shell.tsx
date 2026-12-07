@@ -93,7 +93,7 @@ export function WorkbenchShell({
     >
       <aside className="wb-mast">
         <div className="wb-mast-inner">
-          <div className="mb-4 flex h-8 items-center justify-between gap-2 px-2.5 max-md:mb-0 max-md:h-auto max-md:px-4 max-md:py-2.5">
+          <div className="mb-2 flex h-12 shrink-0 items-center justify-between gap-2 px-2.5 max-md:mb-0 max-md:h-auto max-md:px-4 max-md:py-2.5">
             <span className="truncate text-sm font-semibold tracking-[-0.015em] text-sidebar-foreground">
               {title}
             </span>

@@ -1,13 +1,14 @@
 "use client"
 
-// 白板阅读器（路线 A）：React Flow 只读渲染 JSON Canvas 1.0 子集
-// - 移除节点/分组上的 nowheel 拦截，实现任意位置流畅滚轮缩放与拖拽平移
-// - 支持 Markdown 卡片渲染、全屏沉浸查看（Esc 退出）
-// - 点击节点/连线先选中并显示确认操作条，点击「添加评论」再弹评论框，避免误触
+// 白板阅读器：React Flow 只读渲染 JSON Canvas 1.0 子集
+// - 支持四边双向端口、分组连线、smoothstep 方向箭头与评论计数角标
+// - 左上角对象操作条避让 Controls/MiniMap，右上角显式提供「编辑」与「全屏」入口
+// - 全屏点击「添加评论」自动退出全屏以显露讨论面板，定位时选中并高亮目标
 import "@xyflow/react/dist/style.css"
 import { useEffect, useMemo, useState } from "react"
 import {
   Background,
+  ConnectionMode,
   Controls,
   Handle,
   MiniMap,
@@ -21,59 +22,35 @@ import {
   type Node as FlowNode,
   type NodeProps,
 } from "@xyflow/react"
-import { Maximize2, MessageSquare, Minimize2, X } from "lucide-react"
+import {
+  Maximize2,
+  MessageSquare,
+  Minimize2,
+  Pencil,
+  X,
+} from "lucide-react"
 import { Button } from "@/ui/button"
 import type { ReaderProps } from "../reader-registry"
 import type { BoardCanvas } from "../v2-api"
 import { CommentMarkdown } from "../comment-markdown"
-
-// JSON Canvas 1.0 预设色（1=红 2=橙 3=黄 4=绿 5=青 6=紫）及自定义十六进制色支持
-const CANVAS_PRESET_COLORS: Record<string, string> = {
-  "1": "#ef4444",
-  "2": "#f97316",
-  "3": "#eab308",
-  "4": "#22c55e",
-  "5": "#06b6d4",
-  "6": "#a855f7",
-}
-
-function resolveCanvasColor(color?: string): string | undefined {
-  if (!color) return undefined
-  if (CANVAS_PRESET_COLORS[color]) return CANVAS_PRESET_COLORS[color]
-  if (/^#[0-9a-f]{3,8}$/i.test(color)) return color
-  return undefined
-}
+import {
+  buildEdgeMarkers,
+  normalizeCanvasSide,
+  resolveCanvasColor,
+} from "../board-layout"
 
 const hiddenHandleClass =
   "!size-1.5 !border-0 !bg-transparent !opacity-0 !pointer-events-none"
 
-function TextNode({ data, selected }: NodeProps) {
-  const { label, color } = data as { label?: string; color?: string }
-  const resolved = resolveCanvasColor(color)
+type CommentStat = { open: number; total: number }
+
+function FourSideHandles() {
   return (
-    <div
-      className={`relative h-full w-full overflow-hidden rounded-lg border bg-card px-3 py-2 text-sm text-foreground shadow-sm transition-shadow ${
-        selected ? "ring-2 ring-primary" : ""
-      }`}
-      style={
-        resolved
-          ? {
-              borderColor: resolved,
-              backgroundColor: `color-mix(in srgb, ${resolved} 10%, var(--card))`,
-            }
-          : undefined
-      }
-    >
+    <>
       <Handle
         id="top"
-        type="target"
+        type="source"
         position={Position.Top}
-        className={hiddenHandleClass}
-      />
-      <Handle
-        id="left"
-        type="target"
-        position={Position.Left}
         className={hiddenHandleClass}
       />
       <Handle
@@ -88,7 +65,78 @@ function TextNode({ data, selected }: NodeProps) {
         position={Position.Bottom}
         className={hiddenHandleClass}
       />
-      <div className="h-full overflow-hidden">
+      <Handle
+        id="left"
+        type="source"
+        position={Position.Left}
+        className={hiddenHandleClass}
+      />
+    </>
+  )
+}
+
+function CommentBadge({ stat }: { stat?: CommentStat }) {
+  if (!stat || stat.total === 0) return null
+  const hasOpen = stat.open > 0
+  return (
+    <span
+      title={
+        hasOpen
+          ? `${stat.open} 条待解决评论（共 ${stat.total} 条）`
+          : `${stat.total} 条已解决评论`
+      }
+      className={`pointer-events-none inline-flex h-5 min-w-5 items-center gap-0.5 rounded-full px-1.5 text-[10px] font-medium shadow-xs ${
+        hasOpen
+          ? "bg-amber-500 text-white"
+          : "border bg-card text-muted-foreground"
+      }`}
+    >
+      <MessageSquare className="size-2.5" />
+      {stat.total}
+    </span>
+  )
+}
+
+function TextNode({ data, selected }: NodeProps) {
+  const { label, color, commentStat, pulse } = data as {
+    label?: string
+    color?: string
+    commentStat?: CommentStat
+    pulse?: boolean
+  }
+  const resolved = resolveCanvasColor(color)
+  const hasComments = Boolean(commentStat && commentStat.total > 0)
+  return (
+    <div
+      className={`relative h-full w-full overflow-hidden rounded-lg border bg-card px-3 py-2 text-sm text-foreground shadow-sm transition-shadow ${
+        pulse
+          ? "ring-2 ring-amber-500 ring-offset-2 ring-offset-background"
+          : selected
+            ? "ring-2 ring-primary"
+            : hasComments
+              ? "ring-1 ring-amber-500/70"
+              : ""
+      }`}
+      style={
+        resolved
+          ? {
+              borderColor: resolved,
+              backgroundColor: `color-mix(in srgb, ${resolved} 10%, var(--card))`,
+            }
+          : undefined
+      }
+    >
+      <FourSideHandles />
+      {hasComments && (
+        <div className="absolute top-1.5 right-1.5 z-10">
+          <CommentBadge stat={commentStat} />
+        </div>
+      )}
+      <div
+        className={`h-full ${
+          selected ? "nowheel overflow-y-auto pr-1" : "overflow-hidden"
+        }`}
+      >
         {label ? (
           <CommentMarkdown content={label} className="text-xs leading-relaxed" />
         ) : (
@@ -100,12 +148,24 @@ function TextNode({ data, selected }: NodeProps) {
 }
 
 function GroupNode({ data, selected }: NodeProps) {
-  const { label, color } = data as { label?: string; color?: string }
+  const { label, color, commentStat, pulse } = data as {
+    label?: string
+    color?: string
+    commentStat?: CommentStat
+    pulse?: boolean
+  }
   const resolved = resolveCanvasColor(color)
+  const hasComments = Boolean(commentStat && commentStat.total > 0)
   return (
     <div
-      className={`h-full w-full rounded-xl border border-dashed border-primary/35 bg-primary/5 ${
-        selected ? "ring-2 ring-primary" : ""
+      className={`relative h-full w-full rounded-xl border border-dashed border-primary/35 bg-primary/5 transition-shadow ${
+        pulse
+          ? "ring-2 ring-amber-500 ring-offset-2 ring-offset-background"
+          : selected
+            ? "ring-2 ring-primary"
+            : hasComments
+              ? "ring-1 ring-amber-500/70"
+              : ""
       }`}
       style={
         resolved
@@ -116,9 +176,15 @@ function GroupNode({ data, selected }: NodeProps) {
           : undefined
       }
     >
+      <FourSideHandles />
+      {hasComments && (
+        <div className="absolute top-2 right-2 z-10">
+          <CommentBadge stat={commentStat} />
+        </div>
+      )}
       {label && (
         <p
-          className="max-h-full overflow-hidden px-3 pt-2 text-xs font-medium break-words whitespace-pre-wrap text-primary"
+          className="max-h-full overflow-hidden px-3 pt-2 pr-12 text-xs font-medium break-words whitespace-pre-wrap text-primary"
           style={resolved ? { color: resolved } : undefined}
         >
           {label}
@@ -134,19 +200,20 @@ type SelectedBoardObject = {
   objectId: string
   objectType: "node" | "edge" | "group"
   title: string
+  commentCount: number
 }
 
 function BoardFlow({
   canvas,
-  commented,
+  commentStats,
   onSelectObject,
   focusRequest,
   onReport,
   canvasVersionId,
-  fullscreen,
+  compact,
 }: {
   canvas: BoardCanvas
-  commented: Set<string>
+  commentStats: Map<string, CommentStat>
   onSelectObject: (selected: SelectedBoardObject | null) => void
   focusRequest?: ReaderProps["focusRequest"]
   onReport?: (
@@ -155,11 +222,13 @@ function BoardFlow({
     message?: string
   ) => void
   canvasVersionId: string
-  fullscreen: boolean
+  compact?: boolean
 }) {
   const flow = useReactFlow()
   const [nodes, setNodes, onNodesChange] = useNodesState<FlowNode>([])
   const [edges, setEdges, onEdgesChange] = useEdgesState<FlowEdge>([])
+  const [pulsedId, setPulsedId] = useState<string | null>(null)
+
   useEffect(() => {
     setNodes((current) =>
       canvas.nodes.map((node) => {
@@ -168,6 +237,7 @@ function BoardFlow({
           id: node.id,
           type: node.type === "group" ? "group" : "text",
           position: { x: node.x, y: node.y },
+          selected: prev?.selected ?? false,
           style: {
             width: node.width,
             height: node.height,
@@ -175,34 +245,45 @@ function BoardFlow({
             padding: 0,
             background: "transparent",
             zIndex: node.type === "group" ? -1 : 0,
-            ...(commented.has(node.id)
-              ? { outline: "2px solid var(--status-warning)" }
-              : {}),
           },
-          data: { label: node.text, color: node.color },
+          data: {
+            label: node.text,
+            color: node.color,
+            commentStat: commentStats.get(node.id),
+            pulse: pulsedId === node.id,
+          },
           measured: prev?.measured,
         }
       })
     )
-    setEdges(
-      canvas.edges.map((edge) => ({
-        id: edge.id,
-        source: edge.from,
-        target: edge.to,
-        label: edge.label,
-        style: commented.has(edge.id)
-          ? { stroke: "var(--status-warning)", strokeWidth: 2 }
-          : undefined,
-      }))
+    setEdges((current) =>
+      canvas.edges.map((edge) => {
+        const prev = current.find((item) => item.id === edge.id)
+        const stat = commentStats.get(edge.id)
+        const highlighted = Boolean(
+          (stat && stat.total > 0) || pulsedId === edge.id
+        )
+        return {
+          id: edge.id,
+          type: "smoothstep",
+          source: edge.from,
+          target: edge.to,
+          sourceHandle: normalizeCanvasSide(edge.fromSide),
+          targetHandle: normalizeCanvasSide(edge.toSide),
+          selected: prev?.selected ?? false,
+          animated: pulsedId === edge.id,
+          label: edge.label,
+          ...buildEdgeMarkers(edge, highlighted),
+        }
+      })
     )
-  }, [canvas, commented, setNodes, setEdges])
+  }, [canvas, commentStats, pulsedId, setNodes, setEdges])
 
   useEffect(() => {
-    const id = requestAnimationFrame(() => {
-      void flow.fitView({ duration: 200, padding: 0.16 })
-    })
-    return () => cancelAnimationFrame(id)
-  }, [fullscreen, flow])
+    if (!pulsedId) return
+    const timer = window.setTimeout(() => setPulsedId(null), 1800)
+    return () => window.clearTimeout(timer)
+  }, [pulsedId])
 
   useEffect(() => {
     if (
@@ -220,25 +301,50 @@ function BoardFlow({
         zoom: 1.1,
         duration: 300,
       })
+      setNodes((current) =>
+        current.map((item) => ({ ...item, selected: item.id === node.id }))
+      )
+      setEdges((current) =>
+        current.map((item) => ({ ...item, selected: false }))
+      )
+      const frame = requestAnimationFrame(() => setPulsedId(node.id))
       onReport?.(focusRequest.requestId, "delivered")
-    } else if (edge) {
+      return () => cancelAnimationFrame(frame)
+    }
+    if (edge) {
       const source = canvas.nodes.find((item) => item.id === edge.from)
       const target = canvas.nodes.find((item) => item.id === edge.to)
-      if (source && target)
+      if (source && target) {
         flow.setCenter(
           (source.x + target.x + source.width / 2 + target.width / 2) / 2,
           (source.y + target.y + source.height / 2 + target.height / 2) / 2,
           { zoom: 1.1, duration: 300 }
         )
-      onReport?.(focusRequest.requestId, "delivered")
-    } else {
-      onReport?.(
-        focusRequest.requestId,
-        "failed",
-        "定位对象在该版本画布中不存在，无法定位。"
+      }
+      setNodes((current) =>
+        current.map((item) => ({ ...item, selected: false }))
       )
+      setEdges((current) =>
+        current.map((item) => ({ ...item, selected: item.id === edge.id }))
+      )
+      const frame = requestAnimationFrame(() => setPulsedId(edge.id))
+      onReport?.(focusRequest.requestId, "delivered")
+      return () => cancelAnimationFrame(frame)
     }
-  }, [focusRequest, canvas, canvasVersionId, flow, onReport])
+    onReport?.(
+      focusRequest.requestId,
+      "failed",
+      "定位对象在该版本画布中不存在，无法定位。"
+    )
+  }, [
+    focusRequest,
+    canvas,
+    canvasVersionId,
+    flow,
+    onReport,
+    setNodes,
+    setEdges,
+  ])
 
   return (
     <ReactFlow
@@ -247,6 +353,7 @@ function BoardFlow({
       onNodesChange={onNodesChange}
       onEdgesChange={onEdgesChange}
       nodeTypes={nodeTypes}
+      connectionMode={ConnectionMode.Loose}
       nodesDraggable={false}
       nodesConnectable={false}
       deleteKeyCode={null}
@@ -267,6 +374,7 @@ function BoardFlow({
           objectId: node.id,
           objectType,
           title: boardAnchorTitle(node.id, objectType, target?.text ?? ""),
+          commentCount: commentStats.get(node.id)?.total ?? 0,
         })
       }}
       onEdgeClick={(_, edge) => {
@@ -275,24 +383,27 @@ function BoardFlow({
           objectId: edge.id,
           objectType: "edge",
           title: boardAnchorTitle(edge.id, "edge", target?.label ?? ""),
+          commentCount: commentStats.get(edge.id)?.total ?? 0,
         })
       }}
       onPaneClick={() => onSelectObject(null)}
     >
       <Background gap={20} size={1} color="var(--border)" />
       <Controls showInteractive={false} />
-      <MiniMap
-        pannable
-        zoomable
-        nodeColor={(node) =>
-          resolveCanvasColor((node.data as { color?: string })?.color) ||
-          "var(--muted-foreground)"
-        }
-        style={{
-          backgroundColor: "var(--card)",
-          border: "1px solid var(--border)",
-        }}
-      />
+      {!compact && (
+        <MiniMap
+          pannable
+          zoomable
+          nodeColor={(node) =>
+            resolveCanvasColor((node.data as { color?: string })?.color) ||
+            "var(--muted-foreground)"
+          }
+          style={{
+            backgroundColor: "var(--card)",
+            border: "1px solid var(--border)",
+          }}
+        />
+      )}
     </ReactFlow>
   )
 }
@@ -303,19 +414,26 @@ export function BoardReader({
   onTargetSelect,
   focusRequest,
   onReport,
+  onEdit,
+  compact,
 }: ReaderProps) {
   const canvas: BoardCanvas = version.canvas ?? { nodes: [], edges: [] }
   const [fullscreen, setFullscreen] = useState(false)
   const [selected, setSelected] = useState<SelectedBoardObject | null>(null)
 
-  const commented = useMemo(() => {
-    const ids = new Set<string>()
+  const commentStats = useMemo(() => {
+    const map = new Map<string, CommentStat>()
     for (const thread of threads) {
       const anchor = thread.anchor
-      if (anchor.kind === "board" && "objectId" in anchor)
-        ids.add(anchor.objectId)
+      if (anchor.kind === "board" && "objectId" in anchor) {
+        const prev = map.get(anchor.objectId) ?? { open: 0, total: 0 }
+        map.set(anchor.objectId, {
+          open: prev.open + (thread.status === "open" ? 1 : 0),
+          total: prev.total + 1,
+        })
+      }
     }
-    return ids
+    return map
   }, [threads])
 
   useEffect(() => {
@@ -338,50 +456,35 @@ export function BoardReader({
       <ReactFlowProvider>
         <BoardFlow
           canvas={canvas}
-          commented={commented}
+          commentStats={commentStats}
           onSelectObject={setSelected}
           focusRequest={focusRequest}
           onReport={onReport}
           canvasVersionId={version.versionId}
-          fullscreen={fullscreen}
+          compact={compact}
         />
       </ReactFlowProvider>
-      <div className="absolute top-3 right-3 z-10 flex items-center gap-1.5">
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          className="bg-card/90 shadow-xs backdrop-blur-xs"
-          aria-label={fullscreen ? "退出全屏" : "全屏查看白板"}
-          onClick={() => setFullscreen((value) => !value)}
-        >
-          {fullscreen ? (
-            <>
-              <Minimize2 data-icon="inline-start" />
-              退出全屏
-            </>
-          ) : (
-            <>
-              <Maximize2 data-icon="inline-start" />
-              全屏
-            </>
-          )}
-        </Button>
-      </div>
+
       {selected && onTargetSelect && (
         <div
           role="toolbar"
           aria-label="白板对象操作"
-          className="absolute bottom-4 left-1/2 z-10 flex max-w-[min(460px,calc(100%-32px))] -translate-x-1/2 items-center gap-2 rounded-lg border bg-popover/95 px-3 py-1.5 shadow-lg backdrop-blur-xs"
+          className="absolute top-3 left-3 z-10 flex max-w-[min(420px,calc(100%-176px))] items-center gap-2 rounded-lg border bg-popover/95 px-2.5 py-1.5 shadow-lg backdrop-blur-xs"
         >
-          <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">
+          <span className="min-w-0 flex-1 truncate text-xs font-medium text-foreground">
             {selected.title}
           </span>
+          {selected.commentCount > 0 && (
+            <span className="shrink-0 rounded bg-muted px-1.5 py-0.5 text-[11px] text-muted-foreground">
+              {selected.commentCount} 条评论
+            </span>
+          )}
           <Button
             type="button"
             size="sm"
             className="h-7 shrink-0 px-2.5 text-xs"
             onClick={() => {
+              if (fullscreen) setFullscreen(false)
               onTargetSelect({
                 kind: "board",
                 objectId: selected.objectId,
@@ -404,6 +507,44 @@ export function BoardReader({
           </Button>
         </div>
       )}
+
+      <div className="absolute top-3 right-3 z-10 flex items-center gap-1.5">
+        {onEdit && (
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="bg-card/90 shadow-xs backdrop-blur-xs"
+            onClick={() => {
+              if (fullscreen) setFullscreen(false)
+              onEdit()
+            }}
+          >
+            <Pencil data-icon="inline-start" />
+            编辑
+          </Button>
+        )}
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          className="bg-card/90 shadow-xs backdrop-blur-xs"
+          aria-label={fullscreen ? "退出全屏" : "全屏查看白板"}
+          onClick={() => setFullscreen((value) => !value)}
+        >
+          {fullscreen ? (
+            <>
+              <Minimize2 data-icon="inline-start" />
+              退出全屏
+            </>
+          ) : (
+            <>
+              <Maximize2 data-icon="inline-start" />
+              全屏
+            </>
+          )}
+        </Button>
+      </div>
     </div>
   )
 }

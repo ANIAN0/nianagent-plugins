@@ -8,6 +8,7 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import {
+  executeNoteTool,
   noteOperations,
   noteTools,
 } from "@moon/workbench-shared/plugins/notes-workbench/tool-catalog.mjs"
@@ -655,10 +656,17 @@ export function createV2Service(
               "invalid_anchor",
               "定位页面未在版本路由清单中声明（invalid_anchor）。"
             )
+          const tag =
+            typeof input.target.tag === "string" ? input.target.tag.trim() : ""
+          if (!tag)
+            throw new WorkbenchError(
+              "invalid_anchor",
+              "ui 定位必须提供元素标签 tag（invalid_anchor）。"
+            )
           resolved = {
             kind: "ui",
             page: input.target.page,
-            tag: input.target.tag,
+            tag,
             id: typeof input.target.id === "string" ? input.target.id : "",
             classes:
               typeof input.target.classes === "string"
@@ -812,39 +820,44 @@ export function createV2Service(
       return {
         draftId: input.draftId,
         versionId: version.id,
+        sequence: version.sequence,
+        title: store.draftReference(input.draftId).title,
         compareVersionId: input.compareVersionId ?? null,
         openUrl: openUrl(input.draftId, version.id, input.compareVersionId),
       }
     }),
   }
 
-  /** MCP sharedTools：S0c 工具面（Markdown 协作闭环 + 资源/入口，Q11 补齐）。 */
-  const sharedTools = noteTools.map(({ operation, spec }) => {
-    const definition = operations[operation]
-    return {
-      ...spec,
-      execute: async (input, context, signal) => {
-        try {
-          const { value } = await definition.execute(input, context, signal)
-          return { content: [{ type: "text", text: JSON.stringify(value) }] }
-        } catch (error) {
-          const errorId = error?.errorId ? ` [${error.errorId}]` : ""
-          // AC13-二轮：领域 isError 返回与抛出异常同受出口脱敏（令牌/凭据不进回执）
-          return {
-            isError: true,
-            content: [
-              {
-                type: "text",
-                text: redactSensitive(
-                  `${error.code ?? "error"}：${error.issue?.safeMessage || error.message}${errorId}${error.issue?.traceId ? ` [traceId=${error.issue.traceId}]` : ""}`
-                ),
-              },
-            ],
-          }
+  /** MCP sharedTools：S0c 工具面（精简合并后的协作闭环工具）。 */
+  const sharedTools = noteTools.map((toolEntry) => ({
+    ...toolEntry.spec,
+    execute: async (input, context, signal) => {
+      try {
+        const value = await executeNoteTool(
+          toolEntry,
+          input,
+          context,
+          signal,
+          operations
+        )
+        return { content: [{ type: "text", text: JSON.stringify(value) }] }
+      } catch (error) {
+        const errorId = error?.errorId ? ` [${error.errorId}]` : ""
+        // AC13-二轮：领域 isError 返回与抛出异常同受出口脱敏（令牌/凭据不进回执）
+        return {
+          isError: true,
+          content: [
+            {
+              type: "text",
+              text: redactSensitive(
+                `${error.code ?? "error"}：${error.issue?.safeMessage || error.message}${errorId}${error.issue?.traceId ? ` [traceId=${error.issue.traceId}]` : ""}`
+              ),
+            },
+          ],
         }
-      },
-    }
-  })
+      }
+    },
+  }))
 
   return {
     operations,

@@ -170,6 +170,20 @@ export function OrganizationEditor({
                   value={parentId}
                   disabled={saving}
                   onValueChange={setParentId}
+                  items={[
+                    { value: ROOT_PARENT, label: "项目根目录" },
+                    ...directories
+                      .filter(
+                        (directory) =>
+                          directory.projectId === projectId &&
+                          !directory.archivedAt &&
+                          !descendant(directory)
+                      )
+                      .map((directory) => ({
+                        value: directory.id,
+                        label: directory.name,
+                      })),
+                  ]}
                 >
                   <SelectTrigger aria-label="父目录" className="w-full">
                     <SelectValue />

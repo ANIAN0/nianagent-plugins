@@ -5,7 +5,11 @@
 import { randomUUID } from "node:crypto"
 import { redactSensitive } from "@moon/plugin-app-kit/redact.mjs"
 import { notesWorkbenchOperations } from "./contract.mjs"
-import { noteOperations, noteTools } from "@moon/workbench-shared/plugins/notes-workbench/tool-catalog.mjs"
+import {
+  executeNoteTool,
+  noteOperations,
+  noteTools,
+} from "@moon/workbench-shared/plugins/notes-workbench/tool-catalog.mjs"
 
 export async function activate(host) {
   const supervisor = host.workbench(notesWorkbenchOperations)
@@ -84,32 +88,39 @@ export async function activate(host) {
     }
   }
 
-  const sharedTools = noteTools.map(({ operation, spec }) => {
-    const definition = v2ForwardedOperations[operation]
-    return {
-      ...spec,
-      execute: async (input, context, signal) => {
-        try {
-          const { value } = await definition.execute(input, context, signal)
-          return { content: [{ type: "text", text: JSON.stringify(value) }] }
-        } catch (error) {
-          return {
-            isError: true,
-            content: [
-              {
-                type: "text",
-                text: redactSensitive(
-                  error?.code
-                    ? `${error.code}：${error.message}`
-                    : String(error?.message || error)
-                ),
-              },
-            ],
-          }
+  const sharedTools = noteTools.map((toolEntry) => ({
+    ...toolEntry.spec,
+    execute: async (input, context, signal) => {
+      try {
+        const value = await executeNoteTool(
+          toolEntry,
+          input,
+          context,
+          signal,
+          v2ForwardedOperations
+        )
+        return { content: [{ type: "text", text: JSON.stringify(value) }] }
+      } catch (error) {
+        const errorId = error?.errorId ? ` [${error.errorId}]` : ""
+        const traceId = error?.issue?.traceId
+          ? ` [traceId=${error.issue.traceId}]`
+          : ""
+        return {
+          isError: true,
+          content: [
+            {
+              type: "text",
+              text: redactSensitive(
+                error?.code
+                  ? `${error.code}：${error.message}${errorId}${traceId}`
+                  : String(error?.message || error)
+              ),
+            },
+          ],
         }
-      },
-    }
-  })
+      }
+    },
+  }))
 
   return {
     sharedTools,

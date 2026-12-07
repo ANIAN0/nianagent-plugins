@@ -88,8 +88,20 @@ export type BoardNode = {
   height: number
   text: string
   color?: string
+  [key: string]: unknown
 }
-export type BoardEdge = { id: string; from: string; to: string; label?: string }
+export type BoardEdge = {
+  id: string
+  from: string
+  to: string
+  label?: string
+  fromSide?: "top" | "right" | "bottom" | "left" | string
+  toSide?: "top" | "right" | "bottom" | "left" | string
+  fromEnd?: "none" | "arrow" | string
+  toEnd?: "none" | "arrow" | string
+  color?: string
+  [key: string]: unknown
+}
 export type BoardCanvas = { nodes: BoardNode[]; edges: BoardEdge[] }
 export type BoardChange = {
   id: string
@@ -104,6 +116,11 @@ export type BoardDiff = {
   contentChanged: BoardChange[]
   connectionChanged: BoardChange[]
   layoutChanged: BoardChange[]
+}
+export type UiDiff = {
+  added: { page: string }[]
+  removed: { page: string }[]
+  changed: { page: string }[]
 }
 export type V2ReadVersion = {
   versionId: string
@@ -188,7 +205,7 @@ export type V2Compare = {
     rightStart: number
     rightCount: number
   }[]
-  diff?: BoardDiff
+  diff?: BoardDiff | UiDiff
   leftRaw?: string
   rightRaw?: string
 }

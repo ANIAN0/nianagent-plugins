@@ -41,16 +41,10 @@
         "notes-page"
       ],
       "piTools": [
-        "moon_ext__notes-workbench__list_projects",
-        "moon_ext__notes-workbench__create_project",
-        "moon_ext__notes-workbench__update_project",
-        "moon_ext__notes-workbench__list_directories",
-        "moon_ext__notes-workbench__create_directory",
-        "moon_ext__notes-workbench__update_directory",
-        "moon_ext__notes-workbench__create_draft",
-        "moon_ext__notes-workbench__list_drafts",
-        "moon_ext__notes-workbench__update_draft",
-        "moon_ext__notes-workbench__stage_package",
+        "moon_ext__notes-workbench__list_catalog",
+        "moon_ext__notes-workbench__manage_project",
+        "moon_ext__notes-workbench__manage_directory",
+        "moon_ext__notes-workbench__manage_draft",
         "moon_ext__notes-workbench__publish_version",
         "moon_ext__notes-workbench__list_versions",
         "moon_ext__notes-workbench__read_version",
@@ -58,8 +52,8 @@
         "moon_ext__notes-workbench__read_asset",
         "moon_ext__notes-workbench__compare_versions",
         "moon_ext__notes-workbench__create_thread",
-        "moon_ext__notes-workbench__add_reply",
-        "moon_ext__notes-workbench__set_thread_status",
+        "moon_ext__notes-workbench__manage_reply",
+        "moon_ext__notes-workbench__manage_thread",
         "moon_ext__notes-workbench__list_threads",
         "moon_ext__notes-workbench__read_thread",
         "moon_ext__notes-workbench__open_version"
@@ -185,178 +179,46 @@
         "condition": "笔记工作台插件已启用，仅本机插件页与 Pi 工具可操作；数据保存在插件数据目录。",
         "errors": "名称冲突、条目缺失、存储故障或服务已停止；不会静默重建数据。"
       },
-      "tool_list_projects": {
+      "tool_list_catalog": {
         "input": {
           "type": "object",
           "properties": {
-            "cursor": {
+            "target": {
               "type": "string",
-              "description": "分页游标（keyset，服务端签发原样回传）；可空",
-              "maxLength": 256
+              "description": "要列出的对象类型",
+              "enum": [
+                "projects",
+                "directories",
+                "drafts"
+              ]
+            },
+            "projectId": {
+              "type": "string",
+              "description": "项目标识；target=directories 时必填，target=drafts 时可选（不传则跨项目列出）",
+              "minLength": 1,
+              "maxLength": 64
+            },
+            "kind": {
+              "type": "string",
+              "description": "仅 target=drafts 时有效：按草稿类型筛选；可选",
+              "enum": [
+                "markdown",
+                "board",
+                "ui"
+              ]
             },
             "archived": {
               "type": "boolean",
-              "description": "包含已归档项目；缺省仅未归档（AC18 一致归档语义）"
-            }
-          },
-          "required": [],
-          "additionalProperties": false
-        },
-        "output": {
-          "type": "object",
-          "properties": {
-            "content": {
-              "type": "array",
-              "items": {
-                "type": "object"
-              }
-            },
-            "details": {
-              "type": "object"
-            },
-            "structuredContent": {
-              "type": "object"
-            },
-            "isError": {
-              "type": "boolean"
-            }
-          },
-          "required": [
-            "content"
-          ],
-          "additionalProperties": false
-        },
-        "readOnly": true,
-        "toolOnly": true
-      },
-      "tool_create_project": {
-        "input": {
-          "type": "object",
-          "properties": {
-            "name": {
-              "type": "string",
-              "description": "项目名",
-              "maxLength": 64
-            },
-            "requestKey": {
-              "type": "string",
-              "description": "请求键（幂等；同键异输入拒绝）",
-              "minLength": 1,
-              "maxLength": 128
-            }
-          },
-          "required": [
-            "name",
-            "requestKey"
-          ],
-          "additionalProperties": false
-        },
-        "output": {
-          "type": "object",
-          "properties": {
-            "content": {
-              "type": "array",
-              "items": {
-                "type": "object"
-              }
-            },
-            "details": {
-              "type": "object"
-            },
-            "structuredContent": {
-              "type": "object"
-            },
-            "isError": {
-              "type": "boolean"
-            }
-          },
-          "required": [
-            "content"
-          ],
-          "additionalProperties": false
-        },
-        "readOnly": false,
-        "toolOnly": true
-      },
-      "tool_update_project": {
-        "input": {
-          "type": "object",
-          "properties": {
-            "projectId": {
-              "type": "string",
-              "description": "项目标识",
-              "minLength": 1
-            },
-            "name": {
-              "type": "string",
-              "description": "新名称；可空",
-              "maxLength": 64
-            },
-            "archived": {
-              "type": "boolean",
-              "description": "归档(true)/恢复(false)；可空"
-            },
-            "requestKey": {
-              "type": "string",
-              "description": "请求键（幂等）",
-              "minLength": 1,
-              "maxLength": 128
-            }
-          },
-          "required": [
-            "projectId",
-            "requestKey"
-          ],
-          "additionalProperties": false
-        },
-        "output": {
-          "type": "object",
-          "properties": {
-            "content": {
-              "type": "array",
-              "items": {
-                "type": "object"
-              }
-            },
-            "details": {
-              "type": "object"
-            },
-            "structuredContent": {
-              "type": "object"
-            },
-            "isError": {
-              "type": "boolean"
-            }
-          },
-          "required": [
-            "content"
-          ],
-          "additionalProperties": false
-        },
-        "readOnly": false,
-        "toolOnly": true
-      },
-      "tool_list_directories": {
-        "input": {
-          "type": "object",
-          "properties": {
-            "projectId": {
-              "type": "string",
-              "description": "项目标识",
-              "minLength": 1
+              "description": "是否包含已归档条目；可选，默认 false"
             },
             "cursor": {
               "type": "string",
-              "description": "分页游标（keyset）；可空",
+              "description": "分页游标（上页返回的 nextCursor）；可选",
               "maxLength": 256
-            },
-            "archived": {
-              "type": "boolean",
-              "description": "包含已归档目录；缺省仅未归档（AC18 一致归档语义）"
             }
           },
           "required": [
-            "projectId"
+            "target"
           ],
           "additionalProperties": false
         },
@@ -387,35 +249,42 @@
         "readOnly": true,
         "toolOnly": true
       },
-      "tool_create_directory": {
+      "tool_manage_project": {
         "input": {
           "type": "object",
           "properties": {
+            "action": {
+              "type": "string",
+              "description": "操作类型：create 新建 / update 修改",
+              "enum": [
+                "create",
+                "update"
+              ]
+            },
             "projectId": {
               "type": "string",
-              "description": "项目标识",
+              "description": "项目标识；action=update 时必填",
               "minLength": 1
-            },
-            "parentId": {
-              "type": "string",
-              "description": "父目录标识；空字符串为根",
-              "maxLength": 64
             },
             "name": {
               "type": "string",
-              "description": "目录名",
+              "description": "项目名称；action=create 时必填，action=update 时可选",
+              "minLength": 1,
               "maxLength": 64
+            },
+            "archived": {
+              "type": "boolean",
+              "description": "仅 action=update 时有效：true 归档 / false 恢复；可选"
             },
             "requestKey": {
               "type": "string",
-              "description": "请求键（幂等；同键异输入拒绝）",
+              "description": "幂等请求键：每次新操作生成唯一值（如 UUID），仅原样重试同一失败请求时复用（同键异输入将被拒绝）",
               "minLength": 1,
               "maxLength": 128
             }
           },
           "required": [
-            "projectId",
-            "name",
+            "action",
             "requestKey"
           ],
           "additionalProperties": false
@@ -447,13 +316,26 @@
         "readOnly": false,
         "toolOnly": true
       },
-      "tool_update_directory": {
+      "tool_manage_directory": {
         "input": {
           "type": "object",
           "properties": {
+            "action": {
+              "type": "string",
+              "description": "操作类型：create 新建 / update 修改",
+              "enum": [
+                "create",
+                "update"
+              ]
+            },
             "directoryId": {
               "type": "string",
-              "description": "目录标识",
+              "description": "目录标识；action=update 时必填",
+              "minLength": 1
+            },
+            "projectId": {
+              "type": "string",
+              "description": "所属项目标识；action=create 时必填",
               "minLength": 1
             },
             "parentId": {
@@ -462,26 +344,27 @@
                 "null"
               ],
               "maxLength": 64,
-              "description": "新父目录；null 移到项目根，省略则不移动"
+              "description": "父目录标识；create 时省略或传 null/空字符串表示建在项目根；update 时传 null 移到项目根，省略则不移动"
             },
             "name": {
               "type": "string",
-              "description": "新名称；可空",
+              "description": "目录名称；action=create 时必填，action=update 时可选",
+              "minLength": 1,
               "maxLength": 64
             },
             "archived": {
               "type": "boolean",
-              "description": "归档(true)/恢复(false)；可空"
+              "description": "仅 action=update 时有效：true 归档 / false 恢复；可选"
             },
             "requestKey": {
               "type": "string",
-              "description": "请求键（幂等）",
+              "description": "幂等请求键：每次新操作生成唯一值（如 UUID），仅原样重试同一失败请求时复用（同键异输入将被拒绝）",
               "minLength": 1,
               "maxLength": 128
             }
           },
           "required": [
-            "directoryId",
+            "action",
             "requestKey"
           ],
           "additionalProperties": false
@@ -513,211 +396,72 @@
         "readOnly": false,
         "toolOnly": true
       },
-      "tool_create_draft": {
+      "tool_manage_draft": {
         "input": {
           "type": "object",
           "properties": {
-            "directoryId": {
+            "action": {
               "type": "string",
-              "description": "目录标识",
-              "minLength": 1
+              "description": "操作类型：create 新建 / update 修改",
+              "enum": [
+                "create",
+                "update"
+              ]
             },
-            "kind": {
-              "type": "string",
-              "description": "草稿类型：markdown/board/ui",
-              "maxLength": 8
-            },
-            "title": {
-              "type": "string",
-              "description": "草稿标题",
-              "maxLength": 120
-            },
-            "requestKey": {
-              "type": "string",
-              "description": "请求键（幂等；同键异输入拒绝）",
-              "minLength": 1,
-              "maxLength": 128
-            }
-          },
-          "required": [
-            "directoryId",
-            "kind",
-            "title",
-            "requestKey"
-          ],
-          "additionalProperties": false
-        },
-        "output": {
-          "type": "object",
-          "properties": {
-            "content": {
-              "type": "array",
-              "items": {
-                "type": "object"
-              }
-            },
-            "details": {
-              "type": "object"
-            },
-            "structuredContent": {
-              "type": "object"
-            },
-            "isError": {
-              "type": "boolean"
-            }
-          },
-          "required": [
-            "content"
-          ],
-          "additionalProperties": false
-        },
-        "readOnly": false,
-        "toolOnly": true
-      },
-      "tool_list_drafts": {
-        "input": {
-          "type": "object",
-          "properties": {
-            "projectId": {
-              "type": "string",
-              "description": "项目标识；可空",
-              "maxLength": 64
-            },
-            "kind": {
-              "type": "string",
-              "description": "类型筛选；可空",
-              "maxLength": 8
-            },
-            "archived": {
-              "type": "boolean",
-              "description": "是否包含已归档"
-            },
-            "cursor": {
-              "type": "string",
-              "description": "分页游标（keyset）；可空",
-              "maxLength": 256
-            }
-          },
-          "required": [],
-          "additionalProperties": false
-        },
-        "output": {
-          "type": "object",
-          "properties": {
-            "content": {
-              "type": "array",
-              "items": {
-                "type": "object"
-              }
-            },
-            "details": {
-              "type": "object"
-            },
-            "structuredContent": {
-              "type": "object"
-            },
-            "isError": {
-              "type": "boolean"
-            }
-          },
-          "required": [
-            "content"
-          ],
-          "additionalProperties": false
-        },
-        "readOnly": true,
-        "toolOnly": true
-      },
-      "tool_update_draft": {
-        "input": {
-          "type": "object",
-          "properties": {
             "draftId": {
               "type": "string",
-              "description": "草稿标识",
+              "description": "草稿标识；action=update 时必填",
               "minLength": 1
-            },
-            "title": {
-              "type": "string",
-              "description": "新标题；可空",
-              "maxLength": 120
             },
             "directoryId": {
               "type": "string",
-              "description": "目标目录（移动）；可空",
+              "description": "目录标识；action=create 时必填，action=update 时可选（用于移动目录）",
+              "minLength": 1,
               "maxLength": 64
+            },
+            "kind": {
+              "type": "string",
+              "description": "草稿类型；action=create 时必填",
+              "enum": [
+                "markdown",
+                "board",
+                "ui"
+              ]
+            },
+            "title": {
+              "type": "string",
+              "description": "草稿标题；action=create 时必填，action=update 时可选",
+              "minLength": 1,
+              "maxLength": 120
             },
             "archived": {
               "type": "boolean",
-              "description": "归档(true)/恢复(false)；可空"
+              "description": "仅 action=update 时有效：true 归档 / false 恢复；可选"
             },
             "consensusStatus": {
               "type": "string",
-              "description": "共识状态：discussing / pending_confirm / agreed；可空",
-              "maxLength": 32
+              "description": "仅 action=update 时有效：共识状态；可选",
+              "enum": [
+                "discussing",
+                "pending_confirm",
+                "agreed"
+              ]
             },
             "metadataRevision": {
               "type": "integer",
-              "description": "并发覆盖保护；可空"
+              "description": "仅 action=update 时有效：并发覆盖保护版本号（来自 list_catalog）；可选",
+              "minimum": 0
             },
             "requestKey": {
               "type": "string",
-              "description": "请求键（幂等）",
+              "description": "幂等请求键：每次新操作生成唯一值（如 UUID），仅原样重试同一失败请求时复用（同键异输入将被拒绝）",
               "minLength": 1,
               "maxLength": 128
             }
           },
           "required": [
-            "draftId",
+            "action",
             "requestKey"
-          ],
-          "additionalProperties": false
-        },
-        "output": {
-          "type": "object",
-          "properties": {
-            "content": {
-              "type": "array",
-              "items": {
-                "type": "object"
-              }
-            },
-            "details": {
-              "type": "object"
-            },
-            "structuredContent": {
-              "type": "object"
-            },
-            "isError": {
-              "type": "boolean"
-            }
-          },
-          "required": [
-            "content"
-          ],
-          "additionalProperties": false
-        },
-        "readOnly": false,
-        "toolOnly": true
-      },
-      "tool_stage_package": {
-        "input": {
-          "type": "object",
-          "properties": {
-            "sourceDir": {
-              "type": "string",
-              "description": "本机源目录绝对路径",
-              "minLength": 1
-            },
-            "kind": {
-              "type": "string",
-              "description": "内容类型：markdown/board/ui",
-              "maxLength": 8
-            }
-          },
-          "required": [
-            "sourceDir",
-            "kind"
           ],
           "additionalProperties": false
         },
@@ -759,30 +503,52 @@
             },
             "baseSequence": {
               "type": "integer",
-              "description": "基础版本序号",
+              "description": "基础版本序号：首次发布传 0，更新传当前最新版本的 sequence",
               "minimum": 0
+            },
+            "markdown": {
+              "type": "string",
+              "description": "直接发布 Markdown 正文（与 canvas/sourceDir/artifactId 互斥，仅用于 markdown 草稿）",
+              "maxLength": 2000000
+            },
+            "canvas": {
+              "type": "object",
+              "description": "直接发布白板画布 JSON（与 markdown/sourceDir/artifactId 互斥，仅用于 board 草稿）：需包含 nodes（text/group 节点，含 id/x/y/width/height 与 text 或 label）与 edges（含 id/from/to 或 fromNode/toNode）"
+            },
+            "sourceDir": {
+              "type": "string",
+              "description": "本地产物包目录绝对路径（与 markdown/canvas/artifactId 互斥；传入时自动打包封存并发布）",
+              "minLength": 1
+            },
+            "kind": {
+              "type": "string",
+              "description": "传入 sourceDir 时必填：产物包类型",
+              "enum": [
+                "markdown",
+                "board",
+                "ui"
+              ]
             },
             "artifactId": {
               "type": "string",
-              "description": "产物标识",
+              "description": "已封存产物标识（与 markdown/canvas/sourceDir 互斥）；可选",
               "minLength": 1
-            },
-            "requestKey": {
-              "type": "string",
-              "description": "请求键（幂等）",
-              "minLength": 1,
-              "maxLength": 128
             },
             "summary": {
               "type": "string",
-              "description": "发布说明；可空",
+              "description": "发布说明；可选",
               "maxLength": 2000
+            },
+            "requestKey": {
+              "type": "string",
+              "description": "幂等请求键：每次新操作生成唯一值（如 UUID），仅原样重试同一失败请求时复用（同键异输入将被拒绝）",
+              "minLength": 1,
+              "maxLength": 128
             }
           },
           "required": [
             "draftId",
             "baseSequence",
-            "artifactId",
             "requestKey"
           ],
           "additionalProperties": false
@@ -825,7 +591,7 @@
             },
             "cursor": {
               "type": "integer",
-              "description": "分页游标；可空",
+              "description": "分页游标（上页返回的 nextCursor）；可选",
               "minimum": 0
             }
           },
@@ -872,7 +638,8 @@
             },
             "versionId": {
               "type": "string",
-              "description": "版本标识；可空则最新",
+              "description": "版本标识；可选，省略则读取最新版本",
+              "minLength": 1,
               "maxLength": 64
             }
           },
@@ -919,7 +686,7 @@
             },
             "cursor": {
               "type": "integer",
-              "description": "分页游标；可空",
+              "description": "分页游标（上页返回的 nextCursor）；可选",
               "minimum": 0
             }
           },
@@ -966,13 +733,13 @@
             },
             "path": {
               "type": "string",
-              "description": "包内资源路径",
+              "description": "包内资源相对路径",
               "minLength": 1,
               "maxLength": 512
             },
             "offset": {
               "type": "integer",
-              "description": "分片偏移；可空",
+              "description": "分片字节偏移；可选，默认 0",
               "minimum": 0
             }
           },
@@ -1078,19 +845,30 @@
               "properties": {
                 "kind": {
                   "type": "string",
-                  "description": "document 整篇；board 白板对象；ui 界面元素；可空为 markdown 块定位"
+                  "description": "定位类型：document 整篇 / board 白板对象 / ui 界面元素 / markdown（或省略）为块级定位",
+                  "enum": [
+                    "document",
+                    "markdown",
+                    "board",
+                    "ui"
+                  ]
                 },
                 "objectId": {
                   "type": "string",
-                  "description": "board：对象标识；可空"
+                  "description": "board：节点/组/连线对象标识（kind=board 时必填）"
                 },
                 "objectType": {
                   "type": "string",
-                  "description": "board：node/edge/group；可空（服务端按版本画布重建）"
+                  "description": "board：node/edge/group；可选（服务端按版本画布重建）",
+                  "enum": [
+                    "node",
+                    "edge",
+                    "group"
+                  ]
                 },
                 "attributes": {
                   "type": "object",
-                  "description": "ui：桥采集的元素属性（键值均字符串，宿主按快照保留）；可空",
+                  "description": "ui：桥采集的元素属性（键值均字符串，宿主按快照保留）；可选",
                   "properties": {},
                   "additionalProperties": {
                     "type": "string"
@@ -1098,70 +876,78 @@
                 },
                 "page": {
                   "type": "string",
-                  "description": "ui：页面路由；可空"
+                  "description": "ui：页面路由（kind=ui 时必填，须在 manifest.routes 中）"
                 },
                 "tag": {
                   "type": "string",
-                  "description": "ui：元素标签；可空"
+                  "description": "ui：元素标签（kind=ui 时必填）",
+                  "minLength": 1
                 },
                 "id": {
                   "type": "string",
-                  "description": "ui：元素 id；可空"
+                  "description": "ui：元素 id；可选"
                 },
                 "classes": {
                   "type": "string",
-                  "description": "ui：元素类名；可空"
+                  "description": "ui：元素类名；可选"
                 },
                 "text": {
                   "type": "string",
-                  "description": "ui：元素文本摘录；可空"
+                  "description": "ui：元素文本摘录；可选"
                 },
                 "rect": {
                   "type": "object",
-                  "description": "ui：元素矩形；可空"
+                  "description": "ui：元素矩形；可选"
                 },
                 "viewport": {
                   "type": "object",
-                  "description": "ui：视口；可空"
+                  "description": "ui：视口；可选"
                 },
                 "block": {
                   "type": "integer",
-                  "description": "块索引"
+                  "description": "markdown：0 基块索引",
+                  "minimum": 0
                 },
                 "exact": {
                   "type": "string",
-                  "description": "引文"
+                  "description": "markdown：块内精确引文"
                 },
                 "prefix": {
                   "type": "string",
-                  "description": "前文；可空"
+                  "description": "markdown：前文消歧；可选"
                 },
                 "suffix": {
                   "type": "string",
-                  "description": "后文；可空"
+                  "description": "markdown：后文消歧；可选"
                 },
                 "segments": {
                   "type": "array",
+                  "description": "markdown 跨块连续片段（相邻块且需连续覆盖到块边界）",
                   "items": {
                     "type": "object",
                     "properties": {
                       "block": {
                         "type": "integer",
-                        "description": "块索引"
+                        "description": "0 基块索引",
+                        "minimum": 0
                       },
                       "exact": {
                         "type": "string",
-                        "description": "引文"
+                        "description": "块内精确引文"
                       },
                       "prefix": {
                         "type": "string",
-                        "description": "前文；可空"
+                        "description": "前文消歧；可选"
                       },
                       "suffix": {
                         "type": "string",
-                        "description": "后文；可空"
+                        "description": "后文消歧；可选"
                       }
                     },
+                    "required": [
+                      "block",
+                      "exact"
+                    ],
                     "additionalProperties": false
                   }
                 }
@@ -1171,11 +957,12 @@
             "body": {
               "type": "string",
               "description": "评论正文",
+              "minLength": 1,
               "maxLength": 8000
             },
             "requestKey": {
               "type": "string",
-              "description": "请求键（幂等）",
+              "description": "幂等请求键：每次新操作生成唯一值（如 UUID），仅原样重试同一失败请求时复用（同键异输入将被拒绝）",
               "minLength": 1,
               "maxLength": 128
             }
@@ -1215,35 +1002,50 @@
         "readOnly": false,
         "toolOnly": true
       },
-      "tool_add_reply": {
+      "tool_manage_reply": {
         "input": {
           "type": "object",
           "properties": {
+            "action": {
+              "type": "string",
+              "description": "操作类型：add 回复线程 / update 编辑自己的回复 / delete 删除自己的回复（若为最后一条将一并删除线程）",
+              "enum": [
+                "add",
+                "update",
+                "delete"
+              ]
+            },
             "threadId": {
               "type": "string",
-              "description": "线程标识",
+              "description": "讨论线程标识；action=add 时必填",
+              "minLength": 1
+            },
+            "replyId": {
+              "type": "string",
+              "description": "回复标识；action=update 或 delete 时必填",
               "minLength": 1
             },
             "body": {
               "type": "string",
-              "description": "回复正文",
+              "description": "回复正文；action=add 或 update 时必填",
+              "minLength": 1,
               "maxLength": 8000
             },
             "relatedVersionId": {
               "type": "string",
-              "description": "关联修改版本；可空",
+              "description": "仅 action=add 时有效：关联的修改版本标识；可选",
+              "minLength": 1,
               "maxLength": 64
             },
             "requestKey": {
               "type": "string",
-              "description": "请求键（幂等）",
+              "description": "幂等请求键：每次新操作生成唯一值（如 UUID），仅原样重试同一失败请求时复用（同键异输入将被拒绝）",
               "minLength": 1,
               "maxLength": 128
             }
           },
           "required": [
-            "threadId",
-            "body",
+            "action",
             "requestKey"
           ],
           "additionalProperties": false
@@ -1275,30 +1077,41 @@
         "readOnly": false,
         "toolOnly": true
       },
-      "tool_set_thread_status": {
+      "tool_manage_thread": {
         "input": {
           "type": "object",
           "properties": {
+            "action": {
+              "type": "string",
+              "description": "操作类型：set_status 切换状态 / delete 删除线程",
+              "enum": [
+                "set_status",
+                "delete"
+              ]
+            },
             "threadId": {
               "type": "string",
-              "description": "线程标识",
+              "description": "讨论线程标识",
               "minLength": 1
             },
             "status": {
               "type": "string",
-              "description": "open 或 resolved",
-              "maxLength": 8
+              "description": "action=set_status 时必填：目标状态",
+              "enum": [
+                "open",
+                "resolved"
+              ]
             },
             "requestKey": {
               "type": "string",
-              "description": "请求键（幂等；重复请求返回原事件）",
+              "description": "幂等请求键：每次新操作生成唯一值（如 UUID），仅原样重试同一失败请求时复用（同键异输入将被拒绝）",
               "minLength": 1,
               "maxLength": 128
             }
           },
           "required": [
+            "action",
             "threadId",
-            "status",
             "requestKey"
           ],
           "additionalProperties": false
@@ -1341,23 +1154,27 @@
             },
             "versionId": {
               "type": "string",
-              "description": "按版本筛选；可空",
+              "description": "按版本筛选；可选",
+              "minLength": 1,
               "maxLength": 64
             },
             "status": {
               "type": "string",
-              "description": "按状态筛选；可空",
-              "maxLength": 8
+              "description": "按状态筛选；可选",
+              "enum": [
+                "open",
+                "resolved"
+              ]
             },
             "authorActor": {
               "type": "string",
-              "description": "按线程或回复参与作者筛选；可空",
+              "description": "按线程或回复参与作者筛选（可从返回的 authorActors 获取）；可选",
               "minLength": 1,
               "maxLength": 128
             },
             "cursor": {
               "type": "string",
-              "description": "分页游标（keyset）；可空",
+              "description": "分页游标（上页返回的 nextCursor）；可选",
               "maxLength": 256
             }
           },
@@ -1404,7 +1221,7 @@
             },
             "replyCursor": {
               "type": "string",
-              "description": "回复分页游标（keyset）；可空",
+              "description": "回复分页游标（上页 replies.nextCursor）；可选",
               "maxLength": 256
             }
           },
@@ -1456,7 +1273,8 @@
             },
             "compareVersionId": {
               "type": "string",
-              "description": "比较版本标识；可空",
+              "description": "对比版本标识；可选",
+              "minLength": 1,
               "maxLength": 64
             }
           },
@@ -1496,131 +1314,53 @@
     },
     "piTools": [
       {
-        "name": "moon_ext__notes-workbench__list_projects",
-        "label": "笔记工作台 · list_projects",
-        "operation": "tool_list_projects",
-        "description": "列出工作台项目",
+        "name": "moon_ext__notes-workbench__list_catalog",
+        "label": "笔记工作台 · list_catalog",
+        "operation": "tool_list_catalog",
+        "description": "列出工作台项目、目录或草稿（只读分页）。target=projects 列出项目；target=directories 列出指定 projectId 的目录（含父子归属）；target=drafts 列出草稿（可按 projectId、kind 筛选）。默认仅返回未归档条目，传 archived=true 可包含已归档。若 complete=false，将 nextCursor 原样传入 cursor 继续翻页。",
         "resource": "record",
         "effect": "read",
         "shareable": true,
-        "sharedName": "list_projects",
+        "sharedName": "list_catalog",
         "annotations": {
           "readOnlyHint": true
         }
       },
       {
-        "name": "moon_ext__notes-workbench__create_project",
-        "label": "笔记工作台 · create_project",
-        "operation": "tool_create_project",
-        "description": "创建工作台项目",
+        "name": "moon_ext__notes-workbench__manage_project",
+        "label": "笔记工作台 · manage_project",
+        "operation": "tool_manage_project",
+        "description": "创建或更新工作台项目。action=create 时必填 name；action=update 时必填 projectId，可修改 name 或 archived（true 归档 / false 恢复）。",
         "resource": "record",
         "effect": "write",
         "shareable": true,
-        "sharedName": "create_project",
+        "sharedName": "manage_project",
         "annotations": {
           "readOnlyHint": false
         }
       },
       {
-        "name": "moon_ext__notes-workbench__update_project",
-        "label": "笔记工作台 · update_project",
-        "operation": "tool_update_project",
-        "description": "更新工作台项目",
+        "name": "moon_ext__notes-workbench__manage_directory",
+        "label": "笔记工作台 · manage_directory",
+        "operation": "tool_manage_directory",
+        "description": "创建或更新工作台目录。action=create 时必填 projectId 与 name（parentId 省略或传 null/空字符串表示建在项目根）；action=update 时必填 directoryId，可改名、移动父目录（parentId 传 null 移到项目根，省略保持不变）或归档/恢复。",
         "resource": "record",
         "effect": "write",
         "shareable": true,
-        "sharedName": "update_project",
+        "sharedName": "manage_directory",
         "annotations": {
           "readOnlyHint": false
         }
       },
       {
-        "name": "moon_ext__notes-workbench__list_directories",
-        "label": "笔记工作台 · list_directories",
-        "operation": "tool_list_directories",
-        "description": "列出项目目录",
-        "resource": "record",
-        "effect": "read",
-        "shareable": true,
-        "sharedName": "list_directories",
-        "annotations": {
-          "readOnlyHint": true
-        }
-      },
-      {
-        "name": "moon_ext__notes-workbench__create_directory",
-        "label": "笔记工作台 · create_directory",
-        "operation": "tool_create_directory",
-        "description": "创建工作台目录",
+        "name": "moon_ext__notes-workbench__manage_draft",
+        "label": "笔记工作台 · manage_draft",
+        "operation": "tool_manage_draft",
+        "description": "创建或更新工作台草稿。action=create 时必填 directoryId、kind（markdown/board/ui，创建后不可更改）与 title；action=update 时必填 draftId，可改名、移动目录、归档恢复或更新 consensusStatus。若传递 metadataRevision（来自 list_catalog 或上次返回值），会在并发修改时进行冲突检查。",
         "resource": "record",
         "effect": "write",
         "shareable": true,
-        "sharedName": "create_directory",
-        "annotations": {
-          "readOnlyHint": false
-        }
-      },
-      {
-        "name": "moon_ext__notes-workbench__update_directory",
-        "label": "笔记工作台 · update_directory",
-        "operation": "tool_update_directory",
-        "description": "更新工作台目录",
-        "resource": "record",
-        "effect": "write",
-        "shareable": true,
-        "sharedName": "update_directory",
-        "annotations": {
-          "readOnlyHint": false
-        }
-      },
-      {
-        "name": "moon_ext__notes-workbench__create_draft",
-        "label": "笔记工作台 · create_draft",
-        "operation": "tool_create_draft",
-        "description": "创建工作台草稿",
-        "resource": "record",
-        "effect": "write",
-        "shareable": true,
-        "sharedName": "create_draft",
-        "annotations": {
-          "readOnlyHint": false
-        }
-      },
-      {
-        "name": "moon_ext__notes-workbench__list_drafts",
-        "label": "笔记工作台 · list_drafts",
-        "operation": "tool_list_drafts",
-        "description": "查找工作台草稿",
-        "resource": "record",
-        "effect": "read",
-        "shareable": true,
-        "sharedName": "list_drafts",
-        "annotations": {
-          "readOnlyHint": true
-        }
-      },
-      {
-        "name": "moon_ext__notes-workbench__update_draft",
-        "label": "笔记工作台 · update_draft",
-        "operation": "tool_update_draft",
-        "description": "更新工作台草稿",
-        "resource": "record",
-        "effect": "write",
-        "shareable": true,
-        "sharedName": "update_draft",
-        "annotations": {
-          "readOnlyHint": false
-        }
-      },
-      {
-        "name": "moon_ext__notes-workbench__stage_package",
-        "label": "笔记工作台 · stage_package",
-        "operation": "tool_stage_package",
-        "description": "导入内容包",
-        "resource": "record",
-        "effect": "write",
-        "shareable": true,
-        "sharedName": "stage_package",
+        "sharedName": "manage_draft",
         "annotations": {
           "readOnlyHint": false
         }
@@ -1629,7 +1369,7 @@
         "name": "moon_ext__notes-workbench__publish_version",
         "label": "笔记工作台 · publish_version",
         "operation": "tool_publish_version",
-        "description": "发布版本",
+        "description": "发布草稿新版本（返回 versionId、sequence 与 openUrl）。baseSequence 为基础版本序号：首次发布传 0，更新草稿传当前最新版本的 sequence（从 list_versions 或 read_version 获取），序号过期会冲突拒绝。内容来源必须三选一：1) markdown（直接发布 markdown 正文）；2) canvas（直接发布 board 画布 JSON {nodes, edges}）；3) sourceDir（本地目录绝对路径，需同时传 kind：markdown 目录根级恰一个 .md；board 目录根级恰一个 .canvas；ui 目录根级须有 preview.json 且 routes 包含 \"/\" 并指向包内文件）。",
         "resource": "record",
         "effect": "write",
         "shareable": true,
@@ -1642,7 +1382,7 @@
         "name": "moon_ext__notes-workbench__list_versions",
         "label": "笔记工作台 · list_versions",
         "operation": "tool_list_versions",
-        "description": "列出草稿版本",
+        "description": "按分页列出草稿的历史版本（包含 versionId 与 sequence）。若 complete=false，将 nextCursor 传入 cursor 继续读取。",
         "resource": "record",
         "effect": "read",
         "shareable": true,
@@ -1655,7 +1395,7 @@
         "name": "moon_ext__notes-workbench__read_version",
         "label": "笔记工作台 · read_version",
         "operation": "tool_read_version",
-        "description": "读取版本内容",
+        "description": "读取草稿指定版本（省略 versionId 则读最新版本）的冻结内容与文件清单：markdown 返回 rawMarkdown 与 blocks；board 返回 canvas（nodes/edges）；ui 返回 manifest（routes）。",
         "resource": "record",
         "effect": "read",
         "shareable": true,
@@ -1668,7 +1408,7 @@
         "name": "moon_ext__notes-workbench__list_targets",
         "label": "笔记工作台 · list_targets",
         "operation": "tool_list_targets",
-        "description": "列出定位目标",
+        "description": "列出指定版本的可评论定位目标（分页）：markdown 返回带 0 基 block 索引的块文本；board 返回节点/组/连线 objectId 与归属关系；ui 返回路由及最近一次用户预览采集的运行时元素（无采集记录时请用 read_version + read_asset 查看页面源码）。",
         "resource": "record",
         "effect": "read",
         "shareable": true,
@@ -1681,7 +1421,7 @@
         "name": "moon_ext__notes-workbench__read_asset",
         "label": "笔记工作台 · read_asset",
         "operation": "tool_read_asset",
-        "description": "读取版本资源",
+        "description": "分片读取版本包内指定文件的 base64 内容（路径来自 read_version.files 或 manifest.routes）。若 complete=false，将 nextOffset 作为 offset 继续读取。",
         "resource": "record",
         "effect": "read",
         "shareable": true,
@@ -1694,7 +1434,7 @@
         "name": "moon_ext__notes-workbench__compare_versions",
         "label": "笔记工作台 · compare_versions",
         "operation": "tool_compare_versions",
-        "description": "比较两个版本",
+        "description": "比较同一草稿下的两个版本（leftVersionId 与 rightVersionId 须同属 draftId）：markdown 返回行级 hunks 与两侧原文；board 返回五类对象 diff（added/removed/content/connection/layout）；ui 返回路由级 diff（added/removed/changed）。",
         "resource": "record",
         "effect": "read",
         "shareable": true,
@@ -1707,7 +1447,7 @@
         "name": "moon_ext__notes-workbench__create_thread",
         "label": "笔记工作台 · create_thread",
         "operation": "tool_create_thread",
-        "description": "创建定位评论",
+        "description": "在指定版本上发起定位评论（线程永久绑定该 versionId）。target 按类型传入：1) 整篇：{kind:\"document\"}；2) markdown 单块：{block, exact, prefix?, suffix?}（block 为 0 基索引，exact 在块内重复时需传 prefix/suffix 消歧）；3) markdown 跨块：{segments:[{block, exact, prefix?, suffix?}, ...]}（相邻块且需连续覆盖到块边界）；4) board：{kind:\"board\", objectId}；5) ui：{kind:\"ui\", page, tag, id?, classes?, text?, rect?, viewport?, attributes?}（page 须在 manifest.routes 中）。",
         "resource": "record",
         "effect": "write",
         "shareable": true,
@@ -1717,27 +1457,27 @@
         }
       },
       {
-        "name": "moon_ext__notes-workbench__add_reply",
-        "label": "笔记工作台 · add_reply",
-        "operation": "tool_add_reply",
-        "description": "回复讨论",
+        "name": "moon_ext__notes-workbench__manage_reply",
+        "label": "笔记工作台 · manage_reply",
+        "operation": "tool_manage_reply",
+        "description": "回复评论线程，或编辑/删除自己发布的回复。当用户发起评论且 Agent 完成改稿后，应使用 action=\"add\" 并传 relatedVersionId 关联新版本通知用户，由用户确认解决。",
         "resource": "record",
         "effect": "write",
         "shareable": true,
-        "sharedName": "add_reply",
+        "sharedName": "manage_reply",
         "annotations": {
           "readOnlyHint": false
         }
       },
       {
-        "name": "moon_ext__notes-workbench__set_thread_status",
-        "label": "笔记工作台 · set_thread_status",
-        "operation": "tool_set_thread_status",
-        "description": "设置讨论状态",
+        "name": "moon_ext__notes-workbench__manage_thread",
+        "label": "笔记工作台 · manage_thread",
+        "operation": "tool_manage_thread",
+        "description": "切换讨论线程状态（open/resolved）或删除讨论线程。权限限制：Agent 仅可操作自己发起的线程；对用户发起的线程调用会返回 identity_denied，请改用 manage_reply 回复。",
         "resource": "record",
         "effect": "write",
         "shareable": true,
-        "sharedName": "set_thread_status",
+        "sharedName": "manage_thread",
         "annotations": {
           "readOnlyHint": false
         }
@@ -1746,7 +1486,7 @@
         "name": "moon_ext__notes-workbench__list_threads",
         "label": "笔记工作台 · list_threads",
         "operation": "tool_list_threads",
-        "description": "列出讨论线程",
+        "description": "列出草稿的讨论线程（实时状态与定位快照，keyset 分页）。返回中的 authorActors 列出全部参与者标识，可用于 authorActor 筛选。",
         "resource": "record",
         "effect": "read",
         "shareable": true,
@@ -1759,7 +1499,7 @@
         "name": "moon_ext__notes-workbench__read_thread",
         "label": "笔记工作台 · read_thread",
         "operation": "tool_read_thread",
-        "description": "读取讨论线程与回复",
+        "description": "读取单个讨论线程详情及其分页回复列表。若 replies.complete=false，将 replies.nextCursor 传入 replyCursor 继续翻页。",
         "resource": "record",
         "effect": "read",
         "shareable": true,
@@ -1772,7 +1512,7 @@
         "name": "moon_ext__notes-workbench__open_version",
         "label": "笔记工作台 · open_version",
         "operation": "tool_open_version",
-        "description": "打开固定版本入口",
+        "description": "生成可直接打开指定版本（或双版本对比视图）的工作台深链 openUrl。",
         "resource": "record",
         "effect": "read",
         "shareable": true,

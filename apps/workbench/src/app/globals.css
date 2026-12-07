@@ -338,7 +338,7 @@
   overflow-y: auto;
   display: flex;
   flex-direction: column;
-  padding: 12px 10px 14px;
+  padding: 0 10px 14px;
 }
 
 .wb-topbar {

@@ -50,6 +50,10 @@ export type ReaderProps = {
     outcome: "delivered" | "failed",
     message?: string
   ) => void
+  /** 可选：画布内显式进入编辑态回调（非对比模式下由工作台传入）。 */
+  onEdit?: () => void
+  /** 可选：紧凑模式（如对比视图双栏），用于隐藏大尺寸辅助浮层（如 MiniMap）。 */
+  compact?: boolean
 }
 
 export const kindLabel = (kind: string) =>
