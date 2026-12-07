@@ -84,6 +84,8 @@ export class SessionPolicyGate {
   private policyChange = new AbortController()
   private pendingSave = Promise.resolve()
 
+  get policyChangeSignal(): AbortSignal { return this.policyChange.signal }
+
   async waitForPolicyChange(version: number, signal: AbortSignal): Promise<boolean> {
     if (version === this.policyVersion) {
       const wake = AbortSignal.any([this.policyChange.signal, signal, AbortSignal.timeout(20_000)])

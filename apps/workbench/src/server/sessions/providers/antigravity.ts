@@ -1,6 +1,7 @@
+import { existsSync } from "node:fs"
 import { access, readdir, stat } from "node:fs/promises"
 import { homedir } from "node:os"
-import { join } from "node:path"
+import { dirname, extname, join, parse as parsePath } from "node:path"
 import { isSafeRealPathUnder } from "../gate"
 import { redactAndClip, redactText, sanitizeTitle } from "../redact"
 import {
@@ -355,8 +356,8 @@ export async function parseAntigravitySession(
               argsObj.DirectoryPath ??
               argsObj.SearchDirectory
             if (typeof p === "string" && /^[a-zA-Z]:[\\/]|^\//.test(p)) {
-              const parts = p.split(/[\\/]/).slice(0, 4).join("/")
-              if (parts) cwdHint = parts
+              const inferred = inferAgyProjectRoot(p)
+              if (inferred) cwdHint = inferred
             }
           }
           const rawArgs = argsObj ? JSON.stringify(argsObj) : "{}"
@@ -466,12 +467,64 @@ export async function parseAntigravitySession(
       recentPreview: formatRecentPreview(
         turns.map((t) => ({ user: t.userSummary, assistant: t.assistantSummary }))
       ),
+      status: "idle",
+      lastAssistantPreview: (() => {
+        const last = [...messages]
+          .reverse()
+          .find((m) => m.role === "assistant" && m.text.trim())
+        return last ? redactAndClip(last.text, 220) : ""
+      })(),
+      lastAssistantAt: (() => {
+        const last = [...messages]
+          .reverse()
+          .find((m) => m.role === "assistant" && m.text.trim())
+        return last?.timestamp || ""
+      })(),
     },
     turns,
     messages,
     toolCalls,
     artifacts,
   }
+}
+
+const agyProjectRootCache = new Map<string, string>()
+
+function inferAgyProjectRoot(rawPath: string): string {
+  const normalized = rawPath.replace(/\\/g, "/").replace(/\/+$/, "")
+  const cached = agyProjectRootCache.get(normalized)
+  if (cached !== undefined) return cached
+  const markers = [".git", "package.json", "Cargo.toml", "go.mod", "pyproject.toml"]
+  let current = extname(normalized) ? dirname(normalized) : normalized
+  const root = parsePath(current).root.replace(/\\/g, "/").replace(/\/+$/, "")
+  for (let depth = 0; depth < 8 && current && current !== root; depth += 1) {
+    for (const marker of markers) {
+      try {
+        if (existsSync(join(current, marker))) {
+          const found = current.replace(/\\/g, "/")
+          agyProjectRootCache.set(normalized, found)
+          return found
+        }
+      } catch {
+        // ignore fs permission errors
+      }
+    }
+    const parent = dirname(current).replace(/\\/g, "/").replace(/\/+$/, "")
+    if (parent === current) break
+    current = parent
+  }
+  const fallback = normalized.split("/").slice(0, 4).join("/")
+  agyProjectRootCache.set(normalized, fallback)
+  return fallback
+}
+
+function isAgyUserStep(step: { type?: string; source?: string }): boolean {
+  return (
+    step.source === "USER_EXPLICIT" ||
+    step.type === "USER_INPUT" ||
+    step.type === "CORTEX_STEP_TYPE_USER_INPUT" ||
+    step.source === "USER"
+  )
 }
 
 export async function parseAntigravityL0(
@@ -488,7 +541,7 @@ export async function parseAntigravityL0(
 
   for (const step of headSteps) {
     if (!firstTimestamp && step.created_at) firstTimestamp = step.created_at
-    if (!rawTitle && (step.type === "CORTEX_STEP_TYPE_USER_INPUT" || step.source === "USER")) {
+    if (!rawTitle && isAgyUserStep(step)) {
       const cleaned = cleanAgyUserRequest(step.content ?? "")
       if (cleaned) rawTitle = cleaned
     }
@@ -496,7 +549,7 @@ export async function parseAntigravityL0(
       for (const tc of step.tool_calls) {
         const p = tc.args?.Path ?? tc.args?.TargetFile ?? tc.args?.DirectoryPath ?? tc.args?.SearchDirectory
         if (typeof p === "string" && /^[a-zA-Z]:[\\/]|^\//.test(p)) {
-          cwdHint = p.split(/[\\/]/).slice(0, 4).join("/")
+          cwdHint = inferAgyProjectRoot(p)
           break
         }
       }
@@ -505,31 +558,56 @@ export async function parseAntigravityL0(
 
   const recentTurns: Array<{ user?: string; assistant?: string }> = []
   let cur: { user?: string; assistant?: string } | null = null
+  let lastAssistantPreview = ""
+  let lastAssistantAt = ""
+  let lastStepRunning = false
+  let lastStepIsUser = false
   for (const step of tailSteps) {
     if (step.created_at) lastTimestamp = step.created_at
     if (!cwdHint && Array.isArray(step.tool_calls)) {
       for (const tc of step.tool_calls) {
         const p = tc.args?.Path ?? tc.args?.TargetFile ?? tc.args?.DirectoryPath ?? tc.args?.SearchDirectory
         if (typeof p === "string" && /^[a-zA-Z]:[\\/]|^\//.test(p)) {
-          cwdHint = p.split(/[\\/]/).slice(0, 4).join("/")
+          cwdHint = inferAgyProjectRoot(p)
           break
         }
       }
     }
-    const isUser = step.type === "CORTEX_STEP_TYPE_USER_INPUT" || step.source === "USER"
+    const statusStr = String(step.status ?? "").toUpperCase()
+    lastStepRunning =
+      statusStr.includes("RUNNING") ||
+      statusStr.includes("PENDING") ||
+      statusStr.includes("GENERATING")
+    const isUser = isAgyUserStep(step)
     if (isUser) {
       const cleaned = cleanAgyUserRequest(step.content ?? "")
       if (cleaned) {
         if (cur) recentTurns.push(cur)
         cur = { user: redactAndClip(cleaned, 120) }
+        lastStepIsUser = true
       }
     } else if (step.content?.trim()) {
-      const text = redactAndClip(step.content.trim(), 120)
+      const text = redactAndClip(step.content.trim(), 220)
       if (!cur) cur = {}
-      cur.assistant = text
+      cur.assistant = redactAndClip(step.content.trim(), 120)
+      lastAssistantPreview = text
+      lastAssistantAt = step.created_at || lastTimestamp || ""
+      lastStepIsUser = false
+    } else if (Array.isArray(step.tool_calls) && step.tool_calls.length > 0) {
+      lastStepRunning = true
+      lastStepIsUser = false
     }
   }
   if (cur) recentTurns.push(cur)
+
+  const mtimeMs = Number(item.sourceVersion.split(":")[1] || 0)
+  const recentlyModified = mtimeMs > 0 && Date.now() - mtimeMs < 120_000
+  const status: "idle" | "running" | "completed" =
+    recentlyModified && (lastStepRunning || lastStepIsUser)
+      ? "running"
+      : lastAssistantPreview
+        ? "completed"
+        : "idle"
 
   if (!rawTitle) rawTitle = recentTurns[0]?.user || item.artifactFiles[0]?.name || ""
   const { title, titleSafe } = sanitizeTitle(rawTitle)
@@ -556,5 +634,8 @@ export async function parseAntigravityL0(
     indexedAt: new Date().toISOString(),
     syncedLevel: 0,
     recentPreview: formatRecentPreview(recentTurns),
+    status,
+    lastAssistantPreview,
+    lastAssistantAt,
   }
 }

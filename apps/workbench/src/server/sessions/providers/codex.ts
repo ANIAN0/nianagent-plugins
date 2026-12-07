@@ -669,6 +669,19 @@ export async function parseCodexSession(
       recentPreview: formatRecentPreview(
         turns.map((t) => ({ user: t.userSummary, assistant: t.assistantSummary }))
       ),
+      status: "idle",
+      lastAssistantPreview: (() => {
+        const last = [...messages]
+          .reverse()
+          .find((m) => m.role === "assistant" && m.text.trim())
+        return last ? redactAndClip(last.text, 220) : ""
+      })(),
+      lastAssistantAt: (() => {
+        const last = [...messages]
+          .reverse()
+          .find((m) => m.role === "assistant" && m.text.trim())
+        return last?.timestamp || ""
+      })(),
     },
     turns,
     messages,
@@ -738,6 +751,7 @@ export async function parseCodexL0(item: DiscoveredCodexFile): Promise<SessionRe
     branch?: string
     role?: "user" | "assistant"
     text?: string
+    lifecycle?: "task_started" | "task_complete" | "tool_call" | "tool_output"
   } => {
     try {
       const obj = JSON.parse(line) as {
@@ -755,6 +769,12 @@ export async function parseCodexL0(item: DiscoveredCodexFile): Promise<SessionRe
         }
       }
       if (obj.type === "event_msg") {
+        if (p.type === "task_started") {
+          return { ts: obj.timestamp, lifecycle: "task_started" }
+        }
+        if (p.type === "task_complete" || p.type === "turn_aborted") {
+          return { ts: obj.timestamp, lifecycle: "task_complete" }
+        }
         if (p.type === "user_message" && typeof p.message === "string") {
           return { ts: obj.timestamp, role: "user", text: p.message }
         }
@@ -762,20 +782,28 @@ export async function parseCodexL0(item: DiscoveredCodexFile): Promise<SessionRe
           return { ts: obj.timestamp, role: "assistant", text: p.message }
         }
       }
-      if (obj.type === "response_item" && p.type === "agent_message" && typeof p.message === "string") {
-        return { ts: obj.timestamp, role: "assistant", text: p.message }
-      }
-      if (obj.type === "response_item" && p.type === "message") {
-        const role = p.role === "user" || p.role === "assistant" ? p.role : undefined
-        if (role && Array.isArray(p.content)) {
-          const texts = p.content
-            .map((c) =>
-              c && typeof c === "object" && typeof (c as Record<string, unknown>).text === "string"
-                ? String((c as Record<string, unknown>).text)
-                : ""
-            )
-            .filter(Boolean)
-          if (texts.length) return { ts: obj.timestamp, role, text: texts.join("\n") }
+      if (obj.type === "response_item") {
+        if (p.type === "function_call" || p.type === "custom_tool_call") {
+          return { ts: obj.timestamp, lifecycle: "tool_call" }
+        }
+        if (p.type === "function_call_output" || p.type === "custom_tool_call_output") {
+          return { ts: obj.timestamp, lifecycle: "tool_output" }
+        }
+        if (p.type === "agent_message" && typeof p.message === "string") {
+          return { ts: obj.timestamp, role: "assistant", text: p.message }
+        }
+        if (p.type === "message") {
+          const role = p.role === "user" || p.role === "assistant" ? p.role : undefined
+          if (role && Array.isArray(p.content)) {
+            const texts = p.content
+              .map((c) =>
+                c && typeof c === "object" && typeof (c as Record<string, unknown>).text === "string"
+                  ? String((c as Record<string, unknown>).text)
+                  : ""
+              )
+              .filter(Boolean)
+            if (texts.length) return { ts: obj.timestamp, role, text: texts.join("\n") }
+          }
         }
       }
       return { ts: obj.timestamp }
@@ -809,18 +837,46 @@ export async function parseCodexL0(item: DiscoveredCodexFile): Promise<SessionRe
 
   const recentTurns: Array<{ user?: string; assistant?: string }> = []
   let cur: { user?: string; assistant?: string } | null = null
+  let lastAssistantPreview = ""
+  let lastAssistantAt = ""
+  let taskOpen = false
+  let openToolCalls = 0
+  let lastRole: "user" | "assistant" | "" = ""
   for (const line of tailLines) {
     const info = parseCodexMsg(line)
     if (info.ts && !item.updatedHint) updatedAt = info.ts
+    if (info.lifecycle === "task_started") {
+      taskOpen = true
+    } else if (info.lifecycle === "task_complete") {
+      taskOpen = false
+      openToolCalls = 0
+    } else if (info.lifecycle === "tool_call") {
+      openToolCalls += 1
+    } else if (info.lifecycle === "tool_output") {
+      openToolCalls = Math.max(0, openToolCalls - 1)
+    }
     if (info.role === "user" && info.text && !isBoilerplatePrompt(info.text)) {
       if (cur) recentTurns.push(cur)
       cur = { user: redactAndClip(info.text, 120) }
+      lastRole = "user"
     } else if (info.role === "assistant" && info.text) {
       if (!cur) cur = {}
       cur.assistant = redactAndClip(info.text, 120)
+      lastAssistantPreview = redactAndClip(info.text, 220)
+      lastAssistantAt = info.ts || updatedAt || ""
+      lastRole = "assistant"
     }
   }
   if (cur) recentTurns.push(cur)
+
+  const mtimeMs = Number(item.sourceVersion.split(":")[1] || 0)
+  const recentlyModified = mtimeMs > 0 && Date.now() - mtimeMs < 120_000
+  const status: "idle" | "running" | "completed" =
+    recentlyModified && (taskOpen || openToolCalls > 0 || lastRole === "user")
+      ? "running"
+      : lastAssistantPreview
+        ? "completed"
+        : "idle"
 
   if (!rawTitle) rawTitle = recentTurns[0]?.user || ""
   const { title, titleSafe } = sanitizeTitle(rawTitle)
@@ -851,5 +907,8 @@ export async function parseCodexL0(item: DiscoveredCodexFile): Promise<SessionRe
     indexedAt: new Date().toISOString(),
     syncedLevel: 0,
     recentPreview: formatRecentPreview(recentTurns),
+    status,
+    lastAssistantPreview,
+    lastAssistantAt,
   }
 }

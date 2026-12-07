@@ -31,6 +31,14 @@ interface MoonIndexEntry {
   createdAt?: string
   updatedAt?: string
   lastMessage?: string
+  status?: string
+}
+
+function mapMoonStatus(raw?: string): "idle" | "running" | "completed" | "error" {
+  if (raw === "running" || raw === "stopping") return "running"
+  if (raw === "failed") return "error"
+  if (raw === "completed") return "completed"
+  return "idle"
 }
 
 interface PiEntry {
@@ -509,6 +517,14 @@ export async function parseMoonSession(
       .map((m) => `${m.ordinal}:${m.contentDigest}`)
       .join("|") || "empty"
 
+  const lastAssistantMsg = [...messages]
+    .reverse()
+    .find((m) => m.role === "assistant" && m.text.trim())
+  const lastAssistantPreview = lastAssistantMsg
+    ? redactAndClip(lastAssistantMsg.text, 220)
+    : ""
+  const lastAssistantAt = lastAssistantMsg?.timestamp || ""
+
   return {
     session: {
       id: item.id,
@@ -534,6 +550,9 @@ export async function parseMoonSession(
       recentPreview: formatRecentPreview(
         turns.map((t) => ({ user: t.userSummary, assistant: t.assistantSummary }))
       ),
+      status: mapMoonStatus(item.meta.status),
+      lastAssistantPreview,
+      lastAssistantAt,
     },
     turns,
     messages,
@@ -569,6 +588,8 @@ export async function parseMoonL0(item: DiscoveredSessionFile): Promise<SessionR
 
   const recentTurns: Array<{ user?: string; assistant?: string }> = []
   let cur: { user?: string; assistant?: string } | null = null
+  let lastAssistantPreview = ""
+  let lastAssistantAt = ""
   for (const line of tailLines) {
     try {
       const entry = JSON.parse(line) as PiEntry
@@ -581,6 +602,8 @@ export async function parseMoonL0(item: DiscoveredSessionFile): Promise<SessionR
       } else {
         if (!cur) cur = {}
         cur.assistant = redactAndClip(msg.text, 120)
+        lastAssistantPreview = redactAndClip(msg.text, 220)
+        lastAssistantAt = entry.timestamp || updatedAt || ""
       }
     } catch {
       // ignore
@@ -618,5 +641,8 @@ export async function parseMoonL0(item: DiscoveredSessionFile): Promise<SessionR
     indexedAt: new Date().toISOString(),
     syncedLevel: 0,
     recentPreview: formatRecentPreview(recentTurns) || fallbackPreview,
+    status: mapMoonStatus(item.meta.status),
+    lastAssistantPreview,
+    lastAssistantAt,
   }
 }

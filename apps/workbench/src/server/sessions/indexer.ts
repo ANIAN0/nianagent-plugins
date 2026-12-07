@@ -1,6 +1,6 @@
 import { watch, type FSWatcher } from "node:fs"
 import { stat } from "node:fs/promises"
-import { join } from "node:path"
+import { basename, dirname, join } from "node:path"
 import { SessionPolicyGate } from "./gate"
 import {
   DiscoveredAntigravitySession,
@@ -23,7 +23,15 @@ import {
   parseMoonSession,
 } from "./providers/moon"
 import { SessionIndexStore } from "./store/interface"
-import { SessionRecord, SessionServiceError, SessionSource, SyncLevel } from "./types"
+import {
+  SessionActivityStatus,
+  SessionEventSummary,
+  SessionRealtimeEvent,
+  SessionRecord,
+  SessionServiceError,
+  SessionSource,
+  SyncLevel,
+} from "./types"
 import {
   MAX_RELOAD_DETAIL_CHARS,
   PARSER_VERSION,
@@ -51,6 +59,9 @@ export class SessionIndexer {
   private watchers: FSWatcher[] = []
   private pollTimer: ReturnType<typeof setInterval> | null = null
   private debounceTimer: ReturnType<typeof setTimeout> | null = null
+  private readonly fileDebounceTimers = new Map<string, ReturnType<typeof setTimeout>>()
+  private readonly listeners = new Set<(event: SessionRealtimeEvent) => void>()
+  private eventSeq = 0
   private started = false
 
   constructor(options: SessionIndexerOptions) {
@@ -61,10 +72,108 @@ export class SessionIndexer {
 
   get scanning() { return this.fullScanPromise !== null }
 
+  getEventSeq(): number {
+    return this.eventSeq
+  }
+
+  subscribe(listener: (event: SessionRealtimeEvent) => void): () => void {
+    this.listeners.add(listener)
+    return () => {
+      this.listeners.delete(listener)
+    }
+  }
+
+  emitPolicyChanged(policyVersion: number): void {
+    this.broadcast({
+      type: "policy.changed",
+      seq: ++this.eventSeq,
+      timestamp: Date.now(),
+      policyVersion,
+    })
+  }
+
+  private broadcast(event: SessionRealtimeEvent): void {
+    for (const listener of this.listeners) {
+      try {
+        listener(event)
+      } catch {
+        // ignore subscriber errors
+      }
+    }
+  }
+
+  private toEventSummary(s: SessionRecord): SessionEventSummary {
+    return {
+      id: s.id,
+      source: s.source,
+      nativeId: s.nativeId,
+      title: s.titleSafe ? s.title : "未命名会话",
+      cwd: s.cwd,
+      projectName: s.projectName,
+      status: s.status ?? "idle",
+      updatedAt: s.updatedAt,
+      lastAssistantPreview: s.lastAssistantPreview ?? "",
+      lastAssistantAt: s.lastAssistantAt ?? "",
+    }
+  }
+
+  private emitSessionDiff(
+    prev: SessionRecord | null,
+    next: SessionRecord,
+    allowReplyNotify: boolean
+  ): void {
+    const summary = this.toEventSummary(next)
+    const now = Date.now()
+    if (!prev) {
+      this.broadcast({
+        type: "session.created",
+        seq: ++this.eventSeq,
+        timestamp: now,
+        session: summary,
+      })
+    }
+    const prevStatus: SessionActivityStatus = prev?.status ?? "idle"
+    const nextStatus: SessionActivityStatus = next.status ?? "idle"
+    if (prevStatus !== nextStatus) {
+      this.broadcast({
+        type: "session.status_changed",
+        seq: ++this.eventSeq,
+        timestamp: now,
+        previousStatus: prevStatus,
+        session: summary,
+      })
+    }
+    if (
+      allowReplyNotify &&
+      next.lastAssistantPreview &&
+      nextStatus !== "running" &&
+      (!prev ||
+        prev.lastAssistantPreview !== next.lastAssistantPreview ||
+        prev.lastAssistantAt !== next.lastAssistantAt ||
+        prevStatus === "running")
+    ) {
+      const updatedMs = Date.parse(next.lastAssistantAt || next.updatedAt)
+      if (!Number.isNaN(updatedMs) && now - updatedMs < 90_000) {
+        this.broadcast({
+          type: "session.reply_completed",
+          seq: ++this.eventSeq,
+          timestamp: now,
+          session: summary,
+        })
+      }
+    }
+  }
+
   async start(): Promise<void> {
     if (this.started) return
     this.started = true
     await this.gate.load()
+    this.setupWatchers()
+    this.pollTimer = setInterval(() => {
+      if (!this.gate.isModuleEnabled()) return
+      void this.reconcileRunningSessions().catch(() => {})
+    }, 15_000)
+    this.pollTimer.unref?.()
   }
 
   stop(): void {
@@ -84,30 +193,199 @@ export class SessionIndexer {
       clearTimeout(this.debounceTimer)
       this.debounceTimer = null
     }
+    for (const t of this.fileDebounceTimers.values()) {
+      clearTimeout(t)
+    }
+    this.fileDebounceTimers.clear()
     this.started = false
   }
 
   private setupWatchers(): void {
-    const roots = [
-      this.moonConversationsDir,
-      join(getCodexHome(), "sessions"),
-      join(getAntigravityHome(), "brain"),
+    const watchTargets: Array<{ source: SessionSource; dir: string }> = [
+      { source: "moon", dir: this.moonConversationsDir },
+      { source: "codex", dir: join(getCodexHome(), "sessions") },
+      { source: "codex", dir: join(getCodexHome(), "archived_sessions") },
+      { source: "antigravity", dir: join(getAntigravityHome(), "brain") },
     ]
-    for (const dir of roots) {
+    for (const { source, dir } of watchTargets) {
       try {
-        const watcher = watch(dir, { recursive: true }, () => {
-          if (!this.gate.isModuleEnabled()) return
-          if (this.debounceTimer) clearTimeout(this.debounceTimer)
-          this.debounceTimer = setTimeout(() => {
-            void this.triggerFullScan().catch(() => {})
-          }, 400)
-          this.debounceTimer.unref?.()
+        const watcher = watch(dir, { recursive: true }, (_eventType, filename) => {
+          if (!this.gate.isModuleEnabled() || !this.gate.isSourceEnabled(source)) return
+          if (!filename) return
+          const rel = String(filename)
+          if (source === "codex" && !rel.endsWith(".jsonl") && !rel.endsWith(".jsonl.zst")) return
+          if (source === "antigravity" && basename(rel) !== "transcript.jsonl") return
+          if (source === "moon" && !rel.endsWith(".jsonl") && basename(rel) !== "index.json") return
+
+          const fullPath = join(dir, rel)
+          const key = `${source}:${fullPath}`
+          const existingTimer = this.fileDebounceTimers.get(key)
+          if (existingTimer) clearTimeout(existingTimer)
+          const timer = setTimeout(() => {
+            this.fileDebounceTimers.delete(key)
+            void this.refreshChangedFile(source, fullPath).catch(() => {})
+          }, 300)
+          timer.unref?.()
+          this.fileDebounceTimers.set(key, timer)
         })
         watcher.on("error", () => {})
         this.watchers.push(watcher)
       } catch {
-        // Directory may not exist yet; 60s poll + on-demand probe will cover it
+        // Directory may not exist yet; periodic reconciliation + on-demand probe will cover it
       }
+    }
+  }
+
+  private async refreshChangedFile(source: SessionSource, fullPath: string): Promise<void> {
+    if (!this.gate.isModuleEnabled() || !this.gate.isSourceEnabled(source)) return
+    if (this.gate.isPathExcluded(fullPath)) return
+
+    if (source === "moon") {
+      const existing = this.store.getSessionBySourcePath(fullPath)
+      if (existing && !fullPath.endsWith("index.json")) {
+        const single = await this.buildDiscoveredFromRecord(existing)
+        if (single) {
+          await this.refreshSingleItem(single, 0, true)
+          return
+        }
+      }
+      const discovery = await this.discoverSource("moon")
+      if (!discovery.complete) return
+      const versions = this.store.getSessionVersionMap("moon")
+      for (const entry of discovery.items) {
+        if (versions.get(entry.item.id) !== entry.item.sourceVersion) {
+          await this.refreshSingleItem(entry, 0, true)
+        }
+      }
+      return
+    }
+
+    if (source === "codex") {
+      try {
+        const st = await stat(fullPath)
+        if (!st.isFile()) return
+        const isZst = fullPath.endsWith(".jsonl.zst")
+        const base = basename(fullPath)
+          .replace(/\.jsonl\.zst$/i, "")
+          .replace(/\.jsonl$/i, "")
+        const uuidMatch = base.match(
+          /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i
+        )
+        const nativeId = uuidMatch ? uuidMatch[0] : base
+        const entry: AnyDiscoveredItem = {
+          source: "codex",
+          item: {
+            id: `codex:${nativeId}`,
+            nativeId,
+            sourcePath: fullPath,
+            sourceVersion: `p${PARSER_VERSION}:${Math.floor(st.mtimeMs)}:${st.size}`,
+            isZst,
+            sizeBytes: st.size,
+          },
+        }
+        await this.refreshSingleItem(entry, 0, true)
+      } catch {
+        // file deleted or transient rename
+      }
+      return
+    }
+
+    if (source === "antigravity") {
+      try {
+        const st = await stat(fullPath)
+        if (!st.isFile()) return
+        // Expected layout: <brain>/<nativeId>/.system_generated/logs/transcript.jsonl
+        const logsDir = dirname(fullPath)
+        const sysDir = dirname(logsDir)
+        const brainSessionDir = dirname(sysDir)
+        const nativeId = basename(brainSessionDir)
+        if (!nativeId || nativeId === "brain") return
+        const entry: AnyDiscoveredItem = {
+          source: "antigravity",
+          item: {
+            id: `antigravity:${nativeId}`,
+            nativeId,
+            sourcePath: fullPath,
+            brainDir: brainSessionDir,
+            artifactFiles: [],
+            sourceVersion: `p${PARSER_VERSION}:${Math.floor(st.mtimeMs)}:${st.size}`,
+            sizeBytes: st.size,
+          },
+        }
+        await this.refreshSingleItem(entry, 0, true)
+      } catch {
+        // ignore transient error
+      }
+    }
+  }
+
+  private async reconcileRunningSessions(): Promise<void> {
+    const policy = this.gate.getSnapshot()
+    const running = this.store.getRunningSessions(policy)
+    for (const session of running) {
+      const single = await this.buildDiscoveredFromRecord(session)
+      if (single) {
+        await this.refreshSingleItem(single, 0, true)
+      }
+    }
+  }
+
+  private async buildDiscoveredFromRecord(
+    session: SessionRecord
+  ): Promise<AnyDiscoveredItem | null> {
+    try {
+      const st = await stat(session.sourcePath)
+      if (!st.isFile()) return null
+      const sourceVersion = `p${PARSER_VERSION}:${Math.floor(st.mtimeMs)}:${st.size}`
+      if (session.source === "codex") {
+        return {
+          source: "codex",
+          item: {
+            id: session.id,
+            nativeId: session.nativeId,
+            sourcePath: session.sourcePath,
+            sourceVersion,
+            isZst: session.sourcePath.endsWith(".jsonl.zst"),
+            sizeBytes: st.size,
+            titleHint: session.titleSafe ? session.title : undefined,
+          },
+        }
+      }
+      if (session.source === "antigravity") {
+        const brainDir = dirname(dirname(dirname(session.sourcePath)))
+        return {
+          source: "antigravity",
+          item: {
+            id: session.id,
+            nativeId: session.nativeId,
+            sourcePath: session.sourcePath,
+            brainDir,
+            artifactFiles: [],
+            sourceVersion,
+            sizeBytes: st.size,
+          },
+        }
+      }
+      return {
+        source: "moon",
+        item: {
+          id: session.id,
+          nativeId: session.nativeId,
+          sourcePath: session.sourcePath,
+          sourceVersion,
+          sizeBytes: st.size,
+          meta: {
+            id: session.nativeId,
+            cwd: session.cwd,
+            title: session.title,
+            createdAt: session.startedAt,
+            updatedAt: session.updatedAt,
+            status: session.status,
+          },
+        },
+      }
+    } catch {
+      return null
     }
   }
 
@@ -223,7 +501,8 @@ export class SessionIndexer {
 
   private refreshSingleItem(
     entry: AnyDiscoveredItem,
-    targetLevel: SyncLevel = 0
+    targetLevel: SyncLevel = 0,
+    allowReplyNotify = false
   ): Promise<void> {
     const id = entry.item.id
     const key = `${id}:L${targetLevel}`
@@ -231,6 +510,7 @@ export class SessionIndexer {
     if (existing) return existing
 
     const task = (async () => {
+      const prev = this.store.getSessionById(id)
       if (targetLevel === 0) {
         const session =
           entry.source === "moon"
@@ -245,7 +525,10 @@ export class SessionIndexer {
           !this.gate.isPathExcluded(session.cwd) &&
           !this.gate.isPathExcluded(session.sourcePath)
         ) {
-          this.store.upsertSessionL0(session)
+          const changed = this.store.upsertSessionL0(session)
+          if (changed || (prev && prev.status !== session.status)) {
+            this.emitSessionDiff(prev, session, allowReplyNotify)
+          }
         }
         return
       }
@@ -263,7 +546,10 @@ export class SessionIndexer {
         !this.gate.isPathExcluded(cwd) &&
         !this.gate.isPathExcluded(sourcePath)
       ) {
-        this.store.upsertSessionBundle(bundle, targetLevel)
+        const changed = this.store.upsertSessionBundle(bundle, targetLevel)
+        if (changed) {
+          this.emitSessionDiff(prev, bundle.session, allowReplyNotify)
+        }
       }
     })().finally(() => {
       this.inFlightById.delete(key)
@@ -376,9 +662,16 @@ export class SessionIndexer {
         : (Math.max(currentLevel, minLevel) as SyncLevel)
 
       if (!versionMatches || currentLevel < minLevel) {
-        if (st.size <= SYNC_REFRESH_MAX_BYTES || currentLevel < minLevel) {
+        const resolveTarget = async (): Promise<AnyDiscoveredItem | null> => {
+          if (session.source === "codex" || session.source === "moon") {
+            const direct = await this.buildDiscoveredFromRecord(session)
+            if (direct) return direct
+          }
           const disc = await this.discoverSource(session.source)
-          const match = disc.items.find((e) => e.item.id === session.id)
+          return disc.items.find((e) => e.item.id === session.id) ?? null
+        }
+        if (st.size <= SYNC_REFRESH_MAX_BYTES || currentLevel < minLevel) {
+          const match = await resolveTarget()
           if (match) {
             await this.refreshSingleItem(match, effectiveTargetLevel)
             const updated = this.store.getSessionById(session.id)
@@ -389,9 +682,8 @@ export class SessionIndexer {
           }
         } else {
           staleRefreshing = true
-          void this.discoverSource(session.source)
-            .then((disc) => {
-              const match = disc.items.find((e) => e.item.id === session.id)
+          void resolveTarget()
+            .then((match) => {
               if (match) return this.refreshSingleItem(match, effectiveTargetLevel)
             })
             .catch(() => {})

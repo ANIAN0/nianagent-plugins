@@ -34,6 +34,7 @@ export async function GET(request: Request) {
     return NextResponse.json({
       available: true,
       policyVersion: policy.policyVersion,
+      eventSeq: runtime.indexer.getEventSeq(),
       copyMode: policy.config.overlayCopyMode,
       items: sessions.map((s) => ({
         session_id: s.id,
@@ -41,6 +42,10 @@ export async function GET(request: Request) {
         source: s.source,
         title: s.titleSafe ? s.title : "未命名会话",
         project: s.projectName,
+        cwd: s.cwd,
+        status: s.status ?? "idle",
+        last_assistant_preview: s.lastAssistantPreview ?? "",
+        last_assistant_at: s.lastAssistantAt ?? "",
         updated_at: s.updatedAt,
         web_url: `http://127.0.0.1:${runtime.port}/sessions/${encodeURIComponent(s.id)}`,
       })),

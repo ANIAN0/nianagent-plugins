@@ -42,6 +42,8 @@ export interface EditedFileEntry {
 
 export type SyncLevel = 0 | 1 | 2 | 3
 
+export type SessionActivityStatus = "idle" | "running" | "completed" | "error"
+
 export interface SessionRecord {
   id: string
   source: SessionSource
@@ -65,7 +67,50 @@ export interface SessionRecord {
   indexedAt: string
   syncedLevel?: SyncLevel
   recentPreview?: string
+  status?: SessionActivityStatus
+  lastAssistantPreview?: string
+  lastAssistantAt?: string
 }
+
+export interface SessionEventSummary {
+  id: string
+  source: SessionSource
+  nativeId: string
+  title: string
+  cwd: string
+  projectName: string
+  status: SessionActivityStatus
+  updatedAt: string
+  lastAssistantPreview: string
+  lastAssistantAt: string
+}
+
+export type SessionRealtimeEvent =
+  | {
+      type: "session.created"
+      seq: number
+      timestamp: number
+      session: SessionEventSummary
+    }
+  | {
+      type: "session.status_changed"
+      seq: number
+      timestamp: number
+      previousStatus: SessionActivityStatus
+      session: SessionEventSummary
+    }
+  | {
+      type: "session.reply_completed"
+      seq: number
+      timestamp: number
+      session: SessionEventSummary
+    }
+  | {
+      type: "policy.changed"
+      seq: number
+      timestamp: number
+      policyVersion: number
+    }
 
 export interface TurnRecord {
   sessionId: string

@@ -8,6 +8,7 @@ import {
   EditedFileEntry,
   MessageRecord,
   ResolvedSessionResult,
+  SessionActivityStatus,
   SessionBundle,
   SessionListFilter,
   SessionPolicySnapshot,
@@ -28,7 +29,7 @@ import {
   ToolCallsPage,
 } from "./interface"
 
-const SCHEMA_VERSION = 3
+const SCHEMA_VERSION = 4
 const SESSION_ID_RE = /^[a-zA-Z0-9:_-]{8,160}$/
 
 function parseCursorPair(cursor?: string): { updatedAt: string; id: string } | null {
@@ -127,11 +128,16 @@ export class SqliteSessionStore implements SessionIndexStore {
         source_version TEXT NOT NULL,
         indexed_at TEXT NOT NULL,
         synced_level INTEGER NOT NULL DEFAULT 0,
-        recent_preview TEXT NOT NULL DEFAULT ''
+        recent_preview TEXT NOT NULL DEFAULT '',
+        status TEXT NOT NULL DEFAULT 'idle',
+        last_assistant_preview TEXT NOT NULL DEFAULT '',
+        last_assistant_at TEXT NOT NULL DEFAULT ''
       );
       CREATE INDEX IF NOT EXISTS idx_sessions_updated ON sessions(updated_at DESC, id ASC);
       CREATE INDEX IF NOT EXISTS idx_sessions_native ON sessions(native_id);
       CREATE INDEX IF NOT EXISTS idx_sessions_source ON sessions(source, updated_at DESC);
+      CREATE INDEX IF NOT EXISTS idx_sessions_source_path ON sessions(source_path);
+      CREATE INDEX IF NOT EXISTS idx_sessions_status ON sessions(status, updated_at DESC);
 
       CREATE TABLE IF NOT EXISTS turns (
         session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
@@ -246,6 +252,9 @@ export class SqliteSessionStore implements SessionIndexStore {
       indexedAt: String(row.indexed_at),
       syncedLevel: (Number(row.synced_level ?? 0) as SyncLevel),
       recentPreview: String(row.recent_preview ?? ""),
+      status: (String(row.status || "idle") as SessionActivityStatus),
+      lastAssistantPreview: String(row.last_assistant_preview ?? ""),
+      lastAssistantAt: String(row.last_assistant_at ?? ""),
     }
   }
 
@@ -271,6 +280,27 @@ export class SqliteSessionStore implements SessionIndexStore {
       .prepare("SELECT * FROM sessions WHERE id = ?")
       .get(id) as Record<string, unknown> | undefined
     return row ? this.mapSessionRow(row) : null
+  }
+
+  getSessionBySourcePath(sourcePath: string): SessionRecord | null {
+    const row = this.db
+      .prepare("SELECT * FROM sessions WHERE source_path = ? ORDER BY updated_at DESC LIMIT 1")
+      .get(sourcePath) as Record<string, unknown> | undefined
+    return row ? this.mapSessionRow(row) : null
+  }
+
+  getRunningSessions(policy: SessionPolicySnapshot): SessionRecord[] {
+    if (!policy.moduleEnabled) return []
+    const rows = this.db
+      .prepare("SELECT * FROM sessions WHERE status = 'running' ORDER BY updated_at DESC LIMIT 32")
+      .all() as Array<Record<string, unknown>>
+    const results: SessionRecord[] = []
+    for (const row of rows) {
+      const s = this.mapSessionRow(row)
+      if (!this.isRowAllowedByPolicy(s, policy)) continue
+      results.push(s)
+    }
+    return results
   }
 
   resolveSession(
@@ -374,12 +404,36 @@ export class SqliteSessionStore implements SessionIndexStore {
       }
       this.db
         .prepare(
-          `INSERT OR REPLACE INTO sessions (
+          `INSERT INTO sessions (
             id, source, native_id, title, title_safe, cwd, project_name, git_branch,
             parent_session_id, started_at, updated_at, turn_count, message_count,
             tool_call_count, partial_history, partial_reason, content_revision,
-            source_path, source_version, indexed_at, synced_level, recent_preview
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+            source_path, source_version, indexed_at, synced_level, recent_preview,
+            status, last_assistant_preview, last_assistant_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          ON CONFLICT(id) DO UPDATE SET
+            source = excluded.source,
+            native_id = excluded.native_id,
+            title = excluded.title,
+            title_safe = excluded.title_safe,
+            cwd = excluded.cwd,
+            project_name = excluded.project_name,
+            git_branch = excluded.git_branch,
+            parent_session_id = excluded.parent_session_id,
+            started_at = excluded.started_at,
+            updated_at = excluded.updated_at,
+            turn_count = MAX(sessions.turn_count, excluded.turn_count),
+            partial_history = excluded.partial_history,
+            partial_reason = excluded.partial_reason,
+            content_revision = excluded.content_revision,
+            source_path = excluded.source_path,
+            source_version = excluded.source_version,
+            indexed_at = excluded.indexed_at,
+            synced_level = 0,
+            recent_preview = CASE WHEN excluded.recent_preview != '' THEN excluded.recent_preview ELSE sessions.recent_preview END,
+            status = excluded.status,
+            last_assistant_preview = CASE WHEN excluded.last_assistant_preview != '' THEN excluded.last_assistant_preview ELSE sessions.last_assistant_preview END,
+            last_assistant_at = CASE WHEN excluded.last_assistant_at != '' THEN excluded.last_assistant_at ELSE sessions.last_assistant_at END`
         )
         .run(
           session.id,
@@ -403,16 +457,12 @@ export class SqliteSessionStore implements SessionIndexStore {
           session.sourceVersion,
           session.indexedAt,
           0,
-          session.recentPreview ?? ""
+          session.recentPreview ?? "",
+          session.status ?? "idle",
+          session.lastAssistantPreview ?? "",
+          session.lastAssistantAt ?? ""
         )
-      // Source changed: clear stale detail rows so next open re-syncs cleanly
-      if (existing) {
-        this.db.prepare("DELETE FROM turns WHERE session_id = ?").run(session.id)
-        this.db.prepare("DELETE FROM messages WHERE session_id = ?").run(session.id)
-        this.db.prepare("DELETE FROM tool_calls WHERE session_id = ?").run(session.id)
-        this.db.prepare("DELETE FROM artifacts WHERE session_id = ?").run(session.id)
-        this.db.prepare("DELETE FROM messages_fts WHERE session_id = ?").run(session.id)
-      }
+      // Preserve cached turns/messages/FTS until detail open re-syncs cleanly (avoids ON DELETE CASCADE wipe).
       this.db.exec("COMMIT")
       return true
     } catch (error) {
@@ -446,8 +496,9 @@ export class SqliteSessionStore implements SessionIndexStore {
             id, source, native_id, title, title_safe, cwd, project_name, git_branch,
             parent_session_id, started_at, updated_at, turn_count, message_count,
             tool_call_count, partial_history, partial_reason, content_revision,
-            source_path, source_version, indexed_at, synced_level, recent_preview
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+            source_path, source_version, indexed_at, synced_level, recent_preview,
+            status, last_assistant_preview, last_assistant_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
         )
         .run(
           session.id,
@@ -471,7 +522,10 @@ export class SqliteSessionStore implements SessionIndexStore {
           session.sourceVersion,
           session.indexedAt,
           level,
-          session.recentPreview ?? ""
+          session.recentPreview ?? "",
+          session.status ?? "idle",
+          session.lastAssistantPreview ?? "",
+          session.lastAssistantAt ?? ""
         )
 
       this.db.prepare("DELETE FROM turns WHERE session_id = ?").run(session.id)

@@ -58,6 +58,8 @@ export interface SyncMetaRecord {
 export interface SessionIndexStore {
   close(): void
   getSessionById(id: string): SessionRecord | null
+  getSessionBySourcePath(sourcePath: string): SessionRecord | null
+  getRunningSessions(policy: SessionPolicySnapshot): SessionRecord[]
   resolveSession(
     idOrPrefix: string,
     policy: SessionPolicySnapshot

@@ -1,0 +1,110 @@
+import { getSessionsRuntime, sessionErrorResponse } from "@/server/sessions-runtime"
+import type { SessionRealtimeEvent } from "@/server/sessions/types"
+
+export const dynamic = "force-dynamic"
+
+export async function GET(request: Request) {
+  try {
+    const runtime = await getSessionsRuntime(request)
+    runtime.gate.assertModuleEnabled()
+
+    const encoder = new TextEncoder()
+    let closed = false
+    let cleanup: (() => void) | undefined
+
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        const send = (eventName: string, payload: unknown) => {
+          if (closed) return
+          try {
+            controller.enqueue(
+              encoder.encode(`event: ${eventName}\ndata: ${JSON.stringify(payload)}\n\n`)
+            )
+          } catch {
+            closed = true
+            cleanup?.()
+          }
+        }
+
+        const lifetime = AbortSignal.any([request.signal, runtime.gate.policyChangeSignal])
+        const policy = runtime.gate.getSnapshot()
+        const running = runtime.store.getRunningSessions(policy)
+        const recent = runtime.store.getRecentSessions(8, undefined, policy)
+        send("snapshot", {
+          policyVersion: policy.policyVersion,
+          eventSeq: runtime.indexer.getEventSeq(),
+          copyMode: policy.config.overlayCopyMode,
+          running: running.map((s) => ({
+            id: s.id,
+            source: s.source,
+            nativeId: s.nativeId,
+            title: s.titleSafe ? s.title : "未命名会话",
+            cwd: s.cwd,
+            projectName: s.projectName,
+            status: s.status ?? "running",
+            updatedAt: s.updatedAt,
+            lastAssistantPreview: s.lastAssistantPreview ?? "",
+            lastAssistantAt: s.lastAssistantAt ?? "",
+          })),
+          recent: recent.map((s) => ({
+            session_id: s.id,
+            short_id: s.nativeId.slice(0, 8),
+            source: s.source,
+            title: s.titleSafe ? s.title : "未命名会话",
+            project: s.projectName,
+            cwd: s.cwd,
+            status: s.status ?? "idle",
+            last_assistant_preview: s.lastAssistantPreview ?? "",
+            last_assistant_at: s.lastAssistantAt ?? "",
+            updated_at: s.updatedAt,
+            web_url: `http://127.0.0.1:${runtime.port}/sessions/${encodeURIComponent(s.id)}`,
+          })),
+        })
+
+        const unsubscribe = runtime.indexer.subscribe((event: SessionRealtimeEvent) => {
+          send(event.type, event)
+        })
+
+        const heartbeat = setInterval(() => {
+          if (closed) return
+          try {
+            controller.enqueue(encoder.encode(": keep-alive\n\n"))
+          } catch {
+            closed = true
+            cleanup?.()
+          }
+        }, 15_000)
+
+        function closeStream() {
+          closed = true
+          lifetime.removeEventListener("abort", closeStream)
+          clearInterval(heartbeat)
+          unsubscribe()
+          try {
+            controller.close()
+          } catch {
+            // already closed
+          }
+        }
+
+        cleanup = closeStream
+        if (lifetime.aborted) closeStream()
+        else lifetime.addEventListener("abort", closeStream, { once: true })
+      },
+      cancel() {
+        cleanup?.()
+      },
+    })
+
+    return new Response(stream, {
+      status: 200,
+      headers: {
+        "Content-Type": "text/event-stream; charset=utf-8",
+        "Cache-Control": "no-cache, no-transform",
+        Connection: "keep-alive",
+      },
+    })
+  } catch (error) {
+    return sessionErrorResponse(error)
+  }
+}
