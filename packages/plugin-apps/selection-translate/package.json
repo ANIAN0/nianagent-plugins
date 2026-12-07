@@ -1,9 +1,9 @@
 {
   "name": "@moon/selection-translate-app",
   "displayName": "划词翻译",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
-  "description": "在任意应用选中文字后按划词翻译快捷键查看译文（默认 Alt+1）。含汉字的选区译成英文，其他选区按英文译成简体中文。",
+  "description": "在任意应用选中文字（默认 Alt+1）或截图 OCR（默认 Alt+2）快速查看译文。支持免 API 免费直连、腾讯云机器翻译与 OpenAI 兼容大模型。",
   "type": "module",
   "scripts": {
     "build:app": "node ../../../scripts/build-plugin-app.mjs selection-translate"
@@ -12,7 +12,7 @@
     "id": "selection-translate",
     "apiVersion": 1,
     "hostRange": "^1",
-    "minHostVersion": "0.3.7",
+    "minHostVersion": "0.3.12",
     "app": "app.mjs",
     "appRuntime": "on-demand-process",
     "desktopActivation": "host",
@@ -22,24 +22,145 @@
       "properties": {},
       "additionalProperties": false
     },
-    "contributions": {},
+    "contributions": {
+      "pages": [
+        {
+          "id": "settings",
+          "title": "翻译与截图",
+          "version": 1,
+          "remote": false,
+          "host": "app"
+        }
+      ]
+    },
     "effects": [
-      "由 Moon 注册划词翻译快捷键，停用时释放绑定并关闭浮窗",
-      "按键时将选区发往 Google 翻译网页接口；无法直接读取选区时尝试模拟复制"
+      "由 Moon 注册划词翻译（Alt+1）与截图翻译（Alt+2）快捷键，停用时释放绑定并关闭浮窗",
+      "按键时由插件按配置将文本发往免 API 渠道（Edge / Google）、腾讯云翻译或自定义大模型接口；截图识别使用 Windows 本地离线 OCR"
     ],
-    "operations": {},
+    "operations": {
+      "getPreferences": {
+        "description": "读取翻译渠道配置（密钥仅返回脱敏状态）",
+        "inputSchema": {
+          "type": "object",
+          "properties": {},
+          "additionalProperties": false
+        },
+        "outputSchema": {
+          "type": "object",
+          "properties": {
+            "provider": { "type": "string", "enum": ["auto", "tencent", "openAi"] },
+            "fallbackToFree": { "type": "boolean" },
+            "tencentSecretId": { "type": "string" },
+            "tencentSecretKeyMasked": { "type": "string" },
+            "hasTencentSecretKey": { "type": "boolean" },
+            "tencentRegion": { "type": "string" },
+            "openaiBaseUrl": { "type": "string" },
+            "openaiApiKeyMasked": { "type": "string" },
+            "hasOpenaiApiKey": { "type": "boolean" },
+            "openaiModel": { "type": "string" },
+            "openaiPrompt": { "type": "string" }
+          },
+          "required": [
+            "provider",
+            "fallbackToFree",
+            "tencentSecretId",
+            "tencentSecretKeyMasked",
+            "hasTencentSecretKey",
+            "tencentRegion",
+            "openaiBaseUrl",
+            "openaiApiKeyMasked",
+            "hasOpenaiApiKey",
+            "openaiModel",
+            "openaiPrompt"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "savePreferences": {
+        "description": "保存翻译渠道配置与密钥",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "provider": { "type": "string", "enum": ["auto", "tencent", "openAi"] },
+            "fallbackToFree": { "type": "boolean" },
+            "tencentSecretId": { "type": "string" },
+            "tencentSecretKey": { "type": "string" },
+            "clearTencentSecretKey": { "type": "boolean" },
+            "tencentRegion": { "type": "string" },
+            "openaiBaseUrl": { "type": "string" },
+            "openaiApiKey": { "type": "string" },
+            "clearOpenaiApiKey": { "type": "boolean" },
+            "openaiModel": { "type": "string" },
+            "openaiPrompt": { "type": "string" }
+          },
+          "required": ["provider", "fallbackToFree"],
+          "additionalProperties": false
+        },
+        "outputSchema": {
+          "type": "object",
+          "properties": {
+            "provider": { "type": "string", "enum": ["auto", "tencent", "openAi"] },
+            "fallbackToFree": { "type": "boolean" },
+            "tencentSecretId": { "type": "string" },
+            "tencentSecretKeyMasked": { "type": "string" },
+            "hasTencentSecretKey": { "type": "boolean" },
+            "tencentRegion": { "type": "string" },
+            "openaiBaseUrl": { "type": "string" },
+            "openaiApiKeyMasked": { "type": "string" },
+            "hasOpenaiApiKey": { "type": "boolean" },
+            "openaiModel": { "type": "string" },
+            "openaiPrompt": { "type": "string" }
+          },
+          "required": [
+            "provider",
+            "fallbackToFree",
+            "tencentSecretId",
+            "tencentSecretKeyMasked",
+            "hasTencentSecretKey",
+            "tencentRegion",
+            "openaiBaseUrl",
+            "openaiApiKeyMasked",
+            "hasOpenaiApiKey",
+            "openaiModel",
+            "openaiPrompt"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "testTranslate": {
+        "description": "使用当前配置测试翻译并返回命中渠道",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "text": { "type": "string" }
+          },
+          "additionalProperties": false
+        },
+        "outputSchema": {
+          "type": "object",
+          "properties": {
+            "translated": { "type": "string" },
+            "channel": { "type": "string" }
+          },
+          "required": ["translated", "channel"],
+          "additionalProperties": false
+        }
+      }
+    },
     "schemaVersion": 2,
     "name": "划词翻译",
-    "version": "0.1.0",
+    "version": "0.2.0",
     "ui": {
-      "summary": "在任意应用选中文字后按划词翻译快捷键查看译文（默认 Alt+1）。含汉字的选区译成英文，其他选区按英文译成简体中文。",
+      "summary": "选中文字（Alt+1）或截图 OCR（Alt+2）快速翻译，支持免 API 免费直连、腾讯云翻译与大模型。",
       "icon": "languages",
       "category": "desktop",
       "repository": "https://github.com/ANIAN0/nianagent-plugins/tree/main/packages/plugin-apps/selection-translate"
     },
     "capabilities": {
       "backend": [
-        "desktop.translation"
+        "desktop.translation",
+        "storage",
+        "secrets"
       ]
     },
     "dependencies": [],

@@ -1,7 +1,6 @@
 {
   "packages": [
     "plugins/resource-monitor",
-    "plugins/example-note",
     "plugins/notes-workbench",
     "plugins/skill-workbench",
     "plugins/session-workbench",
@@ -15,7 +14,8 @@
     "plugins/android-control",
     "plugins/desktop-control",
     "plugins/project-manager",
-    "plugins/file-workbench"
+    "plugins/file-workbench",
+    "plugins/selection-translate"
   ],
   "backends": [
     "packages/plugin-apps/notes-workbench",

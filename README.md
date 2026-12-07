@@ -6,12 +6,12 @@
 
 ```sh
 pnpm install --frozen-lockfile
-pnpm --filter moon-example-note dev:web
+pnpm --filter moon-board dev:web
 ```
 
-在 Moon 插件页关联仓库根目录，选择「短记录」。可以一次勾选多个插件，前后端同名的插件在列表中只占一项。组合开发须先在对应的两个包目录运行各自的构建，再在 Moon 中关联；只开发一端也可直接关联其子目录。Web 子包在 plugins/ 下，独立后端在 packages/plugin-apps/ 下。开发后端时可关联对应子目录并运行其 build:app。工作台源码在 apps/workbench/。
+在 Moon 插件页关联仓库根目录，选择要开发的插件。可以一次勾选多个插件，前后端同名的插件在列表中只占一项。组合开发须先在对应的两个包目录运行各自的构建，再在 Moon 中关联；只开发一端也可直接关联其子目录。Web 子包在 plugins/ 下，独立后端在 packages/plugin-apps/ 下。开发后端时可关联对应子目录并运行其 build:app。工作台源码在 apps/workbench/。
 
-本地需要验证完整安装包时，运行 `pnpm release:artifact example-note` 或 `pnpm release:artifact agents-md backend`。命令从当前源码构建单个包，输出归档路径；解压后可从 Moon 插件页安装。
+本地需要验证完整安装包时，运行 `pnpm release:artifact board` 或 `pnpm release:artifact agents-md backend`。命令从当前源码构建单个包，输出归档路径；解压后可从 Moon 插件页安装。
 
 ## 发布官方插件集
 
