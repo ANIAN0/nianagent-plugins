@@ -83,11 +83,18 @@ export async function createOverlayGateway(host) {
   let hasSavedPrefs = saved !== null
   let activity = initialActivity
   let activityVersion = 0
+  let lastMonitorScale = 1
   let connection
   let restart
   let running = false
   let attempts = 0
   let state = "浮窗未启动"
+  const hookListeners = {
+    activity: new Set(),
+    runFinished: new Set(),
+    prefs: new Set(),
+    anchor: new Set(),
+  }
 
   const updateStatus = (value) => {
     state = value
@@ -112,6 +119,9 @@ export async function createOverlayGateway(host) {
     })
   const publishPrefs = () => {
     host.emit("prefs.updated", prefs)
+    for (const cb of hookListeners.prefs) {
+      try { cb(prefs) } catch {}
+    }
     if (connection?.ready) {
       void post(connection, { type: "event", stream: "prefs.updated", seq: ++connection.prefsSeq, data: prefs })
     }
@@ -221,10 +231,16 @@ export async function createOverlayGateway(host) {
       activity = value
       if (!running) return
       host.emit("agent-state", value)
+      for (const cb of hookListeners.activity) {
+        try { cb(value) } catch {}
+      }
       if (connection?.ready) void publishActivity(connection)
     }),
     host.onAgentRunFinished?.((value) => {
       if (!running) return
+      for (const cb of hookListeners.runFinished) {
+        try { cb(value) } catch {}
+      }
       if (connection?.ready) void post(connection, {
         type: "event", stream: "agent.run.finished", eventId: value.eventId,
         data: { runId: value.runId, outcome: value.outcome, finishedAt: value.finishedAt },
@@ -243,7 +259,14 @@ export async function createOverlayGateway(host) {
     let response
     try {
       let data = {}
-      if (method === "prefs.patch") data = await save(params, { client })
+      if (method === "prefs.patch") {
+        data = await save(params, { client })
+        if (params?.position) {
+          for (const cb of hookListeners.anchor) {
+            try { cb() } catch {}
+          }
+        }
+      }
       else if (method === "stream.resync" && params?.stream === "agent.activity") {
         await snapshot()
         if (client === connection) await publishActivity(client, true)
@@ -252,6 +275,10 @@ export async function createOverlayGateway(host) {
             !["left", "right"].includes(params?.dockSide) ||
             !(Number.isFinite(params?.monitorScale) && params.monitorScale >= 0.5 && params.monitorScale <= 8))
           throw new TypeError("面板锚点参数无效。")
+        lastMonitorScale = params.monitorScale
+        for (const cb of hookListeners.anchor) {
+          try { cb() } catch {}
+        }
         await host.overlayPanel("toggle", params)
       } else if (method === "main.open") {
         if (!["pet-settings", "pet-characters", "main", "active-project"].includes(params?.route))
@@ -380,6 +407,24 @@ export async function createOverlayGateway(host) {
       if (connection?.ready) void post(connection, { type: "event", stream: "panel.visibility", data: { visible } })
     },
     prefs: () => prefs,
+    monitorScale: () => lastMonitorScale,
+    activity: () => activity,
+    onActivity(cb) {
+      hookListeners.activity.add(cb)
+      return () => hookListeners.activity.delete(cb)
+    },
+    onRunFinished(cb) {
+      hookListeners.runFinished.add(cb)
+      return () => hookListeners.runFinished.delete(cb)
+    },
+    onPrefs(cb) {
+      hookListeners.prefs.add(cb)
+      return () => hookListeners.prefs.delete(cb)
+    },
+    onAnchor(cb) {
+      hookListeners.anchor.add(cb)
+      return () => hookListeners.anchor.delete(cb)
+    },
     async listCharacters() {
       await catalog.refresh()
       return catalog.list()

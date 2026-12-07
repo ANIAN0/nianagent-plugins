@@ -1,5 +1,6 @@
 import { spawn } from "node:child_process"
 import { setTimeout as delay } from "node:timers/promises"
+import { createBubbleScheduler } from "./bubble-scheduler.mjs"
 import { monitorOperations } from "./contract.mjs"
 import { createOverlayGateway } from "./overlay-gateway.mjs"
 
@@ -13,12 +14,21 @@ export async function activate(host) {
   let closed = false
   let activeSource = "all"
   let recentRequest
+  let eventsRequest
   let performanceActive = false
   let lastFrontendPerf = null
   let savingCopyMode = Promise.resolve()
   const efficiency = await createLocalSnippetProvider(host)
   const gateway = await createOverlayGateway(host)
+  const bubbles = createBubbleScheduler(host, gateway)
   const clipboard = createClipboardProvider(host, () => gateway.prefs().overlay.clipboardLimit)
+
+  const stopBubbleHooks = [
+    gateway.onActivity((value) => bubbles.setMoonActivity(value)),
+    gateway.onRunFinished((event) => bubbles.onMoonRunFinished(event)),
+    gateway.onPrefs(() => bubbles.syncPrefs()),
+    gateway.onAnchor(() => bubbles.syncAnchor()),
+  ]
 
   const publishSessions = (payload) => {
     host.emit("recent-sessions", payload)
@@ -142,6 +152,87 @@ export async function activate(host) {
     void watchRecent(activeSource, recentRequest.signal)
   }
 
+  const watchSessionEvents = async (signal) => {
+    let backoffMs = 2500
+    while (!signal.aborted && !closed) {
+      try {
+        const { url, headers } = await workbenchRequest("/api/sessions/events", signal)
+        const res = await fetch(url, {
+          headers: { ...headers, accept: "text/event-stream" },
+          signal,
+          redirect: "error",
+        })
+        if (!res.ok || !res.body) {
+          throw new Error(`工作台事件流连接失败（HTTP ${res.status}）。`)
+        }
+        backoffMs = 2500
+        const reader = res.body.getReader()
+        const decoder = new TextDecoder()
+        let buffer = ""
+        let currentEvent = "message"
+        let dataLines = []
+        const dispatchFrame = () => {
+          if (!dataLines.length) {
+            currentEvent = "message"
+            return
+          }
+          const raw = dataLines.join("\n")
+          const eventName = currentEvent
+          currentEvent = "message"
+          dataLines = []
+          try {
+            const payload = JSON.parse(raw)
+            if (eventName === "snapshot") {
+              bubbles.setExternalSnapshot(payload?.running)
+            } else if (
+              eventName === "session.created" ||
+              eventName === "session.status_changed" ||
+              eventName === "session.reply_completed"
+            ) {
+              bubbles.onExternalEvent(eventName, payload)
+              if (recentRequest && !recentRequest.signal.aborted) {
+                startRecentWatch(activeSource)
+              }
+            }
+          } catch {
+            // ignore malformed SSE JSON frame
+          }
+        }
+        while (!signal.aborted && !closed) {
+          const { done, value } = await reader.read()
+          if (done) break
+          buffer += decoder.decode(value, { stream: true })
+          let idx
+          while ((idx = buffer.indexOf("\n")) !== -1) {
+            const line = buffer.slice(0, idx).replace(/\r$/, "")
+            buffer = buffer.slice(idx + 1)
+            if (!line) {
+              dispatchFrame()
+            } else if (line.startsWith(":")) {
+              // heartbeat comment
+            } else if (line.startsWith("event:")) {
+              currentEvent = line.slice(6).trim() || "message"
+            } else if (line.startsWith("data:")) {
+              dataLines.push(line.slice(5).trimStart())
+            }
+          }
+        }
+        bubbles.setExternalSnapshot([])
+      } catch {
+        bubbles.setExternalSnapshot([])
+        if (signal.aborted || closed) return
+        await delay(backoffMs, undefined, { signal }).catch(() => {})
+        backoffMs = Math.min(10_000, Math.round(backoffMs * 1.5))
+      }
+    }
+  }
+
+  const startEventsWatch = () => {
+    eventsRequest?.abort()
+    eventsRequest = new AbortController()
+    void watchSessionEvents(eventsRequest.signal)
+  }
+
   const handleSetCopyMode = async (mode) => {
     if (!ALLOWED_COPY_MODES.has(mode)) return
     try {
@@ -197,6 +288,23 @@ export async function activate(host) {
       clipboard.capture(msg.text)
       return
     }
+    if (msg.action === "bubbleClickProject") {
+      void host.overlayPanel?.("main.open", {
+        route: "project",
+        projectId: typeof msg.projectId === "string" ? msg.projectId : undefined,
+        cwd: typeof msg.cwd === "string" ? msg.cwd : undefined,
+      }).catch(() => {})
+      return
+    }
+    if (msg.action === "bubbleClickSession") {
+      if (typeof msg.id === "string") bubbles.dismiss(msg.id)
+      void handleOpenSession(msg.sessionId)
+      return
+    }
+    if (msg.action === "bubbleDismiss") {
+      bubbles.dismiss(typeof msg.id === "string" ? msg.id : undefined)
+      return
+    }
     if (msg.action === "pet.panel" || msg.action === "pet.shape") {
       gateway.hotkey(msg.action)
       return
@@ -238,8 +346,12 @@ export async function activate(host) {
   host.scope.onDispose(stopActions)
   try {
     await gateway.start()
+    bubbles.setMoonActivity(gateway.activity())
+    startEventsWatch()
   } catch (error) {
     stopActions()
+    for (const stop of stopBubbleHooks) stop?.()
+    bubbles.close()
     await gateway.stop().catch(() => {})
     throw error
   }
@@ -272,15 +384,24 @@ export async function activate(host) {
       lastFrontendPerf = null
       recentRequest?.abort()
       recentRequest = undefined
+      eventsRequest?.abort()
+      eventsRequest = undefined
+      bubbles.close()
       host.emit("sample-stop", null)
       await gateway.stop()
     },
-    resume: gateway.start,
+    resume: async () => {
+      await gateway.start()
+      startEventsWatch()
+    },
     close: async () => {
       releaseKeepAlive?.()
       closed = true
       stopActions()
+      for (const stop of stopBubbleHooks) stop?.()
       recentRequest?.abort()
+      eventsRequest?.abort()
+      bubbles.close()
       host.emit("sample-stop", null)
       await gateway.stop()
     },

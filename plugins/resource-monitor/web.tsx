@@ -34,6 +34,7 @@ type Overlay = {
   avoidFullscreen: boolean
   clipboardSource: "system" | "local"
   clipboardLimit: number
+  muteBubbles: boolean
   muteSounds: boolean
   dnd: boolean
 }
@@ -286,6 +287,12 @@ export default function createPlugin(sdk: PluginWebSDK): PluginWebModule {
               <Switch
                 checked={value.avoidFullscreen}
                 onCheckedChange={(avoidFullscreen: boolean) => void patch({ avoidFullscreen })}
+              />
+            </SettingsRow>
+            <SettingsRow label="关闭浮窗气泡">
+              <Switch
+                checked={Boolean(value.muteBubbles)}
+                onCheckedChange={(muteBubbles: boolean) => void patch({ muteBubbles })}
               />
             </SettingsRow>
             <SettingsRow label="关闭桌宠音效">

@@ -54,7 +54,7 @@
       ]
     },
     "schemaVersion": 2,
-    "minHostVersion": "0.3.7",
+    "minHostVersion": "0.3.12",
     "name": "桌面浮窗",
     "version": "0.3.0",
     "ui": {
