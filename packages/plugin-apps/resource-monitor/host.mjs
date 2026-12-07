@@ -24,12 +24,31 @@ export async function activate(host) {
     host.emit("recent-sessions", payload)
   }
 
-  async function workbenchRequest(path) {
+  async function workbenchRequest(path, signal) {
     const url = new URL(await host.workbenchSessionUrl(path))
-    const token = url.searchParams.get("moonWorkbenchSession")
+    const grant = await fetch(url, {
+      redirect: "manual",
+      signal: AbortSignal.any([signal, AbortSignal.timeout(5000)]),
+    })
+    const prefix = `moon_workbench_${url.port}=`
+    const cookie = grant.headers.getSetCookie()
+      .map((value) => value.split(";", 1)[0])
+      .find((value) => value.startsWith(prefix) && value.length > prefix.length)
+    await grant.body?.cancel()
+    if (grant.status !== 307 || !cookie) {
+      throw new Error(`无法建立工作台会话（HTTP ${grant.status}）。`)
+    }
     url.searchParams.delete("moonWorkbenchSession")
-    const headers = token ? { "x-moon-workbench-token": token } : {}
-    return { url, headers }
+    return { url, headers: { cookie } }
+  }
+
+  async function readWorkbenchJson(response) {
+    const data = await response.json().catch(() => null)
+    if (!response.ok)
+      throw new Error(data?.error || `工作台请求失败（HTTP ${response.status}）。`)
+    if (!data || typeof data !== "object")
+      throw new Error("工作台响应格式无效。")
+    return data
   }
 
   const watchRecent = async (source, signal) => {
@@ -42,15 +61,14 @@ export async function activate(host) {
     while (!signal.aborted && !closed) {
       try {
         const { url, headers } = await workbenchRequest(
-          `/api/sessions/recent?${params}`
+          `/api/sessions/recent?${params}`, signal
         )
         const res = await fetch(url, {
           headers,
           signal: AbortSignal.any([signal, AbortSignal.timeout(5000)]),
           redirect: "error",
         })
-        const data = await res.json()
-        if (!res.ok) throw new Error(data.error || "会话工作台不可用")
+        const data = await readWorkbenchJson(res)
         if (!Array.isArray(data.items))
           throw new Error("最近会话响应格式无效。")
         const items = data.items.map((row) => {
@@ -94,8 +112,7 @@ export async function activate(host) {
           signal: AbortSignal.any([signal, AbortSignal.timeout(25000)]),
           redirect: "error",
         })
-        if (!change.ok) throw new Error("无法确认会话策略")
-        const policyChange = await change.json()
+        const policyChange = await readWorkbenchJson(change)
         signal.throwIfAborted()
         if (policyChange.changed) {
           previousSnapshot = undefined
@@ -129,7 +146,7 @@ export async function activate(host) {
     if (!ALLOWED_COPY_MODES.has(mode)) return
     try {
       host.scope.signal.throwIfAborted()
-      const { url, headers } = await workbenchRequest("/api/sessions/config")
+      const { url, headers } = await workbenchRequest("/api/sessions/config", host.scope.signal)
       const response = await fetch(url, {
         method: "POST",
         headers: { ...headers, "content-type": "application/json" },
@@ -137,8 +154,8 @@ export async function activate(host) {
         signal: AbortSignal.any([host.scope.signal, AbortSignal.timeout(2000)]),
         redirect: "error",
       })
-      const data = await response.json()
-      if (!response.ok || data.config?.overlayCopyMode !== mode) {
+      const data = await readWorkbenchJson(response)
+      if (data.config?.overlayCopyMode !== mode) {
         throw new Error(data.error || "复制模式未保存")
       }
       host.emit("copy-mode", { copyMode: data.config.overlayCopyMode })
