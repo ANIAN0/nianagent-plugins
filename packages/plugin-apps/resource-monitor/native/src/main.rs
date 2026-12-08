@@ -375,13 +375,7 @@ impl Entry {
         (scale(lw), scale(lh))
     }
 
-    fn capsule_segment_at(
-        lx: f64,
-        ly: f64,
-        cx: f64,
-        cy: f64,
-        allow_bridge: bool,
-    ) -> Option<Segment> {
+    fn capsule_segment_at(lx: f64, ly: f64, cx: f64, cy: f64) -> Option<Segment> {
         let d = rounded_rect_sd(
             lx,
             ly,
@@ -391,11 +385,7 @@ impl Entry {
             CAPSULE_H / 2.0,
             CAPSULE_H / 2.0,
         );
-        let in_bridge = allow_bridge
-            && (cx - CAPSULE_W / 2.0..=cx + CAPSULE_W / 2.0).contains(&lx)
-            && ly >= cy
-            && ly <= BAR_H + 2.0;
-        if d > 0.0 && !in_bridge {
+        if d > 0.0 {
             return None;
         }
         let third = CAPSULE_W / 3.0;
@@ -416,23 +406,21 @@ impl Entry {
         let lx = (f64::from(x) + 0.5) * lw / f64::from(self.width);
         let ly = (f64::from(y) + 0.5) * lh / f64::from(self.height);
         if self.pet {
-            if (self.hovered.is_some() || self.pressed.is_some()) && ly < BAR_H {
-                if let Some(seg) = Self::capsule_segment_at(lx, ly, lw / 2.0, 20.0, true) {
-                    return Some(seg);
+            let side = self.pet_logical_side();
+            if ly >= side {
+                if self.hovered.is_some() || self.pressed.is_some() {
+                    return Self::capsule_segment_at(lx, ly - side, lw / 2.0, BAR_H / 2.0);
                 }
-            }
-            if ly >= BAR_H - 2.0 {
-                if self
-                    .pixels
-                    .get(((y * self.width + x) * 4 + 3) as usize)
-                    .is_some_and(|&alpha| alpha >= ALPHA_HIT)
-                {
-                    return Some(Segment::Body);
-                }
+            } else if self
+                .pixels
+                .get(((y * self.width + x) * 4 + 3) as usize)
+                .is_some_and(|&alpha| alpha >= ALPHA_HIT)
+            {
+                return Some(Segment::Body);
             }
             return None;
         }
-        Self::capsule_segment_at(lx, ly, BUTTON_CANVAS_W / 2.0, 23.0, false)
+        Self::capsule_segment_at(lx, ly, BUTTON_CANVAS_W / 2.0, 23.0)
     }
 
     fn cursor_segment(&self) -> Option<Segment> {
@@ -440,6 +428,20 @@ impl Entry {
         unsafe { GetCursorPos(&mut cursor) };
         let pos = self.location();
         self.segment_at(cursor.x - pos.x, cursor.y - pos.y)
+    }
+
+    // Transparent pixels pass clicks through. Keep the controls visible while the
+    // pointer crosses the gap between the character and the controls.
+    fn update_hover_after_leave(&mut self) {
+        if self.hovered.is_none() {
+            return;
+        }
+        let mut cursor = point(0, 0);
+        let pos = self.location();
+        let inside = unsafe { GetCursorPos(&mut cursor) } != 0
+            && (0..self.width).contains(&(cursor.x - pos.x))
+            && (0..self.height).contains(&(cursor.y - pos.y));
+        self.hovered = (self.pet && inside).then_some(Segment::Body);
     }
 
     fn fit_current_size(&mut self) {
@@ -1118,7 +1120,6 @@ impl Entry {
         let edge = (px + py) / 2.0;
         let side = self.pet_logical_side();
         let pet_x0 = (lw - side) / 2.0;
-        let pet_y0 = BAR_H;
         let show_bar = self.hovered.is_some() || self.pressed.is_some();
         let badge = self.approvals.min(99).to_string();
 
@@ -1136,9 +1137,9 @@ impl Entry {
                 let lx = (f64::from(col) + 0.5) * px;
                 let ly = (f64::from(row) + 0.5) * py;
 
-                if ly >= pet_y0 && lx >= pet_x0 && lx <= pet_x0 + side {
+                if ly < side && lx >= pet_x0 && lx <= pet_x0 + side {
                     let nx = (lx - pet_x0) / side;
-                    let ny = (ly - pet_y0) / side;
+                    let ny = ly / side;
                     // Soft ambient contact shadow under feet (no ring!)
                     let sd = ((nx - 0.5) / 0.28).hypot((ny - 0.92) / 0.042);
                     let sa = (26.0 * (-sd * sd * 1.4).exp()) as u8;
@@ -1165,8 +1166,17 @@ impl Entry {
                     }
                 }
 
-                if show_bar && ly < BAR_H + 10.0 {
-                    self.draw_capsule_pixel(dst, lx, ly, lw / 2.0, 20.0, edge, mood, &badge);
+                if show_bar && ly >= side {
+                    self.draw_capsule_pixel(
+                        dst,
+                        lx,
+                        ly - side,
+                        lw / 2.0,
+                        BAR_H / 2.0,
+                        edge,
+                        mood,
+                        &badge,
+                    );
                 }
 
                 for value in &mut *dst {
@@ -1271,7 +1281,7 @@ unsafe extern "system" fn wnd_proc(
             }
             WM_MOUSELEAVE => {
                 if entry.hovered.is_some() {
-                    entry.hovered = None;
+                    entry.update_hover_after_leave();
                     entry.tick(hwnd);
                 }
             }
@@ -1298,7 +1308,12 @@ unsafe extern "system" fn wnd_proc(
                 entry.tick(hwnd);
             }
             WM_RBUTTONUP => entry.menu(hwnd),
-            WM_TIMER if wparam == TICK => entry.tick(hwnd),
+            WM_TIMER if wparam == TICK => {
+                if entry.pet && entry.hovered.is_some() && entry.cursor_segment().is_none() {
+                    entry.update_hover_after_leave();
+                }
+                entry.tick(hwnd);
+            }
             WM_TIMER if wparam == DRAG => {
                 // The no-activate window cannot rely on foreground mouse capture.
                 entry.moved(hwnd);
