@@ -33,17 +33,17 @@ const preferencesOutputSchema = {
 
 export const operations = {
   getPreferences: {
-    description: "读取翻译渠道配置（密钥仅返回脱敏状态）",
-    inputSchema: {
+    title: "读取翻译渠道配置（密钥仅返回脱敏状态）",
+    input: {
       type: "object",
       properties: {},
       additionalProperties: false,
     },
-    outputSchema: preferencesOutputSchema,
+    output: preferencesOutputSchema,
   },
   savePreferences: {
-    description: "保存翻译渠道配置与密钥",
-    inputSchema: {
+    title: "保存翻译渠道配置与密钥",
+    input: {
       type: "object",
       properties: {
         provider: { type: "string", enum: ["auto", "tencent", "openAi"] },
@@ -61,18 +61,18 @@ export const operations = {
       required: ["provider", "fallbackToFree"],
       additionalProperties: false,
     },
-    outputSchema: preferencesOutputSchema,
+    output: preferencesOutputSchema,
   },
   testTranslate: {
-    description: "使用当前配置测试翻译并返回命中渠道",
-    inputSchema: {
+    title: "使用当前配置测试翻译并返回命中渠道",
+    input: {
       type: "object",
       properties: {
         text: { type: "string" },
       },
       additionalProperties: false,
     },
-    outputSchema: {
+    output: {
       type: "object",
       properties: {
         translated: { type: "string" },
