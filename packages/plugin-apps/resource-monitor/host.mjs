@@ -288,6 +288,11 @@ export async function activate(host) {
       clipboard.capture(msg.text)
       return
     }
+    if (msg.operation === "$petOverlayTyping") {
+      if (msg.visible) bubbles.setTyping(msg.revision, Boolean(msg.committed))
+      else bubbles.dismiss("typing")
+      return
+    }
     if (msg.action === "bubbleClickProject") {
       void host.overlayPanel?.("main.open", {
         route: "project",

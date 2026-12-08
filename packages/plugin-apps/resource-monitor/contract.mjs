@@ -73,6 +73,7 @@ const overlayPatch = {
     dnd: toggle,
     muteBubbles: toggle,
     muteSounds: toggle,
+    typingBubble: toggle,
     clipboardSource: enumeration("system", "local"),
     clipboardLimit: boundedNumber(10, 100, "integer"),
   },

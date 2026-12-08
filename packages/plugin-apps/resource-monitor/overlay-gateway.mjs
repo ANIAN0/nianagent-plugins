@@ -20,6 +20,7 @@ const defaults = {
   dnd: false,
   muteBubbles: false,
   muteSounds: false,
+  typingBubble: false,
   clipboardSource: "system",
   clipboardLimit: 50,
 }
@@ -84,6 +85,7 @@ export async function createOverlayGateway(host) {
   let activity = initialActivity
   let activityVersion = 0
   let lastMonitorScale = 1
+  let typingHookActive = false
   let connection
   let restart
   let running = false
@@ -94,6 +96,18 @@ export async function createOverlayGateway(host) {
     runFinished: new Set(),
     prefs: new Set(),
     anchor: new Set(),
+  }
+
+  const syncTypingHook = () => {
+    const want = Boolean(
+      running &&
+        prefs.overlay.typingBubble &&
+        !prefs.overlay.dnd &&
+        !prefs.overlay.muteBubbles
+    )
+    if (want === typingHookActive) return
+    typingHookActive = want
+    void host.overlayPanel(want ? "typing.enable" : "typing.disable").catch(() => {})
   }
 
   const updateStatus = (value) => {
@@ -119,6 +133,7 @@ export async function createOverlayGateway(host) {
     })
   const publishPrefs = () => {
     host.emit("prefs.updated", prefs)
+    syncTypingHook()
     for (const cb of hookListeners.prefs) {
       try { cb(prefs) } catch {}
     }
@@ -439,9 +454,11 @@ export async function createOverlayGateway(host) {
       running = true
       await launch()
       await host.overlayPanel("hotkeys.enable")
+      syncTypingHook()
     },
     async stop() {
       running = false
+      typingHookActive = false
       clearTimeout(restart)
       restart = undefined
       const client = connection
@@ -451,6 +468,7 @@ export async function createOverlayGateway(host) {
         client?.process.stop(),
         host.overlayPanel("destroy"),
         host.overlayPanel("hotkeys.disable"),
+        host.overlayPanel("typing.disable"),
         saving,
       ])
     },

@@ -941,6 +941,9 @@
                 "muteSounds": {
                   "type": "boolean"
                 },
+                "typingBubble": {
+                  "type": "boolean"
+                },
                 "clipboardSource": {
                   "type": "string",
                   "enum": [
@@ -1063,6 +1066,9 @@
                   "type": "boolean"
                 },
                 "muteSounds": {
+                  "type": "boolean"
+                },
+                "typingBubble": {
                   "type": "boolean"
                 },
                 "clipboardSource": {
@@ -1268,6 +1274,9 @@
                 "muteSounds": {
                   "type": "boolean"
                 },
+                "typingBubble": {
+                  "type": "boolean"
+                },
                 "clipboardSource": {
                   "type": "string",
                   "enum": [
@@ -1390,6 +1399,9 @@
                   "type": "boolean"
                 },
                 "muteSounds": {
+                  "type": "boolean"
+                },
+                "typingBubble": {
                   "type": "boolean"
                 },
                 "clipboardSource": {
@@ -1511,6 +1523,9 @@
             "muteSounds": {
               "type": "boolean"
             },
+            "typingBubble": {
+              "type": "boolean"
+            },
             "clipboardSource": {
               "type": "string",
               "enum": [
@@ -1627,6 +1642,9 @@
                   "type": "boolean"
                 },
                 "muteSounds": {
+                  "type": "boolean"
+                },
+                "typingBubble": {
                   "type": "boolean"
                 },
                 "clipboardSource": {
@@ -1751,6 +1769,9 @@
                   "type": "boolean"
                 },
                 "muteSounds": {
+                  "type": "boolean"
+                },
+                "typingBubble": {
                   "type": "boolean"
                 },
                 "clipboardSource": {
@@ -1873,6 +1894,9 @@
             "muteSounds": {
               "type": "boolean"
             },
+            "typingBubble": {
+              "type": "boolean"
+            },
             "clipboardSource": {
               "type": "string",
               "enum": [
@@ -1989,6 +2013,9 @@
                   "type": "boolean"
                 },
                 "muteSounds": {
+                  "type": "boolean"
+                },
+                "typingBubble": {
                   "type": "boolean"
                 },
                 "clipboardSource": {
@@ -2113,6 +2140,9 @@
                   "type": "boolean"
                 },
                 "muteSounds": {
+                  "type": "boolean"
+                },
+                "typingBubble": {
                   "type": "boolean"
                 },
                 "clipboardSource": {

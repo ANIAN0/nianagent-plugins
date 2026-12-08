@@ -218,15 +218,14 @@ export function createBubbleScheduler(host, gateway) {
         })
       }
     },
-    setTyping(text, committed = false) {
+    setTyping(revision, committed = false) {
       if (closed || !isTypingEnabled()) return
-      const cleaned = String(text || "").trim()
-      if (!cleaned) return
+      if (!Number.isSafeInteger(revision)) return
       if (typingTimer) clearTimeout(typingTimer)
       typingBubble = {
         kind: "typing",
         id: "typing",
-        text: cleaned,
+        revision,
         committed: Boolean(committed),
       }
       typingTimer = setTimeout(() => {
