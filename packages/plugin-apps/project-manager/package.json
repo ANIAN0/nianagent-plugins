@@ -2256,6 +2256,7 @@
     },
     "capabilities": {
       "backend": [
+        "storage",
         "projects.read",
         "projects.write",
         "workspaces.pickDirectory",
