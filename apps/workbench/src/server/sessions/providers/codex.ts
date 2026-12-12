@@ -5,7 +5,7 @@ import { basename, join } from "node:path"
 import * as zlib from "node:zlib"
 import type { Transform } from "node:stream"
 import { isSafeRealPathUnder } from "../gate"
-import { redactAndClip, redactText, sanitizeTitle } from "../redact"
+import { extractReplyPreview, redactAndClip, redactText, sanitizeTitle } from "../redact"
 import {
   EditedFileEntry,
   MessageRecord,
@@ -26,6 +26,7 @@ import {
   MAX_STORED_DETAIL_CHARS,
   PARSER_VERSION,
   readHeadTailJsonlLines,
+  readJsonlDelta,
   readJsonlLinesStreaming,
   sha256Short,
   StreamedJsonlResult,
@@ -674,7 +675,7 @@ export async function parseCodexSession(
         const last = [...messages]
           .reverse()
           .find((m) => m.role === "assistant" && m.text.trim())
-        return last ? redactAndClip(last.text, 220) : ""
+        return last ? extractReplyPreview(last.text, 220) : ""
       })(),
       lastAssistantAt: (() => {
         const last = [...messages]
@@ -690,198 +691,328 @@ export async function parseCodexSession(
   }
 }
 
-export async function parseCodexL0(item: DiscoveredCodexFile): Promise<SessionRecord | null> {
-  let headLines: string[] = []
-  let tailLines: string[] = []
-  if (item.isZst) {
-    if (item.sizeBytes <= 512 * 1024) {
-      try {
-        const streamed = await readZstJsonlLinesStreaming(item.sourcePath)
-        headLines = streamed.lines.slice(0, 120)
-        tailLines = streamed.lines.slice(-120)
-      } catch {
-        // fallback below
-      }
-    }
-    if (!headLines.length) {
-      if (!item.titleHint) return null
-      const { title, titleSafe } = sanitizeTitle(item.titleHint)
-      const ts = item.updatedHint || new Date().toISOString()
-      return {
-        id: item.id,
-        source: "codex",
-        nativeId: item.nativeId,
-        title,
-        titleSafe,
-        cwd: "",
-        projectName: "",
-        gitBranch: "",
-        parentSessionId: "",
-        startedAt: ts,
-        updatedAt: ts,
-        turnCount: 0,
-        messageCount: 0,
-        toolCallCount: 0,
-        partialHistory: false,
-        partialReason: "",
-        contentRevision: sha256Short(item.sourceVersion, 12),
-        sourcePath: item.sourcePath,
-        sourceVersion: item.sourceVersion,
-        indexedAt: new Date().toISOString(),
-        syncedLevel: 0,
-        recentPreview: "",
-      }
-    }
-  } else {
-    const res = await readHeadTailJsonlLines(item.sourcePath)
-    headLines = res.headLines
-    tailLines = res.tailLines
-  }
-  let rawTitle = item.titleHint || ""
-  let cwd = ""
-  let gitBranch = ""
-  let startedAt = ""
-  let updatedAt = item.updatedHint || ""
+interface CodexTailState {
+  byteOffset: number
+  stamp: string
+  rawTitle: string
+  cwd: string
+  gitBranch: string
+  startedAt: string
+  updatedAt: string
+  recentTurns: Array<{ user?: string; assistant?: string }>
+  cur: { user?: string; assistant?: string } | null
+  lastAssistantPreview: string
+  lastAssistantAt: string
+  taskOpen: boolean
+  hasTaskComplete: boolean
+  openToolCalls: number
+  lastRole: "user" | "assistant" | ""
+  lastLifecycle: "task_started" | "task_complete" | "tool_call" | "tool_output" | ""
+  lastAssistantPhase: string
+}
 
-  const parseCodexMsg = (
-    line: string
-  ): {
-    ts?: string
-    cwd?: string
-    branch?: string
-    role?: "user" | "assistant"
-    text?: string
-    lifecycle?: "task_started" | "task_complete" | "tool_call" | "tool_output"
-  } => {
-    try {
-      const obj = JSON.parse(line) as {
-        timestamp?: string
-        type?: string
-        payload?: Record<string, unknown>
+const CODEX_TAIL_CACHE_MAX = 200
+const codexTailCache = new Map<string, CodexTailState>()
+
+function parseCodexMsg(line: string): {
+  ts?: string
+  cwd?: string
+  branch?: string
+  role?: "user" | "assistant"
+  phase?: string
+  text?: string
+  lifecycle?: "task_started" | "task_complete" | "tool_call" | "tool_output"
+} {
+  try {
+    const obj = JSON.parse(line) as {
+      timestamp?: string
+      type?: string
+      payload?: Record<string, unknown>
+    }
+    const p = obj.payload ?? {}
+    if (obj.type === "session_meta") {
+      const git = p.git as Record<string, unknown> | undefined
+      return {
+        ts: obj.timestamp,
+        cwd: typeof p.cwd === "string" ? p.cwd : undefined,
+        branch: typeof git?.branch === "string" ? git.branch : undefined,
       }
-      const p = obj.payload ?? {}
-      if (obj.type === "session_meta") {
-        const git = p.git as Record<string, unknown> | undefined
+    }
+    if (obj.type === "event_msg") {
+      if (p.type === "task_started") {
+        return { ts: obj.timestamp, lifecycle: "task_started" }
+      }
+      if (p.type === "task_complete" || p.type === "turn_aborted") {
         return {
           ts: obj.timestamp,
-          cwd: typeof p.cwd === "string" ? p.cwd : undefined,
-          branch: typeof git?.branch === "string" ? git.branch : undefined,
+          lifecycle: "task_complete",
+          text:
+            typeof p.last_agent_message === "string" && p.last_agent_message.trim()
+              ? p.last_agent_message
+              : undefined,
         }
       }
-      if (obj.type === "event_msg") {
-        if (p.type === "task_started") {
-          return { ts: obj.timestamp, lifecycle: "task_started" }
-        }
-        if (p.type === "task_complete" || p.type === "turn_aborted") {
-          return { ts: obj.timestamp, lifecycle: "task_complete" }
-        }
-        if (p.type === "user_message" && typeof p.message === "string") {
-          return { ts: obj.timestamp, role: "user", text: p.message }
-        }
-        if (p.type === "agent_message" && typeof p.message === "string") {
-          return { ts: obj.timestamp, role: "assistant", text: p.message }
+      if (p.type === "user_message" && typeof p.message === "string") {
+        return { ts: obj.timestamp, role: "user", text: p.message }
+      }
+      if (p.type === "agent_message" && typeof p.message === "string") {
+        return {
+          ts: obj.timestamp,
+          role: "assistant",
+          phase: typeof p.phase === "string" ? p.phase : undefined,
+          text: p.message,
         }
       }
-      if (obj.type === "response_item") {
-        if (p.type === "function_call" || p.type === "custom_tool_call") {
-          return { ts: obj.timestamp, lifecycle: "tool_call" }
+    }
+    if (obj.type === "response_item") {
+      if (p.type === "function_call" || p.type === "custom_tool_call") {
+        return { ts: obj.timestamp, lifecycle: "tool_call" }
+      }
+      if (p.type === "function_call_output" || p.type === "custom_tool_call_output") {
+        return { ts: obj.timestamp, lifecycle: "tool_output" }
+      }
+      if (p.type === "agent_message" && typeof p.message === "string") {
+        return {
+          ts: obj.timestamp,
+          role: "assistant",
+          phase: typeof p.phase === "string" ? p.phase : undefined,
+          text: p.message,
         }
-        if (p.type === "function_call_output" || p.type === "custom_tool_call_output") {
-          return { ts: obj.timestamp, lifecycle: "tool_output" }
-        }
-        if (p.type === "agent_message" && typeof p.message === "string") {
-          return { ts: obj.timestamp, role: "assistant", text: p.message }
-        }
-        if (p.type === "message") {
-          const role = p.role === "user" || p.role === "assistant" ? p.role : undefined
-          if (role && Array.isArray(p.content)) {
-            const texts = p.content
-              .map((c) =>
-                c && typeof c === "object" && typeof (c as Record<string, unknown>).text === "string"
-                  ? String((c as Record<string, unknown>).text)
-                  : ""
-              )
-              .filter(Boolean)
-            if (texts.length) return { ts: obj.timestamp, role, text: texts.join("\n") }
+      }
+      if (p.type === "message") {
+        const role = p.role === "user" || p.role === "assistant" ? p.role : undefined
+        if (role && Array.isArray(p.content)) {
+          const texts = p.content
+            .map((c) =>
+              c && typeof c === "object" && typeof (c as Record<string, unknown>).text === "string"
+                ? String((c as Record<string, unknown>).text)
+                : ""
+            )
+            .filter(Boolean)
+          if (texts.length) {
+            return {
+              ts: obj.timestamp,
+              role,
+              phase: typeof p.phase === "string" ? p.phase : undefined,
+              text: texts.join("\n"),
+            }
           }
         }
       }
-      return { ts: obj.timestamp }
-    } catch {
-      return {}
+    }
+    return { ts: obj.timestamp }
+  } catch {
+    return {}
+  }
+}
+
+function isCodexBoilerplatePrompt(text: string): boolean {
+  const t = text.trim()
+  return (
+    !t ||
+    t.startsWith("# AGENTS.md instructions") ||
+    t.startsWith("<environment_context>") ||
+    t.startsWith("<permissions instructions>") ||
+    t.startsWith("<INSTRUCTIONS>") ||
+    t.startsWith("<user_instructions>") ||
+    t.startsWith("<turn_aborted>")
+  )
+}
+
+function applyCodexTailLine(state: CodexTailState, line: string, hasUpdatedHint: boolean): void {
+  const info = parseCodexMsg(line)
+  if (!state.startedAt && info.ts) state.startedAt = info.ts
+  if (!state.cwd && info.cwd) state.cwd = info.cwd
+  if (!state.gitBranch && info.branch) state.gitBranch = info.branch
+  if (!state.rawTitle && info.role === "user" && info.text && !isCodexBoilerplatePrompt(info.text)) {
+    state.rawTitle = info.text
+  }
+  if (info.ts && !hasUpdatedHint) state.updatedAt = info.ts
+  if (info.lifecycle === "task_started") {
+    state.taskOpen = true
+    state.hasTaskComplete = false
+    state.lastLifecycle = "task_started"
+  } else if (info.lifecycle === "task_complete") {
+    state.taskOpen = false
+    state.hasTaskComplete = true
+    state.openToolCalls = 0
+    state.lastLifecycle = "task_complete"
+    state.lastAssistantPhase = "final_answer"
+    if (info.text) {
+      if (!state.cur) state.cur = {}
+      state.cur.assistant = extractReplyPreview(info.text, 120)
+      state.lastAssistantPreview = extractReplyPreview(info.text, 220)
+      state.lastAssistantAt = info.ts || state.updatedAt || ""
+      state.lastRole = "assistant"
+    }
+  } else if (info.lifecycle === "tool_call") {
+    state.openToolCalls += 1
+    state.hasTaskComplete = false
+    state.lastLifecycle = "tool_call"
+  } else if (info.lifecycle === "tool_output") {
+    state.openToolCalls = Math.max(0, state.openToolCalls - 1)
+    state.hasTaskComplete = false
+    state.lastLifecycle = "tool_output"
+  }
+  if (info.role === "user" && info.text && !isCodexBoilerplatePrompt(info.text)) {
+    if (state.cur) {
+      state.recentTurns.push(state.cur)
+      if (state.recentTurns.length > 8) state.recentTurns.shift()
+    }
+    state.cur = { user: redactAndClip(info.text, 120) }
+    state.lastRole = "user"
+    state.hasTaskComplete = false
+    state.lastAssistantPhase = ""
+  } else if (info.role === "assistant" && info.text) {
+    if (!state.cur) state.cur = {}
+    const phase = info.phase || ""
+    state.lastAssistantPhase = phase
+    state.lastRole = "assistant"
+    if (phase !== "commentary") {
+      state.cur.assistant = extractReplyPreview(info.text, 120)
+      state.lastAssistantPreview = extractReplyPreview(info.text, 220)
+      state.lastAssistantAt = info.ts || state.updatedAt || ""
+    }
+  }
+}
+
+export async function parseCodexL0(item: DiscoveredCodexFile): Promise<SessionRecord | null> {
+  let state: CodexTailState | undefined
+  if (!item.isZst) {
+    const cached = codexTailCache.get(item.sourcePath)
+    if (cached) {
+      const delta = await readJsonlDelta(item.sourcePath, cached.byteOffset, cached.stamp)
+      if (!delta.reset) {
+        cached.byteOffset = delta.nextOffset
+        cached.stamp = delta.stamp
+        for (const line of delta.lines) {
+          applyCodexTailLine(cached, line, Boolean(item.updatedHint))
+        }
+        state = cached
+      } else {
+        codexTailCache.delete(item.sourcePath)
+      }
     }
   }
 
-  const isBoilerplatePrompt = (text: string): boolean => {
-    const t = text.trim()
-    return (
-      !t ||
-      t.startsWith("# AGENTS.md instructions") ||
-      t.startsWith("<environment_context>") ||
-      t.startsWith("<permissions instructions>") ||
-      t.startsWith("<INSTRUCTIONS>") ||
-      t.startsWith("<user_instructions>") ||
-      t.startsWith("<turn_aborted>")
-    )
-  }
+  if (!state) {
+    let headLines: string[] = []
+    let tailLines: string[] = []
+    let fileSize = 0
+    let stamp = ""
+    if (item.isZst) {
+      if (item.sizeBytes <= 512 * 1024) {
+        try {
+          const streamed = await readZstJsonlLinesStreaming(item.sourcePath)
+          headLines = streamed.lines.slice(0, 120)
+          tailLines = streamed.lines.slice(-120)
+        } catch {
+          // fallback below
+        }
+      }
+      if (!headLines.length) {
+        if (!item.titleHint) return null
+        const { title, titleSafe } = sanitizeTitle(item.titleHint)
+        const ts = item.updatedHint || new Date().toISOString()
+        return {
+          id: item.id,
+          source: "codex",
+          nativeId: item.nativeId,
+          title,
+          titleSafe,
+          cwd: "",
+          projectName: "",
+          gitBranch: "",
+          parentSessionId: "",
+          startedAt: ts,
+          updatedAt: ts,
+          turnCount: 0,
+          messageCount: 0,
+          toolCallCount: 0,
+          partialHistory: false,
+          partialReason: "",
+          contentRevision: sha256Short(item.sourceVersion, 12),
+          sourcePath: item.sourcePath,
+          sourceVersion: item.sourceVersion,
+          indexedAt: new Date().toISOString(),
+          syncedLevel: 0,
+          recentPreview: "",
+        }
+      }
+    } else {
+      const res = await readHeadTailJsonlLines(item.sourcePath)
+      headLines = res.headLines
+      tailLines = res.tailLines
+      fileSize = res.size
+      stamp = res.stamp
+    }
 
-  for (const line of headLines) {
-    const info = parseCodexMsg(line)
-    if (!startedAt && info.ts) startedAt = info.ts
-    if (!cwd && info.cwd) cwd = info.cwd
-    if (!gitBranch && info.branch) gitBranch = info.branch
-    if (!rawTitle && info.role === "user" && info.text && !isBoilerplatePrompt(info.text)) {
-      rawTitle = info.text
+    state = {
+      byteOffset: fileSize,
+      stamp,
+      rawTitle: item.titleHint || "",
+      cwd: "",
+      gitBranch: "",
+      startedAt: "",
+      updatedAt: item.updatedHint || "",
+      recentTurns: [],
+      cur: null,
+      lastAssistantPreview: "",
+      lastAssistantAt: "",
+      taskOpen: false,
+      hasTaskComplete: false,
+      openToolCalls: 0,
+      lastRole: "",
+      lastLifecycle: "",
+      lastAssistantPhase: "",
+    }
+    for (const line of headLines) {
+      const info = parseCodexMsg(line)
+      if (!state.startedAt && info.ts) state.startedAt = info.ts
+      if (!state.cwd && info.cwd) state.cwd = info.cwd
+      if (!state.gitBranch && info.branch) state.gitBranch = info.branch
+      if (
+        !state.rawTitle &&
+        info.role === "user" &&
+        info.text &&
+        !isCodexBoilerplatePrompt(info.text)
+      ) {
+        state.rawTitle = info.text
+      }
+    }
+    for (const line of tailLines) {
+      applyCodexTailLine(state, line, Boolean(item.updatedHint))
+    }
+    if (!item.isZst) {
+      if (codexTailCache.size >= CODEX_TAIL_CACHE_MAX) {
+        const oldestKey = codexTailCache.keys().next().value
+        if (oldestKey !== undefined) codexTailCache.delete(oldestKey)
+      }
+      codexTailCache.set(item.sourcePath, state)
     }
   }
 
-  const recentTurns: Array<{ user?: string; assistant?: string }> = []
-  let cur: { user?: string; assistant?: string } | null = null
-  let lastAssistantPreview = ""
-  let lastAssistantAt = ""
-  let taskOpen = false
-  let openToolCalls = 0
-  let lastRole: "user" | "assistant" | "" = ""
-  for (const line of tailLines) {
-    const info = parseCodexMsg(line)
-    if (info.ts && !item.updatedHint) updatedAt = info.ts
-    if (info.lifecycle === "task_started") {
-      taskOpen = true
-    } else if (info.lifecycle === "task_complete") {
-      taskOpen = false
-      openToolCalls = 0
-    } else if (info.lifecycle === "tool_call") {
-      openToolCalls += 1
-    } else if (info.lifecycle === "tool_output") {
-      openToolCalls = Math.max(0, openToolCalls - 1)
-    }
-    if (info.role === "user" && info.text && !isBoilerplatePrompt(info.text)) {
-      if (cur) recentTurns.push(cur)
-      cur = { user: redactAndClip(info.text, 120) }
-      lastRole = "user"
-    } else if (info.role === "assistant" && info.text) {
-      if (!cur) cur = {}
-      cur.assistant = redactAndClip(info.text, 120)
-      lastAssistantPreview = redactAndClip(info.text, 220)
-      lastAssistantAt = info.ts || updatedAt || ""
-      lastRole = "assistant"
-    }
-  }
-  if (cur) recentTurns.push(cur)
-
+  const recentTurnsSnapshot = state.cur ? [...state.recentTurns, state.cur] : state.recentTurns
   const mtimeMs = Number(item.sourceVersion.split(":")[1] || 0)
   const recentlyModified = mtimeMs > 0 && Date.now() - mtimeMs < 120_000
+  const turnStillInProgress =
+    state.taskOpen ||
+    state.openToolCalls > 0 ||
+    state.lastRole === "user" ||
+    state.lastAssistantPhase === "commentary" ||
+    ((state.lastLifecycle === "tool_call" || state.lastLifecycle === "tool_output") &&
+      !state.hasTaskComplete)
   const status: "idle" | "running" | "completed" =
-    recentlyModified && (taskOpen || openToolCalls > 0 || lastRole === "user")
+    recentlyModified && turnStillInProgress
       ? "running"
-      : lastAssistantPreview
+      : state.lastAssistantPreview
         ? "completed"
         : "idle"
 
-  if (!rawTitle) rawTitle = recentTurns[0]?.user || ""
-  const { title, titleSafe } = sanitizeTitle(rawTitle)
-  const preview = formatRecentPreview(recentTurns)
-  if (!titleSafe && !preview && recentTurns.length === 0) {
+  const effectiveRawTitle = state.rawTitle || recentTurnsSnapshot[0]?.user || ""
+  const { title, titleSafe } = sanitizeTitle(effectiveRawTitle)
+  const preview = formatRecentPreview(recentTurnsSnapshot)
+  if (!titleSafe && !preview && recentTurnsSnapshot.length === 0) {
     return null
   }
   return {
@@ -890,13 +1021,13 @@ export async function parseCodexL0(item: DiscoveredCodexFile): Promise<SessionRe
     nativeId: item.nativeId,
     title,
     titleSafe,
-    cwd,
-    projectName: deriveProjectName(cwd),
-    gitBranch,
+    cwd: state.cwd,
+    projectName: deriveProjectName(state.cwd),
+    gitBranch: state.gitBranch,
     parentSessionId: "",
-    startedAt: startedAt || new Date().toISOString(),
-    updatedAt: updatedAt || startedAt || new Date().toISOString(),
-    turnCount: recentTurns.length,
+    startedAt: state.startedAt || new Date().toISOString(),
+    updatedAt: state.updatedAt || state.startedAt || new Date().toISOString(),
+    turnCount: recentTurnsSnapshot.length,
     messageCount: 0,
     toolCallCount: 0,
     partialHistory: false,
@@ -906,9 +1037,9 @@ export async function parseCodexL0(item: DiscoveredCodexFile): Promise<SessionRe
     sourceVersion: item.sourceVersion,
     indexedAt: new Date().toISOString(),
     syncedLevel: 0,
-    recentPreview: formatRecentPreview(recentTurns),
+    recentPreview: preview,
     status,
-    lastAssistantPreview,
-    lastAssistantAt,
+    lastAssistantPreview: state.lastAssistantPreview,
+    lastAssistantAt: state.lastAssistantAt,
   }
 }

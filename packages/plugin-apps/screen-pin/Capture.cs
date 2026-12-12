@@ -133,14 +133,7 @@ public sealed partial class MoonScreenPin
     {
         appThread = GetCurrentThreadId();
         Rectangle b = SystemInformation.VirtualScreen;
-        var targets = new List<Target>();
-        EnumWindows(delegate(IntPtr h, IntPtr arg) {
-            Rectangle winBounds;
-            if (IsWindowVisible(h) && !IsIconic(h) && TryGetWindowBounds(h, out winBounds))
-                targets.Add(new Target { Handle = h, Bounds = winBounds });
-            return true;
-        }, IntPtr.Zero);
-        var image = new Bitmap(b.Width, b.Height);
+        var image = new Bitmap(b.Width, b.Height, System.Drawing.Imaging.PixelFormat.Format32bppPArgb);
         try
         {
             using (var g = Graphics.FromImage(image))
@@ -168,9 +161,30 @@ public sealed partial class MoonScreenPin
             }
             if (!initial.IsEmpty)
                 initial.Offset(-b.X, -b.Y);
-            OpenEditor(new Editor(this, b, image,
+            var next = new Editor(this, b, image,
                                   Rectangle.Intersect(initial, new Rectangle(Point.Empty, b.Size)),
-                                  targets, null));
+                                  null, null);
+            OpenEditor(next);
+            System.Threading.ThreadPool.QueueUserWorkItem(delegate {
+                var targets = new List<Target>();
+                EnumWindows(delegate(IntPtr h, IntPtr arg) {
+                    Rectangle winBounds;
+                    if (IsWindowVisible(h) && !IsIconic(h) && TryGetWindowBounds(h, out winBounds))
+                        targets.Add(new Target { Handle = h, Bounds = winBounds });
+                    return true;
+                }, IntPtr.Zero);
+                try
+                {
+                    if (!next.IsDisposed)
+                        next.BeginInvoke((Action)delegate {
+                            if (!next.IsDisposed)
+                                next.SetTargets(targets);
+                        });
+                }
+                catch (InvalidOperationException)
+                {
+                }
+            });
         }
         catch
         {

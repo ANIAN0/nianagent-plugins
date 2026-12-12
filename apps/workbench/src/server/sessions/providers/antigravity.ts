@@ -3,7 +3,7 @@ import { access, readdir, stat } from "node:fs/promises"
 import { homedir } from "node:os"
 import { dirname, extname, join, parse as parsePath } from "node:path"
 import { isSafeRealPathUnder } from "../gate"
-import { redactAndClip, redactText, sanitizeTitle } from "../redact"
+import { extractReplyPreview, redactAndClip, redactText, sanitizeTitle } from "../redact"
 import {
   ArtifactRecord,
   EditedFileEntry,
@@ -22,6 +22,7 @@ import {
   PARSER_VERSION,
   formatRecentPreview,
   readHeadTailJsonlLines,
+  readJsonlDelta,
   readJsonlLinesStreaming,
   sha256Short,
 } from "../utils"
@@ -472,7 +473,7 @@ export async function parseAntigravitySession(
         const last = [...messages]
           .reverse()
           .find((m) => m.role === "assistant" && m.text.trim())
-        return last ? redactAndClip(last.text, 220) : ""
+        return last ? extractReplyPreview(last.text, 220) : ""
       })(),
       lastAssistantAt: (() => {
         const last = [...messages]
@@ -527,103 +528,166 @@ function isAgyUserStep(step: { type?: string; source?: string }): boolean {
   )
 }
 
-export async function parseAntigravityL0(
-  item: DiscoveredAntigravitySession
-): Promise<SessionRecord> {
-  const { headLines, tailLines } = await readHeadTailJsonlLines(item.sourcePath)
-  const headSteps = parseSteps(headLines)
-  const tailSteps = tailLines === headLines ? headSteps : parseSteps(tailLines)
+interface AgyTailState {
+  byteOffset: number
+  stamp: string
+  rawTitle: string
+  cwdHint: string
+  firstTimestamp: string
+  lastTimestamp: string
+  recentTurns: Array<{ user?: string; assistant?: string }>
+  cur: { user?: string; assistant?: string } | null
+  lastAssistantPreview: string
+  lastAssistantAt: string
+  lastStepRunning: boolean
+  lastStepIsUser: boolean
+}
 
-  let rawTitle = ""
-  let cwdHint = ""
-  let firstTimestamp = ""
-  let lastTimestamp = ""
+const AGY_TAIL_CACHE_MAX = 200
+const agyTailCache = new Map<string, AgyTailState>()
 
-  for (const step of headSteps) {
-    if (!firstTimestamp && step.created_at) firstTimestamp = step.created_at
-    if (!rawTitle && isAgyUserStep(step)) {
-      const cleaned = cleanAgyUserRequest(step.content ?? "")
-      if (cleaned) rawTitle = cleaned
-    }
-    if (!cwdHint && Array.isArray(step.tool_calls)) {
+function applyAgyTailSteps(state: AgyTailState, steps: ReturnType<typeof parseSteps>): void {
+  for (const step of steps) {
+    if (!state.firstTimestamp && step.created_at) state.firstTimestamp = step.created_at
+    if (step.created_at) state.lastTimestamp = step.created_at
+    if (!state.cwdHint && Array.isArray(step.tool_calls)) {
       for (const tc of step.tool_calls) {
-        const p = tc.args?.Path ?? tc.args?.TargetFile ?? tc.args?.DirectoryPath ?? tc.args?.SearchDirectory
+        const p =
+          tc.args?.Path ?? tc.args?.TargetFile ?? tc.args?.DirectoryPath ?? tc.args?.SearchDirectory
         if (typeof p === "string" && /^[a-zA-Z]:[\\/]|^\//.test(p)) {
-          cwdHint = inferAgyProjectRoot(p)
-          break
-        }
-      }
-    }
-  }
-
-  const recentTurns: Array<{ user?: string; assistant?: string }> = []
-  let cur: { user?: string; assistant?: string } | null = null
-  let lastAssistantPreview = ""
-  let lastAssistantAt = ""
-  let lastStepRunning = false
-  let lastStepIsUser = false
-  for (const step of tailSteps) {
-    if (step.created_at) lastTimestamp = step.created_at
-    if (!cwdHint && Array.isArray(step.tool_calls)) {
-      for (const tc of step.tool_calls) {
-        const p = tc.args?.Path ?? tc.args?.TargetFile ?? tc.args?.DirectoryPath ?? tc.args?.SearchDirectory
-        if (typeof p === "string" && /^[a-zA-Z]:[\\/]|^\//.test(p)) {
-          cwdHint = inferAgyProjectRoot(p)
+          state.cwdHint = inferAgyProjectRoot(p)
           break
         }
       }
     }
     const statusStr = String(step.status ?? "").toUpperCase()
-    lastStepRunning =
+    const hasToolCalls = Array.isArray(step.tool_calls) && step.tool_calls.length > 0
+    const stepActive =
       statusStr.includes("RUNNING") ||
       statusStr.includes("PENDING") ||
-      statusStr.includes("GENERATING")
+      statusStr.includes("GENERATING") ||
+      statusStr.includes("WAITING")
     const isUser = isAgyUserStep(step)
     if (isUser) {
       const cleaned = cleanAgyUserRequest(step.content ?? "")
       if (cleaned) {
-        if (cur) recentTurns.push(cur)
-        cur = { user: redactAndClip(cleaned, 120) }
-        lastStepIsUser = true
+        if (!state.rawTitle) state.rawTitle = cleaned
+        if (state.cur) {
+          state.recentTurns.push(state.cur)
+          if (state.recentTurns.length > 8) state.recentTurns.shift()
+        }
+        state.cur = { user: redactAndClip(cleaned, 120) }
+        state.lastStepIsUser = true
+        state.lastStepRunning = false
       }
+    } else if (hasToolCalls || stepActive) {
+      // A step with tool_calls (even if it also has narration content) is an
+      // intermediate action step, not the final turn reply.
+      state.lastStepRunning = true
+      state.lastStepIsUser = false
     } else if (step.content?.trim()) {
-      const text = redactAndClip(step.content.trim(), 220)
-      if (!cur) cur = {}
-      cur.assistant = redactAndClip(step.content.trim(), 120)
-      lastAssistantPreview = text
-      lastAssistantAt = step.created_at || lastTimestamp || ""
-      lastStepIsUser = false
-    } else if (Array.isArray(step.tool_calls) && step.tool_calls.length > 0) {
-      lastStepRunning = true
-      lastStepIsUser = false
+      const text = extractReplyPreview(step.content, 220)
+      if (!state.cur) state.cur = {}
+      state.cur.assistant = extractReplyPreview(step.content, 120)
+      if (text) {
+        state.lastAssistantPreview = text
+        state.lastAssistantAt = step.created_at || state.lastTimestamp || ""
+      }
+      state.lastStepRunning = false
+      state.lastStepIsUser = false
     }
   }
-  if (cur) recentTurns.push(cur)
+}
 
+export async function parseAntigravityL0(
+  item: DiscoveredAntigravitySession
+): Promise<SessionRecord> {
+  let state: AgyTailState | undefined
+  const cached = agyTailCache.get(item.sourcePath)
+  if (cached) {
+    const delta = await readJsonlDelta(item.sourcePath, cached.byteOffset, cached.stamp)
+    if (!delta.reset) {
+      cached.byteOffset = delta.nextOffset
+      cached.stamp = delta.stamp
+      if (delta.lines.length > 0) {
+        applyAgyTailSteps(cached, parseSteps(delta.lines))
+      }
+      state = cached
+    } else {
+      agyTailCache.delete(item.sourcePath)
+    }
+  }
+
+  if (!state) {
+    const { headLines, tailLines, size, stamp } = await readHeadTailJsonlLines(item.sourcePath)
+    const headSteps = parseSteps(headLines)
+    const tailSteps = tailLines === headLines ? headSteps : parseSteps(tailLines)
+
+    state = {
+      byteOffset: size,
+      stamp,
+      rawTitle: "",
+      cwdHint: "",
+      firstTimestamp: "",
+      lastTimestamp: "",
+      recentTurns: [],
+      cur: null,
+      lastAssistantPreview: "",
+      lastAssistantAt: "",
+      lastStepRunning: false,
+      lastStepIsUser: false,
+    }
+    for (const step of headSteps) {
+      if (!state.firstTimestamp && step.created_at) state.firstTimestamp = step.created_at
+      if (!state.rawTitle && isAgyUserStep(step)) {
+        const cleaned = cleanAgyUserRequest(step.content ?? "")
+        if (cleaned) state.rawTitle = cleaned
+      }
+      if (!state.cwdHint && Array.isArray(step.tool_calls)) {
+        for (const tc of step.tool_calls) {
+          const p =
+            tc.args?.Path ?? tc.args?.TargetFile ?? tc.args?.DirectoryPath ?? tc.args?.SearchDirectory
+          if (typeof p === "string" && /^[a-zA-Z]:[\\/]|^\//.test(p)) {
+            state.cwdHint = inferAgyProjectRoot(p)
+            break
+          }
+        }
+      }
+    }
+    applyAgyTailSteps(state, tailSteps)
+    if (agyTailCache.size >= AGY_TAIL_CACHE_MAX) {
+      const oldestKey = agyTailCache.keys().next().value
+      if (oldestKey !== undefined) agyTailCache.delete(oldestKey)
+    }
+    agyTailCache.set(item.sourcePath, state)
+  }
+
+  const recentTurnsSnapshot = state.cur ? [...state.recentTurns, state.cur] : state.recentTurns
   const mtimeMs = Number(item.sourceVersion.split(":")[1] || 0)
   const recentlyModified = mtimeMs > 0 && Date.now() - mtimeMs < 120_000
   const status: "idle" | "running" | "completed" =
-    recentlyModified && (lastStepRunning || lastStepIsUser)
+    recentlyModified && (state.lastStepRunning || state.lastStepIsUser)
       ? "running"
-      : lastAssistantPreview
+      : state.lastAssistantPreview
         ? "completed"
         : "idle"
 
-  if (!rawTitle) rawTitle = recentTurns[0]?.user || item.artifactFiles[0]?.name || ""
-  const { title, titleSafe } = sanitizeTitle(rawTitle)
+  const effectiveRawTitle =
+    state.rawTitle || recentTurnsSnapshot[0]?.user || item.artifactFiles[0]?.name || ""
+  const { title, titleSafe } = sanitizeTitle(effectiveRawTitle)
   return {
     id: item.id,
     source: "antigravity",
     nativeId: item.nativeId,
     title,
     titleSafe,
-    cwd: cwdHint,
-    projectName: deriveProjectName(cwdHint),
+    cwd: state.cwdHint,
+    projectName: deriveProjectName(state.cwdHint),
     gitBranch: "",
     parentSessionId: "",
-    startedAt: firstTimestamp || new Date().toISOString(),
-    updatedAt: lastTimestamp || firstTimestamp || new Date().toISOString(),
-    turnCount: recentTurns.length,
+    startedAt: state.firstTimestamp || new Date().toISOString(),
+    updatedAt: state.lastTimestamp || state.firstTimestamp || new Date().toISOString(),
+    turnCount: recentTurnsSnapshot.length,
     messageCount: 0,
     toolCallCount: 0,
     partialHistory: false,
@@ -633,9 +697,9 @@ export async function parseAntigravityL0(
     sourceVersion: item.sourceVersion,
     indexedAt: new Date().toISOString(),
     syncedLevel: 0,
-    recentPreview: formatRecentPreview(recentTurns),
+    recentPreview: formatRecentPreview(recentTurnsSnapshot),
     status,
-    lastAssistantPreview,
-    lastAssistantAt,
+    lastAssistantPreview: state.lastAssistantPreview,
+    lastAssistantAt: state.lastAssistantAt,
   }
 }

@@ -1,7 +1,7 @@
 import { access, readFile, stat } from "node:fs/promises"
 import { join } from "node:path"
 import { isSafeRealPathUnder } from "../gate"
-import { redactAndClip, redactText, sanitizeTitle } from "../redact"
+import { extractReplyPreview, redactAndClip, redactText, sanitizeTitle } from "../redact"
 import {
   EditedFileEntry,
   MessageRecord,
@@ -601,8 +601,8 @@ export async function parseMoonL0(item: DiscoveredSessionFile): Promise<SessionR
         cur = { user: redactAndClip(msg.text, 120) }
       } else {
         if (!cur) cur = {}
-        cur.assistant = redactAndClip(msg.text, 120)
-        lastAssistantPreview = redactAndClip(msg.text, 220)
+        cur.assistant = extractReplyPreview(msg.text, 120)
+        lastAssistantPreview = extractReplyPreview(msg.text, 220)
         lastAssistantAt = entry.timestamp || updatedAt || ""
       }
     } catch {

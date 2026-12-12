@@ -56,3 +56,33 @@ export function redactAndClip(text: string, maxChars: number): string {
   if (redacted.length <= maxChars) return redacted
   return `${redacted.slice(0, Math.max(0, maxChars - 1))}…`
 }
+
+/**
+ * Strip Markdown/XML formatting and fenced code blocks so compact floating
+ * bubbles surface meaningful prose instead of leading headings or syntax noise.
+ */
+export function extractReplyPreview(rawText: string, maxChars = 220): string {
+  const withoutTags = String(rawText || "")
+    .replace(/<(thought|thinking|details|summary)\b[^>]*>[\s\S]*?<\/\1>/gi, " ")
+    .replace(/<\/?[a-z_][a-z0-9_-]*(?:\s+[^>]*)?>/gi, " ")
+  const withoutFences = withoutTags.replace(/```[\s\S]*?```/g, " ")
+  const lines = withoutFences
+    .split(/\r?\n/)
+    .map((line) =>
+      line
+        .replace(/^\s{0,3}(?:#{1,6}\s+|>\s*(?:\[![A-Z]+\]\s*)?|[-*+]\s+|\d+\.\s+)/, "")
+        .replace(/^\s*[-*_]{3,}\s*$/, "")
+        .replace(/!\[[^\]]*\]\([^)]+\)/g, "")
+        .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
+        .replace(/`([^`]+)`/g, "$1")
+        .replace(/(\*\*|__|\*|_|~~)/g, "")
+        .replace(/\s+/g, " ")
+        .trim()
+    )
+    .filter(Boolean)
+  const joined = lines.join(" ").replace(/\s+/g, " ").trim()
+  if (joined) return redactAndClip(joined, maxChars)
+  // Fallback when the entire reply was code/blocks
+  const fallback = withoutTags.replace(/\s+/g, " ").trim()
+  return fallback ? redactAndClip(fallback, maxChars) : ""
+}

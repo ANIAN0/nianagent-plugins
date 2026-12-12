@@ -2,11 +2,23 @@ import { useEffect, useState } from "react";
 import type { PluginWebModule, PluginWebSDK } from "@moon/plugin-sdk";
 import "./scope.css";
 
-type TranslationProvider = "auto" | "tencent" | "openAi";
+type TranslationProvider = "auto" | "tencent" | "openAi" | "deeplx";
+type TargetLang =
+  | "auto"
+  | "zh-Hans"
+  | "en"
+  | "ja"
+  | "ko"
+  | "fr"
+  | "de"
+  | "es"
+  | "ru";
 
 type TranslationPreferences = {
   provider: TranslationProvider;
+  targetLang: TargetLang;
   fallbackToFree: boolean;
+  saveHistory: boolean;
   tencentSecretId: string;
   tencentSecretKeyMasked: string;
   hasTencentSecretKey: boolean;
@@ -16,17 +28,41 @@ type TranslationPreferences = {
   hasOpenaiApiKey: boolean;
   openaiModel: string;
   openaiPrompt: string;
+  deeplxUrl: string;
 };
 
 type TranslationTestResult = {
   translated: string;
   channel: string;
+  langLabel: string;
+};
+
+type HistoryItem = {
+  id: string;
+  source: string;
+  translated: string;
+  channel: string;
+  langLabel: string;
+  createdAt: number;
 };
 
 const PROVIDER_LABELS: Record<TranslationProvider, string> = {
   auto: "免 API 自动（Edge 免费直连 + Google 降级）",
   tencent: "腾讯云机器翻译（每月 500 万字符免费，最稳定）",
-  openAi: "AI 大模型翻译（OpenAI 兼容：DeepSeek / 智谱 / 硅基流动等）",
+  openAi: "AI 大模型翻译（支持单词词典模式 / OpenAI 兼容）",
+  deeplx: "DeepLX（自定义 DeepL 兼容接口）",
+};
+
+const TARGET_LANG_LABELS: Record<TargetLang, string> = {
+  auto: "自动互译（中文→英文，外文→简体中文）",
+  "zh-Hans": "简体中文",
+  en: "English（英文）",
+  ja: "日本語（日语）",
+  ko: "한국어（韩语）",
+  fr: "Français（法语）",
+  de: "Deutsch（德语）",
+  es: "Español（西班牙语）",
+  ru: "Русский（俄语）",
 };
 
 const MODEL_PRESETS = [
@@ -86,9 +122,32 @@ export default function createPlugin(sdk: PluginWebSDK): PluginWebModule {
     const [openaiApiKeyInput, setOpenaiApiKeyInput] = useState("");
     const [loadError, setLoadError] = useState("");
     const [saving, setSaving] = useState(false);
+
+    const [quickText, setQuickText] = useState(
+      "Hello, world! Screenshot OCR and translation are working."
+    );
+    const [quickTarget, setQuickTarget] = useState<TargetLang>("auto");
     const [testing, setTesting] = useState(false);
     const [testResult, setTestResult] = useState<TranslationTestResult>();
     const [testError, setTestError] = useState("");
+
+    const [history, setHistory] = useState<HistoryItem[]>([]);
+
+    async function refreshHistory(signal?: AbortSignal) {
+      try {
+        const res = await sdk.call<{ items: HistoryItem[] }>(
+          "getHistory",
+          {},
+          undefined,
+          signal
+        );
+        if (!signal?.aborted) {
+          setHistory(Array.isArray(res.items) ? res.items : []);
+        }
+      } catch {
+        // ignore history load errors
+      }
+    }
 
     useEffect(() => {
       const ac = new AbortController();
@@ -99,6 +158,7 @@ export default function createPlugin(sdk: PluginWebSDK): PluginWebModule {
             if (ac.signal.aborted) return;
             setSaved(prefs);
             setDraft(prefs);
+            setQuickTarget(prefs.targetLang);
             setLoadError("");
           },
           (error: unknown) => {
@@ -107,6 +167,7 @@ export default function createPlugin(sdk: PluginWebSDK): PluginWebModule {
             }
           }
         );
+      void refreshHistory(ac.signal);
       return () => ac.abort();
     }, []);
 
@@ -122,7 +183,9 @@ export default function createPlugin(sdk: PluginWebSDK): PluginWebModule {
       try {
         const next = await sdk.call<TranslationPreferences>("savePreferences", {
           provider: draft.provider,
+          targetLang: draft.targetLang,
           fallbackToFree: draft.fallbackToFree,
+          saveHistory: draft.saveHistory,
           tencentSecretId: draft.tencentSecretId,
           ...(tencentSecretKeyInput.trim()
             ? { tencentSecretKey: tencentSecretKeyInput.trim() }
@@ -134,6 +197,7 @@ export default function createPlugin(sdk: PluginWebSDK): PluginWebModule {
             : {}),
           openaiModel: draft.openaiModel,
           openaiPrompt: draft.openaiPrompt,
+          deeplxUrl: draft.deeplxUrl,
         });
         setSaved(next);
         setDraft(next);
@@ -149,7 +213,7 @@ export default function createPlugin(sdk: PluginWebSDK): PluginWebModule {
       }
     }
 
-    async function runTest() {
+    async function runTranslate() {
       if (testing) return;
       if (dirty && draft) {
         await save();
@@ -159,13 +223,34 @@ export default function createPlugin(sdk: PluginWebSDK): PluginWebModule {
       setTestResult(undefined);
       try {
         const res = await sdk.call<TranslationTestResult>("testTranslate", {
-          text: "Hello, world! Screenshot OCR and translation are working.",
+          text: quickText,
+          targetLang: quickTarget,
         });
         setTestResult(res);
+        void refreshHistory();
       } catch (error) {
-        setTestError(errorText(error, "翻译测试失败。"));
+        setTestError(errorText(error, "翻译失败。"));
       } finally {
         setTesting(false);
+      }
+    }
+
+    async function copyText(text: string) {
+      try {
+        await navigator.clipboard.writeText(text);
+        sdk.host.notify("已复制译文。", { tone: "success" });
+      } catch {
+        sdk.host.notify("无法访问剪贴板。", { tone: "error" });
+      }
+    }
+
+    async function clearHistory() {
+      try {
+        await sdk.call("clearHistory", {});
+        setHistory([]);
+        sdk.host.notify("已清空翻译历史。", { tone: "success" });
+      } catch (error) {
+        sdk.host.notify(errorText(error, "清空历史失败。"), { tone: "error" });
       }
     }
 
@@ -179,8 +264,7 @@ export default function createPlugin(sdk: PluginWebSDK): PluginWebModule {
             <Badge variant="secondary">Windows 桌面能力</Badge>
           </div>
           <p className="text-sm text-muted-foreground">
-            默认支持免 API 的 Edge 免费直连 + Google 降级；截图翻译使用 Windows
-            原生离线 OCR。快捷键可在 Moon「设置 → 快捷键」中修改（默认划词{" "}
+            支持弹窗图钉固定（Pin）、拖拽缩放、深色模式自适应与 PDF/OCR 智能断行合并。快捷键可在 Moon「设置 → 快捷键」中修改（默认划词{" "}
             <code className="rounded bg-muted px-1 py-0.5 text-xs">Alt+1</code>
             、截图{" "}
             <code className="rounded bg-muted px-1 py-0.5 text-xs">Alt+2</code>
@@ -207,38 +291,80 @@ export default function createPlugin(sdk: PluginWebSDK): PluginWebModule {
                 void save();
               }}
             >
-              <div className="grid gap-2">
-                <label
-                  htmlFor="translation-provider"
-                  className="text-sm font-medium text-foreground"
-                >
-                  首选翻译渠道
-                </label>
-                <Select
-                  value={draft.provider}
-                  onValueChange={(value: string) => {
-                    if (
-                      value === "auto" ||
-                      value === "tencent" ||
-                      value === "openAi"
-                    ) {
-                      setDraft({ ...draft, provider: value });
-                    }
-                  }}
-                >
-                  <SelectTrigger id="translation-provider">
-                    <SelectValue>{PROVIDER_LABELS[draft.provider]}</SelectValue>
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="auto">{PROVIDER_LABELS.auto}</SelectItem>
-                    <SelectItem value="tencent">
-                      {PROVIDER_LABELS.tencent}
-                    </SelectItem>
-                    <SelectItem value="openAi">
-                      {PROVIDER_LABELS.openAi}
-                    </SelectItem>
-                  </SelectContent>
-                </Select>
+              <div className="grid gap-4 sm:grid-cols-2">
+                <div className="grid gap-2">
+                  <label
+                    htmlFor="translation-provider"
+                    className="text-sm font-medium text-foreground"
+                  >
+                    首选翻译渠道
+                  </label>
+                  <Select
+                    value={draft.provider}
+                    onValueChange={(value: string) => {
+                      if (
+                        value === "auto" ||
+                        value === "tencent" ||
+                        value === "openAi" ||
+                        value === "deeplx"
+                      ) {
+                        setDraft({ ...draft, provider: value });
+                      }
+                    }}
+                  >
+                    <SelectTrigger id="translation-provider">
+                      <SelectValue>{PROVIDER_LABELS[draft.provider]}</SelectValue>
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="auto">
+                        {PROVIDER_LABELS.auto}
+                      </SelectItem>
+                      <SelectItem value="tencent">
+                        {PROVIDER_LABELS.tencent}
+                      </SelectItem>
+                      <SelectItem value="openAi">
+                        {PROVIDER_LABELS.openAi}
+                      </SelectItem>
+                      <SelectItem value="deeplx">
+                        {PROVIDER_LABELS.deeplx}
+                      </SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+
+                <div className="grid gap-2">
+                  <label
+                    htmlFor="target-lang"
+                    className="text-sm font-medium text-foreground"
+                  >
+                    默认目标语言
+                  </label>
+                  <Select
+                    value={draft.targetLang}
+                    onValueChange={(value: string) => {
+                      if (value in TARGET_LANG_LABELS) {
+                        const lang = value as TargetLang;
+                        setDraft({ ...draft, targetLang: lang });
+                        setQuickTarget(lang);
+                      }
+                    }}
+                  >
+                    <SelectTrigger id="target-lang">
+                      <SelectValue>
+                        {TARGET_LANG_LABELS[draft.targetLang]}
+                      </SelectValue>
+                    </SelectTrigger>
+                    <SelectContent>
+                      {(Object.keys(TARGET_LANG_LABELS) as TargetLang[]).map(
+                        (lang) => (
+                          <SelectItem key={lang} value={lang}>
+                            {TARGET_LANG_LABELS[lang]}
+                          </SelectItem>
+                        )
+                      )}
+                    </SelectContent>
+                  </Select>
+                </div>
               </div>
 
               {draft.provider === "tencent" && (
@@ -384,7 +510,7 @@ export default function createPlugin(sdk: PluginWebSDK): PluginWebModule {
                   </div>
                   <div className="grid gap-1.5">
                     <label htmlFor="oa-prompt" className="text-sm font-medium">
-                      系统提示词
+                      系统提示词（单个英文单词会自动附加词典格式指令）
                     </label>
                     <Textarea
                       id="oa-prompt"
@@ -393,6 +519,34 @@ export default function createPlugin(sdk: PluginWebSDK): PluginWebModule {
                       onChange={(e: React.ChangeEvent<HTMLTextAreaElement>) =>
                         setDraft({ ...draft, openaiPrompt: e.target.value })
                       }
+                    />
+                  </div>
+                </div>
+              )}
+
+              {draft.provider === "deeplx" && (
+                <div className="grid gap-3 rounded-lg border p-4">
+                  <p className="text-xs text-muted-foreground">
+                    填写自建或第三方 DeepLX 服务地址（接收 POST{" "}
+                    <code className="rounded bg-muted px-1 py-0.5">
+                      {"{ text, source_lang, target_lang }"}
+                    </code>
+                    ）。
+                  </p>
+                  <div className="grid gap-1.5">
+                    <label
+                      htmlFor="deeplx-url"
+                      className="text-sm font-medium"
+                    >
+                      DeepLX 接口地址
+                    </label>
+                    <Input
+                      id="deeplx-url"
+                      value={draft.deeplxUrl}
+                      onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
+                        setDraft({ ...draft, deeplxUrl: e.target.value })
+                      }
+                      placeholder="http://127.0.0.1:1188/translate"
                     />
                   </div>
                 </div>
@@ -408,8 +562,7 @@ export default function createPlugin(sdk: PluginWebSDK): PluginWebModule {
                       失败时自动降级到免费渠道
                     </label>
                     <span className="text-xs text-muted-foreground">
-                      当官方 API 超时或额度不足时，自动回退到 Edge / Google
-                      免费翻译。
+                      主渠道失败时，会将原文发送到 Edge 或 Google 翻译。
                     </span>
                   </div>
                   <Switch
@@ -422,34 +575,145 @@ export default function createPlugin(sdk: PluginWebSDK): PluginWebModule {
                 </div>
               )}
 
+              <div className="flex items-center justify-between gap-3">
+                <label htmlFor="save-history" className="text-sm">在本机保存最近 50 条原文和译文，直到手动清空或被新记录替换</label>
+                <Switch id="save-history" checked={draft.saveHistory}
+                  onCheckedChange={(saveHistory: boolean) => setDraft({...draft, saveHistory})} />
+              </div>
               <div className="flex flex-wrap items-center gap-2 pt-1">
                 <Button type="submit" disabled={saving || !dirty}>
                   {saving ? "保存中..." : "保存配置"}
                 </Button>
-                <Button
-                  type="button"
-                  variant="outline"
-                  disabled={testing || saving}
-                  onClick={() => void runTest()}
-                >
-                  {testing ? "测试中..." : "测试翻译"}
-                </Button>
               </div>
+            </form>
+          )}
+        </section>
 
-              {testResult && (
-                <div className="rounded-md border bg-muted/40 p-3 text-sm">
-                  <div className="text-xs text-muted-foreground">
-                    命中渠道：{testResult.channel}
+        <section className="grid gap-3 rounded-xl border bg-card p-5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-sm font-semibold text-foreground">
+              文本快速翻译 / 渠道测试
+            </h2>
+            <div className="w-56">
+              <Select
+                value={quickTarget}
+                onValueChange={(value: string) => {
+                  if (value in TARGET_LANG_LABELS) {
+                    setQuickTarget(value as TargetLang);
+                  }
+                }}
+              >
+                <SelectTrigger>
+                  <SelectValue>{TARGET_LANG_LABELS[quickTarget]}</SelectValue>
+                </SelectTrigger>
+                <SelectContent>
+                  {(Object.keys(TARGET_LANG_LABELS) as TargetLang[]).map(
+                    (lang) => (
+                      <SelectItem key={lang} value={lang}>
+                        {TARGET_LANG_LABELS[lang]}
+                      </SelectItem>
+                    )
+                  )}
+                </SelectContent>
+              </Select>
+            </div>
+          </div>
+
+          <Textarea
+            rows={3}
+            value={quickText}
+            onChange={(e: React.ChangeEvent<HTMLTextAreaElement>) =>
+              setQuickText(e.target.value)
+            }
+            placeholder="输入要翻译的单词、句子或段落..."
+          />
+
+          <div className="flex items-center gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              disabled={testing || saving || !quickText.trim()}
+              onClick={() => void runTranslate()}
+            >
+              {testing ? "翻译中..." : "立即翻译"}
+            </Button>
+            {testResult && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={() => void copyText(testResult.translated)}
+              >
+                复制译文
+              </Button>
+            )}
+          </div>
+
+          {testResult && (
+            <div className="rounded-md border bg-muted/40 p-3 text-sm">
+              <div className="text-xs text-muted-foreground">
+                {testResult.langLabel} · 命中渠道：{testResult.channel}
+              </div>
+              <div className="mt-1.5 whitespace-pre-wrap font-medium">
+                {testResult.translated}
+              </div>
+            </div>
+          )}
+          {testError && (
+            <p className="text-sm text-destructive">{testError}</p>
+          )}
+        </section>
+
+        <section className="grid gap-3 rounded-xl border bg-card p-5">
+          <div className="flex items-center justify-between">
+            <h2 className="text-sm font-semibold text-foreground">
+              最近翻译历史（{history.length}）
+            </h2>
+            {history.length > 0 && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={() => void clearHistory()}
+              >
+                清空历史
+              </Button>
+            )}
+          </div>
+          {history.length === 0 ? (
+            <p className="text-xs text-muted-foreground">
+              暂无翻译记录，使用划词（Alt+1）、截图（Alt+2）或上方快速翻译后将自动记录。
+            </p>
+          ) : (
+            <div className="grid gap-2">
+              {history.slice(0, 15).map((item) => (
+                <div
+                  key={item.id}
+                  className="grid gap-1 rounded-lg border bg-muted/20 p-3 text-sm"
+                >
+                  <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
+                    <span>
+                      {item.langLabel} · {item.channel}
+                    </span>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      className="h-6 px-2 text-xs"
+                      onClick={() => void copyText(item.translated)}
+                    >
+                      复制
+                    </Button>
                   </div>
-                  <div className="mt-1 font-medium">
-                    {testResult.translated}
+                  <div className="line-clamp-2 text-xs text-muted-foreground">
+                    {item.source}
+                  </div>
+                  <div className="whitespace-pre-wrap font-medium text-foreground">
+                    {item.translated}
                   </div>
                 </div>
-              )}
-              {testError && (
-                <p className="text-sm text-destructive">{testError}</p>
-              )}
-            </form>
+              ))}
+            </div>
           )}
         </section>
       </div>

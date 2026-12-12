@@ -399,8 +399,18 @@ export class SqliteSessionStore implements SessionIndexStore {
         | { source_version: string; synced_level: number }
         | undefined
       if (existing && existing.source_version === session.sourceVersion) {
-        this.db.exec("ROLLBACK")
-        return false
+        // Lifecycle changes do not invalidate the parsed transcript or its FTS index.
+        const result = this.db.prepare(`UPDATE sessions SET status=?, updated_at=?, indexed_at=?,
+          last_assistant_preview=COALESCE(NULLIF(?, ''),last_assistant_preview),
+          last_assistant_at=COALESCE(NULLIF(?, ''),last_assistant_at)
+          WHERE id=? AND (status IS NOT ? OR updated_at IS NOT ? OR
+            (? != '' AND last_assistant_preview IS NOT ?) OR (? != '' AND last_assistant_at IS NOT ?))`)
+          .run(session.status ?? "idle", session.updatedAt, session.indexedAt,
+            session.lastAssistantPreview ?? "",session.lastAssistantAt ?? "",session.id,
+            session.status ?? "idle", session.updatedAt,session.lastAssistantPreview ?? "",
+            session.lastAssistantPreview ?? "",session.lastAssistantAt ?? "",session.lastAssistantAt ?? "")
+        this.db.exec("COMMIT")
+        return Number(result.changes) > 0
       }
       this.db
         .prepare(

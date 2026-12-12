@@ -30,11 +30,13 @@ const CLICK: usize = 2;
 const DRAG: usize = 3;
 const MAX_LINE: usize = 256 * 1024;
 const ALPHA_HIT: u8 = 32;
-const BAR_H: f64 = 42.0;
-const CAPSULE_W: f64 = 114.0;
-const CAPSULE_H: f64 = 32.0;
-const BUTTON_CANVAS_W: f64 = 136.0;
-const BUTTON_CANVAS_H: f64 = 52.0;
+const BAR_H: f64 = 54.0;
+const BAR_CY: f64 = 19.0;
+const CAPSULE_W: f64 = 108.0;
+const CAPSULE_H: f64 = 30.0;
+const BUTTON_CANVAS_W: f64 = 144.0;
+const BUTTON_CANVAS_H: f64 = 58.0;
+const BUTTON_CY: f64 = 23.0;
 
 thread_local! {
     static ENTRY: RefCell<Option<Entry>> = const { RefCell::new(None) };
@@ -409,7 +411,7 @@ impl Entry {
             let side = self.pet_logical_side();
             if ly >= side {
                 if self.hovered.is_some() || self.pressed.is_some() {
-                    return Self::capsule_segment_at(lx, ly - side, lw / 2.0, BAR_H / 2.0);
+                    return Self::capsule_segment_at(lx, ly - side, lw / 2.0, BAR_CY);
                 }
             } else if self
                 .pixels
@@ -420,7 +422,7 @@ impl Entry {
             }
             return None;
         }
-        Self::capsule_segment_at(lx, ly, BUTTON_CANVAS_W / 2.0, 23.0)
+        Self::capsule_segment_at(lx, ly, BUTTON_CANVAS_W / 2.0, BUTTON_CY)
     }
 
     fn cursor_segment(&self) -> Option<Segment> {
@@ -958,51 +960,90 @@ impl Entry {
         mood: &str,
         badge: &str,
     ) {
-        let (top, bottom, ink, border_col, hover_bg, press_bg) = if self.dark {
-            (
-                [44, 49, 60],
-                [32, 36, 46],
-                [238, 242, 249],
-                [84, 93, 110],
-                [66, 74, 90],
-                [82, 92, 112],
-            )
-        } else {
-            (
-                [253, 253, 255],
-                [241, 243, 248],
-                [42, 48, 62],
-                [205, 212, 224],
-                [229, 234, 243],
-                [214, 221, 234],
-            )
-        };
+        let (top, bottom, ink, rim_col, rim_a, hover_col, hover_a, press_a, shadow_col) =
+            if self.dark {
+                (
+                    [40, 45, 56],
+                    [28, 32, 42],
+                    [238, 242, 249],
+                    [255, 255, 255],
+                    38.0,
+                    [255, 255, 255],
+                    24.0,
+                    38.0,
+                    [6, 9, 16],
+                )
+            } else {
+                (
+                    [255, 255, 255],
+                    [246, 248, 252],
+                    [30, 41, 59],
+                    [15, 23, 42],
+                    26.0,
+                    [15, 23, 42],
+                    16.0,
+                    28.0,
+                    [15, 23, 42],
+                )
+            };
         let hw = CAPSULE_W / 2.0;
         let hh = CAPSULE_H / 2.0;
         let d = rounded_rect_sd(x, y, cx, cy, hw, hh, hh);
-        // Soft multi-layer drop shadow
-        let sd = rounded_rect_sd(x, y - 2.2, cx, cy, hw, hh, hh).max(0.0);
-        let shadow_a = (26.0 * (-(sd * sd) / 34.0).exp()) as u8;
-        if shadow_a > 0 {
-            over(dst, [15, 20, 34], shadow_a);
+        // Dual-layer physical elevation shadow: tight contact umbra + wide ambient cast
+        let sd_ambient = rounded_rect_sd(x, y - 4.5, cx, cy, hw - 1.0, hh, hh).max(0.0);
+        let ambient_a = (if self.dark { 42.0 } else { 22.0 } * (-(sd_ambient * sd_ambient) / 72.0).exp()) as u8;
+        if ambient_a > 0 {
+            over(dst, shadow_col, ambient_a);
+        }
+        let sd_contact = rounded_rect_sd(x, y - 1.2, cx, cy, hw, hh, hh).max(0.0);
+        let contact_a = (if self.dark { 46.0 } else { 24.0 } * (-(sd_contact * sd_contact) / 6.5).exp()) as u8;
+        if contact_a > 0 {
+            over(dst, shadow_col, contact_a);
         }
         let fill = (0.5 - d / edge).clamp(0.0, 1.0);
         if fill > 0.0 {
             let t = ((y - (cy - hh)) / CAPSULE_H).clamp(0.0, 1.0);
-            over(dst, lerp_rgb(top, bottom, t), (fill * 246.0) as u8);
-            // Subtle 1px rim
+            over(
+                dst,
+                lerp_rgb(top, bottom, t),
+                (fill * if self.dark { 242.0 } else { 248.0 }) as u8,
+            );
+            // Crisp 1px outer rim for definition on any wallpaper
             let border = (0.85 - d.abs() / edge).clamp(0.0, 1.0);
-            over(dst, border_col, (border * 185.0) as u8);
-            // Top inner highlight
+            over(dst, rim_col, (border * rim_a) as u8);
+            // Smooth top inner specular highlight
             if y < cy {
-                let shine = (0.7 - (d + edge * 1.1).abs() / edge).clamp(0.0, 1.0);
+                let top_fade = ((cy - y) / hh).clamp(0.0, 1.0);
+                let shine = (0.7 - (d + edge * 1.05).abs() / edge).clamp(0.0, 1.0);
                 over(
                     dst,
                     [255; 3],
-                    (shine * if self.dark { 36.0 } else { 150.0 } * fill) as u8,
+                    (shine * top_fade * if self.dark { 48.0 } else { 200.0 } * fill) as u8,
                 );
             }
             let third = CAPSULE_W / 3.0;
+            // Subtle vertical hairlines between segments when adjacent segments are idle
+            let left_sep_active = matches!(self.hovered, Some(Segment::App | Segment::Panel))
+                || matches!(self.pressed, Some(Segment::App | Segment::Panel));
+            let right_sep_active = matches!(self.hovered, Some(Segment::Panel | Segment::Pet))
+                || matches!(self.pressed, Some(Segment::Panel | Segment::Pet));
+            let sep_y = (1.0 - ((y - cy).abs() - 5.5) / edge).clamp(0.0, 1.0);
+            if sep_y > 0.0 {
+                let sep_col = if self.dark { [255, 255, 255] } else { [15, 23, 42] };
+                let sep_alpha = if self.dark { 24.0 } else { 18.0 };
+                if !left_sep_active {
+                    let sep_l = (0.5 - (x - (cx - third * 0.5)).abs() / edge).clamp(0.0, 1.0);
+                    if sep_l > 0.0 {
+                        over(dst, sep_col, (sep_l * sep_y * sep_alpha) as u8);
+                    }
+                }
+                if !right_sep_active {
+                    let sep_r = (0.5 - (x - (cx + third * 0.5)).abs() / edge).clamp(0.0, 1.0);
+                    if sep_r > 0.0 {
+                        over(dst, sep_col, (sep_r * sep_y * sep_alpha) as u8);
+                    }
+                }
+            }
             let (segment, seg_cx) = if x < cx - third * 0.5 {
                 (Segment::App, cx - third)
             } else if x < cx + third * 0.5 {
@@ -1013,28 +1054,28 @@ impl Entry {
             let pressed = self.pressed == Some(segment);
             let hovered = self.hovered == Some(segment);
             if pressed || hovered {
-                let pill_d = rounded_rect_sd(x, y, seg_cx, cy, third * 0.45, hh - 3.0, hh - 3.0);
+                let pill_d = rounded_rect_sd(x, y, seg_cx, cy, third * 0.43, hh - 2.5, hh - 2.5);
                 let pill_a = (0.5 - pill_d / edge).clamp(0.0, 1.0);
                 if pill_a > 0.0 {
                     over(
                         dst,
-                        if pressed { press_bg } else { hover_bg },
-                        (pill_a * 210.0) as u8,
+                        hover_col,
+                        (pill_a * if pressed { press_a } else { hover_a }) as u8,
                     );
                 }
             }
-            let scale = if pressed { 0.90 } else { 1.0 };
+            let scale = if pressed { 0.90 } else if hovered { 1.04 } else { 1.0 };
             let tx = (x - seg_cx) / scale;
             let ty = (y - cy - if pressed { 0.5 } else { 0.0 }) / scale;
             let alpha = match segment {
                 Segment::App => {
-                    // Clean crescent moon
-                    let outer = 5.8 - (tx + 1.1).hypot(ty);
-                    let inner = (tx - 1.6).hypot(ty + 1.8) - 4.7;
+                    // Clean crescent moon balanced with other icons
+                    let outer = 5.2 - (tx + 0.9).hypot(ty);
+                    let inner = (tx - 1.5).hypot(ty + 1.6) - 4.2;
                     let moon = ((outer.min(inner) / edge) + 0.5).clamp(0.0, 1.0);
                     if mood != "idle" {
                         let dot_a =
-                            ((2.1 - (tx - 5.4).hypot(ty + 4.4)) / edge + 0.5).clamp(0.0, 1.0);
+                            ((2.0 - (tx - 5.0).hypot(ty + 4.1)) / edge + 0.5).clamp(0.0, 1.0);
                         if dot_a > 0.0 {
                             let color = match (self.character.as_ref(), mood) {
                                 (Some(character), "working" | "thinking") => character.ring[1],
@@ -1097,7 +1138,7 @@ impl Entry {
             for col in 0..self.width {
                 let dst = &mut pixels[((row * self.width + col) * 4) as usize..][..4];
                 let (x, y) = ((f64::from(col) + 0.5) * px, (f64::from(row) + 0.5) * py);
-                self.draw_capsule_pixel(dst, x, y, BUTTON_CANVAS_W / 2.0, 23.0, edge, mood, &badge);
+                self.draw_capsule_pixel(dst, x, y, BUTTON_CANVAS_W / 2.0, BUTTON_CY, edge, mood, &badge);
                 for value in dst.iter_mut() {
                     *value = (f64::from(*value) * self.opacity).round() as u8;
                 }
@@ -1172,7 +1213,7 @@ impl Entry {
                         lx,
                         ly - side,
                         lw / 2.0,
-                        BAR_H / 2.0,
+                        BAR_CY,
                         edge,
                         mood,
                         &badge,

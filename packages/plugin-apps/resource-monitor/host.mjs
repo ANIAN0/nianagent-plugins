@@ -13,8 +13,15 @@ const ALLOWED_COPY_MODES = new Set(["id", "prompt"])
 export async function activate(host) {
   let closed = false
   let activeSource = "all"
-  let recentRequest
+  let panelSessionsActive = false
   let eventsRequest
+  let sseState = {
+    connected: false,
+    reason: "正在连接工作台事件流…",
+    copyMode: "id",
+    recentById: new Map(),
+    lastPublishedKey: "",
+  }
   let performanceActive = false
   let lastFrontendPerf = null
   let savingCopyMode = Promise.resolve()
@@ -32,6 +39,49 @@ export async function activate(host) {
 
   const publishSessions = (payload) => {
     host.emit("recent-sessions", payload)
+  }
+
+  const normalizeRecentItem = (row) => {
+    const sessionId = row?.session_id ?? row?.id
+    if (typeof sessionId !== "string" || !SESSION_ID_RE.test(sessionId)) return null
+    const nativeId = row?.nativeId ?? row?.short_id ?? sessionId.split(":").slice(1).join(":")
+    return {
+      sessionId,
+      shortId: row?.short_id ?? String(nativeId).slice(0, 8),
+      source: row?.source ?? "moon",
+      title: row?.title || "未命名会话",
+      project: row?.project ?? row?.projectName ?? "",
+      updatedAt: row?.updated_at ?? row?.updatedAt ?? "",
+    }
+  }
+
+  const emitRecentFromCache = (force = false) => {
+    if (!panelSessionsActive || closed) return
+    const normalized = ALLOWED_SOURCES.has(activeSource) ? activeSource : "all"
+    if (!sseState.connected) {
+      publishSessions({
+        available: false,
+        source: normalized,
+        reason: sseState.reason || "工作台服务未运行",
+      })
+      sseState.lastPublishedKey = ""
+      return
+    }
+    const items = [...sseState.recentById.values()]
+      .filter((item) => normalized === "all" || item.source === normalized)
+      .sort((a, b) => Date.parse(b.updatedAt || "") - Date.parse(a.updatedAt || ""))
+      .slice(0, 8)
+    const nextKey = JSON.stringify({ source: normalized, copyMode: sseState.copyMode, items })
+    if (!force && nextKey === sseState.lastPublishedKey) return
+    const changed = sseState.lastPublishedKey !== "" && nextKey !== sseState.lastPublishedKey
+    sseState.lastPublishedKey = nextKey
+    publishSessions({
+      available: true,
+      source: normalized,
+      copyMode: sseState.copyMode,
+      items,
+      changed,
+    })
   }
 
   async function workbenchRequest(path, signal) {
@@ -59,97 +109,6 @@ export async function activate(host) {
     if (!data || typeof data !== "object")
       throw new Error("工作台响应格式无效。")
     return data
-  }
-
-  const watchRecent = async (source, signal) => {
-    const normalized = ALLOWED_SOURCES.has(source) ? source : "all"
-    const params = new URLSearchParams({ limit: "8" })
-    if (normalized !== "all") params.set("source", normalized)
-    let previousSnapshot
-    let firstCycle = true
-
-    while (!signal.aborted && !closed) {
-      try {
-        const { url, headers } = await workbenchRequest(
-          `/api/sessions/recent?${params}`, signal
-        )
-        const res = await fetch(url, {
-          headers,
-          signal: AbortSignal.any([signal, AbortSignal.timeout(5000)]),
-          redirect: "error",
-        })
-        const data = await readWorkbenchJson(res)
-        if (!Array.isArray(data.items))
-          throw new Error("最近会话响应格式无效。")
-        const items = data.items.map((row) => {
-          if (
-            typeof row?.session_id !== "string" ||
-            !SESSION_ID_RE.test(row.session_id)
-          )
-            throw new Error("最近会话缺少有效的规范 ID。")
-          return {
-            sessionId: row.session_id,
-            shortId: row.short_id,
-            source: row.source,
-            title: row.title,
-            project: row.project,
-            updatedAt: row.updated_at,
-          }
-        })
-        signal.throwIfAborted()
-        const snapshot = JSON.stringify({
-          copyMode: data.copyMode,
-          items: data.items,
-        })
-        if (snapshot !== previousSnapshot) {
-          publishSessions({
-            available: true,
-            source: normalized,
-            copyMode: data.copyMode,
-            items,
-            changed: !firstCycle && previousSnapshot !== undefined,
-          })
-          previousSnapshot = snapshot
-          firstCycle = false
-        }
-        const waitUrl = new URL(url)
-        waitUrl.searchParams.set(
-          "afterPolicyVersion",
-          String(data.policyVersion)
-        )
-        const change = await fetch(waitUrl, {
-          headers,
-          signal: AbortSignal.any([signal, AbortSignal.timeout(25000)]),
-          redirect: "error",
-        })
-        const policyChange = await readWorkbenchJson(change)
-        signal.throwIfAborted()
-        if (policyChange.changed) {
-          previousSnapshot = undefined
-          publishSessions({
-            available: false,
-            source: normalized,
-            reason: "正在更新最近会话…",
-          })
-        }
-      } catch (error) {
-        if (signal.aborted || closed) return
-        previousSnapshot = undefined
-        publishSessions({
-          available: false,
-          source: normalized,
-          reason: error?.message || "工作台服务未运行",
-        })
-        await delay(2000, undefined, { signal }).catch(() => {})
-      }
-    }
-  }
-
-  const startRecentWatch = (source) => {
-    activeSource = ALLOWED_SOURCES.has(source) ? source : "all"
-    recentRequest?.abort()
-    recentRequest = new AbortController()
-    void watchRecent(activeSource, recentRequest.signal)
   }
 
   const watchSessionEvents = async (signal) => {
@@ -183,16 +142,37 @@ export async function activate(host) {
           try {
             const payload = JSON.parse(raw)
             if (eventName === "snapshot") {
+              sseState.connected = true
+              sseState.reason = ""
+              sseState.copyMode = payload?.copyMode === "prompt" ? "prompt" : "id"
+              sseState.recentById.clear()
+              if (Array.isArray(payload?.recent)) {
+                for (const row of payload.recent) {
+                  const item = normalizeRecentItem(row)
+                  if (item) sseState.recentById.set(item.sessionId, item)
+                }
+              }
               bubbles.setExternalSnapshot(payload?.running)
+              emitRecentFromCache(true)
             } else if (
               eventName === "session.created" ||
               eventName === "session.status_changed" ||
               eventName === "session.reply_completed"
             ) {
-              bubbles.onExternalEvent(eventName, payload)
-              if (recentRequest && !recentRequest.signal.aborted) {
-                startRecentWatch(activeSource)
+              const item = normalizeRecentItem(payload?.session)
+              if (item) {
+                sseState.recentById.set(item.sessionId, item)
+                const sameSource = [...sseState.recentById.values()]
+                  .filter(row => row.source === item.source)
+                  .sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt))
+                for (const older of sameSource.slice(8)) sseState.recentById.delete(older.sessionId)
+                emitRecentFromCache()
               }
+              bubbles.onExternalEvent(eventName, payload)
+            } else if (eventName === "policy.changed") {
+              sseState.connected = false
+              sseState.reason = "正在更新最近会话…"
+              emitRecentFromCache(true)
             }
           } catch {
             // ignore malformed SSE JSON frame
@@ -217,8 +197,14 @@ export async function activate(host) {
             }
           }
         }
+        sseState.connected = false
+        sseState.reason = "工作台事件流已断开，正在重连…"
+        emitRecentFromCache(true)
         bubbles.setExternalSnapshot([])
-      } catch {
+      } catch (error) {
+        sseState.connected = false
+        sseState.reason = error?.message || "工作台服务未运行"
+        emitRecentFromCache(true)
         bubbles.setExternalSnapshot([])
         if (signal.aborted || closed) return
         await delay(backoffMs, undefined, { signal }).catch(() => {})
@@ -249,6 +235,8 @@ export async function activate(host) {
       if (data.config?.overlayCopyMode !== mode) {
         throw new Error(data.error || "复制模式未保存")
       }
+      sseState.copyMode = data.config.overlayCopyMode
+      emitRecentFromCache()
       host.emit("copy-mode", { copyMode: data.config.overlayCopyMode })
     } catch {
       host.emit("copy-mode", { error: "复制模式保存失败" })
@@ -263,7 +251,7 @@ export async function activate(host) {
       )
       const opener =
         process.platform === "win32"
-          ? spawn("cmd.exe", ["/c", "start", "", targetUrl], {
+          ? spawn("cmd.exe", ["/c", "start", "", targetUrl.replaceAll("&", "^&")], {
               detached: true,
               stdio: "ignore",
               windowsHide: true,
@@ -318,19 +306,19 @@ export async function activate(host) {
       gateway.panelVisibility(msg.action === "panelShown")
     }
     if (msg.action === "panelHidden" || msg.action === "stopSessions") {
-      recentRequest?.abort()
-      recentRequest = undefined
+      panelSessionsActive = false
     }
     if (msg.action === "panelHidden" || msg.action === "stopPerfSample") {
       performanceActive = false
       lastFrontendPerf = null
       host.emit("sample-stop", null)
     } else if (msg.action === "refreshSessions") {
-      const nextSource =
+      activeSource =
         typeof msg.source === "string" && ALLOWED_SOURCES.has(msg.source)
           ? msg.source
           : activeSource
-      startRecentWatch(nextSource)
+      panelSessionsActive = true
+      emitRecentFromCache(true)
       // A newly attached overlay may have missed the last change-only event.
       const currentActivity = await host.agentActivitySummary?.()
       if (currentActivity)
@@ -387,8 +375,8 @@ export async function activate(host) {
     quiesce: async () => {
       performanceActive = false
       lastFrontendPerf = null
-      recentRequest?.abort()
-      recentRequest = undefined
+      panelSessionsActive = false
+      sseState.connected = false
       eventsRequest?.abort()
       eventsRequest = undefined
       bubbles.close()
@@ -404,7 +392,7 @@ export async function activate(host) {
       closed = true
       stopActions()
       for (const stop of stopBubbleHooks) stop?.()
-      recentRequest?.abort()
+      panelSessionsActive = false
       eventsRequest?.abort()
       bubbles.close()
       host.emit("sample-stop", null)

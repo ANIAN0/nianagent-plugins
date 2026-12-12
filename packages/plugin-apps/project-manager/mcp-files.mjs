@@ -16,47 +16,80 @@ import { parse, stringify } from "smol-toml"
 import { replaceJson, withAcquiredLock } from "@moon/workbench-shared/atomic-file.mjs"
 import { readLocal, targets } from "./inspect.mjs"
 
-function entryFor(client, definition) {
-  const { envRefs = {}, headerRefs = {} } = definition
-  const variables = Object.fromEntries(
-    Object.entries(definition.url ? headerRefs : envRefs).map(
-      ([key, value]) => [key, "$" + "{" + value + "}"]
-    )
-  )
-  const hasRefs = Object.keys(variables).length > 0
-  if (hasRefs && client === "Antigravity")
-    throw new Error("当前 Antigravity 适配器无法确认凭据引用语法。")
+function resolvedEntries(definition) {
   if (definition.url) {
-    if (client === "Antigravity") return { serverUrl: definition.url }
-    const headers = hasRefs
-      ? client === "Codex"
-        ? { env_http_headers: headerRefs }
-        : { headers: variables }
-      : {}
+    if (definition.headers) return definition.headers
+    return Object.fromEntries(
+      Object.entries(definition.headerRefs ?? {}).map(([k, v]) => [
+        k,
+        "$" + "{" + v + "}",
+      ])
+    )
+  }
+  if (definition.env) return definition.env
+  return Object.fromEntries(
+    Object.entries(definition.envRefs ?? {}).map(([k, v]) => [
+      k,
+      "$" + "{" + v + "}",
+    ])
+  )
+}
+
+function entryFor(client, definition) {
+  const variables = resolvedEntries(definition)
+  const entries = Object.entries(variables)
+  const hasEntries = entries.length > 0
+  if (definition.url) {
+    if (client === "Antigravity")
+      return {
+        serverUrl: definition.url,
+        ...(hasEntries ? { headers: variables } : {}),
+      }
+    if (client === "Codex") {
+      const literalHeaders = {}
+      const envHeaders = {}
+      for (const [k, v] of entries) {
+        const match = typeof v === "string" && /^\$\{([A-Za-z_][A-Za-z0-9_]*)\}$/.exec(v)
+        if (match) envHeaders[k] = match[1]
+        else literalHeaders[k] = v
+      }
+      return {
+        url: definition.url,
+        ...(Object.keys(literalHeaders).length ? { http_headers: literalHeaders } : {}),
+        ...(Object.keys(envHeaders).length ? { env_http_headers: envHeaders } : {}),
+      }
+    }
     return {
       ...(client === "Claude Code" ? { type: "http" } : {}),
       url: definition.url,
-      ...headers,
+      ...(hasEntries ? { headers: variables } : {}),
     }
   }
-  let env = {}
-  if (hasRefs) {
-    if (client === "Codex") {
-      if (Object.entries(envRefs).some(([key, value]) => key !== value))
-        throw new Error("Codex 的 env_vars 要求使用同名环境变量。")
-      env = { env_vars: Object.keys(envRefs) }
-    } else env = { env: variables }
+  if (client === "Codex") {
+    const literalEnv = {}
+    const envVars = []
+    for (const [k, v] of entries) {
+      const match = typeof v === "string" && /^\$\{([A-Za-z_][A-Za-z0-9_]*)\}$/.exec(v)
+      if (match && match[1] === k) envVars.push(k)
+      else literalEnv[k] = v
+    }
+    return {
+      command: definition.command,
+      args: definition.args,
+      ...(Object.keys(literalEnv).length ? { env: literalEnv } : {}),
+      ...(envVars.length ? { env_vars: envVars } : {}),
+    }
   }
   return {
     ...(client === "Claude Code" ? { type: "stdio" } : {}),
     command: definition.command,
     args: definition.args,
-    ...env,
+    ...(hasEntries ? { env: variables } : {}),
   }
 }
-// Keep header references inline so they belong to this server's TOML table.
+// Keep inline maps so they belong to this server's TOML table.
 function tomlAssignment(field, value) {
-  if (field !== "env_http_headers")
+  if (!["env_http_headers", "http_headers", "env"].includes(field))
     return stringify({ [field]: value }).trimEnd()
   const pairs = Object.entries(value).map(([key, ref]) =>
     stringify({ [key]: ref }).trimEnd()
@@ -88,7 +121,7 @@ function editFile(client, before, name, definition, update) {
   if (!definition && !exists) throw new Error("目标服务已移除。")
   const previous = entries[name]
   const replacement = definition && entryFor(client, definition)
-  let referenceField
+  let referenceFields = []
   if (definition) {
     if (
       update &&
@@ -98,28 +131,16 @@ function editFile(client, before, name, definition, update) {
     )
       throw new Error("无法保留原传输的客户端专属设置，请新建条目。")
     entries[name] = update ? { ...previous, ...replacement } : replacement
-    if (update && client !== "Antigravity") {
-      referenceField = definition.url
+    if (update) {
+      referenceFields = definition.url
         ? toml
-          ? "env_http_headers"
-          : "headers"
+          ? ["http_headers", "env_http_headers"]
+          : ["headers"]
         : toml
-          ? "env_vars"
-          : "env"
-      if (!Object.hasOwn(replacement, referenceField))
-        delete entries[name][referenceField]
-      if (!toml && previous[referenceField]) {
-        // Literal client settings share a map with the references managed by Moon.
-        const literals = Object.entries(previous[referenceField]).filter(
-          ([, value]) =>
-            typeof value !== "string" ||
-            !/^\$\{[A-Za-z_][A-Za-z0-9_]*\}$/.test(value)
-        )
-        if (literals.length)
-          entries[name][referenceField] = {
-            ...Object.fromEntries(literals),
-            ...replacement[referenceField],
-          }
+          ? ["env", "env_vars"]
+          : ["env"]
+      for (const rf of referenceFields) {
+        if (!Object.hasOwn(replacement, rf)) delete entries[name][rf]
       }
     }
   } else delete entries[name]
@@ -157,7 +178,7 @@ function editFile(client, before, name, definition, update) {
     while (end < lines.length && !/^\s*\[/u.test(lines[end])) end++
     if (update) {
       const block = lines.slice(start + 1, end)
-      const fields = new Set([...Object.keys(replacement), referenceField])
+      const fields = new Set([...Object.keys(replacement), ...referenceFields])
       for (const field of fields) {
         const value = entries[name][field]
         if (isDeepStrictEqual(value, previous[field])) continue

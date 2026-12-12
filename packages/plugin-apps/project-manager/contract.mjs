@@ -116,15 +116,17 @@ const change = {
     object({
       kind: { const: "mcp.update" },
       definitionId: id,
+      definitionSource: {type:"string",enum:["moon","definition"]},
       target: client,
       entryName,
-    }),
+    },["kind","definitionId","target","entryName"]),
     object({
       kind: { const: "mcp.bind" },
       definitionId: id,
+      definitionSource: {type:"string",enum:["moon","definition"]},
       targets: { ...array(client), minItems: 1, uniqueItems: true },
       entryName,
-    }),
+    },["kind","definitionId","targets","entryName"]),
     object({ kind: { const: "mcp.remove" }, target: client, entryName }),
     object({
       kind: { const: "agents.edit" },
@@ -182,6 +184,21 @@ export const projectManagerOperations = {
     object(),
     array(id),
     "列出被动定义。"
+  ),
+  listMoonMcps: operation(
+    "读取 Moon 已配置的 MCP 服务",
+    object(),
+    array(
+      object({
+        name: text,
+        transport: { type: "string", enum: ["stdio", "http"] },
+        command: text,
+        url: text,
+        description: text,
+        enabled: flag,
+      })
+    ),
+    "直接读取 Moon 设置中的全局 MCP 服务列表。"
   ),
   readDefinition: operation(
     "读取服务定义",

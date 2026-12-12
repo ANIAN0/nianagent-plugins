@@ -29,7 +29,9 @@ export async function GET(request: Request) {
         const lifetime = AbortSignal.any([request.signal, runtime.gate.policyChangeSignal])
         const policy = runtime.gate.getSnapshot()
         const running = runtime.store.getRunningSessions(policy)
-        const recent = runtime.store.getRecentSessions(8, undefined, policy)
+        const recent = (["moon","codex","antigravity"] as const)
+          .flatMap(source => runtime.store.getRecentSessions(8, source, policy))
+          .sort((a,b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt))
         send("snapshot", {
           policyVersion: policy.policyVersion,
           eventSeq: runtime.indexer.getEventSeq(),

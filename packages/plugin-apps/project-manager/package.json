@@ -415,6 +415,117 @@
         "condition": "本机项目管理插件已启用。",
         "errors": "项目不可访问、资源不可用或预览已失效。"
       },
+      "listMoonMcps": {
+        "title": "读取 Moon 已配置的 MCP 服务",
+        "input": {
+          "type": "object",
+          "properties": {},
+          "required": [],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string"
+                  },
+                  "transport": {
+                    "type": "string",
+                    "enum": [
+                      "stdio",
+                      "http"
+                    ]
+                  },
+                  "command": {
+                    "type": "string"
+                  },
+                  "url": {
+                    "type": "string"
+                  },
+                  "description": {
+                    "type": "string"
+                  },
+                  "enabled": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "name",
+                  "transport",
+                  "command",
+                  "url",
+                  "description",
+                  "enabled"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "documentationOutput": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string"
+                  },
+                  "transport": {
+                    "type": "string",
+                    "enum": [
+                      "stdio",
+                      "http"
+                    ]
+                  },
+                  "command": {
+                    "type": "string"
+                  },
+                  "url": {
+                    "type": "string"
+                  },
+                  "description": {
+                    "type": "string"
+                  },
+                  "enabled": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "name",
+                  "transport",
+                  "command",
+                  "url",
+                  "description",
+                  "enabled"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "effect": "直接读取 Moon 设置中的全局 MCP 服务列表。",
+        "module": "项目管理",
+        "remote": false,
+        "example": {},
+        "condition": "本机项目管理插件已启用。",
+        "errors": "项目不可访问、资源不可用或预览已失效。"
+      },
       "readDefinition": {
         "title": "读取服务定义",
         "input": {
@@ -1842,6 +1953,13 @@
                       "minLength": 1,
                       "maxLength": 128
                     },
+                    "definitionSource": {
+                      "type": "string",
+                      "enum": [
+                        "moon",
+                        "definition"
+                      ]
+                    },
                     "target": {
                       "type": "string",
                       "enum": [
@@ -1874,6 +1992,13 @@
                       "type": "string",
                       "minLength": 1,
                       "maxLength": 128
+                    },
+                    "definitionSource": {
+                      "type": "string",
+                      "enum": [
+                        "moon",
+                        "definition"
+                      ]
                     },
                     "targets": {
                       "type": "array",

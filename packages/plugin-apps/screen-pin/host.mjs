@@ -326,6 +326,11 @@ export async function activate(host) {
   })
   host.scope.onDispose(stopHotkey)
 
+  // 后台静默预热常驻进程，避免首次按 F1 时出现编译与 CLR 冷启动延迟
+  void spawnUi().catch((error) => {
+    lastUiError = error instanceof Error ? error.message : String(error)
+  })
+
   return {
     status: () =>
       lastUiError

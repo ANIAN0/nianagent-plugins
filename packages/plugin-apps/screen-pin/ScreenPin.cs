@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Imaging;
 using System.IO;
+using System.IO.Pipes;
 using System.Linq;
 using System.Runtime.InteropServices;
 using System.Windows.Forms;
@@ -40,10 +41,8 @@ public sealed partial class MoonScreenPin : NativeWindow
     PinSession state = new PinSession();
     Editor editor;
     bool stopping;
-    int idleTicks;
     readonly Timer delay = new Timer();
     readonly Timer viewSave = new Timer { Interval = 250 };
-    readonly Timer idleCheck = new Timer { Interval = 3000 };
     void SaveViewSoon()
     {
         viewSave.Stop();
@@ -92,34 +91,33 @@ public sealed partial class MoonScreenPin : NativeWindow
             });
             watcher.IsBackground = true;
             watcher.Start();
-            app.viewSave.Tick += delegate { Safe(app.Save); };
-            app.idleCheck.Tick += delegate {
-                bool hasVisibleForm = false;
-                foreach (Form form in Application.OpenForms)
-                {
-                    if (form != null && !form.IsDisposed && form.Visible)
+            int desktopPid;
+            if (int.TryParse(Environment.GetEnvironmentVariable("MOON_DESKTOP_PID"), out desktopPid))
+            {
+                var pipeWatcher = new System.Threading.Thread(delegate() {
+                    try
                     {
-                        hasVisibleForm = true;
-                        break;
+                        using (var pipe = new NamedPipeServerStream("moon-screen-pin-" + desktopPid, PipeDirection.In, 1))
+                        {
+                            while (!app.stopping)
+                            {
+                                pipe.WaitForConnection();
+                                int action = pipe.ReadByte();
+                                pipe.Disconnect();
+                                if (action >= 1 && action <= 4)
+                                    PostMessage(handle, 0x8002, new IntPtr(action), IntPtr.Zero);
+                            }
+                        }
                     }
-                }
-                bool busy = app.editor != null || app.delay.Enabled ||
-                            app.windows.Values.Any(p => p.Visible) || hasVisibleForm;
-                if (busy)
-                {
-                    app.idleTicks = 0;
-                    return;
-                }
-                app.idleTicks++;
-                if (app.idleTicks >= 5)
-                {
-                    if (app.viewSave.Enabled) Safe(app.Save);
-                    app.stopping = true;
-                    Application.ExitThread();
-                }
-            };
-            app.idleCheck.Start();
+                    catch (IOException) { /* Host stdin remains available. */ }
+                    catch (UnauthorizedAccessException) { }
+                });
+                pipeWatcher.IsBackground = true;
+                pipeWatcher.Start();
+            }
+            app.viewSave.Tick += delegate { Safe(app.Save); };
             app.LoadSession();
+            Editor.Warmup();
             Console.WriteLine("READY");
             Console.Out.Flush();
             app.ApplyGroup();
@@ -127,8 +125,6 @@ public sealed partial class MoonScreenPin : NativeWindow
         }
         finally
         {
-            app.idleCheck.Stop();
-            app.idleCheck.Dispose();
             if (app.viewSave.Enabled) Safe(app.Save);
             app.viewSave.Dispose();
             app.stopping = true;
@@ -152,7 +148,6 @@ public sealed partial class MoonScreenPin : NativeWindow
             }
             if (m.Msg == 0x8002 && editor == null && !stopping)
             {
-                idleTicks = 0;
                 switch (m.WParam.ToInt32())
                 {
                 case 1:

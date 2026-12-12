@@ -4,6 +4,32 @@ import { join } from "node:path"
 import lockfile from "proper-lockfile"
 import { replaceJson, withAcquiredLock } from "@moon/workbench-shared/atomic-file.mjs"
 import { planMcp, applyMcp, readPreview } from "./mcp-files.mjs"
+function fromMoonConfiguration(server) {
+  const c = server.configuration
+  return {
+    name: c.name,
+    command: c.transport === "stdio" ? c.command : "",
+    args: c.transport === "stdio" ? (c.args ?? []) : [],
+    url: c.transport === "http" ? c.url : "",
+    env: Object.fromEntries((c.env ?? []).map((e) => [e.name, e.value])),
+    headers: Object.fromEntries((c.headers ?? []).map((h) => [h.name, h.value])),
+    revision: server.revision ?? 1,
+    source: "moon",
+  }
+}
+
+async function resolveDefinition(host, {definitionId,definitionSource}) {
+  if (definitionSource === "moon") {
+    const server = await host.mcp.projectServer(definitionId)
+    return server ? fromMoonConfiguration(server) : undefined
+  }
+  const legacy = (await host.mcp.definitions()).find(
+    (d) => d.name === definitionId
+  )
+  if (legacy) return { ...legacy, source: "definition" }
+  return undefined
+}
+
 export function createMcpChanges(host, project) {
   async function previewConfig(
     { projectId, change, entry, seen, info },
@@ -38,11 +64,9 @@ export function createMcpChanges(host, project) {
 
     const bind = change.kind !== "mcp.remove"
     const definition = bind
-      ? (await host.mcp.definitions()).find(
-          (d) => d.name === change.definitionId
-        )
+      ? await resolveDefinition(host, change)
       : undefined
-    if (bind && !definition) throw new Error("服务定义已删除。")
+    if (bind && !definition) throw new Error("未找到对应的 MCP 服务配置。")
     const clients = change.targets ?? [change.target]
     const files = await Promise.all(
       clients.map((client) =>
@@ -71,6 +95,7 @@ export function createMcpChanges(host, project) {
           ? {
               definitionId: definition.name,
               definitionRevision: definition.revision ?? 1,
+              definitionSource: definition.source,
             }
           : {}),
       },
@@ -78,7 +103,8 @@ export function createMcpChanges(host, project) {
     )
     return {
       previewId,
-      diff: files
+      diff: (definition?.source === "moon" && (Object.keys(definition.env).length || Object.keys(definition.headers).length || /[?#]/.test(definition.url))
+        ? "所选全局配置的环境变量、请求头或 URL 参数将写入项目文件，请核对敏感信息。\n" : "") + files
         .map(
           (item) =>
             item.file +
@@ -117,14 +143,22 @@ export function createMcpChanges(host, project) {
     if (entry.path !== preview.root) throw new Error("项目已变化。")
     if (
       preview.definitionId &&
-      !preview.files.every((f) => f.outcome === "written") &&
-      !(await host.mcp.definitions()).some(
-        (d) =>
-          d.name === preview.definitionId &&
-          (d.revision ?? 1) === preview.definitionRevision
-      )
-    )
-      throw new Error("定义已变化，请重新预览。")
+      !preview.files.every((f) => f.outcome === "written")
+    ) {
+      const stillValid =
+        preview.definitionSource === "moon"
+          ? ((await host.mcp.servers?.()) ?? []).some(
+              (s) =>
+                s.configuration.name === preview.definitionId &&
+                (s.revision ?? 1) === preview.definitionRevision
+            )
+          : (await host.mcp.definitions()).some(
+              (d) =>
+                d.name === preview.definitionId &&
+                (d.revision ?? 1) === preview.definitionRevision
+            )
+      if (!stillValid) throw new Error("服务配置已变化，请重新预览。")
+    }
     const stateFile = join(host.directory, "previews", previewId + ".json")
     const unlock = await lockfile.lock(stateFile, { retries: 5 })
     return withAcquiredLock(unlock, async () =>

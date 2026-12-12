@@ -3,7 +3,6 @@ import {
   ChevronRight,
   Copy,
   MoreHorizontal,
-  Pencil,
   PlugZap,
   Plus,
   RefreshCw,
@@ -50,6 +49,16 @@ type VerifyResult = {
   error: string;
 };
 
+type MoonMcpItem = {
+  source: "moon" | "definition";
+  name: string;
+  transport: "stdio" | "http";
+  command: string;
+  url: string;
+  description: string;
+  enabled: boolean;
+};
+
 export type McpPanelHandle = {
   openAdd: () => void;
 };
@@ -65,7 +74,7 @@ export const McpPanel = forwardRef<
 >(function McpPanel({ projectId, data, disabled, prepare }, ref) {
   const { confirm, dialog } = useConfirmation();
   const [open, setOpen] = useState(false);
-  const [definitions, setDefinitions] = useState<string[]>([]);
+  const [moonMcps, setMoonMcps] = useState<MoonMcpItem[]>([]);
   const [definition, setDefinition] = useState("");
   const [name, setName] = useState("");
   const [updating, setUpdating] = useState(false);
@@ -106,16 +115,29 @@ export const McpPanel = forwardRef<
     }
   }
 
+  async function loadOptions(): Promise<MoonMcpItem[]> {
+    const [global, local] = await Promise.all([
+      invoke<MoonMcpItem[]>("listMoonMcps"),
+      invoke<string[]>("listDefinitions"),
+    ]);
+    return [
+      ...global.map(item => ({...item,source:"moon" as const})),
+      ...local.map(name => ({name,source:"definition" as const,transport:"stdio" as const,command:"",url:"",description:"项目定义",enabled:true})),
+    ];
+  }
+  const optionId = (item: MoonMcpItem) => item.source + ":" + item.name;
+  const chosen = moonMcps.find(item => optionId(item) === definition);
+
   async function openAddDialog() {
     await run(async () => {
-      const values = await invoke<string[]>("listDefinitions");
-      setDefinitions(values);
-      setDefinition(values[0] ?? "");
-      setName(values[0] ?? "");
+      const items = await loadOptions();
+      setMoonMcps(items);
+      setDefinition(items.length ? optionId(items[0]) : "");
+      setName(items[0]?.name ?? "");
       setUpdating(false);
       setTargets([clients[0]]);
       setInitial(undefined);
-      setCreating(!values.length);
+      setCreating(false);
       setOpen(true);
     });
   }
@@ -338,12 +360,12 @@ export const McpPanel = forwardRef<
                                 <DropdownMenuItem
                                   onClick={() =>
                                     void run(async () => {
-                                      const values = await invoke<string[]>("listDefinitions");
-                                      if (!values.length) throw new Error("请先登记服务定义。");
-                                      setDefinitions(values);
-                                      setDefinition(
-                                        values.includes(row.name) ? row.name : values[0],
-                                      );
+                                      const items = await loadOptions();
+                                      if (!items.length)
+                                        throw new Error("请先在 Moon「设置 → MCP」中配置服务。");
+                                      const matched = items.find((m) => m.name === row.name);
+                                      setMoonMcps(items);
+                                      setDefinition(optionId(matched ?? items[0]));
                                       setName(row.name);
                                       setTargets([client]);
                                       setUpdating(true);
@@ -546,75 +568,89 @@ export const McpPanel = forwardRef<
           <DefinitionForm
             busy={busy}
             initial={initial}
-            onCancel={definitions.length > 0 ? () => setCreating(false) : undefined}
+            onCancel={() => setCreating(false)}
             save={({ revision, ...fields }) =>
               void run(async () => {
                 await invoke("saveDefinition", {
                   ...fields,
                   expectedRevision: revision,
                 });
-                setDefinitions(await invoke<string[]>("listDefinitions"));
-                setDefinition(fields.name);
+                const items = await loadOptions();
+                setMoonMcps(items);
+                setDefinition("definition:" + fields.name);
                 if (!updating) setName(fields.name);
                 setCreating(false);
               })
             }
           />
+        ) : moonMcps.length === 0 ? (
+          <>
+            <Alert>
+              <AlertDescription>
+                Moon 中尚未配置全局 MCP 服务。请先前往「设置 → MCP」添加服务，配置一次即可在任意项目中直接选用并写入。
+              </AlertDescription>
+            </Alert>
+            <DialogFooter>
+              <Button
+                variant="outline"
+                className="text-xs"
+                disabled={busy}
+                onClick={() => {
+                  setCreating(true);
+                  setInitial(undefined);
+                }}
+              >
+                <Plus data-icon="inline-start" />
+                临时新建定义
+              </Button>
+              <Button className="text-xs" onClick={() => setOpen(false)}>
+                关闭
+              </Button>
+            </DialogFooter>
+          </>
         ) : (
           <>
             <FieldGroup>
               <Field>
                 <div className="flex items-center justify-between gap-2">
-                  <FieldLabel>服务定义</FieldLabel>
-                  <div className="flex items-center gap-1">
-                    {definition && (
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="xs"
-                        disabled={busy}
-                        onClick={() =>
-                          void run(async () => {
-                            setInitial(
-                              await invoke<Definition>("readDefinition", {
-                                name: definition,
-                              }),
-                            );
-                            setCreating(true);
-                          })
-                        }
-                      >
-                        <Pencil data-icon="inline-start" />
-                        编辑
-                      </Button>
-                    )}
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="xs"
-                      disabled={busy}
-                      onClick={() => {
-                        setCreating(true);
-                        setInitial(undefined);
-                      }}
-                    >
-                      <Plus data-icon="inline-start" />
-                      新建
-                    </Button>
-                  </div>
+                  <FieldLabel>Moon 已配置的 MCP 服务</FieldLabel>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="xs"
+                    disabled={busy}
+                    onClick={() => {
+                      setCreating(true);
+                      setInitial(undefined);
+                    }}
+                  >
+                    <Plus data-icon="inline-start" />
+                    临时新建
+                  </Button>
                 </div>
                 <Choice
-                  label="服务定义"
+                  label="MCP 服务来源"
                   value={definition}
-                  options={definitions.map((value) => ({
-                    value,
-                    label: value,
+                  options={moonMcps.map((item) => ({
+                    value: optionId(item),
+                    label: `${item.name} (${item.source === "moon" ? "Moon · " + item.transport : "项目定义"})`,
                   }))}
                   onChange={(value) => {
                     setDefinition(value);
-                    if (!updating) setName(value);
+                    if (!updating) setName(moonMcps.find(item => optionId(item) === value)?.name ?? "");
                   }}
                 />
+                {(() => {
+                  const selected = chosen;
+                  if (!selected) return null;
+                  const target = selected.transport === "http" ? selected.url : selected.command;
+                  return (
+                    <p className="truncate font-mono text-[11px] text-muted-foreground">
+                      {selected.description ? `${selected.description} · ` : ""}
+                      {target}
+                    </p>
+                  );
+                })()}
               </Field>
               <Field>
                 <FieldLabel htmlFor="mcp-entry-name">项目中的服务名</FieldLabel>
@@ -669,7 +705,7 @@ export const McpPanel = forwardRef<
               </Button>
               <Button
                 className="text-xs"
-                disabled={busy || disabled || !targets.length || !name || !definition}
+                disabled={busy || disabled || !targets.length || !name || !chosen}
                 onClick={() => {
                   setOpen(false);
                   void prepare(
@@ -677,12 +713,14 @@ export const McpPanel = forwardRef<
                       ? {
                           kind: "mcp.update",
                           target: targets[0],
-                          definitionId: definition,
+                          definitionId: chosen!.name,
+                          definitionSource: chosen!.source,
                           entryName: name,
                         }
                       : {
                           kind: "mcp.bind",
-                          definitionId: definition,
+                          definitionId: chosen!.name,
+                          definitionSource: chosen!.source,
                           entryName: name,
                           targets,
                         },

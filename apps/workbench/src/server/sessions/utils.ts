@@ -2,7 +2,7 @@ import { createHash } from "node:crypto"
 import { createReadStream } from "node:fs"
 import { open, stat } from "node:fs/promises"
 import { basename } from "node:path"
-import { EditedFileEntry, ToolCategory } from "./types"
+import type { EditedFileEntry, ToolCategory } from "./types"
 
 export const PARSER_VERSION = 3
 export const MAX_FILE_BYTES_FULL = 32 * 1024 * 1024 // 32 MiB
@@ -191,14 +191,40 @@ export async function readJsonlLinesStreaming(
   }
 }
 
+// Commit offsets only at LF boundaries. An incomplete UTF-8 sequence stays on disk.
+export async function readJsonlDelta(
+  filePath: string,
+  prevOffset: number,
+  previous: string,
+  maxDeltaBytes = 512 * 1024
+) {
+  const fh = await open(filePath, "r")
+  try {
+    const st = await fh.stat()
+    const identity = `${st.dev}:${st.ino}:${st.birthtimeMs}`
+    const stamp = `${identity}:${st.mtimeMs}`
+    const length = st.size - prevOffset
+    if (!previous.startsWith(identity + ":") || length < 0 || length > maxDeltaBytes ||
+        (length === 0 && previous !== stamp)) return { reset: true as const }
+    const buf = Buffer.allocUnsafe(length)
+    const { bytesRead } = await fh.read(buf, 0, length, prevOffset)
+    const complete = buf.subarray(0,bytesRead).lastIndexOf(10) + 1
+    const lines = buf.subarray(0,complete).toString("utf8").split(/\r?\n/).filter(l => l.trim())
+    return { reset: false as const, nextOffset: prevOffset + complete, stamp, lines }
+  } finally {
+    await fh.close()
+  }
+}
+
 export async function readHeadTailJsonlLines(
   filePath: string,
   headBytes = 256 * 1024,
   tailBytes = 128 * 1024
-): Promise<{ headLines: string[]; tailLines: string[] }> {
-  const st = await stat(filePath)
+) {
   const fh = await open(filePath, "r")
   try {
+    const st = await fh.stat()
+    const stamp = `${st.dev}:${st.ino}:${st.birthtimeMs}:${st.mtimeMs}`
     const headLen = Math.min(st.size, headBytes)
     const headBuf = Buffer.allocUnsafe(headLen)
     const headRead = headLen > 0 ? await fh.read(headBuf, 0, headLen, 0) : { bytesRead: 0 }
@@ -206,7 +232,7 @@ export async function readHeadTailJsonlLines(
     if (st.size > headLen && headLines.length > 1) headLines.pop()
 
     if (st.size <= headLen) {
-      return { headLines, tailLines: headLines }
+      return { headLines, tailLines: headLines, size: st.size, stamp: headBuf[headRead.bytesRead-1] === 10 ? stamp : "" }
     }
 
     const tailOffset = Math.max(0, st.size - tailBytes)
@@ -215,7 +241,7 @@ export async function readHeadTailJsonlLines(
     const tailRead = await fh.read(tailBuf, 0, tailLen, tailOffset)
     const tailLines = splitBufferLines(tailBuf.subarray(0, tailRead.bytesRead)).filter((l) => l.trim())
     if (tailOffset > 0 && tailLines.length > 1) tailLines.shift()
-    return { headLines, tailLines }
+    return { headLines, tailLines, size: st.size, stamp: tailBuf[tailRead.bytesRead-1] === 10 ? stamp : "" }
   } finally {
     await fh.close()
   }

@@ -22,6 +22,8 @@ import {
   parseMoonL0,
   parseMoonSession,
 } from "./providers/moon"
+import { extractReplyPreview, sanitizeTitle } from "./redact"
+import { ProcessProbe, type ProcessProbeSnapshot } from "./process-probe"
 import { SessionIndexStore } from "./store/interface"
 import {
   SessionActivityStatus,
@@ -33,8 +35,10 @@ import {
   SyncLevel,
 } from "./types"
 import {
+  deriveProjectName,
   MAX_RELOAD_DETAIL_CHARS,
   PARSER_VERSION,
+  sha256Short,
   SYNC_REFRESH_MAX_BYTES,
 } from "./utils"
 
@@ -49,6 +53,25 @@ type AnyDiscoveredItem =
   | { source: "codex"; item: DiscoveredCodexFile }
   | { source: "antigravity"; item: DiscoveredAntigravitySession }
 
+export interface ExternalLifecycleInput {
+  protocol?: "hook" | "acp" | "telemetry"
+  source: SessionSource
+  nativeId: string
+  event:
+    | "turn.started"
+    | "tool.started"
+    | "tool.completed"
+    | "turn.completed"
+    | "turn.failed"
+    | "session.ended"
+  cwd?: string
+  title?: string
+  preview?: string
+  timestamp?: string
+}
+
+const SETTLING_WINDOW_MS = 1500
+
 export class SessionIndexer {
   private readonly store: SessionIndexStore
   private readonly gate: SessionPolicyGate
@@ -60,7 +83,19 @@ export class SessionIndexer {
   private pollTimer: ReturnType<typeof setInterval> | null = null
   private debounceTimer: ReturnType<typeof setTimeout> | null = null
   private readonly fileDebounceTimers = new Map<string, ReturnType<typeof setTimeout>>()
+  private readonly settleTimers = new Map<string, ReturnType<typeof setTimeout>>()
+  private readonly authoritativeSignals = new Map<
+    string,
+    {
+      status: SessionActivityStatus
+      expiresAt: number
+      preview?: string
+      updatedAt?: string
+    }
+  >()
   private readonly listeners = new Set<(event: SessionRealtimeEvent) => void>()
+  private readonly lastNotifiedPreview = new Map<string, string>()
+  private readonly processProbe = new ProcessProbe(4000)
   private eventSeq = 0
   private started = false
 
@@ -145,8 +180,10 @@ export class SessionIndexer {
     }
     if (
       allowReplyNotify &&
+      next.source !== "moon" &&
       next.lastAssistantPreview &&
-      nextStatus !== "running" &&
+      nextStatus === "completed" &&
+      this.lastNotifiedPreview.get(next.id) !== next.lastAssistantPreview &&
       (!prev ||
         prev.lastAssistantPreview !== next.lastAssistantPreview ||
         prev.lastAssistantAt !== next.lastAssistantAt ||
@@ -154,6 +191,7 @@ export class SessionIndexer {
     ) {
       const updatedMs = Date.parse(next.lastAssistantAt || next.updatedAt)
       if (!Number.isNaN(updatedMs) && now - updatedMs < 90_000) {
+        this.lastNotifiedPreview.set(next.id, next.lastAssistantPreview)
         this.broadcast({
           type: "session.reply_completed",
           seq: ++this.eventSeq,
@@ -172,7 +210,7 @@ export class SessionIndexer {
     this.pollTimer = setInterval(() => {
       if (!this.gate.isModuleEnabled()) return
       void this.reconcileRunningSessions().catch(() => {})
-    }, 15_000)
+    }, 10_000)
     this.pollTimer.unref?.()
   }
 
@@ -197,6 +235,12 @@ export class SessionIndexer {
       clearTimeout(t)
     }
     this.fileDebounceTimers.clear()
+    for (const t of this.settleTimers.values()) {
+      clearTimeout(t)
+    }
+    this.settleTimers.clear()
+    this.authoritativeSignals.clear()
+    this.processProbe.clear()
     this.started = false
   }
 
@@ -321,11 +365,24 @@ export class SessionIndexer {
 
   private async reconcileRunningSessions(): Promise<void> {
     const policy = this.gate.getSnapshot()
+    for (const [id, signal] of this.authoritativeSignals) {
+      if (signal.expiresAt <= Date.now()) this.authoritativeSignals.delete(id)
+    }
     const running = this.store.getRunningSessions(policy)
+    if (running.length === 0) return
+    const hasExternalRunning = running.some((s) => s.source !== "moon" && s.sourcePath)
+    const processSnapshot = hasExternalRunning ? await this.processProbe.getSnapshot() : undefined
     for (const session of running) {
+      if (!session.sourcePath) {
+        if (!this.getActiveAuthoritativeSignal(session.id) && Date.now() - Date.parse(session.indexedAt) >= 60_000) {
+          const next = { ...session, status: "idle" as const, indexedAt: new Date().toISOString() }
+          if (this.store.upsertSessionL0(next)) this.emitSessionDiff(session, next, false)
+        }
+        continue
+      }
       const single = await this.buildDiscoveredFromRecord(session)
       if (single) {
-        await this.refreshSingleItem(single, 0, true)
+        await this.refreshSingleItem(single, 0, true, processSnapshot)
       }
     }
   }
@@ -502,7 +559,8 @@ export class SessionIndexer {
   private refreshSingleItem(
     entry: AnyDiscoveredItem,
     targetLevel: SyncLevel = 0,
-    allowReplyNotify = false
+    allowReplyNotify = false,
+    processSnapshot?: ProcessProbeSnapshot
   ): Promise<void> {
     const id = entry.item.id
     const key = `${id}:L${targetLevel}`
@@ -525,6 +583,7 @@ export class SessionIndexer {
           !this.gate.isPathExcluded(session.cwd) &&
           !this.gate.isPathExcluded(session.sourcePath)
         ) {
+          this.applySettlingAndSignals(entry, prev, session, processSnapshot)
           const changed = this.store.upsertSessionL0(session)
           if (changed || (prev && prev.status !== session.status)) {
             this.emitSessionDiff(prev, session, allowReplyNotify)
@@ -546,6 +605,7 @@ export class SessionIndexer {
         !this.gate.isPathExcluded(cwd) &&
         !this.gate.isPathExcluded(sourcePath)
       ) {
+        this.applySettlingAndSignals(entry, prev, bundle.session, processSnapshot)
         const changed = this.store.upsertSessionBundle(bundle, targetLevel)
         if (changed) {
           this.emitSessionDiff(prev, bundle.session, allowReplyNotify)
@@ -774,6 +834,208 @@ export class SessionIndexer {
         incompleteReason: "source_read_failed",
       }
     }
+  }
+
+  private getActiveAuthoritativeSignal(sessionId: string) {
+    const sig = this.authoritativeSignals.get(sessionId)
+    if (!sig) return undefined
+    if (Date.now() > sig.expiresAt) {
+      this.authoritativeSignals.delete(sessionId)
+      return undefined
+    }
+    return sig
+  }
+
+  private scheduleSettleCheck(entry: AnyDiscoveredItem, delayMs: number): void {
+    const id = entry.item.id
+    const existing = this.settleTimers.get(id)
+    if (existing) clearTimeout(existing)
+    const timer = setTimeout(() => {
+      this.settleTimers.delete(id)
+      void this.refreshSingleItem(entry, 0, true).catch(() => {})
+    }, delayMs)
+    timer.unref?.()
+    this.settleTimers.set(id, timer)
+  }
+
+  private applySettlingAndSignals(
+    entry: AnyDiscoveredItem,
+    prev: SessionRecord | null | undefined,
+    session: SessionRecord,
+    processSnapshot?: ProcessProbeSnapshot
+  ): void {
+    const sig = this.getActiveAuthoritativeSignal(session.id)
+    if (sig) {
+      session.status = sig.status
+      if (sig.updatedAt) session.updatedAt = sig.updatedAt
+      if (sig.preview) {
+        session.lastAssistantPreview = sig.preview
+      }
+      if (sig.status === "completed" || sig.status === "error") {
+        const existingTimer = this.settleTimers.get(session.id)
+        if (existingTimer) {
+          clearTimeout(existingTimer)
+          this.settleTimers.delete(session.id)
+        }
+      }
+      return
+    }
+
+    if (session.source === "moon") return
+    const mtimeMs = Number(entry.item.sourceVersion.split(":")[1] || 0)
+    const ageMs = mtimeMs > 0 ? Date.now() - mtimeMs : SETTLING_WINDOW_MS
+    const sourceState =
+      processSnapshot?.available
+        ? processSnapshot.sources[session.source]
+        : undefined
+
+    // Calibration 1: if the external agent process is no longer alive, converge
+    // stale running sessions immediately instead of waiting for the 120s timeout.
+    if (sourceState && !sourceState.processAlive && session.status === "running" && ageMs > 2000) {
+      const existingTimer = this.settleTimers.get(session.id)
+      if (existingTimer) {
+        clearTimeout(existingTimer)
+        this.settleTimers.delete(session.id)
+      }
+      session.status = session.lastAssistantPreview ? "completed" : "idle"
+      return
+    }
+
+    // Calibration 2: if a child command (build/test/shell) is still running under
+    // the external agent process and no new final reply arrived, extend running
+    // past the 120s file-mtime window (up to 15 minutes).
+    if (
+      sourceState?.activeChildCommands &&
+      sourceState.matchedNativeIds.includes(session.nativeId.toLowerCase()) &&
+      prev?.status === "running" &&
+      session.status !== "running" &&
+      prev.lastAssistantAt === session.lastAssistantAt &&
+      ageMs < 900_000
+    ) {
+      session.status = "running"
+    }
+
+    if (session.status === "running") {
+      const existingTimer = this.settleTimers.get(session.id)
+      if (existingTimer) {
+        clearTimeout(existingTimer)
+        this.settleTimers.delete(session.id)
+      }
+      return
+    }
+    if (
+      session.status === "completed" &&
+      prev?.status === "running" &&
+      ageMs < SETTLING_WINDOW_MS
+    ) {
+      session.status = "running"
+      this.scheduleSettleCheck(entry, Math.max(200, SETTLING_WINDOW_MS - ageMs + 50))
+    }
+  }
+
+  async ingestLifecycleEvent(input: ExternalLifecycleInput): Promise<{
+    accepted: boolean
+    sessionId: string
+    status: SessionActivityStatus
+  }> {
+    this.gate.assertModuleEnabled()
+    if (!this.gate.isSourceEnabled(input.source)) {
+      throw new SessionServiceError("source_disabled", `Source ${input.source} is disabled`, 403)
+    }
+    if (input.cwd && this.gate.isPathExcluded(input.cwd)) {
+      throw new SessionServiceError("path_excluded", "Session path is excluded by policy", 403)
+    }
+    const nativeId = input.nativeId.trim()
+    const sessionId = nativeId.startsWith(`${input.source}:`)
+      ? nativeId
+      : `${input.source}:${nativeId}`
+    const time = input.timestamp ? Date.parse(input.timestamp) : Date.now()
+    if (!Number.isFinite(time) || time > Date.now()+60_000)
+      throw new SessionServiceError("invalid_argument", "Invalid lifecycle timestamp", 400)
+    const nowIso = new Date(time).toISOString()
+    const status: SessionActivityStatus =
+      input.event === "turn.started" ||
+      input.event === "tool.started" ||
+      input.event === "tool.completed"
+        ? "running"
+        : input.event === "turn.failed"
+          ? "error"
+          : "completed"
+
+    const prev = this.store.getSessionById(sessionId)
+    let next: SessionRecord
+    if (prev) {
+      if (this.gate.isPathExcluded(prev.cwd) || this.gate.isPathExcluded(prev.sourcePath)) {
+        throw new SessionServiceError("path_excluded", "Session path is excluded by policy", 403)
+      }
+      const last = Date.parse(prev.updatedAt)
+      if (time < last || (input.timestamp && time === last && (prev.status === status || prev.status === "completed" || prev.status === "error"))) {
+        return {accepted:false,sessionId,status:prev.status ?? "idle"}
+      }
+    }
+    const cleanedPreview = input.preview ? extractReplyPreview(input.preview,220) : ""
+    if (prev) {
+      next = {
+        ...prev,
+        status,
+        updatedAt: nowIso,
+        indexedAt: new Date().toISOString(),
+        ...(cleanedPreview
+          ? { lastAssistantPreview: cleanedPreview, lastAssistantAt: nowIso }
+          : status === "completed" && !prev.lastAssistantAt
+            ? { lastAssistantAt: nowIso }
+            : {}),
+      }
+    } else {
+      const { title, titleSafe } = sanitizeTitle(input.title || nativeId.slice(0, 8))
+      const cwd = input.cwd || ""
+      next = {
+        id: sessionId,
+        source: input.source,
+        nativeId,
+        title,
+        titleSafe,
+        cwd,
+        projectName: deriveProjectName(cwd),
+        gitBranch: "",
+        parentSessionId: "",
+        startedAt: nowIso,
+        updatedAt: nowIso,
+        turnCount: 0,
+        messageCount: 0,
+        toolCallCount: 0,
+        partialHistory: false,
+        partialReason: "",
+        contentRevision: sha256Short(`${sessionId}:${nowIso}`, 12),
+        sourcePath: "",
+        sourceVersion: `${input.protocol || "hook"}:${Date.now()}`,
+        indexedAt: new Date().toISOString(),
+        syncedLevel: 0,
+        recentPreview: cleanedPreview,
+        status,
+        lastAssistantPreview: cleanedPreview,
+        lastAssistantAt: cleanedPreview ? nowIso : "",
+      }
+    }
+
+    const changed = this.store.upsertSessionL0(next)
+    const existingTimer = this.settleTimers.get(sessionId)
+    if (existingTimer) {
+      clearTimeout(existingTimer)
+      this.settleTimers.delete(sessionId)
+    }
+
+    this.authoritativeSignals.set(sessionId, {
+      status,
+      expiresAt: Date.now() + (status === "running" ? 60_000 : 15_000),
+      ...(cleanedPreview ? { preview: cleanedPreview } : {}),
+      updatedAt: nowIso,
+    })
+
+    if (changed || prev?.status !== next.status) {
+      this.emitSessionDiff(prev, next, status === "completed")
+    }
+    return { accepted: true, sessionId, status }
   }
 
   async loadFullThinkingDetail(

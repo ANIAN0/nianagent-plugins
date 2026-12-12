@@ -1,6 +1,6 @@
 import { spawnSync } from "node:child_process";
-import { cp, lstat, mkdir, mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises";
-import { basename, join, relative, resolve } from "node:path";
+import { cp, lstat, mkdir, mkdtemp, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { basename, dirname, extname, join, relative, resolve, sep } from "node:path";
 import { portableLauncher, portableServerFiles } from "./portable-launcher.mjs";
 
 const app = import.meta.dirname;
@@ -13,9 +13,10 @@ const platform = `${process.platform}-${process.arch}`;
 const id = "moon-workbench";
 if (!/^\d+\.\d+\.\d+(?:-[a-z0-9.-]+)?$/.test(version) || !/^[a-zA-Z0-9_-]{1,100}$/.test(buildId))
   throw new Error("工作台发布版本或构建标识无效。");
-function run(command, args, inherit = false) {
+function run(command, args, inherit = false, env = {}) {
   const result = spawnSync(command, args, {
     cwd: root,
+    env: {...process.env,...env},
     encoding: "utf8",
     stdio: inherit ? "inherit" : "pipe",
     shell: command === "pnpm" && process.platform === "win32",
@@ -25,13 +26,14 @@ function run(command, args, inherit = false) {
   if (result.status !== 0) throw new Error(result.stderr?.trim() || `${command} 操作未完成。`);
   return result.stdout?.trim();
 }
+const verifyOnly = process.argv.includes("--verify-only");
 const inputPaths = [
   "apps/workbench",
   "packages/workbench-shared",
   "pnpm-workspace.yaml",
   "pnpm-lock.yaml",
 ];
-if (run("git", ["status", "--porcelain", "--", ...inputPaths]))
+if (!verifyOnly && run("git", ["status", "--porcelain", "--", ...inputPaths]))
   throw new Error("请先提交工作台源文件及锁文件，再制备正式工作台。");
 const sourceCommit = run("git", ["rev-parse", "HEAD"]);
 const origin = run("git", ["remote", "get-url", "origin"]).replace(/\.git$/, "");
@@ -43,7 +45,7 @@ const coordinateName = process.env.MOON_CATALOG_TAG ? "workbench-coordinate.tmp"
 const asset = `${artifactName}.tar.gz`;
 const output = join(root, ".dev/releases", process.env.MOON_CATALOG_TAG || "");
 await mkdir(output, { recursive: true });
-if (
+if (!verifyOnly &&
   await lstat(join(output, asset)).catch((error) =>
     error.code === "ENOENT" ? null : Promise.reject(error),
   )
@@ -89,52 +91,78 @@ try {
     ],
     true,
   );
-  // Copy into the payload so package-manager hard links stay out of the archive.
+  // Next traces individual runtime files. pnpm deploy supplies the portable,
+  // link-free dependency layout, including nested versions of a dependency.
   const installedModules = join(deploy, "node_modules");
-  const deployMetadata = new Set([
-    join(installedModules, ".modules.yaml"),
-    join(installedModules, ".pnpm", "lock.yaml"),
-  ]);
+  const traced = new Set();
+  const nativeDirectories = new Set();
+  const key = (path) => path.split(sep + "node_modules" + sep).at(-1);
+  const traceRoot = join(next, "standalone");
+  for (const entry of await readdir(traceRoot, { recursive: true, withFileTypes: true })) {
+    if (!entry.isFile()) continue;
+    const path = join(entry.parentPath, entry.name);
+    if (!path.includes(sep + "node_modules" + sep)) continue;
+    let file = key(path);
+    if (extname(file) === ".node") nativeDirectories.add(dirname(file));
+    while (file !== "." && !traced.has(file)) {
+      traced.add(file);
+      file = dirname(file);
+    }
+  }
+  if (!traced.has(join("next", "package.json")))
+    throw new Error("工作台缺少 Next standalone 运行依赖清单。");
   await cp(installedModules, join(runtime, "node_modules"), {
     recursive: true,
-    filter: (name) => basename(name) !== ".bin" && !deployMetadata.has(name),
-  });
-  const sourceManifest = JSON.parse(await readFile(join(import.meta.dirname, "package.json"), "utf8")).moon;
-  const metadata = {
-    name: id,
-    version,
-    type: "module",
-    moon: {
-      ...sourceManifest,
-      buildId,
-      dataSchemaVersion: 3,
-      writableDataRange: [3, 3],
-      readableDataRange: [3, 3],
-      services: { workbench: { protocol: 1, entry: "app/server.js" } },
+    filter: (path) => {
+      if (basename(path) === "node_modules") return true;
+      const file = key(path);
+      // Native loaders can resolve companion libraries outside the JS trace.
+      return traced.has(file) ||
+        (nativeDirectories.has(dirname(file)) && /\.(dll|dylib|so)(\.\d+)*$/i.test(file));
     },
-  };
-  await writeFile(join(payload, "package.json"), JSON.stringify(metadata, null, 2));
-  const archive = join(stage, asset);
-  run("tar", ["-czf", archive, "-C", payload, "."]);
-  const coordinate = {
-    id,
-    version,
-    buildId,
-    hostRange: sourceManifest.hostRange,
-    minHostVersion: sourceManifest.minHostVersion,
-    schemaVersion: sourceManifest.schemaVersion,
-    name: sourceManifest.name,
-    description: sourceManifest.ui.summary,
-    sourceCommit,
-    origin,
-    platform,
-    tag,
-    asset,
-  };
-  await writeFile(join(stage, coordinateName), JSON.stringify(coordinate, null, 2) + "\n");
-  await rename(archive, join(output, asset));
-  await rename(join(stage, coordinateName), join(output, coordinateName));
-  console.log(join(output, asset));
+  });
+  if (verifyOnly) {
+    run(process.execPath, ["--test", "scripts/session-workbench-cold-start.test.mjs"], true, {
+      MOON_TEST_WORKBENCH_ENTRY: launcher,
+    });
+  } else {
+    const sourceManifest = JSON.parse(await readFile(join(import.meta.dirname, "package.json"), "utf8")).moon;
+    const metadata = {
+      name: id,
+      version,
+      type: "module",
+      moon: {
+        ...sourceManifest,
+        buildId,
+        dataSchemaVersion: 3,
+        writableDataRange: [3, 3],
+        readableDataRange: [3, 3],
+        services: { workbench: { protocol: 1, entry: "app/server.js" } },
+      },
+    };
+    await writeFile(join(payload, "package.json"), JSON.stringify(metadata, null, 2));
+    const archive = join(stage, asset);
+    run("tar", ["-czf", archive, "-C", payload, "."]);
+    const coordinate = {
+      id,
+      version,
+      buildId,
+      hostRange: sourceManifest.hostRange,
+      minHostVersion: sourceManifest.minHostVersion,
+      schemaVersion: sourceManifest.schemaVersion,
+      name: sourceManifest.name,
+      description: sourceManifest.ui.summary,
+      sourceCommit,
+      origin,
+      platform,
+      tag,
+      asset,
+    };
+    await writeFile(join(stage, coordinateName), JSON.stringify(coordinate, null, 2) + "\n");
+    await rename(archive, join(output, asset));
+    await rename(join(stage, coordinateName), join(output, coordinateName));
+    console.log(join(output, asset));
+  }
 } finally {
   await rm(stage, { recursive: true, force: true, maxRetries: 5 });
 }

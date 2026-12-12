@@ -93,6 +93,17 @@ export async function activate(host) {
     },
     listDefinitions: async () =>
       (await host.mcp.definitions()).map((d) => d.name),
+    async listMoonMcps() {
+      const list = (await host.mcp.servers?.()) ?? []
+      return list.map(({ configuration }) => ({
+        name: configuration.name,
+        transport: configuration.transport,
+        command: configuration.command ?? "",
+        url: configuration.url ?? "",
+        description: configuration.description ?? "",
+        enabled: configuration.enabled !== false,
+      }))
+    },
     saveDefinition: (input, signal) => host.mcp.saveDefinition(input, signal),
     async projectTrust({ projectId, trusted }, signal) {
       const entry = await project(projectId, signal)
@@ -304,6 +315,7 @@ export async function activate(host) {
       verifyMcp: operation("verifyMcp"),
       readDefinition: operation("readDefinition"),
       listDefinitions: operation("listDefinitions"),
+      listMoonMcps: operation("listMoonMcps"),
       saveDefinition: operation("saveDefinition"),
       inheritedMcp: operation("inheritedMcp"),
       importMcp: operation("importMcp"),

@@ -11,7 +11,7 @@ public sealed partial class MoonScreenPin
     sealed class Editor : DesktopForm
     {
         readonly MoonScreenPin app;
-        readonly List<Target> targets;
+        List<Target> targets;
         readonly PinRecord editing;
         Bitmap original, canvas;
         bool ownsCanvas;
@@ -42,7 +42,12 @@ public sealed partial class MoonScreenPin
         bool lastHasRegion;
         Tool lastTool = (Tool)(-1);
         float lastBarDpi = -1f;
+        IntPtr lastBarMonitor;
+        int lastAreaWidth = -1;
         readonly Rectangle monitor;
+        static readonly Dictionary<Tool, Bitmap> toolGlyphCache = new Dictionary<Tool, Bitmap>();
+        static Bitmap moreToolsGlyphCache;
+        static readonly Dictionary<string, Bitmap> commandGlyphCache = new Dictionary<string, Bitmap>();
         Rectangle region, hover, before;
         Point start, pointer, offset;
         Rectangle pressedTarget;
@@ -55,6 +60,14 @@ public sealed partial class MoonScreenPin
                 return stroke != null && stroke.Kind == Tool.Text ? stroke.Text : null;
             }
         }
+        internal static void Warmup()
+        {
+            foreach (Tool t in Enum.GetValues(typeof(Tool)))
+                ToolGlyph(t);
+            MoreToolsGlyph();
+            foreach (var cmd in new[] { "保存", "置顶", "应用", "复制", "取消", "更多", "撤销", "重做" })
+                CommandGlyph(cmd);
+        }
         internal Editor(MoonScreenPin app, Rectangle bounds, Bitmap image, Rectangle initial,
                         List<Target> targets, PinRecord editing)
             : base(bounds)
@@ -62,7 +75,7 @@ public sealed partial class MoonScreenPin
             this.app = app;
             this.editing = editing;
             this.targets = targets;
-            monitor = Screen.FromPoint(Cursor.Position).WorkingArea;
+            monitor = GetWorkAreaForPoint(Cursor.Position);
             monitor.Offset(-bounds.X, -bounds.Y);
             original = image;
             canvas = image;
@@ -182,11 +195,26 @@ public sealed partial class MoonScreenPin
                 }
             };
         }
+        internal void SetTargets(List<Target> next)
+        {
+            targets = next;
+            if (region.IsEmpty && !dragging)
+            {
+                FindTarget();
+                Invalidate();
+            }
+        }
         void ShowBarMenu(ContextMenuStrip menu, BarItem anchor)
         {
             if (anchor == null) return;
             var pt = bar.PointToScreen(new Point(anchor.Bounds.Left, anchor.Bounds.Bottom + 4));
-            menu.Show(pt);
+            var work = GetWorkAreaForPoint(pt);
+            var menuSize = menu.GetPreferredSize(Size.Empty);
+            int mx = Math.Max(work.Left + 4, Math.Min(pt.X, work.Right - menuSize.Width - 4));
+            int my = pt.Y + menuSize.Height <= work.Bottom - 4
+                ? pt.Y
+                : Math.Max(work.Top + 4, bar.PointToScreen(new Point(anchor.Bounds.Left, anchor.Bounds.Top - 4)).Y - menuSize.Height);
+            menu.Show(new Point(mx, my));
         }
         BarItem MakeActionItem(string id, string glyphName, string tooltip, bool isOutput, bool primary, Action action)
         {
@@ -202,6 +230,9 @@ public sealed partial class MoonScreenPin
         }
         static Bitmap ToolGlyph(Tool kind)
         {
+            Bitmap cached;
+            if (toolGlyphCache.TryGetValue(kind, out cached))
+                return cached;
             var icon = new Bitmap(20, 20);
             using (var g = Graphics.FromImage(icon))
             using (var pen = new Pen(Color.FromArgb(238, 242, 248), 1.6f))
@@ -279,10 +310,13 @@ public sealed partial class MoonScreenPin
                     break;
                 }
             }
+            toolGlyphCache[kind] = icon;
             return icon;
         }
         static Bitmap MoreToolsGlyph()
         {
+            if (moreToolsGlyphCache != null)
+                return moreToolsGlyphCache;
             var icon = new Bitmap(20, 20);
             using (var g = Graphics.FromImage(icon))
             using (var pen = new Pen(Color.FromArgb(238, 242, 248), 1.5f))
@@ -294,10 +328,14 @@ public sealed partial class MoonScreenPin
                 g.DrawRectangle(pen, 4f, 11f, 5f, 5f);
                 g.DrawEllipse(pen, 11f, 11f, 5f, 5f);
             }
+            moreToolsGlyphCache = icon;
             return icon;
         }
         static Bitmap CommandGlyph(string command)
         {
+            Bitmap cached;
+            if (commandGlyphCache.TryGetValue(command, out cached))
+                return cached;
             var image = new Bitmap(20, 20);
             using (var g = Graphics.FromImage(image))
             using (var p = new Pen(Color.FromArgb(242, 245, 250), 1.7f))
@@ -346,6 +384,7 @@ public sealed partial class MoonScreenPin
                     g.DrawLines(p, new[] { new PointF(8f, 5f), new PointF(4.5f, 8.5f), new PointF(8f, 12f) });
                 }
             }
+            commandGlyphCache[command] = image;
             return image;
         }
         static GraphicsPath RoundBox(Rectangle box, int radius)
@@ -385,6 +424,7 @@ public sealed partial class MoonScreenPin
                 int padY = Math.Max(3, (int)Math.Round(4 * dpiScale));
                 int btnSize = Math.Max(26, (int)Math.Round(32 * dpiScale));
                 int gap = Math.Max(1, (int)Math.Round(2 * dpiScale));
+                int rowGap = Math.Max(3, (int)Math.Round(4 * dpiScale));
                 int sepW = Math.Max(7, (int)Math.Round(9 * dpiScale));
 
                 int visibleBtns = 0, visibleSeps = 0;
@@ -396,10 +436,20 @@ public sealed partial class MoonScreenPin
                 }
                 int naturalW = padX * 2 + visibleBtns * btnSize + visibleSeps * sepW +
                                Math.Max(0, visibleBtns + visibleSeps - 1) * gap;
+                int minComfortBtn = Math.Max(22, (int)Math.Round(24 * dpiScale));
                 if (maxWidth > 80 && naturalW > maxWidth && visibleBtns > 0)
                 {
                     int avail = maxWidth - padX * 2 - visibleSeps * sepW - Math.Max(0, visibleBtns + visibleSeps - 1) * gap;
-                    btnSize = Math.Max(20, avail / visibleBtns);
+                    int shrunk = avail / visibleBtns;
+                    if (shrunk >= minComfortBtn)
+                    {
+                        btnSize = shrunk;
+                    }
+                    else
+                    {
+                        btnSize = Math.Min(btnSize, Math.Max(20, maxWidth - padX * 2));
+                        return LayoutWrapped(padX, padY, btnSize, gap, rowGap, sepW, maxWidth);
+                    }
                 }
                 int x = padX;
                 bool first = true;
@@ -413,6 +463,53 @@ public sealed partial class MoonScreenPin
                     x += w;
                 }
                 return new Size(x + padX, btnSize + padY * 2);
+            }
+            Size LayoutWrapped(int padX, int padY, int btnSize, int gap, int rowGap, int sepW, int maxWidth)
+            {
+                int x = padX;
+                int y = padY;
+                int maxRight = padX;
+                bool rowHasItem = false;
+                BarItem lastVisibleInRow = null;
+                foreach (var item in Items)
+                {
+                    if (!item.Visible) { item.Bounds = Rectangle.Empty; continue; }
+                    if (item.IsSeparator && !rowHasItem)
+                    {
+                        item.Bounds = Rectangle.Empty;
+                        continue;
+                    }
+                    int w = item.IsSeparator ? sepW : btnSize;
+                    int nextX = rowHasItem ? x + gap : x;
+                    if (rowHasItem && nextX + w + padX > maxWidth)
+                    {
+                        if (lastVisibleInRow != null && lastVisibleInRow.IsSeparator)
+                        {
+                            maxRight = Math.Max(maxRight, lastVisibleInRow.Bounds.Left - gap);
+                            lastVisibleInRow.Bounds = Rectangle.Empty;
+                        }
+                        else
+                        {
+                            maxRight = Math.Max(maxRight, x);
+                        }
+                        y += btnSize + rowGap;
+                        x = padX;
+                        rowHasItem = false;
+                        lastVisibleInRow = null;
+                        if (item.IsSeparator)
+                        {
+                            item.Bounds = Rectangle.Empty;
+                            continue;
+                        }
+                        nextX = x;
+                    }
+                    item.Bounds = new Rectangle(nextX, y, w, btnSize);
+                    x = nextX + w;
+                    maxRight = Math.Max(maxRight, x);
+                    rowHasItem = true;
+                    lastVisibleInRow = item;
+                }
+                return new Size(Math.Min(maxWidth, maxRight + padX), y + btnSize + padY);
             }
             protected override void OnSizeChanged(EventArgs e)
             {
@@ -538,15 +635,22 @@ public sealed partial class MoonScreenPin
                 }
             }
         }
+        [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+        struct RECT { public int Left, Top, Right, Bottom; }
+        [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+        struct MONITORINFO { public int cbSize; public RECT rcMonitor, rcWork; public uint dwFlags; }
         [System.Runtime.InteropServices.DllImport("user32.dll")]
         static extern IntPtr MonitorFromPoint(Point pt, uint flags);
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        static extern IntPtr MonitorFromRect(ref RECT lprc, uint flags);
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        static extern bool GetMonitorInfoW(IntPtr hMonitor, ref MONITORINFO lpmi);
         [System.Runtime.InteropServices.DllImport("shcore.dll")]
         static extern int GetDpiForMonitor(IntPtr hmonitor, int dpiType, out uint dpiX, out uint dpiY);
-        internal static float GetDpiScale(Point screenPt)
+        static float GetMonitorDpiScale(IntPtr mon)
         {
             try
             {
-                var mon = MonitorFromPoint(screenPt, 2);
                 uint dx, dy;
                 if (mon != IntPtr.Zero && GetDpiForMonitor(mon, 0, out dx, out dy) == 0 && dx >= 96)
                     return dx / 96f;
@@ -555,6 +659,24 @@ public sealed partial class MoonScreenPin
             {
             }
             return 1f;
+        }
+        static Rectangle GetMonitorWorkArea(IntPtr mon)
+        {
+            if (mon != IntPtr.Zero)
+            {
+                var mi = new MONITORINFO { cbSize = System.Runtime.InteropServices.Marshal.SizeOf(typeof(MONITORINFO)) };
+                if (GetMonitorInfoW(mon, ref mi))
+                    return Rectangle.FromLTRB(mi.rcWork.Left, mi.rcWork.Top, mi.rcWork.Right, mi.rcWork.Bottom);
+            }
+            return Screen.PrimaryScreen.WorkingArea;
+        }
+        static Rectangle GetWorkAreaForPoint(Point screenPt)
+        {
+            return GetMonitorWorkArea(MonitorFromPoint(screenPt, 2));
+        }
+        internal static float GetDpiScale(Point screenPt)
+        {
+            return GetMonitorDpiScale(MonitorFromPoint(screenPt, 2));
         }
         void BuildColorMenu()
         {
@@ -669,14 +791,40 @@ public sealed partial class MoonScreenPin
             SyncToolbar();
             PositionToolbar();
         }
+        void ResolveToolbarTarget(out IntPtr hmon, out Rectangle area, out float dpi)
+        {
+            if (region.IsEmpty)
+            {
+                hmon = MonitorFromPoint(Cursor.Position, 2);
+            }
+            else
+            {
+                var end = View(new Point(region.Right, region.Bottom));
+                var anchor = View(region.Location);
+                var visible = Rectangle.Intersect(Rectangle.FromLTRB(anchor.X, anchor.Y, end.X, end.Y), ClientRectangle);
+                if (visible.IsEmpty)
+                {
+                    hmon = MonitorFromPoint(Cursor.Position, 2);
+                }
+                else
+                {
+                    var scr = RectangleToScreen(visible);
+                    var rc = new RECT { Left = scr.Left, Top = scr.Top, Right = scr.Right, Bottom = scr.Bottom };
+                    hmon = MonitorFromRect(ref rc, 2);
+                }
+            }
+            area = RectangleToClient(GetMonitorWorkArea(hmon));
+            dpi = GetMonitorDpiScale(hmon);
+        }
         void SyncToolbar()
         {
             bool selected = !region.IsEmpty;
-            var screenPt = selected
-                ? PointToScreen(View(new Point(region.Right, region.Bottom)))
-                : Cursor.Position;
-            float dpi = GetDpiScale(screenPt);
-            if (lastTool == tool && lastHasRegion == selected && Math.Abs(lastBarDpi - dpi) < 0.01f)
+            IntPtr hmon;
+            Rectangle area;
+            float dpi;
+            ResolveToolbarTarget(out hmon, out area, out dpi);
+            if (lastTool == tool && lastHasRegion == selected && Math.Abs(lastBarDpi - dpi) < 0.01f &&
+                lastBarMonitor == hmon && lastAreaWidth == area.Width)
             {
                 foreach (var output in outputs)
                     output.Enabled = region.Width > 0 && region.Height > 0;
@@ -685,6 +833,8 @@ public sealed partial class MoonScreenPin
             lastTool = tool;
             lastHasRegion = selected;
             lastBarDpi = dpi;
+            lastBarMonitor = hmon;
+            lastAreaWidth = area.Width;
             foreach (var item in bar.Items)
                 item.Visible = selected || item == moreButton;
             foreach (var pair in quickTools)
@@ -692,9 +842,7 @@ public sealed partial class MoonScreenPin
             bool extraTool = !quickTools.ContainsKey(tool);
             toolsButton.Active = extraTool;
             toolsButton.Tooltip = extraTool ? NameOf(tool) : "更多标注工具";
-            var oldToolsImg = toolsButton.Glyph;
             toolsButton.Glyph = extraTool ? ToolGlyph(tool) : MoreToolsGlyph();
-            if (oldToolsImg != null) oldToolsImg.Dispose();
             moreButton.Tooltip = selected ? "更多选项" : "截图选项";
             bool drawing = selected && tool != Tool.Select;
             inkButton.Visible = drawing && tool != Tool.Mosaic && tool != Tool.Blur && tool != Tool.Erase;
@@ -702,20 +850,17 @@ public sealed partial class MoonScreenPin
             propDivider.Visible = inkButton.Visible || sizesButton.Visible;
             foreach (var output in outputs)
                 output.Enabled = region.Width > 0 && region.Height > 0;
-            var area = GetToolbarArea();
             var sz = bar.LayoutItems(dpi, Math.Max(120, area.Width - 16));
             bar.Size = sz;
             bar.Invalidate();
         }
         Rectangle GetToolbarArea()
         {
-            if (region.IsEmpty) return monitor;
-            var end = View(new Point(region.Right, region.Bottom));
-            var anchor = View(region.Location);
-            var visible = Rectangle.Intersect(Rectangle.FromLTRB(anchor.X, anchor.Y, end.X, end.Y), ClientRectangle);
-            if (visible.IsEmpty) return monitor;
-            var screen = Screen.FromRectangle(RectangleToScreen(visible)).WorkingArea;
-            return RectangleToClient(screen);
+            IntPtr hmon;
+            Rectangle area;
+            float dpi;
+            ResolveToolbarTarget(out hmon, out area, out dpi);
+            return area;
         }
         void PositionToolbar()
         {
@@ -748,8 +893,12 @@ public sealed partial class MoonScreenPin
             }
             else if (toolbarAbove)
                 y = area.Bottom - barSize.Height - pad;
-            x = Math.Max(area.Left + pad, Math.Min(x, area.Right - barSize.Width - pad));
-            y = Math.Max(area.Top + pad, Math.Min(y, area.Bottom - barSize.Height - pad));
+            int minX = area.Left + pad;
+            int maxX = Math.Max(minX, area.Right - barSize.Width - pad);
+            int minY = area.Top + pad;
+            int maxY = Math.Max(minY, area.Bottom - barSize.Height - pad);
+            x = Math.Max(minX, Math.Min(x, maxX));
+            y = Math.Max(minY, Math.Min(y, maxY));
             var nextLoc = new Point(x, y);
             if (bar.Location != nextLoc) bar.Location = nextLoc;
         }
@@ -966,7 +1115,7 @@ public sealed partial class MoonScreenPin
         void BeginText()
         {
             var at = View(pointer);
-            var screen = RectangleToClient(Screen.FromPoint(PointToScreen(at)).WorkingArea);
+            var screen = RectangleToClient(GetWorkAreaForPoint(PointToScreen(at)));
             float fontPx = Math.Max(11f, (10 + width * 2) * scale);
             Color bg = ink.GetBrightness() > 0.6f ? Color.FromArgb(24, 28, 36) : Color.FromArgb(248, 250, 252);
             var input = new TextBox {
@@ -1080,7 +1229,7 @@ public sealed partial class MoonScreenPin
             Point v = View(p);
             Point sp = PointToScreen(v);
             float dpi = GetDpiScale(sp);
-            var area = RectangleToClient(Screen.FromPoint(sp).WorkingArea);
+            var area = RectangleToClient(GetWorkAreaForPoint(sp));
             int w = Math.Max(140, (int)Math.Round(164 * dpi));
             int h = Math.Max(88, (int)Math.Round(98 * dpi));
             int gap = Math.Max(16, (int)Math.Round(20 * dpi));

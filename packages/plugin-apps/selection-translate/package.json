@@ -53,8 +53,26 @@
               "enum": [
                 "auto",
                 "tencent",
-                "openAi"
+                "openAi",
+                "deeplx"
               ]
+            },
+            "targetLang": {
+              "type": "string",
+              "enum": [
+                "auto",
+                "zh-Hans",
+                "en",
+                "ja",
+                "ko",
+                "fr",
+                "de",
+                "es",
+                "ru"
+              ]
+            },
+            "saveHistory": {
+              "type": "boolean"
             },
             "fallbackToFree": {
               "type": "boolean"
@@ -85,11 +103,16 @@
             },
             "openaiPrompt": {
               "type": "string"
+            },
+            "deeplxUrl": {
+              "type": "string"
             }
           },
           "required": [
             "provider",
+            "targetLang",
             "fallbackToFree",
+            "saveHistory",
             "tencentSecretId",
             "tencentSecretKeyMasked",
             "hasTencentSecretKey",
@@ -98,7 +121,8 @@
             "openaiApiKeyMasked",
             "hasOpenaiApiKey",
             "openaiModel",
-            "openaiPrompt"
+            "openaiPrompt",
+            "deeplxUrl"
           ],
           "additionalProperties": false
         }
@@ -113,8 +137,26 @@
               "enum": [
                 "auto",
                 "tencent",
-                "openAi"
+                "openAi",
+                "deeplx"
               ]
+            },
+            "targetLang": {
+              "type": "string",
+              "enum": [
+                "auto",
+                "zh-Hans",
+                "en",
+                "ja",
+                "ko",
+                "fr",
+                "de",
+                "es",
+                "ru"
+              ]
+            },
+            "saveHistory": {
+              "type": "boolean"
             },
             "fallbackToFree": {
               "type": "boolean"
@@ -145,6 +187,9 @@
             },
             "openaiPrompt": {
               "type": "string"
+            },
+            "deeplxUrl": {
+              "type": "string"
             }
           },
           "required": [
@@ -161,8 +206,26 @@
               "enum": [
                 "auto",
                 "tencent",
-                "openAi"
+                "openAi",
+                "deeplx"
               ]
+            },
+            "targetLang": {
+              "type": "string",
+              "enum": [
+                "auto",
+                "zh-Hans",
+                "en",
+                "ja",
+                "ko",
+                "fr",
+                "de",
+                "es",
+                "ru"
+              ]
+            },
+            "saveHistory": {
+              "type": "boolean"
             },
             "fallbackToFree": {
               "type": "boolean"
@@ -193,11 +256,16 @@
             },
             "openaiPrompt": {
               "type": "string"
+            },
+            "deeplxUrl": {
+              "type": "string"
             }
           },
           "required": [
             "provider",
+            "targetLang",
             "fallbackToFree",
+            "saveHistory",
             "tencentSecretId",
             "tencentSecretKeyMasked",
             "hasTencentSecretKey",
@@ -206,7 +274,8 @@
             "openaiApiKeyMasked",
             "hasOpenaiApiKey",
             "openaiModel",
-            "openaiPrompt"
+            "openaiPrompt",
+            "deeplxUrl"
           ],
           "additionalProperties": false
         }
@@ -217,6 +286,9 @@
           "type": "object",
           "properties": {
             "text": {
+              "type": "string"
+            },
+            "targetLang": {
               "type": "string"
             }
           },
@@ -230,11 +302,58 @@
             },
             "channel": {
               "type": "string"
+            },
+            "langLabel": {
+              "type": "string"
             }
           },
           "required": [
             "translated",
-            "channel"
+            "channel",
+            "langLabel"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "getHistory": {
+        "title": "读取最近翻译历史记录",
+        "input": {
+          "type": "object",
+          "properties": {},
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            }
+          },
+          "required": [
+            "items"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "clearHistory": {
+        "title": "清空翻译历史记录",
+        "input": {
+          "type": "object",
+          "properties": {},
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "ok": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "ok"
           ],
           "additionalProperties": false
         }

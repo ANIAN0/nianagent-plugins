@@ -70,7 +70,14 @@ export async function proxy(request: NextRequest) {
         if (request.method !== "GET" ||
           !(await consumeInvitation(invitation, request.nextUrl.pathname, token)))
           return new NextResponse(null, { status: 403 })
-        const clean = request.nextUrl.clone()
+        const targetHost =
+          host === `127.0.0.1:${port}` || host === `localhost:${port}`
+            ? host
+            : `127.0.0.1:${port}`
+        const clean = new URL(
+          `${request.nextUrl.pathname}${request.nextUrl.search}`,
+          `http://${targetHost}`
+        )
         clean.searchParams.delete("moonWorkbenchSession")
         const response = NextResponse.redirect(clean, {
           headers: {
