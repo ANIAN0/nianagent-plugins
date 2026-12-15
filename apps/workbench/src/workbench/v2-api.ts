@@ -122,7 +122,16 @@ export type UiDiff = {
   removed: { page: string }[]
   changed: { page: string }[]
 }
+export const versionLabel = (sequence?: number) =>
+  sequence === undefined
+    ? "未知版本"
+    : sequence === 0
+      ? "工作稿"
+      : "V" + sequence
+
 export type V2ReadVersion = {
+  revision: string
+  current: boolean
   versionId: string
   sequence: number
   kind: string
@@ -134,12 +143,19 @@ export type V2ReadVersion = {
   reviewRevision: number
 }
 export type V2VersionItem = {
+  artifactId: string
   id: string
   sequence: number
   summary: string | null
   actorId: string
   createdAt: string
 }
+// SelectItemText 对组合节点会回退到 value（内部 ID），选项始终传纯文本。
+export function versionOptionLabel(item: V2VersionItem) {
+  const summary = item.summary?.trim()
+  return [versionLabel(item.sequence), summary].filter(Boolean).join(" · ")
+}
+
 export type V2Anchor =
   | { kind: "document" }
   | { kind: "unresolved" }
@@ -172,6 +188,9 @@ export type V2Anchor =
       viewport?: Record<string, number>
     }
 export type V2Thread = {
+  body?: string | null
+  createdRevision?: string | null
+  resolvedRevision?: string | null
   id: string
   versionId: string
   authorActor: string
@@ -276,6 +295,19 @@ export const v2Api = {
       "create_draft",
       input
     ),
+  saveDocument: (input: {
+    draftId: string
+    baseRevision: string
+    markdown?: string
+    canvas?: BoardCanvas
+    summary?: string
+    snapshot?: boolean
+    requestKey: string
+  }) =>
+    request<{ versionId: string; revision: string; sequence: number }>(
+      "save_document",
+      input
+    ),
   publishInline: (
     input: {
       draftId: string
@@ -306,6 +338,7 @@ export const v2Api = {
       directoryId?: string
       archived?: boolean
       consensusStatus?: ConsensusStatus
+      baseRevision?: string
       metadataRevision?: number
       requestKey: string
     },
@@ -379,7 +412,12 @@ export const v2Api = {
     signal?: AbortSignal
   ) => request<V2Page<V2Draft>>("list_drafts", input, signal),
   listVersions: (draftId: string, cursor?: number, signal?: AbortSignal) =>
-    request<V2Page<V2VersionItem> & { nextCursor: number | null }>(
+    request<
+      Omit<V2Page<V2VersionItem>, "nextCursor"> & {
+        nextCursor: number | null
+        workingCopy?: V2VersionItem | null
+      }
+    >(
       "list_versions",
       { draftId, ...(cursor !== undefined ? { cursor } : {}) },
       signal

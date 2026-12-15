@@ -1,10 +1,10 @@
 // @ts-check
 // S2a 工作台服务层：操作定义（S0c 契约 v1 + Q15/Q11 修订）+ actor 解析 + MCP sharedTools 声明。
 // actor：MCP=认证上下文 actorId（Agent）；Pi=internal-pi；UI(local/remote)=local-user。
-// 写操作必须有可判定的 actor 与请求身份；set_thread_status 按 isUser 区分权限（用户可解决任何线程）。
+// 写操作必须有可判定的 actor 与请求身份；共识由用户确认，评论状态允许协作者修改。
 // 每个 operation 携带 owner: "workbench"（G05）；宿主激活时校验，缺失即启动失败。
 import { randomUUID } from "node:crypto"
-import { mkdtemp, rm, writeFile } from "node:fs/promises"
+import { cp, mkdtemp, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import {
@@ -60,6 +60,10 @@ export function createV2Service(
     openVersionUrl
       ? openVersionUrl(draftId, versionId, compareVersionId)
       : versionOpenUrl(baseUrl, draftId, versionId, compareVersionId)
+  const documentUrl = (draftId, versionId) =>
+    openUrl(draftId, versionId).split("#")[0] +
+    "#v2?" +
+    new URLSearchParams({ draft: draftId })
   const activeCalls = new Set()
   const lifetime = new AbortController()
   let closing
@@ -265,7 +269,12 @@ export function createV2Service(
       )
     }),
     v2_update_draft: wrap(noteOperations.v2_update_draft, (input, context) => {
-      const { actorId } = actor(context)
+      const { actorId, isUser } = actor(context)
+      if (input.consensusStatus === "agreed" && !isUser)
+        throw new WorkbenchError(
+          "identity_denied",
+          "仅用户可确认共识，请提交待确认。"
+        )
       return store.updateDraft(
         input.draftId,
         {
@@ -273,6 +282,7 @@ export function createV2Service(
           directoryId: input.directoryId,
           archived: input.archived,
           consensusStatus: input.consensusStatus,
+          baseRevision: input.baseRevision,
         },
         actorId,
         input.requestKey,
@@ -287,7 +297,10 @@ export function createV2Service(
           isUser: who.isUser,
           requestKey: input.requestKey,
         })
-        log("delete_draft", `actor=${who.actorId} draft=${input.draftId.slice(0, 8)}`)
+        log(
+          "delete_draft",
+          `actor=${who.actorId} draft=${input.draftId.slice(0, 8)}`
+        )
         return result
       }
     ),
@@ -309,6 +322,140 @@ export function createV2Service(
         return store.stagePackage(input.sourceDir, input.kind, actorId, {
           signal,
         })
+      }
+    ),
+    v2_save_document: wrap(
+      noteOperations.v2_save_document,
+      async (input, context, signal) => {
+        const { actorId, isUser } = actor(context)
+        const {
+          draftId,
+          create,
+          sourceDir,
+          edits,
+          markdown,
+          canvas,
+          snapshot,
+        } = input
+        if (
+          Boolean(create) === Boolean(draftId) ||
+          (create && (snapshot || edits))
+        )
+          throw new WorkbenchError(
+            "validation_failed",
+            "新建须传 create 和完整内容，修改须传文档 ID。"
+          )
+        const finish = (result) => {
+          const id = result.draftId ?? draftId
+          return {
+            ...result,
+            ...store.draftReference(id),
+            openUrl:
+              result.sequence === 0
+                ? documentUrl(id, result.versionId)
+                : openUrl(id, result.versionId),
+          }
+        }
+        const previous = store.readReceipt("save_document", actorId, input)
+        if (previous) return finish(previous)
+        const { kind } = create ?? store.draft(draftId)
+        const head = create ? null : store.head(draftId)
+        if (input.baseRevision !== (head?.artifactId ?? "empty"))
+          throw new WorkbenchError(
+            "version_conflict",
+            "工作稿已修改，请重新读取并合并修改。"
+          )
+        const modes = [sourceDir, edits, markdown, canvas].filter(
+          (v) => v !== undefined
+        )
+        if (modes.length !== (snapshot ? 0 : 1))
+          throw new WorkbenchError(
+            "validation_failed",
+            "保存需提供一种内容，留存快照不能附带新内容。"
+          )
+        if (snapshot)
+          return finish(store.saveDocument(input, actorId, undefined))
+        if (sourceDir !== undefined && isUser)
+          throw new WorkbenchError(
+            "identity_denied",
+            "仅插件可导入本地内容包。"
+          )
+        if (
+          !sourceDir &&
+          (kind === "ui" || (kind === "board") !== (canvas !== undefined))
+        )
+          throw new WorkbenchError(
+            "validation_failed",
+            "工作稿与输入内容类型不符。"
+          )
+        let staging, staged
+        try {
+          if (!sourceDir) {
+            staging = await mkdtemp(join(tmpdir(), "moon-document-"))
+            let entry = kind === "markdown" ? "index.md" : "board.canvas"
+            let content =
+              canvas !== undefined ? JSON.stringify(canvas, null, 2) : markdown
+            if (head) {
+              const data = await store.readVersionContent(head.id)
+              entry = data.reading.entry
+              const base = store.versionArtifactPath(head.id)
+              // 保留包内附件，派生数据由 stagePackage 重建。
+              await cp(base, staging, {
+                recursive: true,
+                filter: (file) => file !== join(base, ".moon"),
+              })
+            }
+            if (edits !== undefined) {
+              if (!head || !edits.length || edits.length > 100)
+                throw new WorkbenchError(
+                  "validation_failed",
+                  "请对已有正文提供 1 至 100 项替换。"
+                )
+              content = (await store.readAsset(head.id, entry)).toString("utf8")
+              for (const { oldText, newText } of edits) {
+                const index = content.indexOf(oldText)
+                if (
+                  !oldText ||
+                  index < 0 ||
+                  index !== content.lastIndexOf(oldText)
+                )
+                  throw new WorkbenchError(
+                    "validation_failed",
+                    "原文缺失或重复，请提供唯一的上下文。"
+                  )
+                content =
+                  content.slice(0, index) +
+                  newText +
+                  content.slice(index + oldText.length)
+                if (content.length > 2000000)
+                  throw new WorkbenchError(
+                    "limit_exceeded",
+                    "修改后的正文过长。"
+                  )
+              }
+            }
+            await writeFile(join(staging, entry), content, "utf8")
+          }
+          staged = await store.stagePackage(
+            sourceDir ?? staging,
+            kind,
+            actorId,
+            { signal }
+          )
+          signal.throwIfAborted()
+          const result = store.saveDocument(input, actorId, staged.artifactId)
+          if (!result.replayed) {
+            staged = undefined
+            if (head?.sequence === 0)
+              await store
+                .collectRetiredArtifacts()
+                .catch(() => log("save_document", "旧工作稿清理失败"))
+          }
+          return finish(result)
+        } finally {
+          if (staging) await rm(staging, { recursive: true, force: true })
+          if (staged) await store.discardUnpublishedArtifact(staged.artifactId)
+        }
       }
     ),
     v2_publish_version: wrap(
@@ -420,17 +567,39 @@ export function createV2Service(
         }
       }
     ),
-    v2_list_versions: wrap(noteOperations.v2_list_versions, async (input) =>
-      store.listVersions(input.draftId, input.cursor)
-    ),
+    v2_list_versions: wrap(noteOperations.v2_list_versions, async (input) => {
+      const head = store.head(input.draftId)
+      return {
+        ...store.listVersions(input.draftId, input.cursor),
+        workingCopy: head?.sequence === 0 ? head : null,
+      }
+    }),
     v2_read_version: wrap(noteOperations.v2_read_version, async (input) => {
       const version = input.versionId
         ? store.version(input.versionId)
-        : latestVersion(store, input.draftId)
+        : store.head(input.draftId)
+      if (!version)
+        throw new WorkbenchError(
+          "not_found",
+          "文档尚无正文，首次保存请传 baseRevision=empty。"
+        )
       if (version.draftId !== input.draftId)
         throw new WorkbenchError("not_found", "版本不属于该草稿。")
       const data = await store.readVersionContent(version.id)
+      const ensureCurrentRead = () => {
+        if (store.version(version.id).artifactId !== version.artifactId)
+          throw new WorkbenchError(
+            "version_conflict",
+            "正文已修改，请重新读取。"
+          )
+      }
+      ensureCurrentRead()
       const base = {
+        revision: version.artifactId,
+        current: store.head(input.draftId)?.id === version.id,
+        openUrl: input.versionId
+          ? openUrl(input.draftId, version.id)
+          : documentUrl(input.draftId, version.id),
         versionId: data.versionId,
         sequence: data.sequence,
         kind: data.kind,
@@ -443,6 +612,7 @@ export function createV2Service(
         const rawMarkdown = (
           await store.readAsset(version.id, data.reading.entry)
         ).toString("utf8")
+        ensureCurrentRead()
         return {
           ...base,
           rawMarkdown,
@@ -484,7 +654,7 @@ export function createV2Service(
         })),
         elementsSupported: true,
         dynamicCaptured: dynamic ? Object.keys(dynamic.pages).length : 0,
-        note: "elements 为最近一次用户预览采集的运行时元素清单（tag/id/text/rect）；无采集记录时经 read_version 与 read_asset 获取页面源码。",
+        note: "elements 为最近一次用户预览采集的运行时元素清单（tag/id/text/rect）；无采集记录时经 read_document 与 read_asset 获取页面源码。",
       }
     }),
     v2_read_asset: wrap(noteOperations.v2_read_asset, async (input) =>
@@ -506,6 +676,18 @@ export function createV2Service(
           )
         const left = await store.readVersionContent(input.leftVersionId)
         const right = await store.readVersionContent(input.rightVersionId)
+        const checkComparison = () => {
+          if (
+            [leftVersion, rightVersion].some(
+              (item) => store.version(item.id).artifactId !== item.artifactId
+            )
+          )
+            throw new WorkbenchError(
+              "version_conflict",
+              "比较期间正文发生变更，请刷新后重试。"
+            )
+        }
+        checkComparison()
         if (left.kind !== right.kind)
           throw new WorkbenchError(
             "validation_failed",
@@ -536,6 +718,7 @@ export function createV2Service(
             ),
             "utf8"
           )
+          checkComparison()
           return {
             ...base,
             ...store.compareMarkdown(leftRaw, rightRaw),
@@ -583,6 +766,7 @@ export function createV2Service(
       noteOperations.v2_create_thread,
       async (input, context) => {
         const { actorId } = actor(context)
+        const revision = store.version(input.versionId).artifactId
         let data = null
         if (
           input.target?.kind !== "document" &&
@@ -707,6 +891,11 @@ export function createV2Service(
           resolved.kind === "ui"
             ? resolved
             : snapshotAnchor(resolved, data.blocks)
+        if (store.version(input.versionId).artifactId !== revision)
+          throw new WorkbenchError(
+            "version_conflict",
+            "原文已修改，请重新定位。"
+          )
         const result = store.createThread(
           input.versionId,
           anchor,
@@ -743,7 +932,10 @@ export function createV2Service(
           who.actorId,
           { isUser: who.isUser, requestKey: input.requestKey }
         )
-        log("update_reply", `actor=${who.actorId} reply=${input.replyId.slice(0, 8)}`)
+        log(
+          "update_reply",
+          `actor=${who.actorId} reply=${input.replyId.slice(0, 8)}`
+        )
         return result
       }
     ),
@@ -755,7 +947,10 @@ export function createV2Service(
           isUser: who.isUser,
           requestKey: input.requestKey,
         })
-        log("delete_reply", `actor=${who.actorId} reply=${input.replyId.slice(0, 8)}`)
+        log(
+          "delete_reply",
+          `actor=${who.actorId} reply=${input.replyId.slice(0, 8)}`
+        )
         return result
       }
     ),
@@ -767,7 +962,10 @@ export function createV2Service(
           isUser: who.isUser,
           requestKey: input.requestKey,
         })
-        log("delete_thread", `actor=${who.actorId} thread=${input.threadId.slice(0, 8)}`)
+        log(
+          "delete_thread",
+          `actor=${who.actorId} thread=${input.threadId.slice(0, 8)}`
+        )
         return result
       }
     ),
@@ -870,14 +1068,4 @@ export function createV2Service(
       return closing
     },
   }
-}
-
-function latestVersion(store, draftId) {
-  const row = store.db
-    .prepare(
-      "SELECT id, draft_id AS draftId, sequence, artifact_id AS artifactId, base_sequence AS baseSequence, actor_id AS actorId, summary, created_at AS createdAt FROM versions WHERE draft_id = ? ORDER BY sequence DESC LIMIT 1"
-    )
-    .get(draftId)
-  if (!row) throw new WorkbenchError("not_found", "草稿尚无版本。")
-  return row
 }

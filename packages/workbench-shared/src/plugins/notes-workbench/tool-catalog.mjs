@@ -1,44 +1,12 @@
 // MCP 与内置 Pi 共用的工作台工具目录及效果声明。
 export const readOnlyTools = new Set([
   "list_catalog",
+  "read_document",
   "list_versions",
-  "read_version",
-  "list_targets",
-  "read_asset",
   "compare_versions",
-  "list_threads",
-  "read_thread",
-  "open_version",
+  "read_asset",
+  "list_comments",
 ])
-
-export const toolOperations = [
-  "v2_list_projects:list_projects",
-  "v2_create_project:create_project",
-  "v2_update_project:update_project",
-  "v2_list_directories:list_directories",
-  "v2_create_directory:create_directory",
-  "v2_update_directory:update_directory",
-  "v2_create_draft:create_draft",
-  "v2_list_drafts:list_drafts",
-  "v2_update_draft:update_draft",
-  "v2_stage_package:stage_package",
-  "v2_publish_version:publish_version",
-  "v2_publish_inline:publish_inline",
-  "v2_list_versions:list_versions",
-  "v2_read_version:read_version",
-  "v2_list_targets:list_targets",
-  "v2_read_asset:read_asset",
-  "v2_compare_versions:compare_versions",
-  "v2_create_thread:create_thread",
-  "v2_add_reply:add_reply",
-  "v2_update_reply:update_reply",
-  "v2_delete_reply:delete_reply",
-  "v2_delete_thread:delete_thread",
-  "v2_set_thread_status:set_thread_status",
-  "v2_list_threads:list_threads",
-  "v2_read_thread:read_thread",
-  "v2_open_version:open_version",
-]
 
 const obj = (properties, required = Object.keys(properties)) => ({
   type: "object",
@@ -68,7 +36,62 @@ const requestKeySchema = () =>
     { minLength: 1, maxLength: 128 }
   )
 
+const documentFields = {
+  draftId: str("文档 ID", { minLength: 1 }),
+  baseRevision: str(
+    "read_document 或上次保存返回的 revision，首次写入空文档传 empty",
+    { minLength: 1 }
+  ),
+  markdown: str("Markdown 全文", { maxLength: 2000000 }),
+  edits: {
+    type: "array",
+    minItems: 1,
+    maxItems: 100,
+    description: "按顺序精确替换 Markdown，每项原文必须唯一",
+    items: obj({
+      oldText: str("原文", { minLength: 1 }),
+      newText: str("替换内容，空串即删除"),
+    }),
+  },
+  canvas: { type: "object", description: "完整画布，包含 nodes 和 edges" },
+  sourceDir: str("完整内容包绝对路径，UI 包须含 preview.json", {
+    minLength: 1,
+  }),
+  summary: str("修改说明", { maxLength: 2000 }),
+  requestKey: requestKeySchema(),
+}
+const newDocument = obj({
+  directoryId: str("目录 ID", { minLength: 1 }),
+  title: str("标题", { minLength: 1, maxLength: 120 }),
+  kind: str("文档类型", { enum: ["markdown", "board", "ui"] }),
+})
+
 export const noteOperations = {
+  v2_save_document: {
+    title: "保存工作稿或留存快照",
+    owner: "workbench",
+    input: obj(
+      {
+        ...documentFields,
+        create: newDocument,
+        snapshot: bool("仅留存当前内容"),
+      },
+      ["baseRevision", "requestKey"]
+    ),
+    output: obj({
+      value: obj({
+        draftId: str("文档 ID"),
+        versionId: str("内容 ID"),
+        revision: str("修订标识"),
+        sequence: int("0 表示工作稿"),
+        replayed: bool("是否重放"),
+        title: str("文档标题"),
+        projectId: str("项目 ID"),
+        openUrl: str("打开文档"),
+      }),
+    }),
+    effect: "写入：按修订标识保存工作稿，或将当前内容留存为快照。",
+  },
   v2_create_project: {
     title: "创建工作台项目",
     owner: "workbench",
@@ -240,6 +263,7 @@ export const noteOperations = {
         title: str("新标题；可选", { maxLength: 120 }),
         directoryId: str("目标目录（移动）；可选", { maxLength: 64 }),
         archived: bool("归档(true)/恢复(false)；可选"),
+        baseRevision: str("要确认的正文修订标识"),
         consensusStatus: str("共识状态；可选", {
           enum: ["discussing", "pending_confirm", "agreed"],
         }),
@@ -409,6 +433,10 @@ export const noteOperations = {
     output: obj({
       value: obj({
         items: listOf("版本"),
+        workingCopy: {
+          type: ["object", "null"],
+          description: "当前未留存的工作稿",
+        },
         complete: bool("本页是否完整"),
         nextCursor: {
           type: ["integer", "null"],
@@ -435,6 +463,9 @@ export const noteOperations = {
       value: obj(
         {
           versionId: str("实际版本标识"),
+          revision: str("正文修订标识"),
+          current: bool("是否当前内容"),
+          openUrl: str("文档入口"),
           sequence: int("版本序号"),
           kind: str("内容类型"),
           rawMarkdown: str("markdown：原文"),
@@ -540,7 +571,8 @@ export const noteOperations = {
         },
         diff: {
           type: "object",
-          description: "board：五类对象差异；ui：路由级差异（added/removed/changed）",
+          description:
+            "board：五类对象差异；ui：路由级差异（added/removed/changed）",
         },
         leftRaw: { type: "string", description: "markdown：左版原文" },
         rightRaw: { type: "string", description: "markdown：右版原文" },
@@ -576,7 +608,9 @@ export const noteOperations = {
               properties: {},
               additionalProperties: { type: "string" },
             },
-            page: str("ui：页面路由（kind=ui 时必填，须在 manifest.routes 中）"),
+            page: str(
+              "ui：页面路由（kind=ui 时必填，须在 manifest.routes 中）"
+            ),
             tag: str("ui：元素标签（kind=ui 时必填）", { minLength: 1 }),
             id: str("ui：元素 id；可选"),
             classes: str("ui：元素类名；可选"),
@@ -589,7 +623,8 @@ export const noteOperations = {
             suffix: str("markdown：后文消歧；可选"),
             segments: {
               type: "array",
-              description: "markdown 跨块连续片段（相邻块且需连续覆盖到块边界）",
+              description:
+                "markdown 跨块连续片段（相邻块且需连续覆盖到块边界）",
               items: {
                 type: "object",
                 properties: {
@@ -714,7 +749,7 @@ export const noteOperations = {
       }),
     }),
     effect:
-      "写入：用户可解决任何线程；Agent 仅自己发起的线程；状态变化记录操作者与请求身份。",
+      "写入：用户与 Agent 均可解决、重开讨论；状态变化记录操作者与请求身份。",
   },
   v2_list_threads: {
     title: "列出讨论线程",
@@ -812,569 +847,493 @@ export const noteOperations = {
   },
 }
 
-const requireArg = (value, message) => {
-  if (value === undefined || value === null || value === "") {
-    throw Object.assign(new Error(message), { code: "validation_failed" })
-  }
-  return value
+const id = (description) => str(description, { minLength: 1, maxLength: 64 })
+const choice = (description, ...values) => str(description, { enum: values })
+const cursor = str("下一页传上次的 nextCursor", { maxLength: 256 })
+const documentId = id("文档 ID")
+const versionId = id("read_document 或 list_versions 返回的版本 ID")
+const baseRevision = documentFields.baseRevision
+const kind = choice("文档类型", "markdown", "board", "ui")
+const directoryId = id("所属目录 ID")
+const projectId = id("所属项目 ID")
+const archived = bool("true 归档，false 恢复")
+const summary = documentFields.summary
+
+function invalid(message) {
+  throw Object.assign(new Error(message), { code: "validation_failed" })
 }
 
-const singleOpTool = (operation, name, description, inputSchema) => ({
-  operation,
-  spec: {
-    name,
-    shareable: true,
-    description,
-    inputSchema,
-    annotations: readOnlyTools.has(name) ? { readOnlyHint: true } : undefined,
-  },
-})
+// 各动作只接受与任务相关的字段，避免传错字段时静默执行部分修改。
+function fields(input, required, optional = []) {
+  const result = {}
+  for (const key of required) {
+    if (input[key] == null || input[key] === "") invalid("缺少参数 " + key)
+  }
+  for (const [key, value] of Object.entries(input)) {
+    if (!required.includes(key) && !optional.includes(key))
+      invalid("当前操作不接受 " + key)
+    result[key] = value
+  }
+  return result
+}
 
-const mergedTool = (name, description, inputSchema, dispatch) => ({
-  dispatch,
-  spec: {
-    name,
-    shareable: true,
-    description,
-    inputSchema,
-    annotations: readOnlyTools.has(name) ? { readOnlyHint: true } : undefined,
-  },
-})
+function tool(name, description, properties, required, dispatch) {
+  const readOnly = readOnlyTools.has(name)
+  return {
+    spec: {
+      name,
+      description,
+      shareable: true,
+      annotations: { readOnlyHint: readOnly },
+      inputSchema: obj(
+        readOnly
+          ? properties
+          : {
+              ...properties,
+              requestKey: str(
+                "自动生成。需要安全重试时自行指定唯一键，同一次重试复用",
+                { minLength: 1, maxLength: 128 }
+              ),
+            },
+        required
+      ),
+    },
+    dispatch,
+  }
+}
+
+function documentResult({ draftId, ...value }) {
+  return { documentId: draftId, ...value }
+}
+
+const contentKeys = ["markdown", "edits", "canvas", "sourceDir"]
+async function writeDocument({ action, ...input }, call, requestKey) {
+  if (action === "update_metadata") {
+    const { documentId, ...patch } = fields(
+      input,
+      ["documentId"],
+      [
+        "directoryId",
+        "title",
+        "archived",
+        "consensusStatus",
+        "metadataRevision",
+        "baseRevision",
+      ]
+    )
+    if (
+      !["title", "directoryId", "archived", "consensusStatus"].some(
+        (key) => key in patch
+      )
+    )
+      invalid("请选择要修改的文档属性。")
+    const { id, ...result } = await call("v2_update_draft", {
+      draftId: documentId,
+      ...patch,
+      requestKey,
+    })
+    return { documentId: id, ...result }
+  }
+  if (action !== "create" && action !== "edit")
+    invalid("请选择 create、edit 或 update_metadata。")
+  const creating = action === "create"
+  const content = contentKeys.filter((key) => input[key] !== undefined)
+  if (content.length !== 1)
+    invalid("正文请提供 markdown、edits、canvas 或 sourceDir 之一。")
+  const key = content[0]
+  fields(
+    input,
+    creating ? ["directoryId", "title"] : ["documentId", "baseRevision"],
+    creating ? ["kind", "summary", key] : ["summary", key]
+  )
+  let destination = { draftId: input.documentId }
+  if (creating) {
+    const inferred =
+      key === "markdown" ? "markdown" : key === "canvas" ? "board" : undefined
+    const kind = input.kind ?? inferred
+    if (key === "edits" || !kind || (inferred && kind !== inferred))
+      invalid("新建需提供完整正文，导入目录时须指定 kind。")
+    destination = {
+      create: { directoryId: input.directoryId, title: input.title, kind },
+    }
+  }
+  const result = await call("v2_save_document", {
+    ...destination,
+    baseRevision: creating ? "empty" : input.baseRevision,
+    [key]: input[key],
+    ...(input.summary !== undefined ? { summary: input.summary } : {}),
+    requestKey,
+  })
+  return documentResult(result)
+}
+
+async function manageComment({ action, ...input }, call, requestKey) {
+  if (action === "create") {
+    const {
+      versionId,
+      body,
+      target = { kind: "document" },
+    } = fields(input, ["versionId", "body"], ["target"])
+    const { threadId, ...result } = await call("v2_create_thread", {
+      versionId,
+      body,
+      target,
+      requestKey,
+    })
+    return { commentId: threadId, ...result }
+  }
+  if (action === "edit_reply" || action === "delete_reply") {
+    const patch = fields(
+      input,
+      action === "edit_reply" ? ["replyId", "body"] : ["replyId"]
+    )
+    const { threadId, ...result } = await call(
+      action === "edit_reply" ? "v2_update_reply" : "v2_delete_reply",
+      { ...patch, requestKey }
+    )
+    return { commentId: threadId, ...result }
+  }
+  if (action === "reply") {
+    const { commentId, ...reply } = fields(
+      input,
+      ["commentId", "body"],
+      ["relatedVersionId"]
+    )
+    return {
+      commentId,
+      ...(await call("v2_add_reply", {
+        threadId: commentId,
+        ...reply,
+        requestKey,
+      })),
+    }
+  }
+  const { commentId } = fields(input, ["commentId"])
+  if (!["resolve", "reopen", "delete"].includes(action))
+    invalid("未知评论操作。")
+  const { threadId, draftId, ...result } =
+    action === "delete"
+      ? await call("v2_delete_thread", { threadId: commentId, requestKey })
+      : await call("v2_set_thread_status", {
+          threadId: commentId,
+          status: action === "resolve" ? "resolved" : "open",
+          requestKey,
+        })
+  return {
+    commentId: threadId,
+    ...(draftId ? { documentId: draftId } : {}),
+    ...result,
+  }
+}
 
 export const noteTools = [
-  mergedTool(
+  tool(
     "list_catalog",
-    "列出工作台项目、目录或草稿（只读分页）。target=projects 列出项目；target=directories 列出指定 projectId 的目录（含父子归属）；target=drafts 列出草稿（可按 projectId、kind 筛选）。默认仅返回未归档条目，传 archived=true 可包含已归档。若 complete=false，将 nextCursor 原样传入 cursor 继续翻页。",
-    obj(
-      {
-        target: str("要列出的对象类型", {
-          enum: ["projects", "directories", "drafts"],
-        }),
-        projectId: str(
-          "项目标识；target=directories 时必填，target=drafts 时可选（不传则跨项目列出）",
-          { minLength: 1, maxLength: 64 }
-        ),
-        kind: str("仅 target=drafts 时有效：按草稿类型筛选；可选", {
-          enum: ["markdown", "board", "ui"],
-        }),
-        archived: bool("是否包含已归档条目；可选，默认 false"),
-        cursor: str("分页游标（上页返回的 nextCursor）；可选", {
-          maxLength: 256,
-        }),
-      },
-      ["target"]
-    ),
-    async (input, callOp) => {
-      if (input.target === "projects") {
-        return callOp("v2_list_projects", {
-          ...(input.cursor !== undefined ? { cursor: input.cursor } : {}),
-          ...(input.archived !== undefined ? { archived: input.archived } : {}),
-        })
+    "查找文档、项目或目录。默认列出未归档文档。",
+    {
+      target: choice("查询对象", "documents", "projects", "directories"),
+      projectId,
+      kind,
+      archived: bool("true 只查归档项"),
+      cursor,
+    },
+    [],
+    async ({ target = "documents", ...input }, call) => {
+      const queries = {
+        projects: ["v2_list_projects", "projectId", [], ["cursor", "archived"]],
+        directories: [
+          "v2_list_directories",
+          "directoryId",
+          ["projectId"],
+          ["cursor", "archived"],
+        ],
+        documents: [
+          "v2_list_drafts",
+          "documentId",
+          [],
+          ["cursor", "archived", "projectId", "kind"],
+        ],
       }
-      if (input.target === "directories") {
-        const projectId = requireArg(
-          input.projectId,
-          "target=directories 时必须提供 projectId。"
-        )
-        return callOp("v2_list_directories", {
-          projectId,
-          ...(input.cursor !== undefined ? { cursor: input.cursor } : {}),
-          ...(input.archived !== undefined ? { archived: input.archived } : {}),
-        })
+      if (!Object.hasOwn(queries, target)) invalid("未知查询对象。")
+      const [operation, idField, required, optional] = queries[target]
+      const page = await call(operation, fields(input, required, optional))
+      return {
+        ...page,
+        items: page.items.map(({ id, ...item }) => ({
+          [idField]: id,
+          ...item,
+        })),
       }
-      return callOp("v2_list_drafts", {
-        ...(input.projectId !== undefined ? { projectId: input.projectId } : {}),
-        ...(input.kind !== undefined ? { kind: input.kind } : {}),
-        ...(input.archived !== undefined ? { archived: input.archived } : {}),
-        ...(input.cursor !== undefined ? { cursor: input.cursor } : {}),
-      })
     }
   ),
-  mergedTool(
-    "manage_project",
-    "创建或更新工作台项目。action=create 时必填 name；action=update 时必填 projectId，可修改 name 或 archived（true 归档 / false 恢复）。",
-    obj(
-      {
-        action: str("操作类型：create 新建 / update 修改", {
-          enum: ["create", "update"],
-        }),
-        projectId: str("项目标识；action=update 时必填", { minLength: 1 }),
-        name: str("项目名称；action=create 时必填，action=update 时可选", {
-          minLength: 1,
-          maxLength: 64,
-        }),
-        archived: bool("仅 action=update 时有效：true 归档 / false 恢复；可选"),
-        requestKey: requestKeySchema(),
+  tool(
+    "manage_catalog",
+    "新建、改名、移动或归档项目和目录。文档操作用 write_document。",
+    {
+      action: choice(
+        "操作",
+        "create_project",
+        "update_project",
+        "create_directory",
+        "update_directory"
+      ),
+      projectId,
+      directoryId,
+      name: str("名称", { minLength: 1, maxLength: 64 }),
+      parentId: {
+        type: ["string", "null"],
+        description: "父目录 ID，null 移至根目录",
       },
-      ["action", "requestKey"]
-    ),
-    async (input, callOp) => {
-      if (input.action === "create") {
-        const name = requireArg(input.name, "action=create 时必须提供 name。")
-        return callOp("v2_create_project", {
-          name,
-          requestKey: input.requestKey,
-        })
+      archived,
+    },
+    ["action"],
+    async ({ action, ...input }, call, key) => {
+      const actions = {
+        create_project: [["name"], []],
+        update_project: [["projectId"], ["name", "archived"]],
+        create_directory: [["projectId", "name"], ["parentId"]],
+        update_directory: [["directoryId"], ["name", "parentId", "archived"]],
       }
-      const projectId = requireArg(
-        input.projectId,
-        "action=update 时必须提供 projectId。"
-      )
-      return callOp("v2_update_project", {
-        projectId,
-        ...(input.name !== undefined ? { name: input.name } : {}),
-        ...(input.archived !== undefined ? { archived: input.archived } : {}),
-        requestKey: input.requestKey,
+      if (!Object.hasOwn(actions, action)) invalid("未知目录操作。")
+      const [required, optional] = actions[action]
+      const args = fields(input, required, optional)
+      if (action.startsWith("update_") && !optional.some((k) => k in args))
+        invalid("缺少要更新的属性。")
+      if (action === "create_directory" && args.parentId == null)
+        delete args.parentId
+      const { id, ...result } = await call("v2_" + action, {
+        ...args,
+        requestKey: key,
       })
+      const idField = action.endsWith("_project") ? "projectId" : "directoryId"
+      return { [idField]: id, ...result }
     }
   ),
-  mergedTool(
-    "manage_directory",
-    "创建或更新工作台目录。action=create 时必填 projectId 与 name（parentId 省略或传 null/空字符串表示建在项目根）；action=update 时必填 directoryId，可改名、移动父目录（parentId 传 null 移到项目根，省略保持不变）或归档/恢复。",
-    obj(
-      {
-        action: str("操作类型：create 新建 / update 修改", {
-          enum: ["create", "update"],
-        }),
-        directoryId: str("目录标识；action=update 时必填", { minLength: 1 }),
-        projectId: str("所属项目标识；action=create 时必填", { minLength: 1 }),
-        parentId: {
-          type: ["string", "null"],
-          maxLength: 64,
-          description:
-            "父目录标识；create 时省略或传 null/空字符串表示建在项目根；update 时传 null 移到项目根，省略则不移动",
-        },
-        name: str("目录名称；action=create 时必填，action=update 时可选", {
-          minLength: 1,
-          maxLength: 64,
-        }),
-        archived: bool("仅 action=update 时有效：true 归档 / false 恢复；可选"),
-        requestKey: requestKeySchema(),
-      },
-      ["action", "requestKey"]
-    ),
-    async (input, callOp) => {
-      if (input.action === "create") {
-        const projectId = requireArg(
-          input.projectId,
-          "action=create 时必须提供 projectId。"
-        )
-        const name = requireArg(input.name, "action=create 时必须提供 name。")
-        return callOp("v2_create_directory", {
-          projectId,
-          ...(input.parentId ? { parentId: input.parentId } : {}),
-          name,
-          requestKey: input.requestKey,
-        })
+  tool(
+    "read_document",
+    "读取当前正文、revision 和链接。查历史传 versionId，查可评论位置传 targets=true。",
+    {
+      documentId,
+      versionId,
+      targets: bool("仅列定位目标，含 Markdown 块号、画布对象或 UI 元素"),
+      cursor: int("定位目标下一页游标", { minimum: 0 }),
+    },
+    ["documentId"],
+    async ({ documentId: draftId, versionId, targets, cursor }, call) => {
+      if (!targets && cursor !== undefined)
+        invalid("cursor 仅用于 targets=true。")
+      const data =
+        targets && versionId
+          ? { versionId }
+          : await call("v2_read_version", {
+              draftId,
+              ...(versionId ? { versionId } : {}),
+            })
+      if (targets) {
+        if (versionId) await call("v2_open_version", { draftId, versionId })
+        return {
+          documentId: draftId,
+          versionId: data.versionId,
+          ...(await call("v2_list_targets", {
+            versionId: data.versionId,
+            ...(cursor !== undefined ? { cursor } : {}),
+          })),
+        }
       }
-      const directoryId = requireArg(
-        input.directoryId,
-        "action=update 时必须提供 directoryId。"
-      )
-      return callOp("v2_update_directory", {
-        directoryId,
-        ...(Object.hasOwn(input, "parentId") ? { parentId: input.parentId } : {}),
-        ...(input.name !== undefined ? { name: input.name } : {}),
-        ...(input.archived !== undefined ? { archived: input.archived } : {}),
-        requestKey: input.requestKey,
-      })
+      const { blocks, rawMarkdown, ...result } = data
+      return {
+        documentId: draftId,
+        ...result,
+        ...(rawMarkdown !== undefined ? { markdown: rawMarkdown } : {}),
+      }
     }
   ),
-  mergedTool(
-    "manage_draft",
-    "创建或更新工作台草稿。action=create 时必填 directoryId、kind（markdown/board/ui，创建后不可更改）与 title；action=update 时必填 draftId，可改名、移动目录、归档恢复或更新 consensusStatus。若传递 metadataRevision（来自 list_catalog 或上次返回值），会在并发修改时进行冲突检查。",
-    obj(
-      {
-        action: str("操作类型：create 新建 / update 修改", {
-          enum: ["create", "update"],
-        }),
-        draftId: str("草稿标识；action=update 时必填", { minLength: 1 }),
-        directoryId: str(
-          "目录标识；action=create 时必填，action=update 时可选（用于移动目录）",
-          { minLength: 1, maxLength: 64 }
-        ),
-        kind: str("草稿类型；action=create 时必填", {
-          enum: ["markdown", "board", "ui"],
-        }),
-        title: str("草稿标题；action=create 时必填，action=update 时可选", {
-          minLength: 1,
-          maxLength: 120,
-        }),
-        archived: bool("仅 action=update 时有效：true 归档 / false 恢复；可选"),
-        consensusStatus: str("仅 action=update 时有效：共识状态；可选", {
-          enum: ["discussing", "pending_confirm", "agreed"],
-        }),
-        metadataRevision: int(
-          "仅 action=update 时有效：并发覆盖保护版本号（来自 list_catalog）；可选",
-          { minimum: 0 }
-        ),
-        requestKey: requestKeySchema(),
-      },
-      ["action", "requestKey"]
-    ),
-    async (input, callOp) => {
-      if (input.action === "create") {
-        const directoryId = requireArg(
-          input.directoryId,
-          "action=create 时必须提供 directoryId。"
-        )
-        const kind = requireArg(input.kind, "action=create 时必须提供 kind。")
-        const title = requireArg(input.title, "action=create 时必须提供 title。")
-        return callOp("v2_create_draft", {
-          directoryId,
-          kind,
-          title,
-          requestKey: input.requestKey,
-        })
-      }
-      const draftId = requireArg(
-        input.draftId,
-        "action=update 时必须提供 draftId。"
-      )
-      return callOp("v2_update_draft", {
-        draftId,
-        ...(input.title !== undefined ? { title: input.title } : {}),
-        ...(input.directoryId !== undefined
-          ? { directoryId: input.directoryId }
-          : {}),
-        ...(input.archived !== undefined ? { archived: input.archived } : {}),
-        ...(input.consensusStatus !== undefined
-          ? { consensusStatus: input.consensusStatus }
-          : {}),
-        ...(input.metadataRevision !== undefined
-          ? { metadataRevision: input.metadataRevision }
-          : {}),
-        requestKey: input.requestKey,
-      })
-    }
+  tool(
+    "write_document",
+    "create 用目录、标题和正文新建。edit 用 documentId、baseRevision 和内容保存工作稿，不新增版本。update_metadata 改属性或提交待确认。",
+    {
+      action: choice("操作", "create", "edit", "update_metadata"),
+      documentId,
+      directoryId,
+      title: str("文档标题", { minLength: 1, maxLength: 120 }),
+      kind,
+      baseRevision,
+      markdown: documentFields.markdown,
+      edits: documentFields.edits,
+      canvas: documentFields.canvas,
+      sourceDir: documentFields.sourceDir,
+      summary,
+      archived,
+      consensusStatus: choice(
+        "仅用户可确认共识",
+        "discussing",
+        "pending_confirm"
+      ),
+      metadataRevision: int("list_catalog 返回的元数据修订号", { minimum: 0 }),
+    },
+    ["action"],
+    writeDocument
   ),
-  mergedTool(
-    "publish_version",
-    "发布草稿新版本（返回 versionId、sequence 与 openUrl）。baseSequence 为基础版本序号：首次发布传 0，更新草稿传当前最新版本的 sequence（从 list_versions 或 read_version 获取），序号过期会冲突拒绝。内容来源必须三选一：1) markdown（直接发布 markdown 正文）；2) canvas（直接发布 board 画布 JSON {nodes, edges}）；3) sourceDir（本地目录绝对路径，需同时传 kind：markdown 目录根级恰一个 .md；board 目录根级恰一个 .canvas；ui 目录根级须有 preview.json 且 routes 包含 \"/\" 并指向包内文件）。",
-    obj(
-      {
-        draftId: str("草稿标识", { minLength: 1 }),
-        baseSequence: int(
-          "基础版本序号：首次发布传 0，更新传当前最新版本的 sequence",
-          { minimum: 0 }
-        ),
-        markdown: str(
-          "直接发布 Markdown 正文（与 canvas/sourceDir/artifactId 互斥，仅用于 markdown 草稿）",
-          { maxLength: 2000000 }
-        ),
-        canvas: {
-          type: "object",
-          description:
-            "直接发布白板画布 JSON（与 markdown/sourceDir/artifactId 互斥，仅用于 board 草稿）：需包含 nodes（text/group 节点，含 id/x/y/width/height 与 text 或 label）与 edges（含 id/from/to 或 fromNode/toNode）",
-        },
-        sourceDir: str(
-          "本地产物包目录绝对路径（与 markdown/canvas/artifactId 互斥；传入时自动打包封存并发布）",
-          { minLength: 1 }
-        ),
-        kind: str("传入 sourceDir 时必填：产物包类型", {
-          enum: ["markdown", "board", "ui"],
-        }),
-        artifactId: str(
-          "已封存产物标识（与 markdown/canvas/sourceDir 互斥）；可选",
-          { minLength: 1 }
-        ),
-        summary: str("发布说明；可选", { maxLength: 2000 }),
-        requestKey: requestKeySchema(),
-      },
-      ["draftId", "baseSequence", "requestKey"]
-    ),
-    async (input, callOp) => {
-      const modes = [
-        input.markdown !== undefined,
-        input.canvas !== undefined,
-        input.sourceDir !== undefined,
-        input.artifactId !== undefined,
-      ].filter(Boolean).length
-      if (modes !== 1) {
-        throw Object.assign(
-          new Error(
-            "markdown、canvas、sourceDir、artifactId 必须且只能提供其中一项。"
-          ),
-          { code: "validation_failed" }
-        )
-      }
-      if (input.markdown !== undefined) {
-        return callOp("v2_publish_inline", {
-          draftId: input.draftId,
-          baseSequence: input.baseSequence,
-          kind: "markdown",
-          markdown: input.markdown,
-          ...(input.summary !== undefined ? { summary: input.summary } : {}),
-          requestKey: input.requestKey,
-        })
-      }
-      if (input.canvas !== undefined) {
-        return callOp("v2_publish_inline", {
-          draftId: input.draftId,
-          baseSequence: input.baseSequence,
-          kind: "board",
-          canvas: input.canvas,
-          ...(input.summary !== undefined ? { summary: input.summary } : {}),
-          requestKey: input.requestKey,
-        })
-      }
-      let artifactId = input.artifactId
-      if (input.sourceDir !== undefined) {
-        const kind = requireArg(
-          input.kind,
-          "传入 sourceDir 时必须同时提供 kind（markdown/board/ui）。"
-        )
-        const staged = await callOp("v2_stage_package", {
-          sourceDir: input.sourceDir,
-          kind,
-        })
-        artifactId = staged.artifactId
-      }
-      return callOp("v2_publish_version", {
-        draftId: input.draftId,
-        baseSequence: input.baseSequence,
-        artifactId,
-        ...(input.summary !== undefined ? { summary: input.summary } : {}),
-        requestKey: input.requestKey,
-      })
-    }
-  ),
-  singleOpTool(
-    "v2_list_versions",
+  tool(
     "list_versions",
-    "按分页列出草稿的历史版本（包含 versionId 与 sequence）。若 complete=false，将 nextCursor 传入 cursor 继续读取。",
-    obj(
-      {
-        draftId: str("草稿标识", { minLength: 1 }),
-        cursor: int("分页游标（上页返回的 nextCursor）；可选", {
-          minimum: 0,
-        }),
-      },
-      ["draftId"]
-    )
-  ),
-  singleOpTool(
-    "v2_read_version",
-    "read_version",
-    "读取草稿指定版本（省略 versionId 则读最新版本）的冻结内容与文件清单：markdown 返回 rawMarkdown 与 blocks；board 返回 canvas（nodes/edges）；ui 返回 manifest（routes）。",
-    obj(
-      {
-        draftId: str("草稿标识", { minLength: 1 }),
-        versionId: str("版本标识；可选，省略则读取最新版本", {
-          minLength: 1,
-          maxLength: 64,
-        }),
-      },
-      ["draftId"]
-    )
-  ),
-  singleOpTool(
-    "v2_list_targets",
-    "list_targets",
-    "列出指定版本的可评论定位目标（分页）：markdown 返回带 0 基 block 索引的块文本；board 返回节点/组/连线 objectId 与归属关系；ui 返回路由及最近一次用户预览采集的运行时元素（无采集记录时请用 read_version + read_asset 查看页面源码）。",
-    obj(
-      {
-        versionId: str("版本标识", { minLength: 1 }),
-        cursor: int("分页游标（上页返回的 nextCursor）；可选", {
-          minimum: 0,
-        }),
-      },
-      ["versionId"]
-    )
-  ),
-  singleOpTool(
-    "v2_read_asset",
-    "read_asset",
-    "分片读取版本包内指定文件的 base64 内容（路径来自 read_version.files 或 manifest.routes）。若 complete=false，将 nextOffset 作为 offset 继续读取。",
-    obj(
-      {
-        versionId: str("版本标识", { minLength: 1 }),
-        path: str("包内资源相对路径", { minLength: 1, maxLength: 512 }),
-        offset: int("分片字节偏移；可选，默认 0", { minimum: 0 }),
-      },
-      ["versionId", "path"]
-    )
-  ),
-  singleOpTool(
-    "v2_compare_versions",
-    "compare_versions",
-    "比较同一草稿下的两个版本（leftVersionId 与 rightVersionId 须同属 draftId）：markdown 返回行级 hunks 与两侧原文；board 返回五类对象 diff（added/removed/content/connection/layout）；ui 返回路由级 diff（added/removed/changed）。",
-    noteOperations.v2_compare_versions.input
-  ),
-  singleOpTool(
-    "v2_create_thread",
-    "create_thread",
-    "在指定版本上发起定位评论（线程永久绑定该 versionId）。target 按类型传入：1) 整篇：{kind:\"document\"}；2) markdown 单块：{block, exact, prefix?, suffix?}（block 为 0 基索引，exact 在块内重复时需传 prefix/suffix 消歧）；3) markdown 跨块：{segments:[{block, exact, prefix?, suffix?}, ...]}（相邻块且需连续覆盖到块边界）；4) board：{kind:\"board\", objectId}；5) ui：{kind:\"ui\", page, tag, id?, classes?, text?, rect?, viewport?, attributes?}（page 须在 manifest.routes 中）。",
-    obj(
-      {
-        versionId: str("版本标识", { minLength: 1 }),
-        target: noteOperations.v2_create_thread.input.properties.target,
-        body: str("评论正文", { minLength: 1, maxLength: 8000 }),
-        requestKey: requestKeySchema(),
-      },
-      ["versionId", "target", "body", "requestKey"]
-    )
-  ),
-  mergedTool(
-    "manage_reply",
-    "回复评论线程，或编辑/删除自己发布的回复。当用户发起评论且 Agent 完成改稿后，应使用 action=\"add\" 并传 relatedVersionId 关联新版本通知用户，由用户确认解决。",
-    obj(
-      {
-        action: str(
-          "操作类型：add 回复线程 / update 编辑自己的回复 / delete 删除自己的回复（若为最后一条将一并删除线程）",
-          { enum: ["add", "update", "delete"] }
-        ),
-        threadId: str("讨论线程标识；action=add 时必填", { minLength: 1 }),
-        replyId: str("回复标识；action=update 或 delete 时必填", {
-          minLength: 1,
-        }),
-        body: str("回复正文；action=add 或 update 时必填", {
-          minLength: 1,
-          maxLength: 8000,
-        }),
-        relatedVersionId: str("仅 action=add 时有效：关联的修改版本标识；可选", {
-          minLength: 1,
-          maxLength: 64,
-        }),
-        requestKey: requestKeySchema(),
-      },
-      ["action", "requestKey"]
-    ),
-    async (input, callOp) => {
-      if (input.action === "add") {
-        const threadId = requireArg(
-          input.threadId,
-          "action=add 时必须提供 threadId。"
-        )
-        const body = requireArg(input.body, "action=add 时必须提供 body。")
-        return callOp("v2_add_reply", {
-          threadId,
-          body,
-          ...(input.relatedVersionId !== undefined
-            ? { relatedVersionId: input.relatedVersionId }
-            : {}),
-          requestKey: input.requestKey,
-        })
+    "列出文档的历史快照及当前工作稿。",
+    {
+      documentId,
+      cursor: int("下一页传 nextCursor", { minimum: 0 }),
+    },
+    ["documentId"],
+    async ({ documentId: draftId, ...args }, call) => {
+      const { workingCopy, items, ...page } = await call("v2_list_versions", {
+        draftId,
+        ...args,
+      })
+      const version = ({ id, artifactId, draftId, ...rest }) => ({
+        versionId: id,
+        revision: artifactId,
+        ...rest,
+      })
+      return {
+        ...page,
+        workingCopy: workingCopy ? version(workingCopy) : null,
+        items: items.map(version),
       }
-      const replyId = requireArg(
-        input.replyId,
-        `action=${input.action} 时必须提供 replyId。`
+    }
+  ),
+  tool(
+    "create_version",
+    "仅在需要留存时将当前工作稿封存为历史快照，返回版本链接。",
+    {
+      documentId,
+      baseRevision,
+      summary,
+    },
+    ["documentId", "baseRevision"],
+    async ({ documentId: draftId, ...args }, call, requestKey) =>
+      documentResult(
+        await call("v2_save_document", {
+          draftId,
+          ...args,
+          snapshot: true,
+          requestKey,
+        })
       )
-      if (input.action === "update") {
-        const body = requireArg(input.body, "action=update 时必须提供 body。")
-        return callOp("v2_update_reply", {
-          replyId,
-          body,
-          requestKey: input.requestKey,
-        })
-      }
-      return callOp("v2_delete_reply", {
-        replyId,
-        requestKey: input.requestKey,
+  ),
+  tool(
+    "compare_versions",
+    "比较同一文档的两个版本并返回对比链接。",
+    {
+      documentId,
+      leftVersionId: id("旧版本 ID"),
+      rightVersionId: id("新版本 ID"),
+    },
+    ["documentId", "leftVersionId", "rightVersionId"],
+    async ({ documentId: draftId, ...args }, call) => {
+      const comparison = await call("v2_compare_versions", { draftId, ...args })
+      const { openUrl } = await call("v2_open_version", {
+        draftId,
+        versionId: args.rightVersionId,
+        compareVersionId: args.leftVersionId,
       })
+      return { ...comparison, openUrl }
     }
   ),
-  mergedTool(
-    "manage_thread",
-    "切换讨论线程状态（open/resolved）或删除讨论线程。权限限制：Agent 仅可操作自己发起的线程；对用户发起的线程调用会返回 identity_denied，请改用 manage_reply 回复。",
-    obj(
-      {
-        action: str("操作类型：set_status 切换状态 / delete 删除线程", {
-          enum: ["set_status", "delete"],
-        }),
-        threadId: str("讨论线程标识", { minLength: 1 }),
-        status: str("action=set_status 时必填：目标状态", {
-          enum: ["open", "resolved"],
-        }),
-        requestKey: requestKeySchema(),
-      },
-      ["action", "threadId", "requestKey"]
-    ),
-    async (input, callOp) => {
-      if (input.action === "set_status") {
-        const status = requireArg(
-          input.status,
-          "action=set_status 时必须提供 status（open/resolved）。"
-        )
-        return callOp("v2_set_thread_status", {
-          threadId: input.threadId,
-          status,
-          requestKey: input.requestKey,
+  tool(
+    "read_asset",
+    "按 read_document 的文件路径读取附件。返回 Base64，续读传 nextOffset。",
+    noteOperations.v2_read_asset.input.properties,
+    ["versionId", "path"],
+    (input, call) => call("v2_read_asset", input)
+  ),
+  tool(
+    "list_comments",
+    "传 documentId 列评论和引文，待办加 status=open。传 commentId 读取完整对话和回复 ID。",
+    {
+      documentId,
+      commentId: id("单条评论 ID"),
+      versionId,
+      status: choice("筛选状态", "open", "resolved"),
+      authorActor: str("按参与者筛选"),
+      cursor,
+    },
+    [],
+    async (input, call) => {
+      if (input.commentId) {
+        const { commentId, cursor } = fields(input, ["commentId"], ["cursor"])
+        const { thread, replies } = await call("v2_read_thread", {
+          threadId: commentId,
+          ...(cursor ? { replyCursor: cursor } : {}),
         })
+        const { id, draftId, ...detail } = thread
+        return {
+          commentId: id,
+          documentId: draftId,
+          ...detail,
+          replies: {
+            ...replies,
+            items: replies.items.map(({ id, requestKey, ...reply }) => ({
+              replyId: id,
+              ...reply,
+            })),
+          },
+        }
       }
-      return callOp("v2_delete_thread", {
-        threadId: input.threadId,
-        requestKey: input.requestKey,
-      })
+      const { documentId: draftId, ...args } = fields(
+        input,
+        ["documentId"],
+        ["versionId", "status", "authorActor", "cursor"]
+      )
+      const page = await call("v2_list_threads", { draftId, ...args })
+      return {
+        ...page,
+        items: page.items.map(({ id, ...comment }) => ({
+          commentId: id,
+          ...comment,
+        })),
+      }
     }
   ),
-  singleOpTool(
-    "v2_list_threads",
-    "list_threads",
-    "列出草稿的讨论线程（实时状态与定位快照，keyset 分页）。返回中的 authorActors 列出全部参与者标识，可用于 authorActor 筛选。",
-    obj(
-      {
-        draftId: str("草稿标识", { minLength: 1 }),
-        versionId: str("按版本筛选；可选", { minLength: 1, maxLength: 64 }),
-        status: str("按状态筛选；可选", { enum: ["open", "resolved"] }),
-        authorActor: str(
-          "按线程或回复参与作者筛选（可从返回的 authorActors 获取）；可选",
-          { minLength: 1, maxLength: 128 }
-        ),
-        cursor: str("分页游标（上页返回的 nextCursor）；可选", {
-          maxLength: 256,
-        }),
+  tool(
+    "manage_comment",
+    "发评论用 create，回复用 reply。解决或重开只传 action 和 commentId。仅可修改、删除自己的内容。",
+    {
+      action: choice(
+        "操作",
+        "create",
+        "reply",
+        "resolve",
+        "reopen",
+        "edit_reply",
+        "delete_reply",
+        "delete"
+      ),
+      commentId: id("评论 ID"),
+      replyId: id("回复 ID"),
+      versionId,
+      body: str("评论或回复正文", { minLength: 1, maxLength: 8000 }),
+      target: {
+        type: "object",
+        description:
+          '默认整篇。Markdown 用 {block,exact,prefix?,suffix?} 或 {segments:[...]}，白板用 {kind:"board",objectId}，UI 用 {kind:"ui",page,tag}。',
       },
-      ["draftId"]
-    )
-  ),
-  singleOpTool(
-    "v2_read_thread",
-    "read_thread",
-    "读取单个讨论线程详情及其分页回复列表。若 replies.complete=false，将 replies.nextCursor 传入 replyCursor 继续翻页。",
-    obj(
-      {
-        threadId: str("线程标识", { minLength: 1 }),
-        replyCursor: str("回复分页游标（上页 replies.nextCursor）；可选", {
-          maxLength: 256,
-        }),
-      },
-      ["threadId"]
-    )
-  ),
-  singleOpTool(
-    "v2_open_version",
-    "open_version",
-    "生成可直接打开指定版本（或双版本对比视图）的工作台深链 openUrl。",
-    obj(
-      {
-        draftId: str("草稿标识", { minLength: 1 }),
-        versionId: str("版本标识", { minLength: 1 }),
-        compareVersionId: str("对比版本标识；可选", {
-          minLength: 1,
-          maxLength: 64,
-        }),
-      },
-      ["draftId", "versionId"]
-    )
+      relatedVersionId: id("回复关联的版本 ID"),
+    },
+    ["action"],
+    manageComment
   ),
 ]
 
 export async function executeNoteTool(toolEntry, input, context, signal, ops) {
-  if (toolEntry.dispatch) {
-    return toolEntry.dispatch(input ?? {}, async (operationKey, opInput) => {
-      const definition = ops[operationKey]
-      if (!definition) {
-        throw new Error(`未找到工作台操作：${operationKey}`)
-      }
-      const { value } = await definition.execute(opInput, context, signal)
-      return value
-    })
+  const { requestKey, ...args } = input ?? {}
+  const call = async (operationKey, opInput) => {
+    const definition = ops[operationKey]
+    if (!definition) throw new Error("未找到工作台操作：" + operationKey)
+    const { value } = await definition.execute(opInput, context, signal)
+    return value
   }
-  const definition = ops[toolEntry.operation]
-  if (!definition) {
-    throw new Error(`未找到工作台操作：${toolEntry.operation}`)
-  }
-  const { value } = await definition.execute(input ?? {}, context, signal)
-  return value
+  return toolEntry.dispatch(
+    args,
+    call,
+    requestKey ??
+      (readOnlyTools.has(toolEntry.spec.name) ? undefined : crypto.randomUUID())
+  )
 }

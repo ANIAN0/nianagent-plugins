@@ -1,7 +1,7 @@
 import { exposeApplicationTools } from "@moon/plugin-app-kit/tool-bridge.mjs";
 import { activate as activateApplication } from "./host.mjs";
 
-function withNotesDelivery(name, toolExecute) {
+function withNotesDelivery(toolExecute) {
   return async (input, context, signal) => {
     const result = await toolExecute(input, context, signal);
     if (
@@ -9,16 +9,16 @@ function withNotesDelivery(name, toolExecute) {
       typeof result?.content?.[0]?.text === "string"
     ) {
       const data = JSON.parse(result.content[0].text);
-      if (typeof data?.draftId === "string" && data.draftId) {
+      if (data?.openUrl && data.documentId && data.versionId) {
         const title =
           typeof data.title === "string" && data.title
             ? data.title
-            : data.draftId;
+            : data.documentId;
         const summaryText =
           typeof input?.summary === "string" && input.summary
             ? input.summary
             : typeof data.sequence === "number"
-              ? `v${data.sequence}`
+              ? data.sequence === 0 ? "工作稿" : `V${data.sequence}`
               : data.versionId || "";
         return {
           ...result,
@@ -29,7 +29,7 @@ function withNotesDelivery(name, toolExecute) {
               version: 1,
               summary: summaryText ? `${title} · ${summaryText}` : title,
               payload: JSON.stringify({
-                draftId: data.draftId,
+                draftId: data.documentId,
                 versionId: data.versionId,
                 title,
                 summary: summaryText || undefined,
@@ -45,32 +45,10 @@ function withNotesDelivery(name, toolExecute) {
 
 export async function activate(host) {
   const application = exposeApplicationTools(await activateApplication(host));
-  return {
-    ...application,
-    operations: {
-      ...application.operations,
-      ...(application.operations.tool_publish_version
-        ? {
-            tool_publish_version: {
-              ...application.operations.tool_publish_version,
-              execute: withNotesDelivery(
-                "publish_version",
-                application.operations.tool_publish_version.execute,
-              ),
-            },
-          }
-        : {}),
-      ...(application.operations.tool_open_version
-        ? {
-            tool_open_version: {
-              ...application.operations.tool_open_version,
-              execute: withNotesDelivery(
-                "open_version",
-                application.operations.tool_open_version.execute,
-              ),
-            },
-          }
-        : {}),
-    },
-  };
+  const operations = { ...application.operations };
+  for (const name of ["tool_write_document", "tool_create_version"]) {
+    const operation = operations[name];
+    operations[name] = { ...operation, execute: withNotesDelivery(operation.execute) };
+  }
+  return { ...application, operations };
 }

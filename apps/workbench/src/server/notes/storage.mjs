@@ -19,7 +19,7 @@ import {
   stat,
 } from "node:fs/promises"
 import { isAbsolute, join, dirname, relative } from "node:path"
-import { randomUUID } from "node:crypto"
+import { createHash, randomUUID } from "node:crypto"
 import { WorkbenchError } from "./errors.mjs"
 import { readerFor } from "./readers.mjs"
 import { READING_PIPELINE_VERSION } from "./markdown.mjs"
@@ -112,6 +112,14 @@ const canonical = (value) => {
     .sort()
     .map((key) => `${JSON.stringify(key)}:${canonical(value[key])}`)
     .join(",")}}`
+}
+
+// 编辑回执只保留签名，不把每次保存的正文作为历史副本写入数据库。
+function receiptSignature(operation, input) {
+  const value = canonical(input)
+  return operation === "save_document"
+    ? createHash("sha256").update(value).digest("hex")
+    : value
 }
 
 /** Windows 对刚写入/新建的路径做瞬时 EPERM/EBUSY 锁定；有界重试属正确性机制，最终仍明确失败。 */
@@ -244,12 +252,24 @@ export class WorkbenchStore {
       }
       // 早期 v3 库缺少草稿共识字段；同版数据库按实际结构补齐。
       this.tx(() => {
+        const threadColumns = this.db
+          .prepare("PRAGMA table_info(threads)")
+          .all()
+        if (!threadColumns.some((column) => column.name === "created_revision"))
+          this.db.exec("ALTER TABLE threads ADD COLUMN created_revision TEXT")
+        if (
+          !threadColumns.some((column) => column.name === "resolved_revision")
+        )
+          this.db.exec("ALTER TABLE threads ADD COLUMN resolved_revision TEXT")
         const columns = this.db.prepare("PRAGMA table_info(drafts)").all()
         if (!columns.some((column) => column.name === "consensus_status"))
           this.db.exec(
             "ALTER TABLE drafts ADD COLUMN consensus_status TEXT NOT NULL DEFAULT 'discussing'"
           )
       })
+      this.db.exec(`CREATE TABLE IF NOT EXISTS retired_working_artifacts (
+        id TEXT PRIMARY KEY REFERENCES artifacts(id) ON DELETE CASCADE
+      )`)
       // 健康检查通过才允许启动并创建备份；坏库不轮转好恢复点（Q08）
       const check = this.db.prepare("PRAGMA quick_check").get()
       if (!check || check.quick_check !== "ok")
@@ -577,7 +597,7 @@ export class WorkbenchStore {
   writeReceipt(operation, actorId, targetId, input, mutate) {
     const requestKey = input.requestKey
     assertText(requestKey, "requestKey", 128)
-    const sig = canonical(input)
+    const sig = receiptSignature(operation, input)
     // BEGIN IMMEDIATE 串行化：回执检查在事务内为权威判定，并发同键不会双重执行变更
     // AC06-二轮：replayed 标志来自事务内分支本身（重放=true、新执行=false），
     // 不得在末尾覆盖——此前恒写 false，重放语义错误。
@@ -602,7 +622,12 @@ export class WorkbenchStore {
     })
   }
 
-  readReceipt(operation, actorId, input, signature = canonical(input)) {
+  readReceipt(
+    operation,
+    actorId,
+    input,
+    signature = receiptSignature(operation, input)
+  ) {
     const existing = this.db
       .prepare(
         "SELECT actor_id, operation, input_sig, result FROM write_receipts WHERE request_key = ?"
@@ -715,6 +740,9 @@ export class WorkbenchStore {
         recursive: true,
         force: true,
       })
+    // 仅在轮换备份后刷新引用集，普通保存不重复扫描全部数据库。
+    this.recoveryReferences = undefined
+    await this.collectRetiredArtifacts().catch(() => {})
     return backupId
   }
 
@@ -1121,23 +1149,37 @@ export class WorkbenchStore {
       "",
       { directoryId, kind, title, requestKey },
       () => {
-        const directory = this.db
-          .prepare(
-            "SELECT id, project_id FROM directories WHERE id = ? AND archived_at IS NULL"
-          )
-          .get(directoryId)
-        if (!directory)
-          throw new WorkbenchError("not_found", "目录不存在或已归档。")
-        const id = randomUUID()
-        const stamp = now()
-        this.db
-          .prepare(
-            "INSERT INTO drafts (id, directory_id, kind, title, review_revision, metadata_revision, actor_id, request_key, created_at, updated_at) VALUES (?, ?, ?, ?, 0, 0, ?, ?, ?, ?)"
-          )
-          .run(id, directoryId, kind, title, actorId, requestKey, stamp, stamp)
-        return { id, directoryId, projectId: directory.project_id, kind, title }
+        return this.insertDraft(
+          randomUUID(),
+          directoryId,
+          kind,
+          title,
+          actorId,
+          requestKey
+        )
       }
     )
+  }
+
+  // 调用方持有写事务，文档与首份正文共同提交。
+  insertDraft(id, directoryId, kind, title, actorId, requestKey) {
+    assertId(directoryId, "目录标识")
+    assertKind(kind)
+    assertText(title, "草稿标题", 120)
+    const directory = this.db
+      .prepare(
+        "SELECT id, project_id FROM directories WHERE id = ? AND archived_at IS NULL"
+      )
+      .get(directoryId)
+    if (!directory)
+      throw new WorkbenchError("not_found", "目录不存在或已归档。")
+    const stamp = now()
+    this.db
+      .prepare(
+        "INSERT INTO drafts (id, directory_id, kind, title, review_revision, metadata_revision, actor_id, request_key, created_at, updated_at) VALUES (?, ?, ?, ?, 0, 0, ?, ?, ?, ?)"
+      )
+      .run(id, directoryId, kind, title, actorId, requestKey, stamp, stamp)
+    return { id, directoryId, projectId: directory.project_id, kind, title }
   }
 
   listDrafts({ projectId, kind, archived = false } = {}, cursor, limit = 50) {
@@ -1190,7 +1232,7 @@ export class WorkbenchStore {
 
   updateDraft(
     draftId,
-    { title, directoryId, archived, consensusStatus },
+    { title, directoryId, archived, consensusStatus, baseRevision },
     actorId,
     requestKey,
     expectedMetadataRevision
@@ -1215,6 +1257,7 @@ export class WorkbenchStore {
         directoryId: directoryId ?? null,
         archived: archived ?? null,
         ...(consensusStatus !== undefined ? { consensusStatus } : {}),
+        ...(baseRevision !== undefined ? { baseRevision } : {}),
         expectedMetadataRevision: Number.isSafeInteger(expectedMetadataRevision)
           ? expectedMetadataRevision
           : null,
@@ -1253,6 +1296,22 @@ export class WorkbenchStore {
             "metadata_revision_conflict",
             "草稿元数据已被他人修改，请重新读取后重试。"
           )
+        if (
+          baseRevision !== undefined &&
+          this.head(draftId)?.artifactId !== baseRevision
+        )
+          throw new WorkbenchError(
+            "version_conflict",
+            "正文已修改，请刷新后再提交状态。"
+          )
+        if (consensusStatus === "agreed") {
+          if (!Number.isSafeInteger(expectedMetadataRevision))
+            throw new WorkbenchError(
+              "metadata_revision_conflict",
+              "请刷新工作稿再确认共识。"
+            )
+          this.freezeHead(draftId, "已达成共识")
+        }
         this.db
           .prepare(
             "UPDATE drafts SET title = ?, directory_id = ?, consensus_status = ?, archived_at = ?, metadata_revision = metadata_revision + 1, updated_at = ? WHERE id = ?"
@@ -1422,6 +1481,117 @@ export class WorkbenchStore {
     }
   }
 
+  // sequence=0 是唯一可写槽位，正序号始终是不可变快照。
+  // 快照留存时原位封存，下一次保存才分配新槽位，旧链接及讨论外键保持有效。
+  head(draftId) {
+    assertId(draftId, "草稿标识")
+    return this.db
+      .prepare(
+        `SELECT id, draft_id AS draftId, sequence, artifact_id AS artifactId,
+              actor_id AS actorId, summary, created_at AS createdAt
+       FROM versions WHERE draft_id = ? ORDER BY (sequence = 0) DESC, sequence DESC LIMIT 1`
+      )
+      .get(draftId)
+  }
+
+  freezeHead(draftId, summary) {
+    const head = this.head(draftId)
+    if (!head) throw new WorkbenchError("validation_failed", "请先保存工作稿。")
+    if (head.sequence > 0) return head.sequence
+    const sequence = this.db
+      .prepare(
+        "SELECT MAX(sequence) + 1 AS next FROM versions WHERE draft_id = ?"
+      )
+      .get(draftId).next
+    this.db
+      .prepare(
+        "UPDATE versions SET sequence = ?, summary = COALESCE(?, summary), created_at = ? WHERE id = ?"
+      )
+      .run(sequence, summary ?? null, now(), head.id)
+    this.db
+      .prepare(
+        "UPDATE drafts SET review_revision = review_revision + 1 WHERE id = ?"
+      )
+      .run(draftId)
+    return sequence
+  }
+
+  saveDocument(input, actorId, artifactId) {
+    const { create, baseRevision, requestKey, summary } = input
+    const draftId = create ? randomUUID() : input.draftId
+    return this.writeReceipt("save_document", actorId, draftId, input, () => {
+      if (create)
+        this.insertDraft(
+          draftId,
+          create.directoryId,
+          create.kind,
+          create.title,
+          actorId,
+          requestKey
+        )
+      const draft = this.draft(draftId)
+      if (draft.archivedAt) throw new WorkbenchError("archived", "文档已归档。")
+      const head = this.head(draftId)
+      if ((head?.artifactId ?? "empty") !== baseRevision)
+        throw new WorkbenchError(
+          "version_conflict",
+          "工作稿已修改，请重新读取并合并修改。"
+        )
+      if (input.snapshot) {
+        const sequence = this.freezeHead(draftId, summary)
+        return { versionId: head.id, revision: head.artifactId, sequence }
+      }
+      const artifact = this.db
+        .prepare("SELECT kind, state FROM artifacts WHERE id = ?")
+        .get(artifactId)
+      if (artifact?.state !== "sealed" || artifact.kind !== draft.kind)
+        throw new WorkbenchError("validation_failed", "工作稿内容类型不符。")
+      const working = head?.sequence === 0
+      const versionId = working ? head.id : randomUUID()
+      if (working) {
+        this.db
+          .prepare("INSERT INTO retired_working_artifacts (id) VALUES (?)")
+          .run(head.artifactId)
+        this.db
+          .prepare(
+            `UPDATE versions SET artifact_id = ?, actor_id = ?, request_key = ?, summary = ?, created_at = ?
+           WHERE id = ? AND sequence = 0`
+          )
+          .run(
+            artifactId,
+            actorId,
+            requestKey,
+            summary ?? null,
+            now(),
+            versionId
+          )
+      } else {
+        this.db
+          .prepare(
+            `INSERT INTO versions (id,draft_id,sequence,artifact_id,base_sequence,actor_id,request_key,summary,created_at)
+           VALUES (?,?,0,?,?,?,?,?,?)`
+          )
+          .run(
+            versionId,
+            draftId,
+            artifactId,
+            head?.sequence ?? 0,
+            actorId,
+            requestKey,
+            summary ?? null,
+            now()
+          )
+      }
+      this.db
+        .prepare(
+          `UPDATE drafts SET consensus_status = 'discussing', metadata_revision = metadata_revision + 1,
+         review_revision = review_revision + 1, updated_at = ? WHERE id = ?`
+        )
+        .run(now(), draftId)
+      return { draftId, versionId, revision: artifactId, sequence: 0 }
+    })
+  }
+
   /** publish_version：重放核对（完整输入签名含 actor 与 artifactId）先于 base CAS；唯一事务建版本。 */
   publishVersion(
     { draftId, baseSequence, artifactId, requestKey, summary },
@@ -1471,8 +1641,10 @@ export class WorkbenchStore {
           )
         if (
           this.db
-            .prepare("SELECT id FROM versions WHERE artifact_id = ?")
-            .get(artifactId)
+            .prepare(
+              "SELECT id FROM versions WHERE artifact_id = ? UNION ALL SELECT id FROM retired_working_artifacts WHERE id = ?"
+            )
+            .get(artifactId, artifactId)
         )
           throw new WorkbenchError(
             "validation_failed",
@@ -1485,6 +1657,11 @@ export class WorkbenchStore {
           throw new WorkbenchError(
             "validation_failed",
             "产物类型与草稿类型不符。"
+          )
+        if (this.head(draftId)?.sequence === 0)
+          throw new WorkbenchError(
+            "version_conflict",
+            "存在未留存的工作稿，请先读取工作稿并使用 revision 保存或留存。"
           )
         // CAS：latest 即当前最大 sequence（版本表派生，无独立 latest 表）
         const latest =
@@ -1517,13 +1694,51 @@ export class WorkbenchStore {
           )
         this.db
           .prepare(
-            "UPDATE drafts SET review_revision = review_revision + 1, updated_at = ? WHERE id = ?"
+            "UPDATE drafts SET consensus_status = 'discussing', metadata_revision = metadata_revision + 1, review_revision = review_revision + 1, updated_at = ? WHERE id = ?"
           )
           .run(now(), draftId)
         return { versionId, sequence, artifactId }
       }
     )
     return receipt
+  }
+
+  // 数据库备份与主库共享内容目录，仅回收替换下来的工作稿，保留所有恢复点引用。
+  async collectRetiredArtifacts() {
+    const candidates = new Set(
+      this.db
+        .prepare("SELECT id FROM retired_working_artifacts")
+        .all()
+        .map((row) => row.id)
+    )
+    if (!candidates.size) return
+    const referenced =
+      this.recoveryReferences ?? (await this.recoveryArtifactIds())
+    for (const id of candidates)
+      if (!referenced.has(id)) await this.discardUnpublishedArtifact(id)
+  }
+
+  async recoveryArtifactIds() {
+    const referenced = new Set()
+    for (const folder of ["backups", "recovery"]) {
+      for (const name of await readdir(join(this.root, folder))) {
+        const file = join(this.root, folder, name)
+        const database = (await stat(file)).isDirectory()
+          ? join(file, DB_NAME)
+          : file
+        const probe = new DatabaseSync(database, { readOnly: true })
+        try {
+          for (const row of probe
+            .prepare("SELECT artifact_id FROM versions")
+            .all())
+            referenced.add(row.artifact_id)
+        } finally {
+          probe.close()
+        }
+      }
+    }
+    this.recoveryReferences = referenced
+    return referenced
   }
 
   async discardUnpublishedArtifact(artifactId) {
@@ -1546,12 +1761,12 @@ export class WorkbenchStore {
       seq === null
         ? this.db
             .prepare(
-              "SELECT id, sequence, artifact_id AS artifactId, actor_id AS actorId, summary, created_at AS createdAt FROM versions WHERE draft_id = ? ORDER BY sequence DESC LIMIT ?"
+              "SELECT id, sequence, artifact_id AS artifactId, actor_id AS actorId, summary, created_at AS createdAt FROM versions WHERE draft_id = ? AND sequence > 0 ORDER BY sequence DESC LIMIT ?"
             )
             .all(draftId, limit + 1)
         : this.db
             .prepare(
-              "SELECT id, sequence, artifact_id AS artifactId, actor_id AS actorId, summary, created_at AS createdAt FROM versions WHERE draft_id = ? AND sequence < ? ORDER BY sequence DESC LIMIT ?"
+              "SELECT id, sequence, artifact_id AS artifactId, actor_id AS actorId, summary, created_at AS createdAt FROM versions WHERE draft_id = ? AND sequence > 0 AND sequence < ? ORDER BY sequence DESC LIMIT ?"
             )
             .all(draftId, seq, limit + 1)
     const complete = rows.length <= limit
@@ -2085,7 +2300,7 @@ export class WorkbenchStore {
         const stamp = now()
         this.db
           .prepare(
-            "INSERT INTO threads (id, draft_id, version_id, author_actor, anchor, status, created_at) VALUES (?, ?, ?, ?, ?, 'open', ?)"
+            "INSERT INTO threads (id, draft_id, version_id, author_actor, anchor, status, created_at, created_revision) VALUES (?, ?, ?, ?, ?, 'open', ?, ?)"
           )
           .run(
             threadId,
@@ -2093,7 +2308,8 @@ export class WorkbenchStore {
             versionId,
             actor,
             JSON.stringify(normalized),
-            stamp
+            stamp,
+            version.artifactId
           )
         this.db
           .prepare(
@@ -2346,7 +2562,9 @@ export class WorkbenchStore {
       { draftId, requestKey },
       () => {
         const versions = this.db
-          .prepare("SELECT id, artifact_id AS artifactId FROM versions WHERE draft_id = ?")
+          .prepare(
+            "SELECT id, artifact_id AS artifactId FROM versions WHERE draft_id = ?"
+          )
           .all(draftId)
         const threads = this.db
           .prepare("SELECT id FROM threads WHERE draft_id = ?")
@@ -2384,7 +2602,7 @@ export class WorkbenchStore {
     return receipt
   }
 
-  setThreadStatus(threadId, status, actor, { isUser, requestKey }) {
+  setThreadStatus(threadId, status, actor, { requestKey }) {
     assertId(threadId, "线程标识")
     if (!["open", "resolved"].includes(status))
       throw new WorkbenchError(
@@ -2394,15 +2612,11 @@ export class WorkbenchStore {
     assertText(actor, "actor", 64)
     assertText(requestKey, "requestKey", 128)
     const thread = this.db
-      .prepare("SELECT id, author_actor, status FROM threads WHERE id = ?")
+      .prepare(
+        "SELECT id, draft_id, author_actor, status FROM threads WHERE id = ?"
+      )
       .get(threadId)
     if (!thread) throw new WorkbenchError("not_found", "线程不存在。")
-    // 用户可解决任何线程；Agent 仅自己发起的线程
-    if (!isUser && thread.author_actor !== actor)
-      throw new WorkbenchError(
-        "identity_denied",
-        "Agent 只能处理自己发起的线程。"
-      )
     // AC06：回执先于状态判定——无状态变化（no-op）同样留痕；历史 status_events
     // 行已在 v3 迁移回填为 write_receipts，统一由回执重放。
     return this.writeReceipt(
@@ -2416,12 +2630,15 @@ export class WorkbenchStore {
         const stamp = now()
         this.db
           .prepare(
-            "UPDATE threads SET status = ?, resolved_at = ?, resolved_by = ? WHERE id = ?"
+            "UPDATE threads SET status = ?, resolved_at = ?, resolved_by = ?, resolved_revision = ? WHERE id = ?"
           )
           .run(
             status,
             status === "resolved" ? stamp : null,
             status === "resolved" ? actor : null,
+            status === "resolved"
+              ? (this.head(thread.draft_id)?.artifactId ?? null)
+              : null,
             threadId
           )
         this.db
@@ -2486,8 +2703,9 @@ export class WorkbenchStore {
     const rows = this.db
       .prepare(
         `SELECT t.id, t.version_id AS versionId, t.author_actor AS authorActor, t.anchor, t.status,
-                t.created_at AS createdAt, t.resolved_at AS resolvedAt, t.resolved_by AS resolvedBy,
-                (SELECT COUNT(*) FROM replies r WHERE r.thread_id = t.id) AS replyCount
+                t.created_at AS createdAt, t.resolved_at AS resolvedAt, t.resolved_by AS resolvedBy, t.created_revision AS createdRevision, t.resolved_revision AS resolvedRevision,
+                (SELECT COUNT(*) FROM replies r WHERE r.thread_id = t.id) AS replyCount,
+                (SELECT body FROM replies r WHERE r.thread_id = t.id ORDER BY created_at, id LIMIT 1) AS body
          FROM threads t WHERE t.draft_id = ?
            AND (? IS NULL OR t.version_id = ?)
            AND (? IS NULL OR t.status = ?)
@@ -2535,7 +2753,7 @@ export class WorkbenchStore {
     assertId(threadId, "线程标识")
     const threadRow = this.db
       .prepare(
-        "SELECT id, draft_id AS draftId, version_id AS versionId, author_actor AS authorActor, anchor, status, created_at AS createdAt, resolved_at AS resolvedAt, resolved_by AS resolvedBy FROM threads WHERE id = ?"
+        "SELECT id, draft_id AS draftId, version_id AS versionId, author_actor AS authorActor, anchor, status, created_at AS createdAt, resolved_at AS resolvedAt, resolved_by AS resolvedBy, created_revision AS createdRevision, resolved_revision AS resolvedRevision FROM threads WHERE id = ?"
       )
       .get(threadId)
     if (!threadRow) throw new WorkbenchError("not_found", "线程不存在。")
