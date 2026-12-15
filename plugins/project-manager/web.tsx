@@ -1,7 +1,7 @@
 import { bindSdk, getSdk } from "./sdk-bridge";
 import type { PluginWebSDK } from "@moon/plugin-sdk";
 import "./scope.css";
-import { useEffect, useRef, useState } from "react";
+import { Component, useEffect, useRef, useState, type ReactNode } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import {
@@ -65,14 +65,42 @@ const BINDING_STATUS_META: Record<AgentsBindingStatus, { label: string; dotClass
   unavailable: { label: "不可访问", dotClass: "bg-destructive" },
 };
 
+class MarkdownRenderBoundary extends Component<
+  { content: string; children: ReactNode },
+  { failed: boolean }
+> {
+  state = { failed: false };
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+  componentDidUpdate(prevProps: { content: string }) {
+    if (this.state.failed && prevProps.content !== this.props.content) {
+      this.setState({ failed: false });
+    }
+  }
+  render() {
+    if (this.state.failed) {
+      return (
+        <pre className="overflow-x-auto p-4 font-mono text-xs leading-5 break-words whitespace-pre-wrap text-foreground">
+          {this.props.content}
+        </pre>
+      );
+    }
+    return this.props.children;
+  }
+}
+
 function AgentsMarkdown({ content }: { content: string }) {
-  if (!content.trim()) {
+  const text = typeof content === "string" ? content : "";
+  if (!text.trim()) {
     return <p className="p-4 text-xs text-muted-foreground">文件为空</p>;
   }
   return (
-    <div className="min-w-0 space-y-2 p-4 text-sm leading-6 [overflow-wrap:anywhere] select-text [&_:is(h1,h2,h3,h4,h5,h6)]:font-semibold [&_:is(td,th)]:border [&_:is(td,th)]:px-2 [&_:is(ul,ol)]:pl-5 [&_a]:underline [&_blockquote]:border-l-2 [&_blockquote]:pl-3 [&_code]:rounded [&_code]:bg-muted/70 [&_code]:px-1 [&_code]:py-0.5 [&_code]:font-mono [&_code]:text-xs [&_h1]:text-base [&_h2]:pt-1 [&_h2]:text-sm [&_h3]:text-sm [&_li+li]:mt-1 [&_ol]:list-decimal [&_pre]:overflow-x-auto [&_pre]:rounded-md [&_pre]:bg-muted [&_pre]:p-3 [&_pre_code]:bg-transparent [&_pre_code]:p-0 [&_table]:block [&_table]:overflow-x-auto [&_ul]:list-disc">
-      <ReactMarkdown remarkPlugins={[remarkGfm]}>{content}</ReactMarkdown>
-    </div>
+    <MarkdownRenderBoundary content={text}>
+      <div className="min-w-0 space-y-2 p-4 text-sm leading-6 [overflow-wrap:anywhere] select-text [&_:is(h1,h2,h3,h4,h5,h6)]:font-semibold [&_:is(td,th)]:border [&_:is(td,th)]:px-2 [&_:is(ul,ol)]:pl-5 [&_a]:underline [&_blockquote]:border-l-2 [&_blockquote]:pl-3 [&_code]:rounded [&_code]:bg-muted/70 [&_code]:px-1 [&_code]:py-0.5 [&_code]:font-mono [&_code]:text-xs [&_h1]:text-base [&_h2]:pt-1 [&_h2]:text-sm [&_h3]:text-sm [&_li+li]:mt-1 [&_ol]:list-decimal [&_pre]:overflow-x-auto [&_pre]:rounded-md [&_pre]:bg-muted [&_pre]:p-3 [&_pre_code]:bg-transparent [&_pre_code]:p-0 [&_table]:block [&_table]:overflow-x-auto [&_ul]:list-disc">
+        <ReactMarkdown remarkPlugins={[remarkGfm]}>{text}</ReactMarkdown>
+      </div>
+    </MarkdownRenderBoundary>
   );
 }
 
@@ -806,7 +834,8 @@ function Page({ openPlugin, navigationTarget }: PluginPageProps & { navigationTa
                               <span className="text-foreground">{bindingMeta.label}</span>
                               {binding.templateName ? (
                                 <span className="truncate">· {binding.templateName}</span>
-                              ) : binding.snippetIds.length > 0 ? (
+                              ) : Array.isArray(binding.snippetIds) &&
+                                binding.snippetIds.length > 0 ? (
                                 <span>· {binding.snippetIds.length} 个片段</span>
                               ) : null}
                             </span>
