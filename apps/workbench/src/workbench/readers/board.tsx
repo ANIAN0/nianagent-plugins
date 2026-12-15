@@ -2,7 +2,7 @@
 
 // 白板阅读器：React Flow 只读渲染 JSON Canvas 1.0 子集
 // - 支持四边双向端口、分组连线、smoothstep 方向箭头与评论计数角标
-// - 左上角对象操作条避让 Controls/MiniMap，右上角显式提供「编辑」与「全屏」入口
+// - 左上角对象操作条避让 Controls/MiniMap，全屏时保留编辑入口
 // - 全屏点击「添加评论」自动退出全屏以显露讨论面板，定位时选中并高亮目标
 import "@xyflow/react/dist/style.css"
 import { useEffect, useMemo, useState } from "react"
@@ -17,20 +17,14 @@ import {
   ReactFlowProvider,
   useEdgesState,
   useNodesState,
-  useReactFlow,
   type Edge as FlowEdge,
   type Node as FlowNode,
   type NodeProps,
 } from "@xyflow/react"
-import {
-  Maximize2,
-  MessageSquare,
-  Minimize2,
-  Pencil,
-  X,
-} from "lucide-react"
+import { Maximize2, MessageSquare, Minimize2, Pencil, X } from "lucide-react"
 import { Button } from "@/ui/button"
 import type { ReaderProps } from "../reader-registry"
+import { boardFitOptions, useBoardViewport } from "../use-board-viewport"
 import type { BoardCanvas } from "../v2-api"
 import { CommentMarkdown } from "../comment-markdown"
 import {
@@ -138,7 +132,10 @@ function TextNode({ data, selected }: NodeProps) {
         }`}
       >
         {label ? (
-          <CommentMarkdown content={label} className="text-xs leading-relaxed" />
+          <CommentMarkdown
+            content={label}
+            className="text-xs leading-relaxed"
+          />
         ) : (
           <p className="text-xs text-muted-foreground">（空节点）</p>
         )}
@@ -224,7 +221,7 @@ function BoardFlow({
   canvasVersionId: string
   compact?: boolean
 }) {
-  const flow = useReactFlow()
+  const { flow, showMap } = useBoardViewport()
   const [nodes, setNodes, onNodesChange] = useNodesState<FlowNode>([])
   const [edges, setEdges, onEdgesChange] = useEdgesState<FlowEdge>([])
   const [pulsedId, setPulsedId] = useState<string | null>(null)
@@ -365,7 +362,7 @@ function BoardFlow({
       zoomOnDoubleClick={false}
       panOnDrag={true}
       fitView
-      fitViewOptions={{ padding: 0.16 }}
+      fitViewOptions={boardFitOptions}
       proOptions={{ hideAttribution: true }}
       onNodeClick={(_, node) => {
         const target = canvas.nodes.find((item) => item.id === node.id)
@@ -390,7 +387,7 @@ function BoardFlow({
     >
       <Background gap={20} size={1} color="var(--border)" />
       <Controls showInteractive={false} />
-      {!compact && (
+      {!compact && showMap && (
         <MiniMap
           pannable
           zoomable
@@ -469,7 +466,7 @@ export function BoardReader({
         <div
           role="toolbar"
           aria-label="白板对象操作"
-          className="absolute top-3 left-3 z-10 flex max-w-[min(420px,calc(100%-176px))] items-center gap-2 rounded-lg border bg-popover/95 px-2.5 py-1.5 shadow-lg backdrop-blur-xs"
+          className="absolute top-14 sm:top-3 left-3 z-10 flex max-w-[min(420px,calc(100%-24px))] sm:max-w-[min(420px,calc(100%-192px))] items-center gap-2 rounded-lg border bg-popover/95 px-2.5 py-1.5 shadow-lg backdrop-blur-xs"
         >
           <span className="min-w-0 flex-1 truncate text-xs font-medium text-foreground">
             {selected.title}
@@ -499,7 +496,7 @@ export function BoardReader({
           <Button
             type="button"
             variant="ghost"
-            size="icon-xs"
+            size="icon-sm"
             aria-label="取消选中"
             onClick={() => setSelected(null)}
           >
@@ -509,7 +506,7 @@ export function BoardReader({
       )}
 
       <div className="absolute top-3 right-3 z-10 flex items-center gap-1.5">
-        {onEdit && (
+        {fullscreen && onEdit && (
           <Button
             type="button"
             variant="outline"

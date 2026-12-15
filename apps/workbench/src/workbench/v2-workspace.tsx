@@ -5,9 +5,6 @@
 // 回复与状态 → 版本比较与两版分别评论。未提交评论在切换版本与失败重试时保留。
 import { Alert, AlertAction, AlertDescription } from "@/ui/alert"
 import { Button } from "@/ui/button"
-import { Input } from "@/ui/input"
-import { Textarea } from "@/ui/textarea"
-import { Badge } from "@/ui/badge"
 import {
   Dialog,
   DialogContent,
@@ -15,13 +12,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/ui/dialog"
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/ui/select"
+import { Select, SelectContent, SelectItem, SelectTrigger } from "@/ui/select"
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -37,7 +28,6 @@ import {
   AlertCircle,
   MessageSquare,
   ArrowLeft,
-  ChevronRight,
   GitCompareArrows,
   PanelLeft,
   Copy,
@@ -46,27 +36,23 @@ import {
   Plus,
   FolderPlus,
   Link2,
-  Trash2,
   Check,
   X,
 } from "lucide-react"
-import { DialogContent as CommentDialogContent } from "@ui-sdk/react/dialog"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import {
   loadAssetUrl,
   newRequestKey,
   v2Api,
+  versionOptionLabel,
+  versionLabel,
   v2Message,
   type ConsensusStatus,
-  type V2Anchor,
   type V2Block,
   type BoardCanvas,
-  type BoardDiff,
-  type UiDiff,
   type V2Directory,
   type V2Draft,
   type V2Project,
-  type V2Reply,
   type V2Page,
   type V2Thread,
   type V2ThreadFilter,
@@ -77,27 +63,40 @@ import {
   readerFor,
   type ReaderFocusRequest,
 } from "./reader-registry"
+import {
+  OrganizationEditor,
+  type OrganizationAction,
+} from "./organization-editor"
 import { NavigationSidebar } from "./workspace-sidebar"
 import { MarkdownEditor } from "./editors/markdown-editor"
 import { BoardEditor } from "./editors/board-editor"
 import {
+  locateQuote,
   buildProjectionSpans,
-  useMarkdownHighlights,
-  markdownReaderStyles,
-  pruneStructuralWhitespace,
   projectionOffsetFor,
-  renderAssets,
 } from "./readers/markdown"
-import { BoardReader } from "./readers/board"
-import { UiReader } from "./readers/ui"
-import { CommentMarkdown } from "./comment-markdown"
+import { blockDiff } from "./diff-utils"
+import { CompareView, type CompareState } from "./compare-view"
+import {
+  CommentComposer,
+  CreateDraftDialog,
+  ThreadPanel,
+  type ConfirmDialogRequest,
+  type PendingComment,
+  type ThreadDetail,
+} from "./thread-panel"
+import {
+  buildLocalDraftKey,
+  useBeforeUnloadGuard,
+} from "./use-editor-draft-guard"
 
 const syncLocation = (
   draftId: string,
-  versionId: string,
+  versionId?: string,
   leftVersionId?: string
 ) => {
-  const params = new URLSearchParams({ draft: draftId, version: versionId })
+  const params = new URLSearchParams({ draft: draftId })
+  if (versionId) params.set("version", versionId)
   if (leftVersionId) params.set("compare", leftVersionId)
   window.history.replaceState(
     null,
@@ -106,38 +105,8 @@ const syncLocation = (
   )
 }
 
-const authorLabel = (actor: string) =>
-  actor === "local-user"
-    ? "用户"
-    : actor === "internal-pi"
-      ? "内部 Agent"
-      : `Agent ${actor.slice(0, 8)}`
-
 const formatMarkdownLink = (title: string, url: string) =>
   `[${title.replace(/([[\]])/g, "\\$1")}](${url})`
-
-const anchorTitle = (anchor: V2Anchor) => {
-  if (anchor.kind === "document") return "整篇评论"
-  if (anchor.kind === "unresolved") return "定位不可用"
-  if (anchor.kind === "board")
-    return `${anchor.objectType === "edge" ? "连线" : anchor.objectType === "group" ? "分组" : "节点"} ${anchor.quote || anchor.objectId.slice(0, 8)}`
-  if (anchor.kind === "ui")
-    return `${anchor.page} · <${anchor.tag || "element"}> ${anchor.text || anchor.id || ""}`
-  if (anchor.kind === "corrupt") return "定位快照损坏"
-  if ("segments" in anchor)
-    return anchor.segments.map((s) => s.quote).join(" … ")
-  return anchor.quote
-}
-
-/** 待提交评论：body 与 requestKey 绑定保存；切换版本/提交失败不丢弃，重试复用同一 requestKey。 */
-type PendingComment = {
-  versionId: string
-  sequence: number
-  target: Record<string, unknown>
-  body: string
-  requestKey: string
-  scope: "reading" | "left" | "right"
-}
 
 /** AC18：全量分页收集——导航列表与版本列表必须完整，深链/搜索/选择器不得只看第一页。 */
 const collectAll = async <T,>(
@@ -161,80 +130,11 @@ const collectAllVersions = async (
   let cursor: number | undefined
   do {
     const page = await v2Api.listVersions(draftId, cursor)
+    if (cursor === undefined && page.workingCopy) items.push(page.workingCopy)
     items.push(...page.items)
     cursor = typeof page.nextCursor === "number" ? page.nextCursor : undefined
   } while (cursor !== undefined)
   return items
-}
-
-type ThreadDetail = {
-  replies: V2Reply[]
-  complete: boolean
-  nextCursor: string | null
-}
-
-type CompareSide = {
-  versionId: string
-  sequence: number
-  kind: string
-  blocks?: V2Block[]
-  canvas?: BoardCanvas
-  manifest?: { routes: Record<string, string> }
-}
-type CompareState = {
-  left: CompareSide
-  right: CompareSide
-  diff?: BoardDiff | UiDiff
-}
-/** 块级差异行：同/改（成对）/仅左/仅右；成对来自 LCS 空档两侧按序配对（确定性展示，不猜测语义）。 */
-type CompareRow = {
-  status: "same" | "changed" | "left-only" | "right-only"
-  left?: V2Block
-  right?: V2Block
-}
-
-function blockDiff(left: V2Block[], right: V2Block[]): CompareRow[] {
-  const rows: CompareRow[] = []
-  const same = (a: V2Block, b: V2Block) =>
-    a.type === b.type && a.text === b.text && a.html === b.html
-  const lcs: number[][] = Array.from({ length: left.length + 1 }, () =>
-    new Array(right.length + 1).fill(0)
-  )
-  for (let i = left.length - 1; i >= 0; i--)
-    for (let j = right.length - 1; j >= 0; j--)
-      lcs[i][j] = same(left[i], right[j])
-        ? lcs[i + 1][j + 1] + 1
-        : Math.max(lcs[i + 1][j], lcs[i][j + 1])
-  let i = 0
-  let j = 0
-  while (i < left.length || j < right.length) {
-    if (i < left.length && j < right.length && same(left[i], right[j])) {
-      rows.push({ status: "same", left: left[i], right: right[j] })
-      i++
-      j++
-      continue
-    }
-    const deleteRun: V2Block[] = []
-    const insertRun: V2Block[] = []
-    while (
-      i < left.length &&
-      (j >= right.length || lcs[i + 1][j] >= lcs[i][j + 1])
-    )
-      deleteRun.push(left[i++])
-    while (
-      j < right.length &&
-      (i >= left.length || lcs[i + 1][j] < lcs[i][j + 1])
-    )
-      insertRun.push(right[j++])
-    const paired = Math.min(deleteRun.length, insertRun.length)
-    for (let k = 0; k < paired; k++)
-      rows.push({ status: "changed", left: deleteRun[k], right: insertRun[k] })
-    for (let k = paired; k < deleteRun.length; k++)
-      rows.push({ status: "left-only", left: deleteRun[k] })
-    for (let k = paired; k < insertRun.length; k++)
-      rows.push({ status: "right-only", right: insertRun[k] })
-  }
-  return rows
 }
 
 export function V2Workspace() {
@@ -247,7 +147,9 @@ export function V2Workspace() {
   >("")
   const [search, setSearch] = useState("")
   const [versions, setVersions] = useState<V2VersionItem[]>([])
+  const [commentsOpen, setCommentsOpen] = useState(false)
   const [version, setVersion] = useState<{
+    revision: string
     versionId: string
     sequence: number
     kind: string
@@ -293,13 +195,9 @@ export function V2Workspace() {
     x: number
     y: number
   } | null>(null)
-  const [confirmState, setConfirmState] = useState<{
-    title: string
-    description: string
-    confirmLabel?: string
-    destructive?: boolean
-    onConfirm: () => void | Promise<void>
-  } | null>(null)
+  const [confirmState, setConfirmState] = useState<ConfirmDialogRequest | null>(
+    null
+  )
   const [confirmBusy, setConfirmBusy] = useState(false)
   const selectionBubbleRef = useRef<HTMLDivElement>(null)
   const autoNoticeTimer = useRef<ReturnType<typeof setTimeout> | undefined>(
@@ -307,7 +205,7 @@ export function V2Workspace() {
   )
   const [loading, setLoading] = useState(true)
   const [contentLoading, setContentLoading] = useState(false)
-  const [createProjectSignal, setCreateProjectSignal] = useState(0)
+  const [creation, setCreation] = useState<OrganizationAction | null>(null)
   const readerRef = useRef<HTMLDivElement>(null)
   const leftRef = useRef<HTMLDivElement>(null)
   const rightRef = useRef<HTMLDivElement>(null)
@@ -331,9 +229,10 @@ export function V2Workspace() {
   const draftDirectory = draft
     ? (directories.find((item) => item.id === draft.directoryId) ?? null)
     : null
+  const viewingHead = !version || version.versionId === versions[0]?.id
   const referenceVersion = compare ? compare.right : version
   const referenceParams =
-    draft && referenceVersion
+    draft && referenceVersion && (compare || referenceVersion.sequence > 0)
       ? new URLSearchParams({
           draft: draft.id,
           version: referenceVersion.versionId,
@@ -381,7 +280,9 @@ export function V2Workspace() {
   const [syncIssue, setSyncIssue] = useState("")
   const [navigationOpen, setNavigationOpen] = useState(false)
   const [editingContent, setEditingContent] = useState(false)
-  const pendingPublish = useRef<{
+  const [editorDirty, setEditorDirty] = useState(false)
+  useBeforeUnloadGuard(editingContent && editorDirty)
+  const pendingSave = useRef<{
     signature: string
     requestKey: string
   } | null>(null)
@@ -425,8 +326,12 @@ export function V2Workspace() {
       try {
         const data = await v2Api.readVersion(targetDraftId, versionId)
         if (revision !== navigationRevision.current) return null
-        syncLocation(targetDraftId, data.versionId)
+        syncLocation(
+          targetDraftId,
+          data.sequence === 0 ? undefined : data.versionId
+        )
         setVersion({
+          revision: data.revision,
           versionId: data.versionId,
           sequence: data.sequence,
           kind: data.kind,
@@ -552,6 +457,7 @@ export function V2Workspace() {
               versionId: compareResult.left.versionId,
               sequence: compareResult.left.sequence,
               kind: compareResult.kind,
+              revision: leftVersion.revision,
               blocks: leftVersion.blocks,
               canvas: leftVersion.canvas,
               manifest: leftVersion.manifest,
@@ -560,6 +466,7 @@ export function V2Workspace() {
               versionId: compareResult.right.versionId,
               sequence: compareResult.right.sequence,
               kind: compareResult.kind,
+              revision: rightVersion.revision,
               blocks: rightVersion.blocks,
               canvas: rightVersion.canvas,
               manifest: rightVersion.manifest,
@@ -601,7 +508,9 @@ export function V2Workspace() {
             comparison.right.versionId,
             comparison.left.versionId
           )
-        if (revision === navigationRevision.current) setStaleNotice(false)
+        if (revision !== navigationRevision.current) return
+        setStaleNotice(false)
+        return versionItems.length > 0
       } catch (err) {
         if (revision === navigationRevision.current) setError(v2Message(err))
       } finally {
@@ -713,8 +622,24 @@ export function V2Workspace() {
 
   // 锚点高亮：当前版本线程的持久化快照渲染 <mark>（阅读器内实现）
   const versionThreads = useMemo(
-    () => threads.filter((thread) => thread.versionId === version?.versionId),
-    [threads, version]
+    () =>
+      threads
+        .filter(
+          (thread) =>
+            thread.versionId === version?.versionId ||
+            (viewingHead &&
+              thread.status === "open" &&
+              thread.anchor.kind === "markdown")
+        )
+        .map((thread) =>
+          thread.versionId === version?.versionId
+            ? thread
+            : {
+                ...thread,
+                createdRevision: thread.createdRevision ?? "historical",
+              }
+        ),
+    [threads, version, viewingHead]
   )
 
   // 划选评论：从选区反推块与码点范围；跨块生成有序 segments（阅读区与比较两侧共用）
@@ -845,13 +770,20 @@ export function V2Workspace() {
       if (event.key === "Escape") setSelectionConfirm(null)
     }
     const onScroll = () => setSelectionConfirm(null)
+    const scrollContainers = [
+      readerRef.current,
+      leftRef.current,
+      rightRef.current,
+    ].filter((el): el is HTMLDivElement => Boolean(el))
     window.addEventListener("mousedown", onMouseDown)
     window.addEventListener("keydown", onKeyDown)
-    window.addEventListener("scroll", onScroll, true)
+    for (const el of scrollContainers)
+      el.addEventListener("scroll", onScroll, { passive: true })
     return () => {
       window.removeEventListener("mousedown", onMouseDown)
       window.removeEventListener("keydown", onKeyDown)
-      window.removeEventListener("scroll", onScroll, true)
+      for (const el of scrollContainers)
+        el.removeEventListener("scroll", onScroll)
     }
   }, [selectionConfirm])
 
@@ -890,6 +822,11 @@ export function V2Workspace() {
     // 无有效选区时静默返回，不打断阅读，也不丢弃已打开的评论输入；整篇评论走显式按钮
     if (!target) return
     const applyTarget = () => {
+      if (
+        scope === "reading" &&
+        window.matchMedia("(min-width: 80rem)").matches
+      )
+        setCommentsOpen(true)
       setError("")
       setPending((prev) =>
         prev &&
@@ -951,7 +888,7 @@ export function V2Workspace() {
     const revision = navigationRevision.current
     const draft = replyDrafts[thread.id]
     const body = draft?.body ?? ""
-    if (!body.trim()) return
+    if (!body.trim()) return false
     // AC19：requestKey 随草稿首次输入生成并保留到成功，响应丢失重试同键不重复提交
     const requestKey = draft?.requestKey ?? newRequestKey()
     try {
@@ -973,8 +910,10 @@ export function V2Workspace() {
         },
       }))
       if (draftId) await refreshThreads(draftId, revision)
+      return true
     } catch (err) {
       setError(v2Message(err))
+      return false
     }
   }
 
@@ -1181,9 +1120,9 @@ export function V2Workspace() {
       if (result.version !== syncCursor.current) {
         syncCursor.current = result.version
         try {
-          await reloadNavigation()
-          if (controller.signal.aborted) return
           const snap = liveStateRef.current
+          // 优先更新当前草稿版本与讨论，不等待全量组织树刷新完成
+          const navPromise = reloadNavigation()
           if (snap.draftId) {
             const revision = navigationRevision.current
             const [latestVersions, threadPage] = await Promise.all([
@@ -1216,7 +1155,21 @@ export function V2Workspace() {
               !snap.version ||
               !prevNewest ||
               snap.version.versionId === prevNewest.id
-            if (newest && newest.id !== snap.version?.versionId) {
+            const comparingWork =
+              snap.compare &&
+              [snap.compare.left, snap.compare.right].some(
+                (side) =>
+                  side.versionId === newest?.id &&
+                  side.revision !== newest?.artifactId
+              )
+            if (comparingWork) setStaleNotice(true)
+            if (
+              newest &&
+              wasViewingLatest &&
+              (newest.id !== snap.version?.versionId ||
+                newest.artifactId !== snap.version?.revision ||
+                newest.sequence !== snap.version?.sequence)
+            ) {
               if (!snap.editingContent && !snap.compare && wasViewingLatest) {
                 await loadVersion(snap.draftId, newest.id, revision)
                 if (
@@ -1224,13 +1177,14 @@ export function V2Workspace() {
                   revision === navigationRevision.current
                 ) {
                   setStaleNotice(false)
-                  flashNotice(`已自动更新至 V${newest.sequence}`)
+                  flashNotice(`已自动更新至 ${versionLabel(newest.sequence)}`)
                 }
               } else {
                 setStaleNotice(true)
               }
             }
           }
+          await navPromise
         } catch (cause) {
           if (controller.signal.aborted) return
           setError(v2Message(cause))
@@ -1254,13 +1208,20 @@ export function V2Workspace() {
         directoryId?: string
         archived?: boolean
         consensusStatus?: ConsensusStatus
+        baseRevision?: string
         metadataRevision: number
       },
       requestKey: string
     ) => {
       setError("")
       try {
+        const revision = navigationRevision.current
         await v2Api.updateDraft({ draftId, requestKey, ...patch })
+        if (
+          patch.consensusStatus === "agreed" &&
+          revision === navigationRevision.current
+        )
+          await reloadDraft(draftId)
         await reloadNavigation()
         return true
       } catch (err) {
@@ -1268,7 +1229,7 @@ export function V2Workspace() {
         return false
       }
     },
-    [reloadNavigation]
+    [reloadNavigation, reloadDraft]
   )
 
   const copyDraftLink = useCallback(
@@ -1285,19 +1246,51 @@ export function V2Workspace() {
     [flashNotice]
   )
 
-  const saveInlineVersion = useCallback(
+  const saveSnapshot = async () => {
+    if (!draft || !version || publishing) return
+    const revision = navigationRevision.current
+    setPublishing(true)
+    try {
+      const result = await v2Api.saveDocument({
+        draftId: draft.id,
+        baseRevision: version.revision,
+        snapshot: true,
+        requestKey: newRequestKey(),
+      })
+      if (revision !== navigationRevision.current) return
+      await reloadDraft(draft.id)
+      flashNotice("已留存 " + versionLabel(result.sequence))
+    } catch (err) {
+      if (revision === navigationRevision.current) setError(v2Message(err))
+    } finally {
+      setPublishing(false)
+    }
+  }
+
+  const saveWorkingCopy = useCallback(
     async (payload: {
       markdown?: string
       canvas?: BoardCanvas
       summary: string
     }) => {
       if (!draft || (draft.kind !== "markdown" && draft.kind !== "board"))
-        return
+        return false
+      if (
+        version &&
+        !payload.summary &&
+        ((payload.markdown !== undefined &&
+          payload.markdown === version.rawMarkdown) ||
+          (payload.canvas !== undefined &&
+            JSON.stringify(payload.canvas) === JSON.stringify(version.canvas)))
+      ) {
+        setEditingContent(false)
+        setEditorDirty(false)
+        return true
+      }
       const revision = navigationRevision.current
       const input = {
         draftId: draft.id,
-        baseSequence: version?.sequence ?? 0,
-        kind: draft.kind,
+        baseRevision: version?.revision ?? "empty",
         ...(payload.markdown !== undefined
           ? { markdown: payload.markdown }
           : {}),
@@ -1306,36 +1299,40 @@ export function V2Workspace() {
       }
       const signature = JSON.stringify(input)
       const requestKey =
-        pendingPublish.current?.signature === signature
-          ? pendingPublish.current.requestKey
+        pendingSave.current?.signature === signature
+          ? pendingSave.current.requestKey
           : newRequestKey()
-      pendingPublish.current = { signature, requestKey }
+      pendingSave.current = { signature, requestKey }
       setPublishing(true)
       setError("")
       try {
-        const result = await v2Api.publishInline({
-          ...input,
-          kind: draft.kind,
-          requestKey,
-        })
-        if (revision !== navigationRevision.current) return
-        pendingPublish.current = null
+        const result = await v2Api.saveDocument({ ...input, requestKey })
+        if (revision !== navigationRevision.current) return true
+        pendingSave.current = null
+        setEditorDirty(false)
         setEditingContent(false)
         const versionItems = await collectAllVersions(draft.id)
-        if (revision !== navigationRevision.current) return
+        if (revision !== navigationRevision.current) return true
         setVersions(versionItems)
         await loadVersion(draft.id, result.versionId, revision)
+        await reloadNavigation()
+        return true
       } catch (err) {
+        if (!pendingSave.current) {
+          setError("工作稿已保存，请刷新以读取最新内容。")
+          return true
+        }
         if (revision === navigationRevision.current) setError(v2Message(err))
       } finally {
         setPublishing(false)
       }
+      return false
     },
-    [draft, version, loadVersion]
+    [draft, version, loadVersion, reloadNavigation]
   )
 
   const applySelectDraft = useCallback(
-    (next: string | null) => {
+    (next: string | null, startEditing = false) => {
       navigationRevision.current++
       window.history.replaceState(
         null,
@@ -1346,7 +1343,9 @@ export function V2Workspace() {
       setStaleNotice(false)
       setContentLoading(false)
       setNavigationOpen(false)
+      setCommentsOpen(false)
       setEditingContent(false)
+      setEditorDirty(false)
       setDraftId(next)
       threadQuery.current = {}
       threadQueryRevision.current++
@@ -1362,27 +1361,54 @@ export function V2Workspace() {
       setSelectionConfirm(null)
       setCompareWith("")
       setFocusRequest(null)
-      if (next) void reloadDraft(next)
+      if (next) {
+        const loaded = reloadDraft(next)
+        const revision = navigationRevision.current
+        void loaded.then((ready) => {
+          if (ready && startEditing && revision === navigationRevision.current)
+            setEditingContent(true)
+        })
+      }
     },
     [reloadDraft]
   )
 
+  const requestCancelEditing = useCallback(() => {
+    if (editorDirty) {
+      setConfirmState({
+        title: "放弃未保存的修改",
+        description: "当前编辑内容尚未保存，确定退出编辑？",
+        confirmLabel: "放弃修改",
+        destructive: true,
+        onConfirm: () => {
+          setEditingContent(false)
+          setEditorDirty(false)
+        },
+      })
+      return
+    }
+    setEditingContent(false)
+  }, [editorDirty])
+
   const selectDraft = useCallback(
-    (next: string | null) => {
-      // AC19：切换草稿不丢未提交正文——有输入先确认
-      if (pending?.body.trim()) {
+    (next: string | null, startEditing = false) => {
+      // AC19：切换草稿不丢未提交正文与未保存编辑内容——有输入先确认
+      if ((editingContent && editorDirty) || pending?.body.trim()) {
         setConfirmState({
           title: "切换草稿",
-          description: "当前评论尚未提交，切换草稿将丢弃已有输入。",
+          description:
+            editingContent && editorDirty
+              ? "当前修改尚未保存，确定切换文档？"
+              : "当前评论尚未提交，切换草稿将丢弃已有输入。",
           confirmLabel: "确定切换",
           destructive: true,
-          onConfirm: () => applySelectDraft(next),
+          onConfirm: () => applySelectDraft(next, startEditing),
         })
         return
       }
-      applySelectDraft(next)
+      applySelectDraft(next, startEditing)
     },
-    [pending, applySelectDraft]
+    [editingContent, editorDirty, pending, applySelectDraft]
   )
 
   const deleteDraft = useCallback(
@@ -1428,11 +1454,13 @@ export function V2Workspace() {
       ])
       if (revision !== navigationRevision.current) return
       syncLocation(draftId, rightVersionId, leftVersionId)
+      setStaleNotice(false)
       setCompare({
         left: {
           versionId: result.left.versionId,
           sequence: result.left.sequence,
           kind: result.kind,
+          revision: leftVersion.revision,
           blocks: leftVersion.blocks,
           canvas: leftVersion.canvas,
           manifest: leftVersion.manifest,
@@ -1441,6 +1469,7 @@ export function V2Workspace() {
           versionId: result.right.versionId,
           sequence: result.right.sequence,
           kind: result.kind,
+          revision: rightVersion.revision,
           blocks: rightVersion.blocks,
           canvas: rightVersion.canvas,
           manifest: rightVersion.manifest,
@@ -1457,6 +1486,7 @@ export function V2Workspace() {
   const jumpToThread = async (thread: V2Thread) => {
     const revision = ++navigationRevision.current
     setFocusRequest(null)
+    if (!window.matchMedia("(min-width: 80rem)").matches) setCommentsOpen(false)
     setError("")
     try {
       // AC19：三种不可跳转语义显式提示（unresolved 未配置 / corrupt 损坏），不静默
@@ -1472,7 +1502,8 @@ export function V2Workspace() {
       // AC19-三轮：跨版本校验使用新加载的版本数据（旧 state 在 await 后已过期）
       const anchor = thread.anchor
       const current =
-        thread.versionId === version?.versionId
+        thread.versionId === version?.versionId ||
+        (viewingHead && anchor.kind === "markdown" && version)
           ? version
           : draftId
             ? await loadVersion(draftId, thread.versionId, revision)
@@ -1519,10 +1550,20 @@ export function V2Workspace() {
       }
       const firstBlock =
         anchor.kind === "markdown"
-          ? "block" in anchor
-            ? anchor.block
-            : anchor.segments[0]?.block
+          ? locateQuote(
+              anchor,
+              current.blocks ?? [],
+              thread.versionId !== current.versionId ||
+                Boolean(
+                  thread.createdRevision &&
+                  thread.createdRevision !== current.revision
+                )
+            )[0]?.block
           : null
+      if (firstBlock === undefined) {
+        setError("原文已变更或有多处匹配，无法准确定位。评论中保留了原始引用。")
+        return
+      }
       if (firstBlock !== null && firstBlock !== undefined) {
         requestAnimationFrame(() => {
           if (revision !== navigationRevision.current) return
@@ -1539,7 +1580,23 @@ export function V2Workspace() {
   if (loading)
     return <p className="p-6 text-sm text-muted-foreground">加载中…</p>
 
-  const sidebarEl = (
+  const openCount = threads.filter((thread) => thread.status === "open").length
+  const commentCount =
+    openCount && !Object.values(threadFilters).some(Boolean)
+      ? String(openCount) + (threadPages.complete ? "" : "+")
+      : ""
+  const hasProjects =
+    projects.length > 0 || drafts.length > 0 || archivedDrafts.length > 0
+  const activeProjects = projects.filter((project) => !project.archivedAt)
+  const soleProject =
+    !drafts.length && activeProjects.length === 1 ? activeProjects[0] : null
+  const folders = soleProject
+    ? directories.filter(
+        (directory) =>
+          !directory.archivedAt && directory.projectId === soleProject.id
+      )
+    : []
+  const sidebar = (
     <NavigationSidebar
       projects={projects}
       directories={directories}
@@ -1561,35 +1618,38 @@ export function V2Workspace() {
       onCreateDraft={(directoryId, projectId) =>
         setCreateDraftTarget({ directoryId, projectId })
       }
-      createProjectSignal={createProjectSignal}
+      onCreateProject={() => setCreation({ kind: "createProject" })}
     />
   )
 
   return (
     <WorkbenchShell
       title="笔记工作台"
-      mastWidth="272px"
+      compactHeader
+      mastWidth="var(--notes-nav-width)"
       headerAction={
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon"
-          aria-label="新建项目"
-          title="新建项目"
-          className="text-muted-foreground hover:text-foreground"
-          onClick={() => setCreateProjectSignal((n) => n + 1)}
-        >
-          <FolderPlus className="size-4" />
-        </Button>
+        hasProjects && (
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            aria-label="新建项目"
+            title="新建项目"
+            className="text-muted-foreground hover:text-foreground"
+            onClick={() => setCreation({ kind: "createProject" })}
+          >
+            <FolderPlus className="size-4" />
+          </Button>
+        )
       }
-      sidebarBody={sidebarEl}
+      sidebarBody={sidebar}
       topbarLeft={
         <div className="flex min-w-0 items-center gap-2">
           <Button
             type="button"
             variant="ghost"
             size="icon"
-            className="md:hidden"
+            className={hasProjects ? "md:hidden" : "hidden"}
             aria-label="项目与草稿"
             aria-expanded={navigationOpen}
             aria-controls="workbench-navigation"
@@ -1600,20 +1660,23 @@ export function V2Workspace() {
           {draft ? (
             <div className="flex min-w-0 items-center gap-2">
               {(draftProject || draftDirectory) && (
-                <span className="hidden truncate text-xs text-muted-foreground sm:inline">
+                <span className="hidden max-w-48 truncate text-xs text-muted-foreground xl:inline">
                   {[draftProject?.name, draftDirectory?.name]
                     .filter(Boolean)
                     .join(" / ")}
                   <span className="mx-1.5 text-border">/</span>
                 </span>
               )}
-              <strong className="truncate text-sm font-semibold tracking-tight text-foreground">
+              <strong
+                title={draft.title}
+                className="truncate text-sm font-semibold tracking-tight text-foreground"
+              >
                 {draft.title}
               </strong>
             </div>
           ) : (
-            <span className="text-sm font-medium text-muted-foreground">
-              审阅与协作
+            <span className="text-sm font-medium text-muted-foreground md:hidden">
+              笔记工作台
             </span>
           )}
         </div>
@@ -1623,24 +1686,32 @@ export function V2Workspace() {
           {contentLoading && (
             <span
               role="status"
-              className="hidden text-xs text-muted-foreground sm:inline"
+              className="hidden text-xs text-muted-foreground xl:inline"
             >
               正在读取…
             </span>
           )}
-          {staleNotice && (
+          {staleNotice && !editingContent && (
             <Button
               type="button"
               variant="outline"
               onClick={() =>
-                draftId && void reloadDraft(draftId, undefined, compare)
+                draftId &&
+                void (compare
+                  ? loadCompare(compare.left.versionId, compare.right.versionId)
+                  : reloadDraft(draftId))
               }
             >
-              有新版本，点击刷新
+              正文有更新，刷新
             </Button>
           )}
-          {draft && !compare && !editingContent && (
+          {draft && version && viewingHead && !compare && !editingContent && (
             <Select
+              disabled={
+                contentLoading ||
+                publishing ||
+                version.revision !== versions[0]?.artifactId
+              }
               value={draft.consensusStatus ?? "discussing"}
               items={[
                 { value: "discussing", label: "讨论中" },
@@ -1652,6 +1723,7 @@ export function V2Workspace() {
                   draft.id,
                   {
                     consensusStatus: nextStatus as ConsensusStatus,
+                    baseRevision: version.revision,
                     metadataRevision: draft.metadataRevision,
                   },
                   newRequestKey()
@@ -1660,9 +1732,16 @@ export function V2Workspace() {
             >
               <SelectTrigger
                 aria-label="共识状态"
-                className="min-w-26 bg-card text-xs"
+                variant="ghost"
+                className="text-xs max-sm:gap-1 max-sm:px-1"
               >
-                <SelectValue />
+                <span>
+                  {draft.consensusStatus === "agreed"
+                    ? "已达成共识"
+                    : draft.consensusStatus === "pending_confirm"
+                      ? "待确认"
+                      : "讨论中"}
+                </span>
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value="discussing">讨论中</SelectItem>
@@ -1671,58 +1750,107 @@ export function V2Workspace() {
               </SelectContent>
             </Select>
           )}
-          {draft && version && !compare && !editingContent && (
-            <Select
-              value={version.versionId}
-              items={versions.map((item) => ({
-                value: item.id,
-                label: `V${item.sequence}${item.summary ? ` · ${item.summary}` : ""}`,
-              }))}
-              onValueChange={(nextVersionId) => {
-                setCompare(null)
-                setFocusRequest((prev) =>
-                  prev && prev.status === "pending"
-                    ? {
-                        ...prev,
-                        status: "cancelled",
-                        message: "手动切换版本，定位请求已撤销。",
-                      }
-                    : prev
-                )
-                if (draftId)
-                  void loadVersion(draftId, nextVersionId).catch((err) =>
-                    setError(v2Message(err))
+          {draft &&
+            version &&
+            versions.length > 0 &&
+            !compare &&
+            !editingContent && (
+              <Select
+                disabled={publishing || contentLoading}
+                value={version.versionId}
+                items={versions.map((item) => ({
+                  value: item.id,
+                  label: versionOptionLabel(item),
+                }))}
+                onValueChange={(nextVersionId) => {
+                  setCompare(null)
+                  setFocusRequest((prev) =>
+                    prev && prev.status === "pending"
+                      ? {
+                          ...prev,
+                          status: "cancelled",
+                          message: "手动切换版本，定位请求已撤销。",
+                        }
+                      : prev
                   )
-              }}
-            >
-              <SelectTrigger
-                aria-label="当前版本"
-                className="min-w-24 bg-card text-xs"
+                  if (draftId)
+                    void loadVersion(draftId, nextVersionId).catch((err) =>
+                      setError(v2Message(err))
+                    )
+                }}
               >
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {versions.map((item) => (
-                  <SelectItem key={item.id} value={item.id}>
-                    V{item.sequence}
-                    {item.summary ? ` · ${item.summary}` : ""}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+                <SelectTrigger
+                  aria-label="当前版本"
+                  variant="ghost"
+                  className="text-xs max-sm:gap-1 max-sm:px-1"
+                >
+                  <span>{versionLabel(version.sequence)}</span>
+                </SelectTrigger>
+                <SelectContent>
+                  {versions.map((item) => (
+                    <SelectItem
+                      key={item.id}
+                      value={item.id}
+                      className="max-w-[min(20rem,80vw)] [overflow-wrap:anywhere]"
+                    >
+                      {versionOptionLabel(item)}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            )}
+          {draft && version && !compare && !editingContent && (
+            <div className="ml-1 flex items-center border-l pl-1 max-sm:ml-0">
+              <Button
+                variant={commentsOpen ? "secondary" : "ghost"}
+                className="gap-1 px-2 text-xs max-sm:px-1.5"
+                aria-label={
+                  commentsOpen
+                    ? "收起评论"
+                    : commentCount
+                      ? `展开评论，${commentCount} 条待解决`
+                      : "展开评论"
+                }
+                title={commentsOpen ? "收起评论" : "展开评论"}
+                aria-expanded={commentsOpen}
+                aria-controls="note-comments"
+                onClick={() => setCommentsOpen((open) => !open)}
+              >
+                {commentsOpen && <ArrowLeft className="size-4 xl:hidden" />}
+                <MessageSquare
+                  className={commentsOpen ? "hidden size-4 xl:block" : "size-4"}
+                />
+                <span className="hidden xl:inline">评论</span>
+                <span className="hidden sm:inline xl:hidden">
+                  {commentsOpen ? "正文" : "评论"}
+                </span>
+                {!commentsOpen && commentCount}
+              </Button>
+            </div>
+          )}
+          {draft && !viewingHead && !compare && !editingContent && (
+            <Button
+              className="text-xs"
+              onClick={() => void reloadDraft(draft.id)}
+            >
+              返回当前稿
+            </Button>
           )}
           {draft &&
+            viewingHead &&
+            !publishing &&
+            version &&
             (draft.kind === "markdown" || draft.kind === "board") &&
             !compare &&
             !contentLoading &&
             !editingContent && (
               <Button
                 type="button"
-                className="px-3 text-xs"
+                className="px-3 text-xs max-sm:px-2"
                 onClick={() => setEditingContent(true)}
               >
-                <Pencil className="size-3.5" />
-                {version ? "编辑" : "开始编写"}
+                <Pencil className="size-3.5 max-sm:hidden" />
+                编辑
               </Button>
             )}
           {compare && (
@@ -1732,7 +1860,7 @@ export function V2Workspace() {
               className="px-3 text-xs"
               onClick={() => {
                 setCompare(null)
-                if (draftId && version) syncLocation(draftId, version.versionId)
+                if (draftId) void reloadDraft(draftId, version?.versionId)
               }}
             >
               <ArrowLeft className="size-3.5" />
@@ -1740,14 +1868,19 @@ export function V2Workspace() {
             </Button>
           )}
           {draft &&
-            (versions.length >= 2 || markdownLinkText || referenceText) && (
+            ((!editingContent &&
+              !compare &&
+              version &&
+              (versions.length >= 2 || version.sequence === 0)) ||
+              markdownLinkText ||
+              referenceText) && (
               <DropdownMenu>
                 <DropdownMenuTrigger
                   render={
                     <Button
                       type="button"
                       size="icon"
-                      variant="outline"
+                      variant="ghost"
                       aria-label="更多草稿操作"
                       title="更多草稿操作"
                     />
@@ -1756,6 +1889,14 @@ export function V2Workspace() {
                   <MoreHorizontal className="size-4" />
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end">
+                  {version?.sequence === 0 && !compare && !editingContent && (
+                    <DropdownMenuItem
+                      disabled={publishing}
+                      onClick={() => void saveSnapshot()}
+                    >
+                      留存历史版本
+                    </DropdownMenuItem>
+                  )}
                   {version &&
                     versions.length >= 2 &&
                     !compare &&
@@ -1784,8 +1925,12 @@ export function V2Workspace() {
                                     void loadCompare(item.id, version.versionId)
                                   }}
                                 >
-                                  V{item.sequence}
-                                  {item.summary ? ` · ${item.summary}` : ""}
+                                  {versionLabel(item.sequence)}
+                                  {item.summary && (
+                                    <span className="ml-2 inline-block max-w-52 truncate align-bottom text-muted-foreground">
+                                      {item.summary}
+                                    </span>
+                                  )}
                                 </DropdownMenuItem>
                               ))}
                           </DropdownMenuSubContent>
@@ -1849,15 +1994,23 @@ export function V2Workspace() {
         </>
       }
     >
-      {navigationOpen && (
+      {creation && (
+        <OrganizationEditor
+          action={creation}
+          directories={directories}
+          onRefresh={reloadNavigation}
+          onClose={() => setCreation(null)}
+        />
+      )}
+      {navigationOpen && hasProjects && (
         <div
           id="workbench-navigation"
-          className="border-b bg-sidebar p-3 md:hidden"
+          className="shrink-0 border-b bg-sidebar p-3 md:hidden"
         >
-          <div className="max-h-[50vh] overflow-y-auto">{sidebarEl}</div>
+          <div className="max-h-[50vh] overflow-y-auto">{sidebar}</div>
         </div>
       )}
-      <div className="flex min-h-0 flex-1 flex-col overflow-auto">
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-auto">
         {syncIssue && (
           <p
             role="status"
@@ -1891,8 +2044,58 @@ export function V2Workspace() {
           <main className="wb-main flex flex-1 items-center justify-center">
             <div className="w-full max-w-lg">
               <WorkbenchEmptyState
-                title="选择一份草稿，开始审阅"
-                description="从左侧打开文档、白板或界面。还没有内容？新建项目，或让 Agent 发布准备好的产物。"
+                title={
+                  !hasProjects
+                    ? "还没有项目"
+                    : drafts.length
+                      ? "选择一篇笔记"
+                      : soleProject && !folders.length
+                        ? "还没有目录"
+                        : "还没有笔记"
+                }
+                action={
+                  !hasProjects ? (
+                    <Button
+                      onClick={() => setCreation({ kind: "createProject" })}
+                    >
+                      <FolderPlus />
+                      新建项目
+                    </Button>
+                  ) : soleProject && !folders.length ? (
+                    <Button
+                      onClick={() =>
+                        setCreation({
+                          kind: "createDirectory",
+                          projectId: soleProject.id,
+                        })
+                      }
+                    >
+                      <FolderPlus />
+                      新建目录
+                    </Button>
+                  ) : soleProject && folders.length === 1 ? (
+                    <Button
+                      onClick={() =>
+                        setCreateDraftTarget({
+                          projectId: soleProject.id,
+                          directoryId: folders[0].id,
+                        })
+                      }
+                    >
+                      <Plus />
+                      新建笔记
+                    </Button>
+                  ) : (
+                    <Button
+                      className="md:hidden"
+                      variant="outline"
+                      onClick={() => setNavigationOpen(true)}
+                    >
+                      <PanelLeft className="size-4" />
+                      打开项目
+                    </Button>
+                  )
+                }
               />
             </div>
           </main>
@@ -1907,11 +2110,19 @@ export function V2Workspace() {
                 version?.blocks.map((block) => block.text).join("\n\n") ??
                 `# ${draft.title}\n\n`
               }
+              draftStorageKey={buildLocalDraftKey(
+                draft.id,
+                version?.sequence === 0
+                  ? version.versionId + ":" + version.revision
+                  : version?.versionId,
+                "markdown"
+              )}
               saving={publishing}
+              onDirtyChange={setEditorDirty}
               onSave={(markdown, summary) =>
-                saveInlineVersion({ markdown, summary })
+                saveWorkingCopy({ markdown, summary })
               }
-              onCancel={() => setEditingContent(false)}
+              onCancel={requestCancelEditing}
             />
           ) : (
             <BoardEditor
@@ -1933,10 +2144,11 @@ export function V2Workspace() {
                 }
               }
               saving={publishing}
+              onDirtyChange={setEditorDirty}
               onSave={(canvas, summary) =>
-                saveInlineVersion({ canvas, summary })
+                saveWorkingCopy({ canvas, summary }).then(() => undefined)
               }
-              onCancel={() => setEditingContent(false)}
+              onCancel={requestCancelEditing}
             />
           )
         ) : compare ? (
@@ -1961,6 +2173,9 @@ export function V2Workspace() {
             replyDrafts={replyDrafts}
             leftRef={leftRef}
             rightRef={rightRef}
+            onChangeCompare={(leftId, rightId) =>
+              void loadCompare(leftId, rightId)
+            }
             onSelect={(scope) => proposeSelectionComment(scope)}
             onCommentDocument={(scope) =>
               beginComment(scope, { kind: "document" })
@@ -2009,64 +2224,93 @@ export function V2Workspace() {
             pending={pending}
           />
         ) : (
-          <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
-            {(() => {
-              const Reader = readerFor(draft.kind)
-              if (!version)
-                return (
-                  <div
-                    role="status"
-                    className="flex flex-1 flex-col items-start gap-3 p-6 text-sm text-muted-foreground"
-                  >
-                    <p>
-                      {contentLoading
-                        ? "正在读取版本…"
-                        : versions.length
-                          ? "版本尚未加载成功。请根据错误提示处理后重新打开。"
-                          : "该草稿尚无版本。可直接开始编写，或让 Agent 发布版本。"}
+          <div className="flex min-h-0 flex-1">
+            <div
+              className={
+                commentsOpen && version
+                  ? "hidden min-h-0 min-w-0 flex-1 flex-col xl:flex"
+                  : "flex min-h-0 min-w-0 flex-1 flex-col"
+              }
+            >
+              {(() => {
+                const Reader = readerFor(draft.kind)
+                if (!version)
+                  return (
+                    <div
+                      role="status"
+                      className="flex flex-1 flex-col items-start gap-3 p-6 text-sm text-muted-foreground"
+                    >
+                      <p>
+                        {contentLoading
+                          ? "正在读取版本…"
+                          : versions.length
+                            ? "版本尚未加载成功。请根据错误提示处理后重新打开。"
+                            : draft.kind === "ui"
+                              ? "等待 Agent 导入界面"
+                              : "暂无正文"}
+                      </p>
+                      {!contentLoading &&
+                        versions.length === 0 &&
+                        (draft.kind === "markdown" ||
+                          draft.kind === "board") && (
+                          <Button
+                            size="sm"
+                            onClick={() => setEditingContent(true)}
+                          >
+                            <Plus data-icon="inline-start" />
+                            开始编写
+                          </Button>
+                        )}
+                    </div>
+                  )
+                if (!Reader)
+                  return (
+                    <p className="flex-1 p-6 text-sm text-muted-foreground">
+                      {kindLabel(draft.kind)}阅读器未接入。
                     </p>
-                    {!contentLoading &&
-                      versions.length === 0 &&
-                      (draft.kind === "markdown" || draft.kind === "board") && (
-                        <Button
-                          size="sm"
-                          onClick={() => setEditingContent(true)}
-                        >
-                          <Plus data-icon="inline-start" />
-                          立即编写首个版本
-                        </Button>
-                      )}
-                  </div>
-                )
-              if (!Reader)
+                  )
                 return (
-                  <p className="flex-1 p-6 text-sm text-muted-foreground">
-                    {kindLabel(draft.kind)}阅读器未接入。
-                  </p>
+                  <Reader
+                    key={version.revision}
+                    version={version}
+                    threads={versionThreads}
+                    containerRef={readerRef}
+                    onSelect={() => proposeSelectionComment("reading")}
+                    onOpenThread={(id) => {
+                      setCommentsOpen(true)
+                      requestAnimationFrame(() => {
+                        const card = document.getElementById("discussion-" + id)
+                        card?.scrollIntoView({ block: "center" })
+                        card?.focus({ preventScroll: true })
+                      })
+                    }}
+                    // AC01：普通阅读模式的白板节点/边与 UI 元素评论接线——目标绑定当前阅读
+                    // 版本身份（beginComment 在点击时刻取 version?.versionId 固化到 pending）
+                    onTargetSelect={(target) => beginComment("reading", target)}
+                    focusRequest={focusRequest}
+                    onReport={reportFocus}
+                    onEdit={
+                      draft.kind === "board" && viewingHead
+                        ? () => setEditingContent(true)
+                        : undefined
+                    }
+                  />
                 )
-              return (
-                <Reader
-                  version={version}
-                  threads={versionThreads}
-                  containerRef={readerRef}
-                  onSelect={() => proposeSelectionComment("reading")}
-                  // AC01：普通阅读模式的白板节点/边与 UI 元素评论接线——目标绑定当前阅读
-                  // 版本身份（beginComment 在点击时刻取 version?.versionId 固化到 pending）
-                  onTargetSelect={(target) => beginComment("reading", target)}
-                  focusRequest={focusRequest}
-                  onReport={reportFocus}
-                  onEdit={
-                    draft.kind === "board"
-                      ? () => setEditingContent(true)
-                      : undefined
-                  }
-                />
-              )
-            })()}
+              })()}
+            </div>
             <ThreadPanel
+              composing={Boolean(pending)}
+              currentVersionId={version?.versionId}
+              className={
+                commentsOpen && version
+                  ? "min-h-0 flex-1 xl:flex-none"
+                  : "hidden"
+              }
               filters={threadFilters}
               authors={threadAuthors}
-              canCommentDocument={Boolean(draft && version && !compare && !editingContent)}
+              canCommentDocument={Boolean(
+                draft && version && !compare && !editingContent
+              )}
               onCommentDocument={() =>
                 beginComment("reading", { kind: "document" })
               }
@@ -2140,9 +2384,7 @@ export function V2Workspace() {
                     prev === picked ? { ...prev, copied: true } : prev
                   )
                   setTimeout(() => {
-                    setSelectionConfirm((prev) =>
-                      prev?.copied ? null : prev
-                    )
+                    setSelectionConfirm((prev) => (prev?.copied ? null : prev))
                   }, 700)
                 } catch {
                   setSelectionConfirm(null)
@@ -2179,8 +2421,8 @@ export function V2Workspace() {
           <CommentComposer
             title={
               pending.target.kind === "document"
-                ? `整篇评论 · V${pending.sequence}`
-                : `定位评论 · V${pending.sequence}`
+                ? `整篇评论 · ${versionLabel(pending.sequence)}`
+                : `定位评论 · ${versionLabel(pending.sequence)}`
             }
             pending={pending}
             onBody={(body) =>
@@ -2205,7 +2447,7 @@ export function V2Workspace() {
             onCreated={async (createdId) => {
               setCreateDraftTarget(null)
               await reloadNavigation()
-              selectDraft(createdId)
+              selectDraft(createdId, true)
             }}
             onClose={() => setCreateDraftTarget(null)}
           />
@@ -2260,1134 +2502,3 @@ export function V2Workspace() {
     </WorkbenchShell>
   )
 }
-
-function CreateDraftDialog({
-  directoryId,
-  onCreated,
-  onClose,
-}: {
-  directoryId: string
-  onCreated: (draftId: string) => Promise<void>
-  onClose: () => void
-}) {
-  const [title, setTitle] = useState("")
-  const [kind, setKind] = useState<"markdown" | "board">("markdown")
-  const [saving, setSaving] = useState(false)
-  const [error, setError] = useState("")
-  const attempt = useRef<{
-    title: string
-    kind: "markdown" | "board"
-    createKey: string
-    publishKey: string
-    nodeId: string
-  } | null>(null)
-  const [created, setCreated] = useState(false)
-
-  const submit = async () => {
-    if (saving || !title.trim()) return
-    setSaving(true)
-    setError("")
-    try {
-      const cleanTitle = title.trim()
-      if (
-        attempt.current?.title !== cleanTitle ||
-        attempt.current.kind !== kind
-      ) {
-        attempt.current = {
-          title: cleanTitle,
-          kind,
-          createKey: newRequestKey(),
-          publishKey: newRequestKey(),
-          nodeId: newRequestKey(),
-        }
-      }
-      const { createKey, publishKey, nodeId } = attempt.current
-      const draft = await v2Api.createDraft({
-        directoryId,
-        kind,
-        title: cleanTitle,
-        requestKey: createKey,
-      })
-      setCreated(true)
-      if (kind === "markdown") {
-        await v2Api.publishInline({
-          draftId: draft.id,
-          baseSequence: 0,
-          kind: "markdown",
-          markdown: `# ${cleanTitle}\n\n`,
-          summary: "初始版本",
-          requestKey: publishKey,
-        })
-      } else {
-        await v2Api.publishInline({
-          draftId: draft.id,
-          baseSequence: 0,
-          kind: "board",
-          canvas: {
-            nodes: [
-              {
-                id: nodeId,
-                type: "text",
-                x: 160,
-                y: 120,
-                width: 240,
-                height: 100,
-                text: cleanTitle,
-              },
-            ],
-            edges: [],
-          },
-          summary: "初始画布",
-          requestKey: publishKey,
-        })
-      }
-      await onCreated(draft.id)
-    } catch (cause) {
-      setError(v2Message(cause))
-    } finally {
-      setSaving(false)
-    }
-  }
-
-  return (
-    <Dialog open onOpenChange={(open) => !open && !saving && onClose()}>
-      <DialogContent className="sm:max-w-sm">
-        <form
-          className="flex flex-col gap-4"
-          onSubmit={(event) => {
-            event.preventDefault()
-            void submit()
-          }}
-        >
-          <DialogHeader>
-            <DialogTitle>新建草稿</DialogTitle>
-          </DialogHeader>
-          <div className="flex flex-col gap-3">
-            <div className="flex flex-col gap-1.5">
-              <span className="text-xs font-medium text-muted-foreground">
-                内容类型
-              </span>
-              <Select
-                value={kind}
-                items={[
-                  { value: "markdown", label: "文档（Markdown）" },
-                  { value: "board", label: "白板（无限画布）" },
-                ]}
-                disabled={saving || created}
-                onValueChange={(value) =>
-                  setKind(value as "markdown" | "board")
-                }
-              >
-                <SelectTrigger aria-label="草稿类型" className="w-full">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="markdown">文档（Markdown）</SelectItem>
-                  <SelectItem value="board">白板（无限画布）</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-            <div className="flex flex-col gap-1.5">
-              <label
-                htmlFor="create-draft-title"
-                className="text-xs font-medium text-muted-foreground"
-              >
-                标题
-              </label>
-              <Input
-                id="create-draft-title"
-                autoFocus
-                placeholder="输入草稿标题…"
-                value={title}
-                maxLength={120}
-                disabled={saving || created}
-                onChange={(event) => setTitle(event.target.value)}
-              />
-            </div>
-            {error && (
-              <p role="alert" className="text-xs text-destructive">
-                {error}
-              </p>
-            )}
-          </div>
-          <DialogFooter>
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              disabled={saving}
-              onClick={onClose}
-            >
-              取消
-            </Button>
-            <Button type="submit" size="sm" disabled={saving || !title.trim()}>
-              {saving ? "创建中…" : "创建"}
-            </Button>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
-  )
-}
-
-// ---- 比较视图（双侧冻结块呈现；块级差异行；两侧均可划选定位评论或整篇评论） ----
-
-function CompareView(props: {
-  compare: CompareState
-  versions: V2VersionItem[]
-  rows: CompareRow[]
-  leftThreads: V2Thread[]
-  rightThreads: V2Thread[]
-  details: Record<string, ThreadDetail>
-  replyDrafts: Record<string, { body: string; requestKey: string }>
-  leftRef: React.RefObject<HTMLDivElement | null>
-  rightRef: React.RefObject<HTMLDivElement | null>
-  onSelect: (scope: "left" | "right") => void
-  onCommentDocument: (scope: "left" | "right") => void
-  onTargetSelect: (
-    scope: "left" | "right",
-    target: Record<string, unknown>
-  ) => void
-  onPendingBody: (body: string) => void
-  onSubmit: () => Promise<void>
-  onCancel: () => void
-  onReplyDraft: (threadId: string, body: string) => void
-  onReply: (thread: V2Thread) => Promise<void>
-  onUpdateReply: (
-    threadId: string,
-    replyId: string,
-    body: string
-  ) => Promise<void>
-  onDeleteReply: (threadId: string, replyId: string) => Promise<void>
-  onDeleteThread: (thread: V2Thread) => Promise<void>
-  onToggle: (thread: V2Thread) => Promise<void>
-  onJump: (thread: V2Thread) => Promise<void>
-  pending: PendingComment | null
-}) {
-  const { compare, rows } = props
-  useMarkdownHighlights(
-    props.leftRef,
-    compare.left.blocks ?? [],
-    props.leftThreads,
-    "v2-left-anchor"
-  )
-  useMarkdownHighlights(
-    props.rightRef,
-    compare.right.blocks ?? [],
-    props.rightThreads,
-    "v2-right-anchor"
-  )
-  const isBoard = compare.left.kind === "board"
-  const column = (side: "left" | "right") => {
-    const ref = side === "left" ? props.leftRef : props.rightRef
-    const threads = side === "left" ? props.leftThreads : props.rightThreads
-    return (
-      <div className="flex min-w-0 flex-col">
-        <div className="mb-1 flex items-center justify-between px-1">
-          <p className="text-sm font-semibold">V{compare[side].sequence}</p>
-          <Button
-            variant="outline"
-            size="sm"
-            className=""
-            onClick={() => props.onCommentDocument(side)}
-          >
-            整篇评论
-          </Button>
-        </div>
-        <div
-          ref={ref}
-          className={`min-h-0 flex-1 rounded border bg-card ${
-            isBoard || compare.left.kind === "ui"
-              ? "overflow-hidden"
-              : "overflow-auto p-2"
-          }`}
-          onMouseUp={() => props.onSelect(side)}
-        >
-          {compare.left.kind === "ui" ? (
-            <div className="flex h-full min-h-96 flex-col">
-              <UiReader
-                version={{
-                  versionId: compare[side].versionId,
-                  sequence: compare[side].sequence,
-                  kind: "ui",
-                  manifest: compare[side].manifest,
-                }}
-                threads={
-                  side === "left" ? props.leftThreads : props.rightThreads
-                }
-                containerRef={ref}
-                onSelect={() => props.onSelect(side)}
-                onTargetSelect={(target) => props.onTargetSelect(side, target)}
-                compact
-              />
-            </div>
-          ) : isBoard ? (
-            <div className="flex h-full min-h-72 flex-col">
-              <BoardReader
-                version={{
-                  versionId: compare[side].versionId,
-                  sequence: compare[side].sequence,
-                  kind: "board",
-                  canvas: compare[side].canvas,
-                }}
-                threads={
-                  side === "left" ? props.leftThreads : props.rightThreads
-                }
-                containerRef={ref}
-                onSelect={() => props.onSelect(side)}
-                onTargetSelect={(target) => props.onTargetSelect(side, target)}
-                compact
-              />
-            </div>
-          ) : (
-            rows.map((row, index) => {
-              const block = side === "left" ? row.left : row.right
-              const tone =
-                row.status === "changed"
-                  ? "bg-amber-500/10"
-                  : row.status ===
-                      (side === "left" ? "left-only" : "right-only")
-                    ? "bg-emerald-500/10"
-                    : row.status === "same"
-                      ? ""
-                      : "bg-destructive/10"
-              return (
-                <div
-                  key={index}
-                  className={`rounded px-1 ${tone} ${row.status === "same" ? "" : "my-0.5"}`}
-                >
-                  {block ? (
-                    <div
-                      ref={pruneRef}
-                      className="v2-block mb-1"
-                      data-block={block.index}
-                      data-block-kind={block.type}
-                      dangerouslySetInnerHTML={{
-                        __html: renderAssets(block.html),
-                      }}
-                    />
-                  ) : (
-                    <p className="py-2 text-center text-[11px] text-muted-foreground">
-                      此版本无对应段落
-                    </p>
-                  )}
-                </div>
-              )
-            })
-          )}
-          <style>{markdownReaderStyles}</style>
-        </div>
-        <div className="mt-1 max-h-40 overflow-auto border-t pt-1">
-          {threads.length === 0 ? (
-            <p className="px-1 text-[11px] text-muted-foreground">
-              本版暂无讨论
-            </p>
-          ) : (
-            threads.map((thread) => (
-              <ThreadCard
-                key={thread.id}
-                thread={thread}
-                detail={props.details[thread.id]}
-                versions={props.versions}
-                replyDraft={props.replyDrafts[thread.id]?.body ?? ""}
-                onReplyDraft={props.onReplyDraft}
-                onReply={props.onReply}
-                onUpdateReply={props.onUpdateReply}
-                onDeleteReply={props.onDeleteReply}
-                onDeleteThread={props.onDeleteThread}
-                onToggle={props.onToggle}
-                showVersion={false}
-                onJump={props.onJump}
-              />
-            ))
-          )}
-        </div>
-      </div>
-    )
-  }
-  // AC17-三轮：比较侧块渲染与阅读器同一结构空白修剪，划选经同一 spans 映射
-  const pruneRef = (element: HTMLDivElement | null) => {
-    if (element) pruneStructuralWhitespace(element)
-  }
-  const boardDiff =
-    isBoard && props.compare.diff && "contentChanged" in props.compare.diff
-      ? props.compare.diff
-      : null
-  const uiDiff =
-    compare.left.kind === "ui" &&
-    props.compare.diff &&
-    "changed" in props.compare.diff
-      ? props.compare.diff
-      : null
-  const diffGroups: {
-    title: string
-    tone: string
-    items: BoardDiff[keyof BoardDiff]
-  }[] = boardDiff
-    ? [
-        {
-          title: "新增",
-          tone: "text-emerald-600 dark:text-emerald-400",
-          items: boardDiff.added,
-        },
-        {
-          title: "删除",
-          tone: "text-red-600 dark:text-red-400",
-          items: boardDiff.removed,
-        },
-        {
-          title: "内容变化",
-          tone: "text-amber-600 dark:text-amber-400",
-          items: boardDiff.contentChanged,
-        },
-        {
-          title: "连接变化",
-          tone: "text-sky-600 dark:text-sky-400",
-          items: boardDiff.connectionChanged,
-        },
-        {
-          title: "布局变化",
-          tone: "text-violet-600 dark:text-violet-400",
-          items: boardDiff.layoutChanged,
-        },
-      ]
-    : []
-  const uiDiffGroups: {
-    title: string
-    tone: string
-    items: { page: string }[]
-  }[] = uiDiff
-    ? [
-        {
-          title: "新增页面",
-          tone: "text-emerald-600 dark:text-emerald-400",
-          items: uiDiff.added,
-        },
-        {
-          title: "删除页面",
-          tone: "text-red-600 dark:text-red-400",
-          items: uiDiff.removed,
-        },
-        {
-          title: "入口变化",
-          tone: "text-amber-600 dark:text-amber-400",
-          items: uiDiff.changed,
-        },
-      ]
-    : []
-  return (
-    <div className="flex min-h-0 flex-1 flex-col p-2">
-      <div className="grid min-h-0 flex-1 grid-cols-1 gap-3 overflow-auto md:grid-cols-2">
-        {column("left")}
-        {column("right")}
-      </div>
-      {boardDiff && (
-        <div className="mt-2 max-h-40 overflow-auto rounded border p-2 text-xs">
-          {diffGroups.map((group) =>
-            group.items.length === 0 ? null : (
-              <div key={group.title} className="mb-1">
-                <p className={`font-medium ${group.tone}`}>
-                  {group.title}（{group.items.length}）
-                </p>
-                {group.items.map((item) => (
-                  <p key={item.id} className="truncate text-muted-foreground">
-                    {item.text}
-                    {item.after && item.before ? "（变化详情见两侧画布）" : ""}
-                  </p>
-                ))}
-              </div>
-            )
-          )}
-        </div>
-      )}
-      {uiDiff && uiDiffGroups.some((group) => group.items.length > 0) && (
-        <div className="mt-2 max-h-40 overflow-auto rounded border p-2 text-xs">
-          {uiDiffGroups.map((group) =>
-            group.items.length === 0 ? null : (
-              <div key={group.title} className="mb-1">
-                <p className={`font-medium ${group.tone}`}>
-                  {group.title}（{group.items.length}）
-                </p>
-                {group.items.map((item) => (
-                  <p
-                    key={item.page}
-                    className="truncate font-mono text-muted-foreground"
-                  >
-                    {item.page}
-                  </p>
-                ))}
-              </div>
-            )
-          )}
-        </div>
-      )}
-      {props.pending && (
-        <CommentComposer
-          title={
-            (props.pending.target.kind === "document"
-              ? "整篇评论 · V"
-              : "定位评论 · V") +
-            (props.pending.scope === "left"
-              ? compare.left.sequence
-              : compare.right.sequence)
-          }
-          pending={props.pending}
-          onBody={props.onPendingBody}
-          onSubmit={props.onSubmit}
-          onCancel={props.onCancel}
-        />
-      )}
-    </div>
-  )
-}
-
-// ---- 讨论面板 ----
-
-function ThreadPanel(props: {
-  filters: V2ThreadFilter
-  authors: string[]
-  canCommentDocument?: boolean
-  onCommentDocument?: () => void
-  onRequestConfirm?: (confirm: {
-    title: string
-    description: string
-    confirmLabel?: string
-    destructive?: boolean
-    onConfirm: () => void | Promise<void>
-  }) => void
-  onFilters: (filters: V2ThreadFilter) => void
-  threads: V2Thread[]
-  details: Record<string, ThreadDetail>
-  versions: V2VersionItem[]
-  replyDrafts: Record<string, { body: string; requestKey: string }>
-  pages: { complete: boolean; nextCursor: string | null }
-  onReplyDraft: (threadId: string, body: string) => void
-  onReply: (thread: V2Thread) => Promise<void>
-  onUpdateReply: (
-    threadId: string,
-    replyId: string,
-    body: string
-  ) => Promise<void>
-  onDeleteReply: (threadId: string, replyId: string) => Promise<void>
-  onDeleteThread: (thread: V2Thread) => Promise<void>
-  onToggle: (thread: V2Thread) => Promise<void>
-  onJump: (thread: V2Thread) => Promise<void>
-  onLoadMore: () => Promise<void>
-  onLoadReplies: (thread: V2Thread) => Promise<void>
-}) {
-  // 筛选在服务端分页之前执行，回复作者与后续页不能被本地过滤遗漏。
-  const visible = props.threads
-  const open = visible.filter((thread) => thread.status === "open")
-  const resolved = visible.filter((thread) => thread.status === "resolved")
-  const [resolvedOpen, setResolvedOpen] = useState(false)
-  const showResolved = props.filters.status === "resolved" || resolvedOpen
-  const authorItems = [
-    { value: "__all__", label: "全部作者" },
-    ...props.authors.map((item) => ({ value: item, label: authorLabel(item) })),
-  ]
-  const versionItems = [
-    { value: "__all__", label: "全部版本" },
-    ...props.versions.map((version) => ({
-      value: version.id,
-      label: `V${version.sequence}`,
-    })),
-  ]
-  const statusItems = [
-    { value: "__all__", label: "全部状态" },
-    { value: "open", label: "未解决" },
-    { value: "resolved", label: "已解决" },
-  ]
-  return (
-    <aside
-      aria-label="讨论"
-      className="max-h-[35vh] w-full shrink-0 overflow-auto border-t bg-sidebar/40 p-5 lg:max-h-none lg:w-96 lg:border-t-0 lg:border-l xl:w-[400px]"
-    >
-      <div className="mb-3 flex items-center justify-between gap-2">
-        <h2 className="flex items-center gap-2 text-sm font-semibold">
-          <MessageSquare className="size-4 text-muted-foreground" />
-          讨论
-          <span className="text-xs font-normal text-muted-foreground tabular-nums">
-            {props.threads.length}
-          </span>
-        </h2>
-        {props.canCommentDocument && props.onCommentDocument && (
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={props.onCommentDocument}
-          >
-            <MessageSquare className="size-3.5" />
-            整篇评论
-          </Button>
-        )}
-      </div>
-      <div className="mb-4 grid grid-cols-3 gap-1.5">
-        <Select
-          value={props.filters.authorActor ?? "__all__"}
-          items={authorItems}
-          onValueChange={(value) =>
-            props.onFilters({
-              ...props.filters,
-              authorActor: value === "__all__" ? undefined : value,
-            })
-          }
-        >
-          <SelectTrigger size="sm" aria-label="讨论作者" className="w-full text-xs">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="__all__">全部作者</SelectItem>
-            {props.authors.map((item) => (
-              <SelectItem key={item} value={item}>
-                {authorLabel(item)}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-        <Select
-          value={props.filters.versionId ?? "__all__"}
-          items={versionItems}
-          onValueChange={(value) =>
-            props.onFilters({
-              ...props.filters,
-              versionId: value === "__all__" ? undefined : value,
-            })
-          }
-        >
-          <SelectTrigger size="sm" aria-label="讨论版本" className="w-full text-xs">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="__all__">全部版本</SelectItem>
-            {props.versions.map((version) => (
-              <SelectItem key={version.id} value={version.id}>
-                V{version.sequence}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-        <Select
-          value={props.filters.status ?? "__all__"}
-          items={statusItems}
-          onValueChange={(value) =>
-            props.onFilters({
-              ...props.filters,
-              status: value === "__all__" ? undefined : value,
-            })
-          }
-        >
-          <SelectTrigger size="sm" aria-label="讨论状态" className="w-full text-xs">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="__all__">全部状态</SelectItem>
-            <SelectItem value="open">未解决</SelectItem>
-            <SelectItem value="resolved">已解决</SelectItem>
-          </SelectContent>
-        </Select>
-      </div>
-      {props.threads.length === 0 && (
-        <p className="text-sm text-muted-foreground">
-          {Object.values(props.filters).some(Boolean)
-            ? "没有符合筛选条件的讨论。"
-            : "划选正文或点击「整篇评论」开始讨论。"}
-        </p>
-      )}
-      {open.map((thread) => (
-        <ThreadCard
-          key={thread.id}
-          thread={thread}
-          detail={props.details[thread.id]}
-          versions={props.versions}
-          replyDraft={props.replyDrafts[thread.id]?.body ?? ""}
-          onReplyDraft={props.onReplyDraft}
-          onReply={props.onReply}
-          onUpdateReply={props.onUpdateReply}
-          onDeleteReply={props.onDeleteReply}
-          onDeleteThread={props.onDeleteThread}
-          onRequestConfirm={props.onRequestConfirm}
-          onToggle={props.onToggle}
-          onJump={props.onJump}
-        />
-      ))}
-      {resolved.length > 0 && (
-        <div className="mt-2">
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            className="mb-2 h-7 px-1.5 text-xs text-muted-foreground"
-            aria-expanded={showResolved}
-            onClick={() => setResolvedOpen((v) => !v)}
-          >
-            <ChevronRight
-              className={`size-3.5 transition-transform ${showResolved ? "rotate-90" : ""}`}
-            />
-            已解决（{resolved.length}）
-          </Button>
-          {showResolved &&
-            resolved.map((thread) => (
-              <ThreadCard
-                key={thread.id}
-                thread={thread}
-                detail={props.details[thread.id]}
-                versions={props.versions}
-                replyDraft={props.replyDrafts[thread.id]?.body ?? ""}
-                onReplyDraft={props.onReplyDraft}
-                onReply={props.onReply}
-                onUpdateReply={props.onUpdateReply}
-                onDeleteReply={props.onDeleteReply}
-                onDeleteThread={props.onDeleteThread}
-                onRequestConfirm={props.onRequestConfirm}
-                onToggle={props.onToggle}
-                onJump={props.onJump}
-              />
-            ))}
-        </div>
-      )}
-      {!props.pages.complete && (
-        <Button
-          variant="outline"
-          size="sm"
-          className="mt-2 w-full"
-          onClick={() => void props.onLoadMore()}
-        >
-          加载更多讨论
-        </Button>
-      )}
-    </aside>
-  )
-}
-
-function ThreadCard(props: {
-  thread: V2Thread
-  detail?: ThreadDetail
-  versions: V2VersionItem[]
-  replyDraft: string
-  showVersion?: boolean
-  onReplyDraft: (threadId: string, body: string) => void
-  onReply: (thread: V2Thread) => Promise<void>
-  onUpdateReply: (
-    threadId: string,
-    replyId: string,
-    body: string
-  ) => Promise<void>
-  onDeleteReply: (threadId: string, replyId: string) => Promise<void>
-  onDeleteThread: (thread: V2Thread) => Promise<void>
-  onRequestConfirm?: (confirm: {
-    title: string
-    description: string
-    confirmLabel?: string
-    destructive?: boolean
-    onConfirm: () => void | Promise<void>
-  }) => void
-  onToggle: (thread: V2Thread) => Promise<void>
-  onJump?: (thread: V2Thread) => Promise<void>
-  onLoadReplies?: (thread: V2Thread) => Promise<void>
-}) {
-  const { thread } = props
-  const [sending, setSending] = useState(false)
-  const [editingReplyId, setEditingReplyId] = useState<string | null>(null)
-  const [editingBody, setEditingBody] = useState("")
-  const [busyReplyId, setBusyReplyId] = useState<string | null>(null)
-  const [deletingThread, setDeletingThread] = useState(false)
-  const send = async () => {
-    if (sending || !props.replyDraft.trim()) return
-    setSending(true)
-    try {
-      await props.onReply(thread)
-    } finally {
-      setSending(false)
-    }
-  }
-  const saveEdit = async (replyId: string) => {
-    if (busyReplyId || !editingBody.trim()) return
-    setBusyReplyId(replyId)
-    try {
-      await props.onUpdateReply(thread.id, replyId, editingBody)
-      setEditingReplyId(null)
-      setEditingBody("")
-    } finally {
-      setBusyReplyId(null)
-    }
-  }
-  const executeDeleteReply = async (replyId: string) => {
-    setBusyReplyId(replyId)
-    try {
-      await props.onDeleteReply(thread.id, replyId)
-      if (editingReplyId === replyId) {
-        setEditingReplyId(null)
-        setEditingBody("")
-      }
-    } finally {
-      setBusyReplyId(null)
-    }
-  }
-  const removeReply = (replyId: string) => {
-    if (busyReplyId) return
-    if (props.onRequestConfirm) {
-      props.onRequestConfirm({
-        title: "删除评论",
-        description: "确定删除这条评论？",
-        confirmLabel: "删除",
-        destructive: true,
-        onConfirm: () => executeDeleteReply(replyId),
-      })
-      return
-    }
-    if (window.confirm("确定删除这条评论？")) void executeDeleteReply(replyId)
-  }
-  const executeDeleteThread = async () => {
-    setDeletingThread(true)
-    try {
-      await props.onDeleteThread(thread)
-    } finally {
-      setDeletingThread(false)
-    }
-  }
-  const removeThread = () => {
-    if (deletingThread) return
-    if (props.onRequestConfirm) {
-      props.onRequestConfirm({
-        title: "删除讨论",
-        description: "确定删除整条讨论及其全部回复？此操作不可撤销。",
-        confirmLabel: "删除",
-        destructive: true,
-        onConfirm: executeDeleteThread,
-      })
-      return
-    }
-    if (window.confirm("确定删除整条讨论及其全部回复？此操作不可撤销。")) {
-      void executeDeleteThread()
-    }
-  }
-  return (
-    <div className="mb-5 border-b border-border/60 pb-5 text-sm last:border-0">
-      <div className="group/thread flex items-center justify-between gap-2">
-        <span className="font-medium">{authorLabel(thread.authorActor)}</span>
-        <div className="flex items-center gap-1.5">
-          <Badge
-            variant={thread.status === "resolved" ? "secondary" : "outline"}
-            className={
-              thread.status === "resolved"
-                ? "text-emerald-600 dark:text-emerald-400"
-                : "text-amber-600 dark:text-amber-400"
-            }
-          >
-            {thread.status === "resolved" ? "已解决" : "未解决"}
-          </Badge>
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-xs"
-            className="text-muted-foreground opacity-60 hover:text-destructive hover:opacity-100"
-            aria-label="删除讨论"
-            title="删除整条讨论"
-            disabled={deletingThread}
-            onClick={() => void removeThread()}
-          >
-            <Trash2 className="size-3.5" />
-          </Button>
-        </div>
-      </div>
-      <p className="my-3 border-l-2 border-primary/40 bg-primary/5 px-3 py-2 text-xs leading-relaxed text-muted-foreground">
-        {thread.anchor.kind === "unresolved"
-          ? "定位不可用（历史数据）"
-          : anchorTitle(thread.anchor)}
-      </p>
-      {/* AC19-四轮：跳转入口对三类可定位锚点真实开放（普通/比较两侧均有按钮），
-          版本标签保留 showVersion 语义；unresolved/corrupt 不可定位无按钮 */}
-      {(["markdown", "board", "ui"].includes(thread.anchor.kind) ||
-        props.showVersion) && (
-        <div className="mt-1 flex items-center justify-between text-xs text-muted-foreground">
-          {props.showVersion && (
-            <span>
-              版本 V
-              {props.versions.find((item) => item.id === thread.versionId)
-                ?.sequence ?? "?"}
-            </span>
-          )}
-          {["markdown", "board", "ui"].includes(thread.anchor.kind) && (
-            <Button
-              variant="outline"
-              size="sm"
-              className=""
-              onClick={() => void props.onJump?.(thread)}
-            >
-              跳转
-            </Button>
-          )}
-        </div>
-      )}
-      {(props.detail?.replies ?? []).map((reply) => {
-        const isEditing = editingReplyId === reply.id
-        const isBusy = busyReplyId === reply.id
-        return (
-          <div key={reply.id} className="group/reply mt-3 py-1">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-xs text-muted-foreground">
-                {authorLabel(reply.authorActor)}
-              </span>
-              {!isEditing && (
-                <div className="flex items-center gap-0.5 opacity-60 transition-opacity group-hover/reply:opacity-100 focus-within:opacity-100">
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon-xs"
-                    aria-label="编辑评论"
-                    title="编辑"
-                    disabled={Boolean(busyReplyId)}
-                    onClick={() => {
-                      setEditingReplyId(reply.id)
-                      setEditingBody(reply.body)
-                    }}
-                  >
-                    <Pencil className="size-3" />
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon-xs"
-                    className="hover:text-destructive"
-                    aria-label="删除评论"
-                    title="删除"
-                    disabled={Boolean(busyReplyId)}
-                    onClick={() => void removeReply(reply.id)}
-                  >
-                    <Trash2 className="size-3" />
-                  </Button>
-                </div>
-              )}
-            </div>
-            {isEditing ? (
-              <div className="mt-1.5 flex flex-col gap-2">
-                <Textarea
-                  autoFocus
-                  aria-label="编辑评论内容"
-                  className="max-h-56 min-h-20 w-full resize-y text-sm leading-relaxed"
-                  disabled={isBusy}
-                  value={editingBody}
-                  onChange={(event) => setEditingBody(event.target.value)}
-                  onKeyDown={(event) => {
-                    if (isBusy || event.nativeEvent.isComposing) return
-                    if (event.key === "Escape") {
-                      event.preventDefault()
-                      setEditingReplyId(null)
-                      setEditingBody("")
-                    }
-                    if (
-                      event.key === "Enter" &&
-                      (event.ctrlKey || event.metaKey) &&
-                      editingBody.trim()
-                    ) {
-                      event.preventDefault()
-                      void saveEdit(reply.id)
-                    }
-                  }}
-                />
-                <div className="flex items-center justify-end gap-1.5">
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    disabled={isBusy}
-                    onClick={() => {
-                      setEditingReplyId(null)
-                      setEditingBody("")
-                    }}
-                  >
-                    取消
-                  </Button>
-                  <Button
-                    type="button"
-                    size="sm"
-                    disabled={isBusy || !editingBody.trim()}
-                    onClick={() => void saveEdit(reply.id)}
-                  >
-                    {isBusy ? "保存中…" : "保存"}
-                  </Button>
-                </div>
-              </div>
-            ) : (
-              <CommentMarkdown content={reply.body} className="mt-1" />
-            )}
-            {reply.relatedVersionId && (
-              <span className="text-xs text-blue-700 dark:text-blue-400">
-                关联 V
-                {props.versions.find(
-                  (item) => item.id === reply.relatedVersionId
-                )?.sequence ?? "?"}
-              </span>
-            )}
-          </div>
-        )
-      })}
-      {props.detail && !props.detail.complete && (
-        <Button
-          variant="outline"
-          size="sm"
-          className="mt-1"
-          onClick={() => void props.onLoadReplies?.(thread)}
-        >
-          加载更多回复
-        </Button>
-      )}
-      {thread.status === "open" && (
-        <div className="mt-4 flex flex-col gap-2">
-          <Textarea
-            className="max-h-56 min-h-24 w-full resize-y text-sm leading-relaxed"
-            aria-label="回复内容"
-            placeholder="输入回复，支持 Markdown（Ctrl+Enter 发送）…"
-            disabled={sending}
-            value={props.replyDraft}
-            onChange={(event) =>
-              props.onReplyDraft(thread.id, event.target.value)
-            }
-            onKeyDown={(event) => {
-              if (
-                sending ||
-                event.nativeEvent.isComposing ||
-                !props.replyDraft.trim()
-              )
-                return
-              if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
-                event.preventDefault()
-                void send()
-              }
-            }}
-          />
-          <div className="flex items-center justify-between gap-2">
-            <Button
-              variant="outline"
-              size="sm"
-              disabled={sending}
-              onClick={() => void props.onToggle(thread)}
-            >
-              解决
-            </Button>
-            <Button
-              variant="default"
-              size="sm"
-              disabled={sending || !props.replyDraft.trim()}
-              onClick={() => void send()}
-            >
-              {sending ? "发送中…" : "发送"}
-            </Button>
-          </div>
-        </div>
-      )}
-      {thread.status === "resolved" && (
-        <Button
-          variant="outline"
-          size="sm"
-          className="mt-1"
-          onClick={() => void props.onToggle(thread)}
-        >
-          重开
-        </Button>
-      )}
-    </div>
-  )
-}
-
-// ---- 评论输入 ----
-
-function CommentComposer(props: {
-  title: string
-  pending: PendingComment
-  onBody: (body: string) => void
-  onSubmit: () => Promise<void>
-  onCancel: () => void
-}) {
-  const quote =
-    typeof props.pending.target.exact === "string"
-      ? props.pending.target.exact
-      : Array.isArray(props.pending.target.segments)
-        ? props.pending.target.segments
-            .map((segment) =>
-              typeof segment.exact === "string" ? segment.exact : ""
-            )
-            .filter(Boolean)
-            .join("\n")
-        : typeof props.pending.target.text === "string"
-          ? props.pending.target.text
-          : ""
-  const [submitting, setSubmitting] = useState(false)
-  const submit = async () => {
-    if (submitting) return
-    setSubmitting(true)
-    try {
-      await props.onSubmit()
-    } finally {
-      setSubmitting(false)
-    }
-  }
-  return (
-    <Dialog
-      open
-      modal={false}
-      closeOnOutsidePress={false}
-      dismissible={!submitting}
-      onOpenChange={(open) => {
-        if (!open && !submitting) props.onCancel()
-      }}
-    >
-      <CommentDialogContent
-        initialFocus="textarea"
-        className="fixed bottom-6 left-1/2 z-50 w-[min(560px,calc(100vw-48px))] -translate-x-1/2 rounded-xl border bg-card p-5 shadow-xl"
-        onKeyDown={(event) => {
-          if (submitting) return
-          if (
-            event.key === "Enter" &&
-            (event.ctrlKey || event.metaKey) &&
-            !event.nativeEvent.isComposing &&
-            props.pending.body.trim()
-          ) {
-            event.preventDefault()
-            void submit()
-          }
-        }}
-      >
-        <div className="mb-3 flex items-center justify-between">
-          <DialogTitle className="text-xs font-medium text-muted-foreground">
-            {props.title}
-          </DialogTitle>
-          <Button
-            variant="ghost"
-            size="sm"
-            disabled={submitting}
-            onClick={props.onCancel}
-          >
-            取消
-          </Button>
-        </div>
-        {quote && (
-          <blockquote className="mb-3 max-h-20 overflow-auto border-l-2 border-primary/30 pl-3 text-sm whitespace-pre-wrap text-muted-foreground">
-            {quote}
-          </blockquote>
-        )}
-        <Textarea
-          className="max-h-64 min-h-28 w-full resize-y text-sm leading-relaxed"
-          aria-label="评论内容"
-          disabled={submitting}
-          placeholder="输入评论内容，支持 Markdown（Ctrl+Enter 提交）…"
-          value={props.pending.body}
-          onChange={(event) => props.onBody(event.target.value)}
-        />
-        <div className="mt-3 flex justify-end">
-          <Button
-            variant="default"
-            size="sm"
-            disabled={submitting || !props.pending.body.trim()}
-            onClick={() => void submit()}
-          >
-            {submitting ? "提交中…" : "提交"}
-          </Button>
-        </div>
-      </CommentDialogContent>
-    </Dialog>
-  )
-}
-
-// ---- 块渲染辅助 ----

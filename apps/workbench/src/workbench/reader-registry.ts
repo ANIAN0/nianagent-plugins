@@ -7,6 +7,7 @@ import { UiReader } from "./readers/ui"
 import type { BoardCanvas, V2Block, V2Thread } from "./v2-api"
 
 export type ReaderVersion = {
+  revision?: string
   versionId: string
   sequence: number
   kind: string
@@ -40,6 +41,7 @@ export type ReaderProps = {
   containerRef: RefObject<HTMLDivElement | null>
   /** 鼠标选择结束（容器内冒泡）。 */
   onSelect: () => void
+  onOpenThread?: (id: string) => void
   /** 对象类阅读器（白板/UI）点击目标回调；target 形状随类型契约。 */
   onTargetSelect?: (target: Record<string, unknown>) => void
   /** AC19-七轮：父层持有的定位请求（requestId 身份；pending 时由阅读器投递并回报）。 */

@@ -359,15 +359,10 @@ export function UiReader({
         setNotice("跨页定位记录读取失败，请重新点击意见。")
         return
       }
-      if (
-        data?.type !== "moon-preview-target" ||
-        modeRef.current !== "comment"
-      )
+      if (data?.type !== "moon-preview-target" || modeRef.current !== "comment")
         return
       const target = (data?.target ?? null) as
-        | Record<string, unknown>
-        | null
-        | undefined
+        Record<string, unknown> | null | undefined
       if (
         !target ||
         typeof target !== "object" ||
@@ -398,7 +393,7 @@ export function UiReader({
       }
     >
       <div className="flex flex-wrap items-center justify-between gap-2 border-b bg-card px-4 py-2 text-sm">
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2 max-sm:contents">
           <ToggleGroup
             type="single"
             size="sm"
@@ -420,16 +415,19 @@ export function UiReader({
               <SelectTrigger
                 size="sm"
                 aria-label="预览页面路由"
-                className="min-w-28 font-mono text-xs"
+                className="min-w-28 max-w-full flex-1 basis-28 font-mono text-xs sm:max-w-64"
+                title={page || routes[0]}
               >
-                <SelectValue />
+                <span className="min-w-0 truncate">
+                  {page && routes.includes(page) ? page : routes[0]}
+                </span>
               </SelectTrigger>
               <SelectContent>
                 {routes.map((item) => (
                   <SelectItem
                     key={item}
                     value={item}
-                    className="font-mono text-xs"
+                    className="max-w-[min(24rem,85vw)] font-mono text-xs [overflow-wrap:anywhere]"
                   >
                     {item}
                   </SelectItem>
@@ -521,7 +519,7 @@ export function UiReader({
 
       {!error && mode === "comment" && (
         <div className="border-b bg-amber-500/10 px-4 py-1.5 text-xs text-amber-900 dark:text-amber-200">
-          评论模式：悬停并点击预览中的任意元素即可发起定位评论（页面原生点击交互已暂停）。
+          点击元素添加评论，切回「体验」可操作页面。
         </div>
       )}
 
@@ -553,7 +551,7 @@ export function UiReader({
               ref={frameRef}
               src={sessionUrl}
               title="界面产物预览"
-              className="min-h-0 w-full flex-1 border-0"
+              className="block h-full min-h-0 w-full flex-1 border-0"
               sandbox="allow-scripts allow-same-origin allow-forms"
               onLoad={() => {
                 const frame = frameRef.current

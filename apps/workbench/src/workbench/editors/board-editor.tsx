@@ -4,18 +4,12 @@
 // - 四边双向端口 + 分组连线（ConnectionMode.Loose）+ smoothstep 方向箭头
 // - Dagre 自动排版（「整理布局」一键整理，支持 Ctrl+Z 撤销）
 // - 画布内浮动属性条（消除选中节点/连线时的画布高度跳动）
-// - 视口中心新建节点、保留 JSON Canvas 扩展字段、发布前同步未失焦内联文本
+// - 视口中心新建节点、保留 JSON Canvas 扩展字段、保存前同步未失焦内联文本
 import { Textarea as TextareaPrimitive } from "@ui-sdk/react/textarea"
 import { Input as InputPrimitive } from "@ui-sdk/react/input"
 import { Button as ButtonPrimitive } from "@ui-sdk/react/button"
 import "@xyflow/react/dist/style.css"
-import {
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import {
   addEdge,
   Background,
@@ -29,7 +23,6 @@ import {
   ReactFlowProvider,
   useEdgesState,
   useNodesState,
-  useReactFlow,
   type Connection,
   type Edge as FlowEdge,
   type Node as FlowNode,
@@ -48,6 +41,7 @@ import {
 } from "lucide-react"
 import { Button } from "@/ui/button"
 import { Input } from "@/ui/input"
+import { boardFitOptions, useBoardViewport } from "../use-board-viewport"
 import type { BoardCanvas } from "../v2-api"
 import { CommentMarkdown } from "../comment-markdown"
 import {
@@ -449,15 +443,17 @@ const canvasSignature = (nodes: FlowNode[], edges: FlowEdge[]): string =>
 function BoardEditorInner({
   initialCanvas,
   saving,
+  onDirtyChange,
   onSave,
   onCancel,
 }: {
   initialCanvas: BoardCanvas
   saving: boolean
+  onDirtyChange?: (dirty: boolean) => void
   onSave: (canvas: BoardCanvas, summary: string) => Promise<void>
   onCancel: () => void
 }) {
-  const flow = useReactFlow()
+  const { flow, showMap } = useBoardViewport()
   const flowContainerRef = useRef<HTMLDivElement | null>(null)
   const [nodes, setNodes, onNodesChange] = useNodesState<FlowNode>(
     toFlowNodes(initialCanvas)
@@ -730,6 +726,35 @@ function BoardEditorInner({
     )
   }
 
+  const updateSelectedEdge = (patch: {
+    color?: string
+    fromEnd?: "none" | "arrow"
+    toEnd?: "none" | "arrow"
+  }) => {
+    if (!selectedEdgeId) return
+    pushHistory(nodesRef.current, edgesRef.current)
+    setEdges((prev) =>
+      prev.map((edge) => {
+        if (edge.id !== selectedEdgeId) return edge
+        const prevData = (edge.data ?? {}) as {
+          color?: string
+          fromEnd?: "none" | "arrow"
+          toEnd?: "none" | "arrow"
+          extra?: Record<string, unknown>
+        }
+        const nextData = {
+          ...prevData,
+          ...patch,
+        }
+        return {
+          ...edge,
+          data: nextData,
+          ...buildEdgeMarkers(nextData),
+        }
+      })
+    )
+  }
+
   const deleteSelected = useCallback(() => {
     if (!selectedNodeId && !selectedEdgeId) return
     pushHistory(nodesRef.current, edgesRef.current)
@@ -750,10 +775,38 @@ function BoardEditorInner({
       setEdges((prev) => prev.filter((edge) => edge.id !== selectedEdgeId))
       setSelectedEdgeId(null)
     }
-  }, [selectedNodeId, selectedEdgeId, editingNodeId, pushHistory, setNodes, setEdges])
+  }, [
+    selectedNodeId,
+    selectedEdgeId,
+    editingNodeId,
+    pushHistory,
+    setNodes,
+    setEdges,
+  ])
+
+  const handleSave = useCallback(() => {
+    if (saving || nodesRef.current.length === 0) return
+    // 若用户正在就地编辑某个节点且未先失焦，将最新输入合并后再导出
+    const pendingDraft = liveDraftRef.current
+    const finalNodes = pendingDraft
+      ? nodesRef.current.map((node) =>
+          node.id === pendingDraft.id
+            ? { ...node, data: { ...node.data, label: pendingDraft.label } }
+            : node
+        )
+      : nodesRef.current
+    liveDraftRef.current = null
+    setEditingNodeId(null)
+    void onSave(toCanvasExport(finalNodes, edgesRef.current), summary.trim())
+  }, [saving, onSave, summary])
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "s") {
+        event.preventDefault()
+        handleSave()
+        return
+      }
       const target = event.target as HTMLElement | null
       const typing =
         target &&
@@ -791,28 +844,25 @@ function BoardEditorInner({
     undo,
     redo,
     deleteSelected,
+    handleSave,
     selectedNodeId,
     selectedEdgeId,
     editingNodeId,
   ])
 
-  const handleSave = () => {
-    // 若用户正在就地编辑某个节点且未先失焦，将最新输入合并后再导出
-    const pendingDraft = liveDraftRef.current
-    const finalNodes = pendingDraft
-      ? nodes.map((node) =>
-          node.id === pendingDraft.id
-            ? { ...node, data: { ...node.data, label: pendingDraft.label } }
-            : node
-        )
-      : nodes
-    liveDraftRef.current = null
-    setEditingNodeId(null)
-    void onSave(toCanvasExport(finalNodes, edges), summary.trim())
-  }
-
   const canUndo = historyCounts.past > 0
   const canRedo = historyCounts.future > 0
+  const dirty = canUndo || summary.trim() !== ""
+
+  useEffect(() => {
+    onDirtyChange?.(dirty)
+  }, [dirty, onDirtyChange])
+
+  useEffect(() => {
+    return () => {
+      onDirtyChange?.(false)
+    }
+  }, [onDirtyChange])
 
   return (
     <div
@@ -826,7 +876,7 @@ function BoardEditorInner({
         <Button
           type="button"
           variant="outline"
-          size="sm"
+          className="px-2 text-xs"
           disabled={saving}
           onClick={() => addNode("text")}
         >
@@ -836,7 +886,7 @@ function BoardEditorInner({
         <Button
           type="button"
           variant="outline"
-          size="sm"
+          className="px-2 text-xs"
           disabled={saving}
           onClick={() => addNode("group")}
         >
@@ -846,7 +896,7 @@ function BoardEditorInner({
         <Button
           type="button"
           variant="outline"
-          size="sm"
+          className="px-2 text-xs"
           disabled={saving || nodes.length === 0}
           title={`按连线与分组自动整理布局（下次方向：${layoutDirection === "LR" ? "从左到右" : "从上到下"}）`}
           onClick={applyAutoLayout}
@@ -894,9 +944,9 @@ function BoardEditorInner({
         </div>
 
         <Input
-          aria-label="版本说明"
-          placeholder="版本说明（可选）…"
-          className="h-8 max-w-52 text-xs"
+          aria-label="修改说明"
+          placeholder="修改说明（可选）…"
+          className="h-8 min-w-32 flex-1 basis-32 text-xs sm:max-w-52"
           value={summary}
           disabled={saving}
           onChange={(event) => setSummary(event.target.value)}
@@ -906,7 +956,7 @@ function BoardEditorInner({
           <Button
             type="button"
             variant="outline"
-            size="sm"
+            className="px-2 text-xs"
             aria-label={fullscreen ? "退出全屏" : "全屏编辑"}
             onClick={() => setFullscreen((value) => !value)}
           >
@@ -925,7 +975,7 @@ function BoardEditorInner({
           <Button
             type="button"
             variant="ghost"
-            size="sm"
+            className="px-2 text-xs"
             disabled={saving}
             onClick={onCancel}
           >
@@ -933,11 +983,11 @@ function BoardEditorInner({
           </Button>
           <Button
             type="button"
-            size="sm"
+            className="px-2 text-xs"
             disabled={saving || nodes.length === 0}
             onClick={handleSave}
           >
-            {saving ? "发布中…" : "发布新版本"}
+            {saving ? "保存中…" : "保存工作稿"}
           </Button>
         </div>
       </div>
@@ -1010,13 +1060,13 @@ function BoardEditorInner({
           <div
             role="toolbar"
             aria-label="连线属性"
-            className="absolute top-3 left-3 z-10 flex max-w-[calc(100%-24px)] items-center gap-2 rounded-lg border bg-popover/95 px-3 py-1.5 text-xs shadow-lg backdrop-blur-xs"
+            className="absolute top-3 left-3 z-10 flex max-w-[calc(100%-24px)] flex-wrap items-center gap-2 rounded-lg border bg-popover/95 px-3 py-1.5 text-xs shadow-lg backdrop-blur-xs"
           >
             <span className="font-medium text-muted-foreground">连线</span>
             <Input
               aria-label="连线标签"
               placeholder="输入连线说明…"
-              className="h-8 w-48 text-xs sm:w-60"
+              className="h-8 w-44 text-xs sm:w-52"
               value={
                 typeof selectedEdge.label === "string" ? selectedEdge.label : ""
               }
@@ -1031,6 +1081,91 @@ function BoardEditorInner({
                 }
               }}
             />
+            <div
+              role="group"
+              aria-label="连线箭头"
+              className="flex items-center gap-0.5 rounded-md border bg-card p-0.5"
+            >
+              {(
+                [
+                  {
+                    label: "→",
+                    title: "单向箭头",
+                    fromEnd: "none",
+                    toEnd: "arrow",
+                  },
+                  {
+                    label: "↔",
+                    title: "双向箭头",
+                    fromEnd: "arrow",
+                    toEnd: "arrow",
+                  },
+                  {
+                    label: "—",
+                    title: "无箭头",
+                    fromEnd: "none",
+                    toEnd: "none",
+                  },
+                ] as const
+              ).map((preset) => {
+                const edgeData = (selectedEdge.data ?? {}) as {
+                  fromEnd?: string
+                  toEnd?: string
+                }
+                const curFrom = edgeData.fromEnd === "arrow" ? "arrow" : "none"
+                const curTo = edgeData.toEnd === "none" ? "none" : "arrow"
+                const active =
+                  curFrom === preset.fromEnd && curTo === preset.toEnd
+                return (
+                  <Button
+                    key={preset.title}
+                    type="button"
+                    variant={active ? "secondary" : "ghost"}
+                    size="xs"
+                    title={preset.title}
+                    aria-label={preset.title}
+                    aria-pressed={active}
+                    onClick={() =>
+                      updateSelectedEdge({
+                        fromEnd: preset.fromEnd,
+                        toEnd: preset.toEnd,
+                      })
+                    }
+                  >
+                    {preset.label}
+                  </Button>
+                )
+              })}
+            </div>
+            <div className="flex items-center gap-1.5">
+              {BOARD_COLOR_OPTIONS.map((option) => {
+                const active =
+                  String(
+                    (selectedEdge.data as { color?: string } | undefined)
+                      ?.color ?? ""
+                  ) === option.value
+                return (
+                  <ButtonPrimitive
+                    key={option.label}
+                    type="button"
+                    title={option.label}
+                    aria-label={`连线颜色 ${option.label}`}
+                    aria-pressed={active}
+                    className={`size-4.5 rounded-full border transition-transform ${
+                      option.value === ""
+                        ? "border-muted-foreground/50 bg-card"
+                        : "border-transparent"
+                    } ${active ? "scale-110 ring-2 ring-primary ring-offset-1" : ""}`}
+                    style={
+                      option.value === ""
+                        ? undefined
+                        : { backgroundColor: option.hex }
+                    }
+                    onClick={() => updateSelectedEdge({ color: option.value })}
+                  />
+                )
+              })}
+            </div>
             <Button
               type="button"
               variant="ghost"
@@ -1062,7 +1197,7 @@ function BoardEditorInner({
           zoomOnPinch={true}
           zoomOnDoubleClick={false}
           fitView
-          fitViewOptions={{ padding: 0.16 }}
+          fitViewOptions={boardFitOptions}
           proOptions={{ hideAttribution: true }}
           onNodeClick={(_, node) => {
             setSelectedNodeId(node.id)
@@ -1086,18 +1221,20 @@ function BoardEditorInner({
         >
           <Background gap={20} size={1} color="var(--border)" />
           <Controls showInteractive={false} />
-          <MiniMap
-            pannable
-            zoomable
-            nodeColor={(node) =>
-              resolveCanvasColor((node.data as { color?: string })?.color) ||
-              "var(--muted-foreground)"
-            }
-            style={{
-              backgroundColor: "var(--card)",
-              border: "1px solid var(--border)",
-            }}
-          />
+          {showMap && (
+            <MiniMap
+              pannable
+              zoomable
+              nodeColor={(node) =>
+                resolveCanvasColor((node.data as { color?: string })?.color) ||
+                "var(--muted-foreground)"
+              }
+              style={{
+                backgroundColor: "var(--card)",
+                border: "1px solid var(--border)",
+              }}
+            />
+          )}
         </ReactFlow>
       </div>
     </div>
@@ -1107,6 +1244,7 @@ function BoardEditorInner({
 export function BoardEditor(props: {
   initialCanvas: BoardCanvas
   saving: boolean
+  onDirtyChange?: (dirty: boolean) => void
   onSave: (canvas: BoardCanvas, summary: string) => Promise<void>
   onCancel: () => void
 }) {

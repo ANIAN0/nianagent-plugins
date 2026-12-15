@@ -2,7 +2,9 @@
 
 // Markdown 阅读器（T06/T09 呈现层）：渲染冻结块投影、锚点高亮、授权图片资源。
 // 定位/评论提交由工作台壳负责；本组件只消费 ReaderProps 契约。
-import { useEffect, useRef, type RefObject } from "react"
+import { useEffect, useMemo, useRef, useState, type RefObject } from "react"
+import { ListTree } from "lucide-react"
+import { Button } from "@/ui/button"
 import type { ReaderProps } from "../reader-registry"
 
 /** 相对资源路径改写为授权加载标记；外链/数据图保持原样。 */
@@ -215,11 +217,57 @@ export function projectionOffsetFor(
   return span.start + [...text.slice(0, utf16)].length
 }
 
+// 跨修订只接受唯一、连续的原文。旧偏移不能直接套用到新正文。
+export function locateQuote(
+  anchor: MarkdownAnchor,
+  blocks: { index: number; text: string }[],
+  moved = false
+) {
+  const parts = "segments" in anchor ? anchor.segments : [anchor]
+  const matches = parts.map((part) => {
+    const original = blocks[part.block]?.text
+    if (
+      !moved &&
+      original &&
+      [...original].slice(part.start, part.end).join("") === part.quote
+    )
+      return part
+    let hit: typeof part | undefined
+    for (const block of blocks) {
+      const offset = block.text.indexOf(part.quote)
+      if (offset < 0) continue
+      if (hit || block.text.lastIndexOf(part.quote) !== offset) return null
+      const start = [...block.text.slice(0, offset)].length
+      hit = {
+        ...part,
+        block: block.index,
+        start,
+        end: start + [...part.quote].length,
+      }
+    }
+    return hit ?? null
+  })
+  const found = matches.filter((part) => part !== null)
+  if (
+    found.length !== parts.length ||
+    found.some(
+      (part, i) =>
+        (i > 0 &&
+          (part.block !== found[i - 1].block + 1 || part.start !== 0)) ||
+        (i < found.length - 1 &&
+          part.end !== [...blocks[part.block].text].length)
+    )
+  )
+    return []
+  return found
+}
+
 export function useMarkdownHighlights(
   rootRef: RefObject<HTMLDivElement | null>,
   blocks: NonNullable<ReaderProps["version"]["blocks"]>,
   threads: ReaderProps["threads"],
-  name: string
+  name: string,
+  revision?: string
 ) {
   useEffect(() => {
     const root = rootRef.current
@@ -227,9 +275,19 @@ export function useMarkdownHighlights(
     const registry =
       typeof CSS !== "undefined" && "highlights" in CSS ? CSS.highlights : null
     registry?.delete(name)
-    const anchors = threads
-      .map((thread) => thread.anchor)
-      .filter(isMarkdownAnchor)
+    const anchors = threads.flatMap((thread) =>
+      thread.status === "open" && isMarkdownAnchor(thread.anchor)
+        ? locateQuote(
+            thread.anchor,
+            blocks,
+            Boolean(
+              thread.createdRevision &&
+              revision &&
+              thread.createdRevision !== revision
+            )
+          )
+        : []
+    )
     if (anchors.length === 0) return
     const ranges: Range[] = []
     const collect = (blockIndex: number, startCp: number, endCp: number) => {
@@ -254,18 +312,14 @@ export function useMarkdownHighlights(
         if (!range.collapsed) ranges.push(range)
       }
     }
-    for (const anchor of anchors) {
-      if ("segments" in anchor)
-        for (const segment of anchor.segments)
-          collect(segment.block, segment.start, segment.end)
-      else collect(anchor.block, anchor.start, anchor.end)
-    }
+    for (const anchor of anchors)
+      collect(anchor.block, anchor.start, anchor.end)
     if (ranges.length > 0 && typeof Highlight !== "undefined" && registry)
       registry.set(name, new Highlight(...ranges))
     return () => {
       registry?.delete(name)
     }
-  }, [threads, blocks, rootRef, name])
+  }, [threads, blocks, rootRef, name, revision])
 }
 
 export function MarkdownReader({
@@ -273,23 +327,126 @@ export function MarkdownReader({
   threads,
   containerRef,
   onSelect,
+  onOpenThread,
 }: ReaderProps) {
   const rootRef = useRef<HTMLDivElement | null>(null)
+  const [tocOpen, setTocOpen] = useState(false)
   const pruneRef = (element: HTMLDivElement | null) => {
     if (element) pruneStructuralWhitespace(element)
   }
   // AC17：高亮按冻结投影偏移映射（block.start/end 为码点偏移），不再对原始 HTML 按
   // quote 正则替换——重复词、富文本、emoji、跨块与重叠意见均按偏移精确定位，
   // 且经 CSS Custom Highlight 呈现，不改写 DOM 属性。
-  const blocks = version.blocks ?? []
-  useMarkdownHighlights(rootRef, blocks, threads, "v2-anchor")
+  const blocks = useMemo(() => version.blocks ?? [], [version.blocks])
+  useMarkdownHighlights(rootRef, blocks, threads, "v2-anchor", version.revision)
+
+  const headings = useMemo(() => {
+    return blocks
+      .filter((block) => block.type === "heading" && block.text.trim())
+      .map((block) => {
+        const match = block.html.match(/^<h([1-6])\b/i)
+        const level = match ? Number(match[1]) : 2
+        return {
+          index: block.index,
+          level,
+          text: block.text.trim(),
+        }
+      })
+  }, [blocks])
+
+  const jumpToHeading = (index: number) => {
+    const el = rootRef.current?.querySelector<HTMLElement>(
+      `[data-block="${index}"]`
+    )
+    el?.scrollIntoView({ behavior: "smooth", block: "start" })
+    setTocOpen(false)
+  }
 
   return (
     <div
       ref={containerRef}
-      className="min-w-0 flex-1 overflow-auto bg-card px-8 py-10"
-      onMouseUp={onSelect}
+      className="relative min-w-0 flex-1 overflow-auto bg-card px-4 py-6 sm:px-8 sm:py-10"
+      onMouseUp={() => {
+        const selection = window.getSelection()
+        if (!selection?.isCollapsed || !selection.anchorNode || !onOpenThread) {
+          onSelect()
+          return
+        }
+        const node = selection.anchorNode
+        const block = node.parentElement?.closest<HTMLElement>("[data-block]")
+        if (!block || node.nodeType !== Node.TEXT_NODE) return
+        const projection = buildProjectionSpans(
+          block,
+          block.dataset.blockKind ?? "markdown"
+        )
+        const span = projection.spans.find((item) => item.node === node)
+        if (!span) return
+        const offset =
+          span.start +
+          [...(node.textContent ?? "").slice(0, selection.anchorOffset)].length
+        const match = threads.find(
+          (thread) =>
+            thread.status === "open" &&
+            isMarkdownAnchor(thread.anchor) &&
+            locateQuote(
+              thread.anchor,
+              blocks,
+              Boolean(
+                thread.createdRevision &&
+                thread.createdRevision !== version.revision
+              )
+            ).some(
+              (part) =>
+                part.block === Number(block.dataset.block) &&
+                offset >= part.start &&
+                offset < part.end
+            )
+        )
+        if (match) onOpenThread(match.id)
+      }}
     >
+      {headings.length >= 2 && (
+        <div
+          className="sticky top-2 z-10 float-right ml-3"
+          onMouseUp={(event) => event.stopPropagation()}
+        >
+          <Button
+            type="button"
+            variant="outline"
+            size="xs"
+            aria-expanded={tocOpen}
+            aria-label="文档大纲"
+            className="bg-card/90 backdrop-blur-xs"
+            onClick={() => setTocOpen((open) => !open)}
+          >
+            <ListTree className="size-3.5" />
+            大纲
+          </Button>
+          {tocOpen && (
+            <nav
+              aria-label="文档大纲"
+              className="mt-1.5 max-h-72 w-60 overflow-auto rounded-lg border bg-popover/95 p-2 shadow-lg backdrop-blur-xs"
+            >
+              <ul className="flex flex-col gap-0.5">
+                {headings.map((item) => (
+                  <li key={item.index}>
+                    <button
+                      type="button"
+                      onClick={() => jumpToHeading(item.index)}
+                      className="w-full cursor-pointer truncate rounded px-2 py-1 text-left text-xs text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                      style={{
+                        paddingLeft: `${8 + Math.max(0, item.level - 1) * 10}px`,
+                      }}
+                    >
+                      {item.text}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </nav>
+          )}
+        </div>
+      )}
       <div ref={rootRef} className="mx-auto max-w-3xl pb-20">
         {blocks.map((block) => (
           <div

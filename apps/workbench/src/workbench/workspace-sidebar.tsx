@@ -76,10 +76,36 @@ export type SidebarProps = {
   onCopyDraftLink?: (draft: V2Draft) => Promise<void>
   onRefresh: () => Promise<void>
   onCreateDraft?: (directoryId: string, projectId: string) => void
-  createProjectSignal?: number
+  onCreateProject: () => void
 }
 
 const kindIcons = { markdown: FileText, board: Workflow, ui: PanelsTopLeft }
+
+const COLLAPSED_PROJECTS_KEY = "moon-notes-collapsed-projects"
+const COLLAPSED_DIRS_KEY = "moon-notes-collapsed-dirs"
+
+function readCollapsedMap(key: string): Record<string, boolean> {
+  if (typeof window === "undefined") return {}
+  try {
+    const raw = window.localStorage.getItem(key)
+    if (!raw) return {}
+    const parsed = JSON.parse(raw)
+    return parsed && typeof parsed === "object"
+      ? (parsed as Record<string, boolean>)
+      : {}
+  } catch {
+    return {}
+  }
+}
+
+function writeCollapsedMap(key: string, value: Record<string, boolean>) {
+  if (typeof window === "undefined") return
+  try {
+    window.localStorage.setItem(key, JSON.stringify(value))
+  } catch {
+    // ignore storage errors
+  }
+}
 
 export const NavigationSidebar = memo(function NavigationSidebar(
   props: SidebarProps
@@ -87,21 +113,58 @@ export const NavigationSidebar = memo(function NavigationSidebar(
   const [editing, setEditing] = useState<OrganizationAction | null>(null)
   const [collapsedProjects, setCollapsedProjects] = useState<
     Record<string, boolean>
-  >({})
+  >(() => readCollapsedMap(COLLAPSED_PROJECTS_KEY))
   const [collapsedDirs, setCollapsedDirs] = useState<Record<string, boolean>>(
-    {}
+    () => readCollapsedMap(COLLAPSED_DIRS_KEY)
   )
   const [archivedOpen, setArchivedOpen] = useState(false)
-  const lastCreateSignal = useRef(props.createProjectSignal ?? 0)
+  const activeRowRef = useRef<HTMLDivElement | null>(null)
+
   useEffect(() => {
+    writeCollapsedMap(COLLAPSED_PROJECTS_KEY, collapsedProjects)
+  }, [collapsedProjects])
+
+  useEffect(() => {
+    writeCollapsedMap(COLLAPSED_DIRS_KEY, collapsedDirs)
+  }, [collapsedDirs])
+
+  // 选中草稿（含深链进入）时自动展开所属项目与祖先目录并滚动到可视区
+  useEffect(() => {
+    if (!props.draftId) return
+    const target =
+      props.drafts.find((item) => item.id === props.draftId) ??
+      props.archivedDrafts.find((item) => item.id === props.draftId)
+    if (!target) return
     if (
-      props.createProjectSignal !== undefined &&
-      props.createProjectSignal !== lastCreateSignal.current
+      target.archivedAt ||
+      props.archivedDrafts.some((item) => item.id === target.id)
     ) {
-      lastCreateSignal.current = props.createProjectSignal
-      setEditing({ kind: "createProject" })
+      setArchivedOpen(true)
     }
-  }, [props.createProjectSignal])
+    setCollapsedProjects((prev) =>
+      prev[target.projectId] ? { ...prev, [target.projectId]: false } : prev
+    )
+    const ancestorIds: string[] = []
+    let currentId: string | null = target.directoryId
+    const visited = new Set<string>()
+    while (currentId && !visited.has(currentId)) {
+      visited.add(currentId)
+      ancestorIds.push(currentId)
+      const dir = props.directories.find((item) => item.id === currentId)
+      currentId = dir?.parentId ?? null
+    }
+    if (ancestorIds.length > 0) {
+      setCollapsedDirs((prev) => {
+        if (!ancestorIds.some((id) => prev[id])) return prev
+        const next = { ...prev }
+        for (const id of ancestorIds) next[id] = false
+        return next
+      })
+    }
+    requestAnimationFrame(() => {
+      activeRowRef.current?.scrollIntoView({ block: "nearest" })
+    })
+  }, [props.draftId, props.drafts, props.archivedDrafts, props.directories])
   const kinds: ("" | "markdown" | "board" | "ui")[] = [
     "",
     "markdown",
@@ -191,13 +254,13 @@ export const NavigationSidebar = memo(function NavigationSidebar(
             />
             <span className="min-w-0 flex-1 truncate">{directory.name}</span>
           </button>
-          <div className="hidden shrink-0 items-center gap-0.5 group-focus-within:flex group-hover:flex group-has-[[data-open]]:flex">
+          <div className="flex shrink-0 items-center gap-0.5 md:hidden md:group-focus-within:flex md:group-hover:flex md:group-has-[[data-open]]:flex">
             {props.onCreateDraft && (
               <Button
                 variant="ghost"
                 size="icon-xs"
-                aria-label={`在${directory.name}中新建草稿`}
-                title="新建草稿"
+                aria-label={`在${directory.name}中新建笔记`}
+                title="新建笔记"
                 onClick={() =>
                   props.onCreateDraft?.(directory.id, directory.projectId)
                 }
@@ -225,7 +288,7 @@ export const NavigationSidebar = memo(function NavigationSidebar(
                       props.onCreateDraft?.(directory.id, directory.projectId)
                     }
                   >
-                    新建草稿
+                    新建笔记
                   </DropdownMenuItem>
                 )}
                 <DropdownMenuItem
@@ -258,6 +321,9 @@ export const NavigationSidebar = memo(function NavigationSidebar(
                 key={draft.id}
                 draft={draft}
                 depth={depth + 1}
+                activeRowRef={
+                  props.draftId === draft.id ? activeRowRef : undefined
+                }
                 {...props}
               />
             ))}
@@ -277,45 +343,60 @@ export const NavigationSidebar = memo(function NavigationSidebar(
       aria-label="项目与草稿"
       className="flex min-h-0 w-full flex-1 flex-col text-sidebar-foreground"
     >
-      <div className="flex flex-col gap-2 pb-3">
-        <div className="relative">
-          <Search
-            aria-hidden="true"
-            className="pointer-events-none absolute top-1/2 left-2.5 z-10 size-3.5 -translate-y-1/2 text-muted-foreground"
+      {!editing && (
+        <Button
+          variant="outline"
+          className="mb-2 md:hidden"
+          onClick={props.onCreateProject}
+        >
+          <Plus />
+          新建项目
+        </Button>
+      )}
+      {(props.projects.length > 0 ||
+        props.drafts.length > 0 ||
+        hasArchivedSection ||
+        hasFilter) && (
+        <div className="flex flex-col gap-2 pb-3">
+          <div className="relative">
+            <Search
+              aria-hidden="true"
+              className="pointer-events-none absolute top-1/2 left-2.5 z-10 size-3.5 -translate-y-1/2 text-muted-foreground"
+            />
+            <Input
+              aria-label="搜索草稿"
+              className="h-8 bg-card pr-7 pl-8 text-xs"
+              placeholder="搜索草稿…"
+              value={props.search}
+              onChange={(event) => props.onSearch(event.target.value)}
+            />
+            {props.search && (
+              <button
+                type="button"
+                aria-label="清空搜索"
+                onClick={() => props.onSearch("")}
+                className="absolute top-1/2 right-1.5 -translate-y-1/2 rounded p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground"
+              >
+                <X className="size-3.5" />
+              </button>
+            )}
+          </div>
+          <WorkbenchSegmented
+            ariaLabel="内容类型"
+            className="grid w-full grid-cols-4"
+            value={props.kindFilter || "all"}
+            onChange={(value) =>
+              props.onKindFilter(
+                value === "all" ? "" : (value as SidebarProps["kindFilter"])
+              )
+            }
+            options={kinds.map((kind) => ({
+              value: kind || "all",
+              label: kind === "" ? "全部" : kindLabel(kind),
+            }))}
           />
-          <Input
-            aria-label="搜索草稿"
-            className="h-8 bg-card pr-7 pl-8 text-xs"
-            placeholder="搜索草稿…"
-            value={props.search}
-            onChange={(event) => props.onSearch(event.target.value)}
-          />
-          {props.search && (
-            <button
-              type="button"
-              aria-label="清空搜索"
-              onClick={() => props.onSearch("")}
-              className="absolute top-1/2 right-1.5 -translate-y-1/2 rounded p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground"
-            >
-              <X className="size-3.5" />
-            </button>
-          )}
         </div>
-        <WorkbenchSegmented
-          ariaLabel="内容类型"
-          className="grid w-full grid-cols-4"
-          value={props.kindFilter || "all"}
-          onChange={(value) =>
-            props.onKindFilter(
-              value === "all" ? "" : (value as SidebarProps["kindFilter"])
-            )
-          }
-          options={kinds.map((kind) => ({
-            value: kind || "all",
-            label: kind === "" ? "全部" : kindLabel(kind),
-          }))}
-        />
-      </div>
+      )}
       <div className="min-h-0 flex-1 overflow-y-auto pr-0.5 pb-4">
         {editing && (
           <OrganizationEditor
@@ -326,23 +407,10 @@ export const NavigationSidebar = memo(function NavigationSidebar(
             onClose={() => setEditing(null)}
           />
         )}
-        {props.projects.length === 0 && props.drafts.length === 0 ? (
-          <div className="flex flex-col items-start gap-2 rounded-lg border border-dashed border-border/70 bg-card/40 p-3.5 text-xs leading-5 text-muted-foreground">
-            <p>还没有项目。新建项目或让 Agent 发布草稿后，即可在这里协作。</p>
-            <Button
-              type="button"
-              variant="outline"
-              size="xs"
-              onClick={() => setEditing({ kind: "createProject" })}
-            >
-              <Plus className="size-3" />
-              新建项目
-            </Button>
-          </div>
-        ) : hasFilter &&
-          visibleProjects.length === 0 &&
-          orphans.length === 0 &&
-          archived.length === 0 ? (
+        {hasFilter &&
+        visibleProjects.length === 0 &&
+        orphans.length === 0 &&
+        archived.length === 0 ? (
           <div className="flex flex-col items-center gap-2 px-3 py-6 text-center text-xs text-muted-foreground">
             <p>没有匹配的草稿</p>
             <Button
@@ -367,7 +435,8 @@ export const NavigationSidebar = memo(function NavigationSidebar(
                 (directory) => directory.id === draft.directoryId
               )
           )
-          const isCollapsed = !hasFilter && Boolean(collapsedProjects[project.id])
+          const isCollapsed =
+            !hasFilter && Boolean(collapsedProjects[project.id])
           return (
             <div
               key={project.id}
@@ -396,7 +465,7 @@ export const NavigationSidebar = memo(function NavigationSidebar(
                     {project.name}
                   </span>
                 </button>
-                <div className="hidden shrink-0 items-center gap-0.5 group-focus-within:flex group-hover:flex group-has-[[data-open]]:flex">
+                <div className="flex shrink-0 items-center gap-0.5 md:hidden md:group-focus-within:flex md:group-hover:flex md:group-has-[[data-open]]:flex">
                   <Button
                     variant="ghost"
                     size="icon-xs"
@@ -428,7 +497,15 @@ export const NavigationSidebar = memo(function NavigationSidebar(
                 <div className="mt-0.5 flex flex-col gap-0.5">
                   {roots.map((root) => renderDirectory(root, 0))}
                   {projectDrafts.map((draft) => (
-                    <DraftRow key={draft.id} draft={draft} depth={0} {...props} />
+                    <DraftRow
+                      key={draft.id}
+                      draft={draft}
+                      depth={0}
+                      activeRowRef={
+                        props.draftId === draft.id ? activeRowRef : undefined
+                      }
+                      {...props}
+                    />
                   ))}
                 </div>
               )}
@@ -494,7 +571,15 @@ export const NavigationSidebar = memo(function NavigationSidebar(
                     </Button>
                   ))}
                 {archived.map((draft) => (
-                  <DraftRow key={draft.id} draft={draft} depth={0} {...props} />
+                  <DraftRow
+                    key={draft.id}
+                    draft={draft}
+                    depth={0}
+                    activeRowRef={
+                      props.draftId === draft.id ? activeRowRef : undefined
+                    }
+                    {...props}
+                  />
                 ))}
               </div>
             )}
@@ -509,6 +594,7 @@ function DraftRow(
   props: SidebarProps & {
     draft: V2Draft
     depth: number
+    activeRowRef?: React.RefObject<HTMLDivElement | null>
   }
 ) {
   const [renaming, setRenaming] = useState(false)
@@ -561,7 +647,8 @@ function DraftRow(
     }
   }
   const projectDirs = props.directories.filter(
-    (directory) => directory.projectId === draft.projectId && !directory.archivedAt
+    (directory) =>
+      directory.projectId === draft.projectId && !directory.archivedAt
   )
   const parentArchived =
     props.archivedDrafts.some((item) => item.id === draft.id) &&
@@ -571,7 +658,7 @@ function DraftRow(
   const active = props.draftId === draft.id
 
   return (
-    <div>
+    <div ref={props.activeRowRef}>
       <div
         className={cn(
           "group flex h-8 items-center gap-1 rounded-lg pr-1 transition-colors duration-150",
@@ -597,9 +684,7 @@ function DraftRow(
               active ? "text-primary" : "text-muted-foreground/80"
             )}
           />
-          <span
-            className={cn("truncate", draft.archivedAt && "line-through")}
-          >
+          <span className={cn("truncate", draft.archivedAt && "line-through")}>
             {draft.title}
           </span>
         </button>
@@ -609,7 +694,7 @@ function DraftRow(
               <Button
                 variant="ghost"
                 size="icon-xs"
-                className="shrink-0 opacity-0 hover:bg-transparent hover:text-foreground focus-visible:opacity-100 group-focus-within:opacity-100 group-hover:opacity-100 data-open:opacity-100"
+                className="shrink-0 opacity-100 hover:bg-transparent hover:text-foreground focus-visible:opacity-100 md:opacity-0 md:group-focus-within:opacity-100 md:group-hover:opacity-100 data-open:opacity-100"
                 aria-label={`${draft.title}的操作`}
               />
             }
@@ -650,9 +735,7 @@ function DraftRow(
             )}
             <DropdownMenuSeparator />
             {parentArchived ? (
-              <DropdownMenuItem disabled>
-                所属项目或目录已归档
-              </DropdownMenuItem>
+              <DropdownMenuItem disabled>所属项目或目录已归档</DropdownMenuItem>
             ) : (
               <DropdownMenuItem
                 onClick={() => void patch({ archived: !draft.archivedAt })}
@@ -674,7 +757,10 @@ function DraftRow(
           </DropdownMenuContent>
         </DropdownMenu>
       </div>
-      <Dialog open={renaming} onOpenChange={(open) => !open && !saving && setRenaming(false)}>
+      <Dialog
+        open={renaming}
+        onOpenChange={(open) => !open && !saving && setRenaming(false)}
+      >
         <DialogContent className="sm:max-w-sm">
           <form
             className="flex flex-col gap-4"
@@ -716,13 +802,17 @@ function DraftRow(
           </form>
         </DialogContent>
       </Dialog>
-      <Dialog open={deleting} onOpenChange={(open) => !open && !saving && setDeleting(false)}>
+      <Dialog
+        open={deleting}
+        onOpenChange={(open) => !open && !saving && setDeleting(false)}
+      >
         <DialogContent className="sm:max-w-sm">
           <DialogHeader>
             <DialogTitle>永久删除草稿</DialogTitle>
           </DialogHeader>
           <p className="text-sm leading-relaxed text-muted-foreground">
-            确定永久删除「{draft.title}」？该草稿的所有版本与讨论将被彻底清除，无法恢复。
+            确定永久删除「{draft.title}
+            」？该草稿的所有版本与讨论将被彻底清除，无法恢复。
           </p>
           <DialogFooter>
             <Button

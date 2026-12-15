@@ -2,7 +2,14 @@
 
 import Link from "next/link"
 import { useEffect, useState, type ReactNode } from "react"
-import { Check, Copy, Home, Moon as MoonIcon, Sun, type LucideIcon } from "lucide-react"
+import {
+  Check,
+  Copy,
+  Home,
+  Moon as MoonIcon,
+  Sun,
+  type LucideIcon,
+} from "lucide-react"
 import { Button } from "@/ui/button"
 import { cn } from "cn"
 
@@ -63,6 +70,7 @@ export function WorkbenchShell({
   sidebarBody,
   topbarLeft,
   topbarActions,
+  compactHeader = false,
   mastWidth,
   homeHref = "/",
   children,
@@ -76,15 +84,32 @@ export function WorkbenchShell({
   sidebarBody?: ReactNode
   topbarLeft?: ReactNode
   topbarActions?: ReactNode
+  compactHeader?: boolean
   mastWidth?: string
   homeHref?: string
   children: ReactNode
 }) {
   const { theme, toggleTheme } = useWorkbenchTheme()
+  const themeButton = (
+    <Button
+      type="button"
+      variant="ghost"
+      size="icon"
+      aria-label={theme === "dark" ? "切换到浅色模式" : "切换到深色模式"}
+      title={theme === "dark" ? "切换到浅色模式" : "切换到深色模式"}
+      onClick={toggleTheme}
+    >
+      {theme === "dark" ? (
+        <Sun className="size-4" />
+      ) : (
+        <MoonIcon className="size-4" />
+      )}
+    </Button>
+  )
 
   return (
     <div
-      className="wb-shell"
+      className={cn("wb-shell", compactHeader && "wb-shell-compact")}
       style={
         mastWidth
           ? ({ "--wb-mast-width": mastWidth } as React.CSSProperties)
@@ -156,7 +181,7 @@ export function WorkbenchShell({
             </div>
           )}
 
-          <div className="mt-4 border-t border-border/60 pt-3 max-md:hidden">
+          <div className="mt-4 flex items-center justify-between border-t border-border/60 pt-3 max-md:hidden">
             <Link
               href={homeHref}
               prefetch={false}
@@ -165,30 +190,33 @@ export function WorkbenchShell({
               <Home className="size-3.5" />
               返回 Moon 主页
             </Link>
+            {compactHeader && themeButton}
           </div>
         </div>
       </aside>
 
-      <header className="wb-topbar">
+      <header
+        className={
+          compactHeader
+            ? "wb-topbar max-md:flex-wrap max-md:gap-y-1"
+            : "wb-topbar"
+        }
+      >
         <div className="flex min-w-0 flex-1 items-center gap-2">
           {topbarLeft}
+          {compactHeader && (
+            <div className="ml-auto flex md:hidden">{themeButton}</div>
+          )}
         </div>
-        <div className="flex shrink-0 items-center gap-2">
+        <div
+          className={
+            compactHeader
+              ? "flex max-w-full shrink-0 flex-wrap items-center justify-end gap-1 empty:hidden max-md:has-[>:nth-child(2)]:w-full"
+              : "flex shrink-0 items-center gap-2"
+          }
+        >
           {topbarActions}
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon"
-            aria-label={theme === "dark" ? "切换到浅色模式" : "切换到深色模式"}
-            title={theme === "dark" ? "切换到浅色模式" : "切换到深色模式"}
-            onClick={toggleTheme}
-          >
-            {theme === "dark" ? (
-              <Sun className="size-4" />
-            ) : (
-              <MoonIcon className="size-4" />
-            )}
-          </Button>
+          {!compactHeader && themeButton}
         </div>
       </header>
 

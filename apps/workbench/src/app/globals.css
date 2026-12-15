@@ -453,6 +453,48 @@
   }
 }
 
+/* 笔记页的窄屏导航由页头按钮打开，正文填满剩余视口。 */
+.wb-shell-compact {
+  --notes-nav-width: 232px;
+  height: 100dvh;
+  grid-template-rows: auto minmax(0, 1fr);
+}
+
+.wb-shell-compact .wb-topbar {
+  height: auto;
+  min-height: 48px;
+  padding-block: 6px;
+  flex-wrap: wrap;
+  row-gap: 4px;
+}
+
+.wb-shell-compact .wb-sheet-wrap {
+  flex: 1;
+}
+
+.wb-shell-compact .wb-sheet {
+  min-height: 0;
+}
+
+@media (width >= 80rem) {
+  .wb-shell-compact {
+    --notes-nav-width: 256px;
+  }
+}
+
+@media (width < 48rem) {
+  .wb-shell-compact {
+    display: flex;
+    flex-direction: column;
+  }
+  .wb-shell-compact .wb-mast {
+    display: none;
+  }
+  .wb-shell-compact .wb-sheet-wrap {
+    padding: 0;
+  }
+}
+
 .wb-loading {
   display: grid;
   gap: 12px;
