@@ -1,4 +1,11 @@
+import { execFile } from "node:child_process"
 import { createHash, createHmac } from "node:crypto"
+import { mkdtemp, rm, writeFile } from "node:fs/promises"
+import { tmpdir } from "node:os"
+import { dirname, join } from "node:path"
+import { promisify } from "node:util"
+
+const execFileAsync = promisify(execFile)
 
 const PREFS_FILE = "preferences.json"
 const HISTORY_FILE = "history.json"
@@ -19,6 +26,12 @@ const DEFAULT_PREFS = Object.freeze({
   openaiModel: "deepseek-chat",
   openaiPrompt: DEFAULT_PROMPT,
   deeplxUrl: "",
+  freeChannel: "googleFirst",
+  ocrEngine: "windows",
+  ocrHttpUrl: "http://127.0.0.1:1224/api/ocr",
+  rapidOcrCliPath: "",
+  rapidOcrModelsDir: "",
+  visionModel: "",
 })
 
 const LANG_META = {
@@ -90,18 +103,38 @@ const LANG_META = {
 
 const VALID_TARGET_LANGS = ["auto", ...Object.keys(LANG_META)]
 const VALID_PROVIDERS = ["auto", "tencent", "openAi", "deeplx"]
+const VALID_FREE_CHANNELS = ["googleFirst", "edgeFirst", "google", "edge"]
+const VALID_OCR_ENGINES = ["windows", "umiOcr", "rapidOcr", "vision"]
 
 const KANA_RE = /[\u3040-\u309f\u30a0-\u30ff]/u
 const HANGUL_RE = /[\uac00-\ud7af\u1100-\u11ff]/u
 const CJK_RE = /[\u3400-\u9fff\uf900-\ufaff\u{20000}-\u{323af}]/u
 const CYRILLIC_RE = /[\u0400-\u04ff]/u
+const LATIN_RE = /[A-Za-z]/
 const SINGLE_EN_WORD_RE = /^[A-Za-z][A-Za-z'-]{0,38}$/
 
 function detectSourceLang(text) {
-  if (KANA_RE.test(text)) return { code: "ja", label: "日语" }
-  if (HANGUL_RE.test(text)) return { code: "ko", label: "韩语" }
-  if (CJK_RE.test(text)) return { code: "zh-Hans", label: "中文" }
-  if (CYRILLIC_RE.test(text)) return { code: "ru", label: "俄语" }
+  let kana = 0
+  let hangul = 0
+  let cjk = 0
+  let cyrillic = 0
+  let latin = 0
+  for (const ch of text) {
+    if (KANA_RE.test(ch)) kana++
+    else if (HANGUL_RE.test(ch)) hangul++
+    else if (CJK_RE.test(ch)) cjk++
+    else if (CYRILLIC_RE.test(ch)) cyrillic++
+    else if (LATIN_RE.test(ch)) latin++
+  }
+  if (kana > 0 && kana * 10 >= cjk) return { code: "ja", label: "日语" }
+  if (hangul > 0 && hangul * 10 >= cjk) return { code: "ko", label: "韩语" }
+  if (
+    cjk > 0 &&
+    (latin === 0 || (cjk >= 2 && cjk * 3 >= latin) || (latin <= 3 && cjk >= 1))
+  ) {
+    return { code: "zh-Hans", label: "中文" }
+  }
+  if (cyrillic > 0 && cyrillic >= latin) return { code: "ru", label: "俄语" }
   return { code: "en", label: "外文" }
 }
 
@@ -228,24 +261,238 @@ async function translateGoogle(text, direction) {
   return translated.trim()
 }
 
-async function translateFree(text, direction) {
-  try {
+let edgeCooldownUntil = 0
+
+async function translateFree(text, direction, freeChannel = "googleFirst") {
+  if (freeChannel === "google") {
+    return {
+      translated: await translateGoogle(text, direction),
+      channel: "Google 免费直连",
+    }
+  }
+  if (freeChannel === "edge") {
     return {
       translated: await translateEdge(text, direction),
       channel: "Edge 免费直连",
     }
-  } catch (edgeErr) {
-    try {
+  }
+  if (freeChannel === "edgeFirst") {
+    if (Date.now() < edgeCooldownUntil) {
       return {
         translated: await translateGoogle(text, direction),
         channel: "Google 免费降级",
       }
-    } catch (googleErr) {
-      const msg1 = edgeErr instanceof Error ? edgeErr.message : String(edgeErr)
-      const msg2 =
-        googleErr instanceof Error ? googleErr.message : String(googleErr)
-      throw new Error(`免费翻译不可用（Edge: ${msg1}；Google: ${msg2}）`)
     }
+    try {
+      return {
+        translated: await translateEdge(text, direction),
+        channel: "Edge 免费直连",
+      }
+    } catch (edgeErr) {
+      edgeCooldownUntil = Date.now() + 10 * 60 * 1000
+      try {
+        return {
+          translated: await translateGoogle(text, direction),
+          channel: "Google 免费降级",
+        }
+      } catch (googleErr) {
+        const msg1 = edgeErr instanceof Error ? edgeErr.message : String(edgeErr)
+        const msg2 =
+          googleErr instanceof Error ? googleErr.message : String(googleErr)
+        throw new Error(`免费翻译不可用（Edge: ${msg1}；Google: ${msg2}）`)
+      }
+    }
+  }
+  try {
+    return {
+      translated: await translateGoogle(text, direction),
+      channel: "Google 免费直连",
+    }
+  } catch (googleErr) {
+    try {
+      return {
+        translated: await translateEdge(text, direction),
+        channel: "Edge 免费备用",
+      }
+    } catch (edgeErr) {
+      const msg1 =
+        googleErr instanceof Error ? googleErr.message : String(googleErr)
+      const msg2 = edgeErr instanceof Error ? edgeErr.message : String(edgeErr)
+      throw new Error(`免费翻译不可用（Google: ${msg1}；Edge: ${msg2}）`)
+    }
+  }
+}
+
+function extractOcrTextFromJson(data) {
+  if (!data || typeof data !== "object") return ""
+  if (typeof data.data === "string") return data.data.trim()
+  if (Array.isArray(data.data)) {
+    return data.data
+      .map((item) =>
+        typeof item === "string" ? item : String(item?.text ?? "").trim()
+      )
+      .filter(Boolean)
+      .join("\n")
+  }
+  if (typeof data.text === "string") return data.text.trim()
+  if (Array.isArray(data.texts)) {
+    return data.texts.map((t) => String(t ?? "").trim()).filter(Boolean).join("\n")
+  }
+  return ""
+}
+
+async function ocrViaHttp(imageBase64, endpointUrl) {
+  const url = (endpointUrl || "").trim() || DEFAULT_PREFS.ocrHttpUrl
+  const res = await fetchWithTimeout(
+    url,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        base64: imageBase64,
+        options: { "data.format": "text" },
+      }),
+    },
+    15000
+  )
+  const data = await res.json().catch(() => null)
+  if (!res.ok) {
+    throw new Error(`OCR HTTP 服务返回 HTTP ${res.status}`)
+  }
+  if (data?.code === 101) {
+    throw new Error("OCR 服务未在截图区域识别到文字。")
+  }
+  if (typeof data?.code === "number" && data.code !== 100) {
+    throw new Error(`OCR 服务失败（code ${data.code}）：${data?.data || "未知错误"}`)
+  }
+  const text = extractOcrTextFromJson(data)
+  if (!text) {
+    throw new Error("OCR HTTP 服务未识别到有效文字。")
+  }
+  return text
+}
+
+async function ocrViaRapidOcrCli(imageBase64, prefs) {
+  const cliPath = (prefs.rapidOcrCliPath || "").trim()
+  if (!cliPath) {
+    throw new Error("请先在划词翻译插件页配置 RapidOCR 可执行文件路径。")
+  }
+  const dir = await mkdtemp(join(tmpdir(), "moon-ocr-"))
+  const pngPath = join(dir, "capture.png")
+  try {
+    await writeFile(pngPath, Buffer.from(imageBase64, "base64"))
+    const args = [`--image_path=${pngPath}`]
+    if (prefs.rapidOcrModelsDir?.trim()) {
+      args.push(`--models=${prefs.rapidOcrModelsDir.trim()}`)
+    }
+    const { stdout } = await execFileAsync(cliPath, args, {
+      cwd: dirname(cliPath),
+      timeout: 20000,
+      windowsHide: true,
+      maxBuffer: 4 * 1024 * 1024,
+    })
+    const lines = stdout
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .filter(Boolean)
+    for (let i = lines.length - 1; i >= 0; i--) {
+      if (lines[i].startsWith("{")) {
+        try {
+          const parsed = JSON.parse(lines[i])
+          const extracted = extractOcrTextFromJson(parsed)
+          if (extracted) return extracted
+          if (parsed?.code === 101) {
+            throw new Error("RapidOCR 未在截图区域识别到文字。")
+          }
+        } catch (err) {
+          if (err instanceof Error && err.message.includes("未在截图区域")) {
+            throw err
+          }
+        }
+      }
+    }
+    const plain = lines.join("\n").trim()
+    if (!plain) {
+      throw new Error("RapidOCR 未返回识别文本。")
+    }
+    return plain
+  } finally {
+    await rm(dir, { recursive: true, force: true }).catch(() => {})
+  }
+}
+
+async function translateVisionOpenAi(imageBase64, prefs, secrets) {
+  const baseUrl = prefs.openaiBaseUrl.trim().replace(/\/+$/, "")
+  const apiKey = (secrets.openaiApiKey || "").trim()
+  const model = (prefs.visionModel || prefs.openaiModel || "").trim()
+  if (!baseUrl || !apiKey || !model) {
+    throw new Error("使用视觉模型识图翻译时，请先配置 OpenAI 兼容接口地址、API Key 和模型名称。")
+  }
+  const targetLabel =
+    prefs.targetLang && prefs.targetLang !== "auto" && LANG_META[prefs.targetLang]
+      ? LANG_META[prefs.targetLang].prompt
+      : "简体中文（若原文主要为中文则翻译为 English）"
+
+  const res = await fetchWithTimeout(
+    `${baseUrl}/chat/completions`,
+    {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        model,
+        temperature: 0.1,
+        messages: [
+          {
+            role: "system",
+            content:
+              `你是专业 OCR 与翻译助手。请准确识别图片中的文字，并翻译为${targetLabel}。` +
+              `请严格按以下 JSON 格式输出，不要包含 markdown 代码块：\n{"source":"识别出的原文","translated":"译文"}`,
+          },
+          {
+            role: "user",
+            content: [
+              { type: "text", text: "请识别并翻译这张截图中的文字。" },
+              {
+                type: "image_url",
+                image_url: { url: `data:image/png;base64,${imageBase64}` },
+              },
+            ],
+          },
+        ],
+      }),
+    },
+    30000
+  )
+  const data = await res.json().catch(() => null)
+  if (!res.ok) {
+    const errMsg = data?.error?.message || `HTTP ${res.status}`
+    throw new Error(`视觉模型识图失败：${errMsg}`)
+  }
+  const raw = String(data?.choices?.[0]?.message?.content ?? "").trim()
+  if (!raw) throw new Error("视觉模型未返回有效结果。")
+  let sourceText = ""
+  let translated = raw
+  const cleaned = raw.replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/i, "").trim()
+  try {
+    const parsed = JSON.parse(cleaned)
+    if (typeof parsed?.translated === "string" && parsed.translated.trim()) {
+      translated = parsed.translated.trim()
+      if (typeof parsed?.source === "string") {
+        sourceText = parsed.source.trim()
+      }
+    }
+  } catch {
+    // keep raw text as translated output
+  }
+  const direction = resolveDirection(sourceText || translated, prefs.targetLang)
+  return {
+    translated,
+    sourceText,
+    channel: `VLM · ${model}`,
+    langLabel: sourceText ? direction.langLabel : `识图 → ${direction.target.label}`,
   }
 }
 
@@ -430,6 +677,18 @@ function normalizePrefs(raw) {
     openaiPrompt:
       String(src.openaiPrompt ?? DEFAULT_PROMPT).trim() || DEFAULT_PROMPT,
     deeplxUrl: String(src.deeplxUrl ?? "").trim(),
+    freeChannel: VALID_FREE_CHANNELS.includes(src.freeChannel)
+      ? src.freeChannel
+      : "googleFirst",
+    ocrEngine: VALID_OCR_ENGINES.includes(src.ocrEngine)
+      ? src.ocrEngine
+      : "windows",
+    ocrHttpUrl:
+      String(src.ocrHttpUrl ?? DEFAULT_PREFS.ocrHttpUrl).trim() ||
+      DEFAULT_PREFS.ocrHttpUrl,
+    rapidOcrCliPath: String(src.rapidOcrCliPath ?? "").trim(),
+    rapidOcrModelsDir: String(src.rapidOcrModelsDir ?? "").trim(),
+    visionModel: String(src.visionModel ?? "").trim(),
   }
 }
 
@@ -514,11 +773,16 @@ export async function activate(host) {
       openaiModel: prefs.openaiModel,
       openaiPrompt: prefs.openaiPrompt,
       deeplxUrl: prefs.deeplxUrl,
+      freeChannel: prefs.freeChannel,
+      ocrEngine: prefs.ocrEngine,
+      ocrHttpUrl: prefs.ocrHttpUrl,
+      rapidOcrCliPath: prefs.rapidOcrCliPath,
+      rapidOcrModelsDir: prefs.rapidOcrModelsDir,
+      visionModel: prefs.visionModel,
     }
   }
 
-  async function translateWithChannel(text, overrideTargetLang) {
-    const generation = historyGeneration
+  async function translateWithChannel(text, overrideTargetLang, generation = historyGeneration) {
     const trimmed = String(text ?? "").trim()
     if (!trimmed) throw new Error("待翻译文本为空。")
     const { prefs, secrets } = await loadState()
@@ -532,7 +796,7 @@ export async function activate(host) {
     if (hit) {
       result = { translated: hit.translated, channel: `${hit.channel}（缓存）` }
     } else if (prefs.provider === "auto") {
-      result = await translateFree(trimmed, direction)
+      result = await translateFree(trimmed, direction, prefs.freeChannel)
     } else {
       try {
         if (prefs.provider === "tencent") {
@@ -542,11 +806,11 @@ export async function activate(host) {
         } else if (prefs.provider === "deeplx") {
           result = await translateDeeplx(trimmed, prefs, direction)
         } else {
-          result = await translateFree(trimmed, direction)
+          result = await translateFree(trimmed, direction, prefs.freeChannel)
         }
       } catch (primaryError) {
         if (prefs.fallbackToFree) {
-          const free = await translateFree(trimmed, direction)
+          const free = await translateFree(trimmed, direction, prefs.freeChannel)
           result = {
             translated: free.translated,
             channel: `${free.channel}（降级）`,
@@ -575,8 +839,54 @@ export async function activate(host) {
     }
   }
 
-  const stopTranslation = host.onTranslationRequest?.(async ({ text }) => {
-    return await translateWithChannel(text)
+  const stopTranslation = host.onTranslationRequest?.(async (req) => {
+    const generation = historyGeneration
+    const fallbackText = String(req?.text ?? "").trim()
+    const imageBase64 =
+      typeof req?.imageBase64 === "string" ? req.imageBase64.trim() : ""
+    const isScreenshot = req?.sourceKind === "screenshot"
+
+    if (isScreenshot && imageBase64) {
+      const { prefs, secrets } = await loadState()
+      if (prefs.ocrEngine === "vision") {
+        let visionResult
+        try {
+          visionResult = await translateVisionOpenAi(imageBase64, prefs, secrets)
+        } catch (visionErr) {
+          if (!fallbackText || !prefs.fallbackToFree) throw visionErr
+        }
+        if (visionResult) {
+          if (prefs.saveHistory && generation === historyGeneration) {
+            await queueHistory(() =>
+              appendHistory({
+                id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+                source: visionResult.sourceText || "[截图识图]",
+                translated: visionResult.translated,
+                channel: visionResult.channel,
+                langLabel: visionResult.langLabel,
+                targetCode: prefs.targetLang,
+                createdAt: Date.now(),
+              })
+            )
+          }
+          return visionResult
+        }
+      } else if (prefs.ocrEngine === "umiOcr") {
+        const recognized = await ocrViaHttp(imageBase64, prefs.ocrHttpUrl)
+        const res = await translateWithChannel(recognized, undefined, generation)
+        return { ...res, sourceText: recognized }
+      } else if (prefs.ocrEngine === "rapidOcr") {
+        const recognized = await ocrViaRapidOcrCli(imageBase64, prefs)
+        const res = await translateWithChannel(recognized, undefined, generation)
+        return { ...res, sourceText: recognized }
+      }
+    }
+
+    if (!fallbackText) {
+      throw new Error("未在截图区域识别到文字。")
+    }
+    const res = await translateWithChannel(fallbackText, undefined, generation)
+    return isScreenshot ? { ...res, sourceText: fallbackText } : res
   })
   if (stopTranslation) host.scope.onDispose(stopTranslation)
 
@@ -620,7 +930,7 @@ export async function activate(host) {
           ) {
             throw new Error("使用腾讯云翻译时，请填写 SecretId 和 SecretKey。")
           }
-          if (nextPrefs.provider === "openAi") {
+          if (nextPrefs.provider === "openAi" || nextPrefs.ocrEngine === "vision") {
             let parsed
             try {
               parsed = new URL(nextPrefs.openaiBaseUrl)
@@ -635,7 +945,7 @@ export async function activate(host) {
             if (!nextSecrets.openaiApiKey) {
               throw new Error("使用大模型翻译时，请填写 API Key。")
             }
-            if (!nextPrefs.openaiModel) {
+            if (!nextPrefs.openaiModel && (nextPrefs.provider === "openAi" || !nextPrefs.visionModel)) {
               throw new Error("使用大模型翻译时，请填写模型名称。")
             }
           }
@@ -649,6 +959,22 @@ export async function activate(host) {
             if (!parsed || !["http:", "https:"].includes(parsed.protocol)) {
               throw new Error("请输入有效的 DeepLX 接口地址（http/https）。")
             }
+          }
+          if (nextPrefs.ocrEngine === "umiOcr") {
+            let parsed
+            try {
+              parsed = new URL(nextPrefs.ocrHttpUrl)
+            } catch {
+              parsed = null
+            }
+            if (!parsed || !["http:", "https:"].includes(parsed.protocol)) {
+              throw new Error(
+                "请输入有效的 Umi-OCR / RapidOCR HTTP 接口地址（http/https）。"
+              )
+            }
+          }
+          if (nextPrefs.ocrEngine === "rapidOcr" && !nextPrefs.rapidOcrCliPath) {
+            throw new Error("使用 RapidOCR 本地命令行时，请填写可执行文件路径。")
           }
 
           historyGeneration++

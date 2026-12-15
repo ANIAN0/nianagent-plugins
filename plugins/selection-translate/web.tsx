@@ -3,6 +3,8 @@ import type { PluginWebModule, PluginWebSDK } from "@moon/plugin-sdk";
 import "./scope.css";
 
 type TranslationProvider = "auto" | "tencent" | "openAi" | "deeplx";
+type FreeChannelMode = "googleFirst" | "edgeFirst" | "google" | "edge";
+type OcrEngine = "windows" | "umiOcr" | "rapidOcr" | "vision";
 type TargetLang =
   | "auto"
   | "zh-Hans"
@@ -29,6 +31,12 @@ type TranslationPreferences = {
   openaiModel: string;
   openaiPrompt: string;
   deeplxUrl: string;
+  freeChannel: FreeChannelMode;
+  ocrEngine: OcrEngine;
+  ocrHttpUrl: string;
+  rapidOcrCliPath: string;
+  rapidOcrModelsDir: string;
+  visionModel: string;
 };
 
 type TranslationTestResult = {
@@ -51,6 +59,20 @@ const PROVIDER_LABELS: Record<TranslationProvider, string> = {
   tencent: "腾讯云机器翻译（每月 500 万字符免费，最稳定）",
   openAi: "AI 大模型翻译（支持单词词典模式 / OpenAI 兼容）",
   deeplx: "DeepLX（自定义 DeepL 兼容接口）",
+};
+
+const FREE_CHANNEL_LABELS: Record<FreeChannelMode, string> = {
+  googleFirst: "Google 免费优先，Edge 备用（推荐）",
+  edgeFirst: "Edge 免费优先，Google 降级",
+  google: "仅使用 Google 免费翻译",
+  edge: "仅使用 Edge 免费翻译",
+};
+
+const OCR_ENGINE_LABELS: Record<OcrEngine, string> = {
+  windows: "Windows 本地 OCR（已开启 2x 放大与留白优化）",
+  umiOcr: "Umi-OCR / RapidOCR 本地 HTTP 接口",
+  rapidOcr: "RapidOCR 本地命令行（PP-OCRv4/v5 ONNX）",
+  vision: "多模态大模型直接识图翻译（OpenAI 兼容）",
 };
 
 const TARGET_LANG_LABELS: Record<TargetLang, string> = {
@@ -198,6 +220,12 @@ export default function createPlugin(sdk: PluginWebSDK): PluginWebModule {
           openaiModel: draft.openaiModel,
           openaiPrompt: draft.openaiPrompt,
           deeplxUrl: draft.deeplxUrl,
+          freeChannel: draft.freeChannel,
+          ocrEngine: draft.ocrEngine,
+          ocrHttpUrl: draft.ocrHttpUrl,
+          rapidOcrCliPath: draft.rapidOcrCliPath,
+          rapidOcrModelsDir: draft.rapidOcrModelsDir,
+          visionModel: draft.visionModel,
         });
         setSaved(next);
         setDraft(next);
@@ -432,7 +460,7 @@ export default function createPlugin(sdk: PluginWebSDK): PluginWebModule {
                 </div>
               )}
 
-              {draft.provider === "openAi" && (
+              {(draft.provider === "openAi" || draft.ocrEngine === "vision") && (
                 <div className="grid gap-3 rounded-lg border p-4">
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="text-xs text-muted-foreground">
@@ -574,6 +602,156 @@ export default function createPlugin(sdk: PluginWebSDK): PluginWebModule {
                   />
                 </div>
               )}
+
+              {(draft.provider === "auto" || draft.fallbackToFree) && (
+                <div className="grid gap-2">
+                  <label
+                    htmlFor="free-channel"
+                    className="text-sm font-medium text-foreground"
+                  >
+                    免费直连渠道策略
+                  </label>
+                  <Select
+                    value={draft.freeChannel}
+                    onValueChange={(value: string) => {
+                      if (value in FREE_CHANNEL_LABELS) {
+                        setDraft({
+                          ...draft,
+                          freeChannel: value as FreeChannelMode,
+                        });
+                      }
+                    }}
+                  >
+                    <SelectTrigger id="free-channel">
+                      <SelectValue>
+                        {FREE_CHANNEL_LABELS[draft.freeChannel]}
+                      </SelectValue>
+                    </SelectTrigger>
+                    <SelectContent>
+                      {(Object.keys(FREE_CHANNEL_LABELS) as FreeChannelMode[]).map(
+                        (mode) => (
+                          <SelectItem key={mode} value={mode}>
+                            {FREE_CHANNEL_LABELS[mode]}
+                          </SelectItem>
+                        )
+                      )}
+                    </SelectContent>
+                  </Select>
+                </div>
+              )}
+
+              <div className="grid gap-3 rounded-lg border p-4">
+                <div className="grid gap-2">
+                  <label
+                    htmlFor="ocr-engine"
+                    className="text-sm font-medium text-foreground"
+                  >
+                    截图识别引擎（Alt+2）
+                  </label>
+                  <Select
+                    value={draft.ocrEngine}
+                    onValueChange={(value: string) => {
+                      if (value in OCR_ENGINE_LABELS) {
+                        setDraft({ ...draft, ocrEngine: value as OcrEngine });
+                      }
+                    }}
+                  >
+                    <SelectTrigger id="ocr-engine">
+                      <SelectValue>
+                        {OCR_ENGINE_LABELS[draft.ocrEngine]}
+                      </SelectValue>
+                    </SelectTrigger>
+                    <SelectContent>
+                      {(Object.keys(OCR_ENGINE_LABELS) as OcrEngine[]).map(
+                        (engine) => (
+                          <SelectItem key={engine} value={engine}>
+                            {OCR_ENGINE_LABELS[engine]}
+                          </SelectItem>
+                        )
+                      )}
+                    </SelectContent>
+                  </Select>
+                </div>
+
+                {draft.ocrEngine === "umiOcr" && (
+                  <div className="grid gap-1.5">
+                    <label htmlFor="ocr-http-url" className="text-sm font-medium">
+                      Umi-OCR / RapidOCR HTTP 接口地址
+                    </label>
+                    <Input
+                      id="ocr-http-url"
+                      value={draft.ocrHttpUrl}
+                      onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
+                        setDraft({ ...draft, ocrHttpUrl: e.target.value })
+                      }
+                      placeholder="http://127.0.0.1:1224/api/ocr"
+                    />
+                    <p className="text-xs text-muted-foreground">
+                      兼容 Umi-OCR 默认接口（POST {"{ base64 }"}）或通用{" "}
+                      <code className="rounded bg-muted px-1 py-0.5">
+                        {"{ image / base64 }"}
+                      </code>{" "}
+                      JSON 接口。
+                    </p>
+                  </div>
+                )}
+
+                {draft.ocrEngine === "rapidOcr" && (
+                  <div className="grid gap-3">
+                    <div className="grid gap-1.5">
+                      <label htmlFor="rapid-cli" className="text-sm font-medium">
+                        RapidOCR 可执行文件路径（如 RapidOCR-json.exe）
+                      </label>
+                      <Input
+                        id="rapid-cli"
+                        value={draft.rapidOcrCliPath}
+                        onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
+                          setDraft({
+                            ...draft,
+                            rapidOcrCliPath: e.target.value,
+                          })
+                        }
+                        placeholder="C:\Tools\RapidOCR-json\RapidOCR-json.exe"
+                      />
+                    </div>
+                    <div className="grid gap-1.5">
+                      <label htmlFor="rapid-models" className="text-sm font-medium">
+                        模型目录（可选，留空使用程序默认 models 目录）
+                      </label>
+                      <Input
+                        id="rapid-models"
+                        value={draft.rapidOcrModelsDir}
+                        onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
+                          setDraft({
+                            ...draft,
+                            rapidOcrModelsDir: e.target.value,
+                          })
+                        }
+                        placeholder="C:\Tools\RapidOCR-json\models"
+                      />
+                    </div>
+                  </div>
+                )}
+
+                {draft.ocrEngine === "vision" && (
+                  <div className="grid gap-1.5">
+                    <label htmlFor="vision-model" className="text-sm font-medium">
+                      视觉模型名称（留空则复用上方大模型配置）
+                    </label>
+                    <Input
+                      id="vision-model"
+                      value={draft.visionModel}
+                      onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
+                        setDraft({ ...draft, visionModel: e.target.value })
+                      }
+                      placeholder="例如：Qwen/Qwen2.5-VL-7B-Instruct 或 glm-4v-flash"
+                    />
+                    <p className="text-xs text-muted-foreground">
+                      使用上方「AI 大模型翻译」的 Base URL 与 API Key 直接识图并翻译，识别失败时将回退到 Windows OCR。
+                    </p>
+                  </div>
+                )}
+              </div>
 
               <div className="flex items-center justify-between gap-3">
                 <label htmlFor="save-history" className="text-sm">在本机保存最近 50 条原文和译文，直到手动清空或被新记录替换</label>
@@ -721,8 +899,13 @@ export default function createPlugin(sdk: PluginWebSDK): PluginWebModule {
   }
 
   return {
-    pages: {
-      settings: SettingsPage,
-    },
+    id: sdk.pluginId || "selection-translate",
+    apiVersion: 1,
+    pages: [
+      {
+        id: "settings",
+        component: SettingsPage,
+      },
+    ],
   };
 }

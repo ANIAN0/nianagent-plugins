@@ -12,7 +12,7 @@
     "id": "selection-translate",
     "apiVersion": 1,
     "hostRange": "^1",
-    "minHostVersion": "0.3.12",
+    "minHostVersion": "0.3.17",
     "app": "app.mjs",
     "appRuntime": "on-demand-process",
     "desktopActivation": "host",
@@ -106,6 +106,36 @@
             },
             "deeplxUrl": {
               "type": "string"
+            },
+            "freeChannel": {
+              "type": "string",
+              "enum": [
+                "googleFirst",
+                "edgeFirst",
+                "google",
+                "edge"
+              ]
+            },
+            "ocrEngine": {
+              "type": "string",
+              "enum": [
+                "windows",
+                "umiOcr",
+                "rapidOcr",
+                "vision"
+              ]
+            },
+            "ocrHttpUrl": {
+              "type": "string"
+            },
+            "rapidOcrCliPath": {
+              "type": "string"
+            },
+            "rapidOcrModelsDir": {
+              "type": "string"
+            },
+            "visionModel": {
+              "type": "string"
             }
           },
           "required": [
@@ -122,7 +152,13 @@
             "hasOpenaiApiKey",
             "openaiModel",
             "openaiPrompt",
-            "deeplxUrl"
+            "deeplxUrl",
+            "freeChannel",
+            "ocrEngine",
+            "ocrHttpUrl",
+            "rapidOcrCliPath",
+            "rapidOcrModelsDir",
+            "visionModel"
           ],
           "additionalProperties": false
         }
@@ -189,6 +225,36 @@
               "type": "string"
             },
             "deeplxUrl": {
+              "type": "string"
+            },
+            "freeChannel": {
+              "type": "string",
+              "enum": [
+                "googleFirst",
+                "edgeFirst",
+                "google",
+                "edge"
+              ]
+            },
+            "ocrEngine": {
+              "type": "string",
+              "enum": [
+                "windows",
+                "umiOcr",
+                "rapidOcr",
+                "vision"
+              ]
+            },
+            "ocrHttpUrl": {
+              "type": "string"
+            },
+            "rapidOcrCliPath": {
+              "type": "string"
+            },
+            "rapidOcrModelsDir": {
+              "type": "string"
+            },
+            "visionModel": {
               "type": "string"
             }
           },
@@ -259,6 +325,36 @@
             },
             "deeplxUrl": {
               "type": "string"
+            },
+            "freeChannel": {
+              "type": "string",
+              "enum": [
+                "googleFirst",
+                "edgeFirst",
+                "google",
+                "edge"
+              ]
+            },
+            "ocrEngine": {
+              "type": "string",
+              "enum": [
+                "windows",
+                "umiOcr",
+                "rapidOcr",
+                "vision"
+              ]
+            },
+            "ocrHttpUrl": {
+              "type": "string"
+            },
+            "rapidOcrCliPath": {
+              "type": "string"
+            },
+            "rapidOcrModelsDir": {
+              "type": "string"
+            },
+            "visionModel": {
+              "type": "string"
             }
           },
           "required": [
@@ -275,7 +371,13 @@
             "hasOpenaiApiKey",
             "openaiModel",
             "openaiPrompt",
-            "deeplxUrl"
+            "deeplxUrl",
+            "freeChannel",
+            "ocrEngine",
+            "ocrHttpUrl",
+            "rapidOcrCliPath",
+            "rapidOcrModelsDir",
+            "visionModel"
           ],
           "additionalProperties": false
         }

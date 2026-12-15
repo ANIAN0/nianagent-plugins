@@ -37,7 +37,7 @@
       ]
     },
     "schemaVersion": 2,
-    "minHostVersion": "0.3.12",
+    "minHostVersion": "0.3.17",
     "name": "划词翻译",
     "version": "0.2.0",
     "ui": {

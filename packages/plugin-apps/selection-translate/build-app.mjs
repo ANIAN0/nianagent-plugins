@@ -1,6 +1,8 @@
 export const entry = "host.mjs";
 
 const PROVIDERS = ["auto", "tencent", "openAi", "deeplx"];
+const FREE_CHANNELS = ["googleFirst", "edgeFirst", "google", "edge"];
+const OCR_ENGINES = ["windows", "umiOcr", "rapidOcr", "vision"];
 const TARGET_LANGS = [
   "auto",
   "zh-Hans",
@@ -30,6 +32,12 @@ const preferencesOutputSchema = {
     openaiModel: { type: "string" },
     openaiPrompt: { type: "string" },
     deeplxUrl: { type: "string" },
+    freeChannel: { type: "string", enum: FREE_CHANNELS },
+    ocrEngine: { type: "string", enum: OCR_ENGINES },
+    ocrHttpUrl: { type: "string" },
+    rapidOcrCliPath: { type: "string" },
+    rapidOcrModelsDir: { type: "string" },
+    visionModel: { type: "string" },
   },
   required: [
     "provider",
@@ -46,6 +54,12 @@ const preferencesOutputSchema = {
     "openaiModel",
     "openaiPrompt",
     "deeplxUrl",
+    "freeChannel",
+    "ocrEngine",
+    "ocrHttpUrl",
+    "rapidOcrCliPath",
+    "rapidOcrModelsDir",
+    "visionModel",
   ],
   additionalProperties: false,
 };
@@ -79,6 +93,12 @@ export const operations = {
         openaiModel: { type: "string" },
         openaiPrompt: { type: "string" },
         deeplxUrl: { type: "string" },
+        freeChannel: { type: "string", enum: FREE_CHANNELS },
+        ocrEngine: { type: "string", enum: OCR_ENGINES },
+        ocrHttpUrl: { type: "string" },
+        rapidOcrCliPath: { type: "string" },
+        rapidOcrModelsDir: { type: "string" },
+        visionModel: { type: "string" },
       },
       required: ["provider", "fallbackToFree"],
       additionalProperties: false,
