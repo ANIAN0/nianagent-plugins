@@ -111,6 +111,7 @@ public sealed partial class MoonScreenPin
             inkButton = new BarItem {
                 Id = "ink",
                 Tooltip = "标注颜色",
+                OwnsGlyph = true,
                 HasDropdown = true,
                 OnClick = delegate { ShowBarMenu(colorMenu, inkButton); }
             };
@@ -133,6 +134,7 @@ public sealed partial class MoonScreenPin
             };
             sizesButton = new BarItem {
                 Id = "sizes",
+                OwnsGlyph = true,
                 HasDropdown = true,
                 OnClick = delegate { ShowBarMenu(sizesMenu, sizesButton); }
             };
@@ -402,6 +404,7 @@ public sealed partial class MoonScreenPin
         {
             public string Id, Tooltip;
             public Image Glyph;
+            public bool OwnsGlyph;
             public bool IsSeparator, Visible = true, Enabled = true, Checked, Primary, Active, HasDropdown;
             public Rectangle Bounds;
             public Action OnClick;
@@ -1851,7 +1854,7 @@ public sealed partial class MoonScreenPin
                 {
                     var icon = item.Glyph;
                     item.Glyph = null;
-                    if (icon != null) icon.Dispose();
+                    if (item.OwnsGlyph && icon != null) icon.Dispose();
                 }
                 barTip.Dispose();
                 toolsMenu.Dispose();
