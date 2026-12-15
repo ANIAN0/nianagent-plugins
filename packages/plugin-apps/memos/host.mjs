@@ -40,7 +40,7 @@ export async function activate(host) {
     },
   });
   let accessToken =
-    instanceKey && instanceKeyFor(group?.instanceUrl) === instanceKey ? group.accessToken : "";
+    instanceKey && instanceKeyFor(group?.instanceUrl) === instanceKey ? String(group.accessToken ?? "").trim() : "";
 
   let closed = false;
   let frozen = false;

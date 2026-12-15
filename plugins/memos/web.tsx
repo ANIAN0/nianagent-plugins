@@ -118,7 +118,7 @@ export default function createPlugin(sdk: PluginWebSDK): PluginWebModule {
     const [timeoutSeconds, setTimeoutSeconds] = useState("30");
     const [readOnly, setReadOnly] = useState(false);
     const [tokenInput, setTokenInput] = useState("");
-    const [tokenEdited, setTokenEdited] = useState(false);
+    const [reuseToken, setReuseToken] = useState(false);
     const [showToken, setShowToken] = useState(false);
     const [error, setError] = useState("");
     const [copied, setCopied] = useState(false);
@@ -128,13 +128,13 @@ export default function createPlugin(sdk: PluginWebSDK): PluginWebModule {
 
     const applyDraft = (cfg: MemosConfig, nextStatus: MemosStatus) => {
       setSavedConfig(cfg);
+      setReuseToken(false);
       setInstanceUrl(cfg.instanceUrl);
       setDefaultVisibility(cfg.defaultVisibility);
       setDefaultPageSize(String(cfg.defaultPageSize));
       setTimeoutSeconds(String(cfg.timeoutSeconds));
       setReadOnly(cfg.readOnly);
       setTokenInput(nextStatus.accessToken || "");
-      setTokenEdited(false);
       setStatus(nextStatus);
     };
 
@@ -209,19 +209,19 @@ export default function createPlugin(sdk: PluginWebSDK): PluginWebModule {
       readOnly,
     };
 
-    const addressDirty = nextConfig.instanceUrl !== savedConfig.instanceUrl;
     const configDirty =
-      addressDirty ||
+      nextConfig.instanceUrl !== savedConfig.instanceUrl ||
       nextConfig.defaultVisibility !== savedConfig.defaultVisibility ||
       nextConfig.defaultPageSize !== savedConfig.defaultPageSize ||
       nextConfig.timeoutSeconds !== savedConfig.timeoutSeconds ||
       nextConfig.readOnly !== savedConfig.readOnly;
     const savedToken = status?.accessToken || "";
     const trimmedToken = tokenInput.trim();
-    const tokenDirty = addressDirty
-      ? tokenEdited && Boolean(trimmedToken)
-      : trimmedToken !== savedToken;
-    const canTest = addressDirty ? tokenDirty : Boolean(trimmedToken);
+    const addressChanged = nextConfig.instanceUrl !== savedConfig.instanceUrl;
+    const needsConsent = addressChanged && Boolean(savedToken) && trimmedToken === savedToken;
+    const blocked = needsConsent && !reuseToken;
+    const tokenDirty = trimmedToken !== savedToken || needsConsent;
+    const canTest = Boolean(nextConfig.instanceUrl && trimmedToken);
     const dirty = configDirty || tokenDirty;
 
     const persistChanges = async (signal: AbortSignal) => {
@@ -236,6 +236,10 @@ export default function createPlugin(sdk: PluginWebSDK): PluginWebModule {
           },
           signal,
         );
+        if (!signal.aborted) {
+          setSavedConfig(nextConfig);
+          if (addressChanged) setStatus((prev) => prev && { ...prev, accessToken: "" });
+        }
       }
       if (tokenDirty) {
         if (trimmedToken) {
@@ -348,7 +352,7 @@ export default function createPlugin(sdk: PluginWebSDK): PluginWebModule {
                   <Button
                     variant="outline"
                     className="h-8 text-xs"
-                    disabled={pending || hasInvalid || !canTest}
+                    disabled={pending || blocked || hasInvalid || !canTest}
                     onClick={() => saveAndOptionallyTest(true)}
                   >
                     <RefreshCw className="size-3.5" />
@@ -371,7 +375,10 @@ export default function createPlugin(sdk: PluginWebSDK): PluginWebModule {
                     value={instanceUrl}
                     placeholder="http://localhost:5230"
                     aria-invalid={invalidUrl}
-                    onChange={(e) => setInstanceUrl(e.target.value)}
+                    onChange={(e) => {
+                      setReuseToken(false);
+                      setInstanceUrl(e.target.value);
+                    }}
                   />
                   {invalidUrl && (
                     <span className="text-xs text-destructive">
@@ -391,16 +398,9 @@ export default function createPlugin(sdk: PluginWebSDK): PluginWebModule {
                     id="memos-token"
                     type={showToken ? "text" : "password"}
                     className="h-8 min-w-0 flex-1 font-mono text-xs"
-                    value={addressDirty && !tokenEdited ? "" : tokenInput}
-                    placeholder={
-                      addressDirty
-                        ? "输入新实例的 Access Token"
-                        : "输入 Memos Personal Access Token"
-                    }
-                    onChange={(e) => {
-                      setTokenInput(e.target.value);
-                      setTokenEdited(true);
-                    }}
+                    value={tokenInput}
+                    placeholder="输入 Memos Personal Access Token"
+                    onChange={(e) => setTokenInput(e.target.value)}
                   />
                   <Button
                     type="button"
@@ -413,6 +413,12 @@ export default function createPlugin(sdk: PluginWebSDK): PluginWebModule {
                   </Button>
                 </div>
 
+                {needsConsent && (
+                  <label className="col-span-full flex items-center gap-2 text-xs break-all">
+                    <Switch checked={reuseToken} onCheckedChange={setReuseToken} />
+                    允许将原有 Access Token 用于 {nextConfig.instanceUrl}
+                  </label>
+                )}
                 <span className="text-xs font-medium whitespace-nowrap text-muted-foreground">
                   只读模式
                 </span>
@@ -430,7 +436,7 @@ export default function createPlugin(sdk: PluginWebSDK): PluginWebModule {
                 )}
                 <Button
                   className="h-8 text-xs"
-                  disabled={pending || !dirty || hasInvalid}
+                  disabled={pending || blocked || !dirty || hasInvalid}
                   onClick={() => saveAndOptionallyTest(false)}
                 >
                   {pending ? "保存中…" : "保存"}
