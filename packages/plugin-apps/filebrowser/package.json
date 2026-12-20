@@ -1671,11 +1671,15 @@
           },
           {
             "name": "download_file",
-            "description": "将 FileBrowser 远程文件下载到本机指定路径，传输完成后才覆盖可写的常规文件。",
+            "description": "将 FileBrowser 远程文件下载到本机指定路径，默认不覆盖，明确允许后才替换可写的常规文件。",
             "effect": "write",
             "inputSchema": {
               "type": "object",
               "properties": {
+                "override": {
+                  "type": "boolean",
+                  "description": "明确允许覆盖本机已有文件，默认 false"
+                },
                 "remotePath": {
                   "type": "string",
                   "description": "远程源文件路径",

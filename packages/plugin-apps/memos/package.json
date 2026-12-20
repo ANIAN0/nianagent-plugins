@@ -1,7 +1,7 @@
 {
   "name": "@moon/memos-app",
   "displayName": "Memos",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "private": true,
   "description": "直连自托管 Memos 服务，为 Agent 提供读写分离的备忘录、评论与附件能力，并支持经 MCP 网关对外共享。",
   "type": "module",
@@ -83,6 +83,8 @@
         "moon_ext__memos__read",
         "moon_ext__memos__run",
         "moon_ext__memos__delete_memo",
+        "moon_ext__memos__upload_attachment",
+        "moon_ext__memos__download_attachment",
         "moon_ext__memos__delete_attachment"
       ]
     },
@@ -98,11 +100,13 @@
         "scope": "global",
         "remote": false,
         "actionOnly": true,
+        "timeoutMs": 150000,
         "action": {
           "major": 1,
           "title": "创建私密笔记",
           "effect": "write",
-          "unattended": true
+          "unattended": true,
+          "preflight": "environment"
         },
         "input": {
           "type": "object",
@@ -159,6 +163,10 @@
                   "type": "string",
                   "description": "已保存的 Access Token（仅本机管理页可见）"
                 },
+                "credentialRevision": {
+                  "type": "string",
+                  "description": "本机凭据修订标识"
+                },
                 "credentialSummary": {
                   "type": "string",
                   "description": "脱敏后的凭据摘要"
@@ -265,6 +273,7 @@
                 "configured",
                 "hasCredentials",
                 "accessToken",
+                "credentialRevision",
                 "credentialSummary",
                 "instanceUrl",
                 "readOnly",
@@ -297,6 +306,10 @@
                   "type": "string",
                   "description": "已保存的 Access Token（仅本机管理页可见）"
                 },
+                "credentialRevision": {
+                  "type": "string",
+                  "description": "本机凭据修订标识"
+                },
                 "credentialSummary": {
                   "type": "string",
                   "description": "脱敏后的凭据摘要"
@@ -403,6 +416,7 @@
                 "configured",
                 "hasCredentials",
                 "accessToken",
+                "credentialRevision",
                 "credentialSummary",
                 "instanceUrl",
                 "readOnly",
@@ -429,6 +443,14 @@
         "input": {
           "type": "object",
           "properties": {
+            "instanceUrl": {
+              "type": "string",
+              "description": "预期实例地址"
+            },
+            "credentialRevision": {
+              "type": "string",
+              "description": "加载时的凭据修订标识"
+            },
             "accessToken": {
               "type": "string",
               "description": "Memos Personal Access Token",
@@ -437,6 +459,8 @@
             }
           },
           "required": [
+            "instanceUrl",
+            "credentialRevision",
             "accessToken"
           ],
           "additionalProperties": false
@@ -459,6 +483,10 @@
                   "type": "string",
                   "description": "已保存的 Access Token（仅本机管理页可见）"
                 },
+                "credentialRevision": {
+                  "type": "string",
+                  "description": "本机凭据修订标识"
+                },
                 "credentialSummary": {
                   "type": "string",
                   "description": "脱敏后的凭据摘要"
@@ -565,6 +593,7 @@
                 "configured",
                 "hasCredentials",
                 "accessToken",
+                "credentialRevision",
                 "credentialSummary",
                 "instanceUrl",
                 "readOnly",
@@ -597,6 +626,10 @@
                   "type": "string",
                   "description": "已保存的 Access Token（仅本机管理页可见）"
                 },
+                "credentialRevision": {
+                  "type": "string",
+                  "description": "本机凭据修订标识"
+                },
                 "credentialSummary": {
                   "type": "string",
                   "description": "脱敏后的凭据摘要"
@@ -703,6 +736,7 @@
                 "configured",
                 "hasCredentials",
                 "accessToken",
+                "credentialRevision",
                 "credentialSummary",
                 "instanceUrl",
                 "readOnly",
@@ -721,6 +755,8 @@
         "remote": false,
         "effect": "将 Access Token 与当前实例地址绑定并原子写入插件私有目录。",
         "example": {
+          "instanceUrl": "http://localhost:5230",
+          "credentialRevision": "从 status 获取",
           "accessToken": "memos_pat_example"
         },
         "condition": "Memos 插件已启用，仅本机插件详情页可管理凭据与连通性。",
@@ -730,8 +766,20 @@
         "title": "清除 Memos Access Token",
         "input": {
           "type": "object",
-          "properties": {},
-          "required": [],
+          "properties": {
+            "instanceUrl": {
+              "type": "string",
+              "description": "预期实例地址"
+            },
+            "credentialRevision": {
+              "type": "string",
+              "description": "加载时的凭据修订标识"
+            }
+          },
+          "required": [
+            "instanceUrl",
+            "credentialRevision"
+          ],
           "additionalProperties": false
         },
         "output": {
@@ -752,6 +800,10 @@
                   "type": "string",
                   "description": "已保存的 Access Token（仅本机管理页可见）"
                 },
+                "credentialRevision": {
+                  "type": "string",
+                  "description": "本机凭据修订标识"
+                },
                 "credentialSummary": {
                   "type": "string",
                   "description": "脱敏后的凭据摘要"
@@ -858,6 +910,7 @@
                 "configured",
                 "hasCredentials",
                 "accessToken",
+                "credentialRevision",
                 "credentialSummary",
                 "instanceUrl",
                 "readOnly",
@@ -890,6 +943,10 @@
                   "type": "string",
                   "description": "已保存的 Access Token（仅本机管理页可见）"
                 },
+                "credentialRevision": {
+                  "type": "string",
+                  "description": "本机凭据修订标识"
+                },
                 "credentialSummary": {
                   "type": "string",
                   "description": "脱敏后的凭据摘要"
@@ -996,6 +1053,7 @@
                 "configured",
                 "hasCredentials",
                 "accessToken",
+                "credentialRevision",
                 "credentialSummary",
                 "instanceUrl",
                 "readOnly",
@@ -1013,7 +1071,10 @@
         "module": "Memos 插件",
         "remote": false,
         "effect": "删除插件私有目录中的凭据文件并重置连接状态。",
-        "example": {},
+        "example": {
+          "instanceUrl": "http://localhost:5230",
+          "credentialRevision": "从 status 获取"
+        },
         "condition": "Memos 插件已启用，仅本机插件详情页可管理凭据与连通性。",
         "errors": "实例地址无效、凭据缺失或失效、版本无法识别、服务不可达、请求取消、超时或存储失败。"
       },
@@ -1120,7 +1181,8 @@
         "effect": "读取当前实例版本与已认证用户，更新当前配置的连通状态。",
         "example": {},
         "condition": "Memos 插件已启用，仅本机插件详情页可管理凭据与连通性。",
-        "errors": "实例地址无效、凭据缺失或失效、版本无法识别、服务不可达、请求取消、超时或存储失败。"
+        "errors": "实例地址无效、凭据缺失或失效、版本无法识别、服务不可达、请求取消、超时或存储失败。",
+        "timeoutMs": 125000
       },
       "tool_help": {
         "input": {
@@ -1209,7 +1271,8 @@
           "additionalProperties": false
         },
         "readOnly": true,
-        "toolOnly": true
+        "toolOnly": true,
+        "timeoutMs": 125000
       },
       "tool_run": {
         "input": {
@@ -1257,7 +1320,8 @@
           "additionalProperties": false
         },
         "readOnly": false,
-        "toolOnly": true
+        "toolOnly": true,
+        "timeoutMs": 125000
       },
       "tool_delete_memo": {
         "input": {
@@ -1299,7 +1363,104 @@
           "additionalProperties": false
         },
         "readOnly": false,
-        "toolOnly": true
+        "toolOnly": true,
+        "timeoutMs": 125000
+      },
+      "tool_upload_attachment": {
+        "input": {
+          "type": "object",
+          "properties": {
+            "localPath": {
+              "type": "string",
+              "description": "本机文件路径（会话内可相对工作区，外部调用需绝对路径）",
+              "minLength": 1
+            }
+          },
+          "required": [
+            "localPath"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "content": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            },
+            "details": {
+              "type": "object"
+            },
+            "structuredContent": {
+              "type": "object"
+            },
+            "isError": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "content"
+          ],
+          "additionalProperties": false
+        },
+        "readOnly": false,
+        "toolOnly": true,
+        "timeoutMs": 125000
+      },
+      "tool_download_attachment": {
+        "input": {
+          "type": "object",
+          "properties": {
+            "attachmentId": {
+              "type": "string",
+              "description": "附件 ID，如 123 或 attachments/123",
+              "minLength": 1
+            },
+            "override": {
+              "type": "boolean",
+              "description": "明确允许覆盖已有文件，默认 false"
+            },
+            "localPath": {
+              "type": "string",
+              "description": "本机保存路径（会话内可相对工作区，外部调用需绝对路径）",
+              "minLength": 1
+            }
+          },
+          "required": [
+            "attachmentId",
+            "localPath"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "content": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            },
+            "details": {
+              "type": "object"
+            },
+            "structuredContent": {
+              "type": "object"
+            },
+            "isError": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "content"
+          ],
+          "additionalProperties": false
+        },
+        "readOnly": false,
+        "toolOnly": true,
+        "timeoutMs": 125000
       },
       "tool_delete_attachment": {
         "input": {
@@ -1341,7 +1502,8 @@
           "additionalProperties": false
         },
         "readOnly": false,
-        "toolOnly": true
+        "toolOnly": true,
+        "timeoutMs": 125000
       }
     },
     "piTools": [
@@ -1408,7 +1570,7 @@
           },
           {
             "name": "search_memos",
-            "description": "按关键词全文搜索 Memos 备忘录内容。",
+            "description": "按关键词全文搜索，保持 query 和 pageSize 不变，用 nextPageToken 续读。",
             "effect": "read",
             "inputSchema": {
               "type": "object",
@@ -1418,6 +1580,10 @@
                   "description": "搜索关键词",
                   "minLength": 1,
                   "maxLength": 500
+                },
+                "pageToken": {
+                  "type": "string",
+                  "description": "上一页的 nextPageToken"
                 },
                 "pageSize": {
                   "type": "integer",
@@ -1434,11 +1600,16 @@
           },
           {
             "name": "get_memo",
-            "description": "按 ID 读取单条 Memos 备忘录详情。",
+            "description": "按 ID 读取详情，长正文按返回的 nextOffset 继续读取。",
             "effect": "read",
             "inputSchema": {
               "type": "object",
               "properties": {
+                "offset": {
+                  "type": "integer",
+                  "description": "正文起始位置，使用上次返回的 nextOffset",
+                  "minimum": 0
+                },
                 "memoId": {
                   "type": "string",
                   "description": "备忘录 ID，如 123 或 memos/123",
@@ -1508,7 +1679,7 @@
         "name": "moon_ext__memos__run",
         "label": "Memos · run",
         "operation": "tool_run",
-        "description": "创建或编辑 Memos 备忘录、修改可见性、发表评论、上传和下载附件。可修改数据。用同插件 help 查询操作名和参数。",
+        "description": "创建或编辑 Memos 备忘录、修改可见性、发表评论。可修改数据。用同插件 help 查询操作名和参数。",
         "resource": "record",
         "effect": "write",
         "shareable": true,
@@ -1522,7 +1693,7 @@
         "commands": [
           {
             "name": "create_memo",
-            "description": "创建一条新的 Memos 备忘录。",
+            "description": "创建备忘录，正文用 #标签。省略 visibility 使用配置默认值，私密内容指定 PRIVATE，公开需用户明确要求。",
             "effect": "write",
             "inputSchema": {
               "type": "object",
@@ -1540,14 +1711,6 @@
                     "PROTECTED",
                     "PUBLIC"
                   ]
-                },
-                "tags": {
-                  "type": "array",
-                  "items": {
-                    "type": "string",
-                    "description": "标签名。Memos 从 Markdown 正文中的 #标签 提取标签，请使用 content。"
-                  },
-                  "maxItems": 32
                 }
               },
               "required": [
@@ -1558,7 +1721,7 @@
           },
           {
             "name": "update_memo",
-            "description": "更新已有 Memos 备忘录的正文或可见性。标签由正文中的 #标签 生成。",
+            "description": "更新正文或可见性，公开需用户明确要求。标签由正文中的 #标签 生成。",
             "effect": "write",
             "inputSchema": {
               "type": "object",
@@ -1580,14 +1743,6 @@
                     "PROTECTED",
                     "PUBLIC"
                   ]
-                },
-                "tags": {
-                  "type": "array",
-                  "items": {
-                    "type": "string",
-                    "description": "标签名。Memos 从 Markdown 正文中的 #标签 提取标签，请使用 content。"
-                  },
-                  "maxItems": 32
                 }
               },
               "required": [
@@ -1620,50 +1775,6 @@
               ],
               "additionalProperties": false
             }
-          },
-          {
-            "name": "upload_attachment",
-            "description": "从本机路径上传文件为 Memos 附件。",
-            "effect": "write",
-            "inputSchema": {
-              "type": "object",
-              "properties": {
-                "localPath": {
-                  "type": "string",
-                  "description": "本机文件路径（会话内可相对工作区，外部调用需绝对路径）",
-                  "minLength": 1
-                }
-              },
-              "required": [
-                "localPath"
-              ],
-              "additionalProperties": false
-            }
-          },
-          {
-            "name": "download_attachment",
-            "description": "下载指定 Memos 附件到本机文件路径。",
-            "effect": "write",
-            "inputSchema": {
-              "type": "object",
-              "properties": {
-                "attachmentId": {
-                  "type": "string",
-                  "description": "附件 ID，如 123 或 attachments/123",
-                  "minLength": 1
-                },
-                "localPath": {
-                  "type": "string",
-                  "description": "本机保存路径（会话内可相对工作区，外部调用需绝对路径）",
-                  "minLength": 1
-                }
-              },
-              "required": [
-                "attachmentId",
-                "localPath"
-              ],
-              "additionalProperties": false
-            }
           }
         ],
         "disabledWhenReadOnly": true
@@ -1677,6 +1788,40 @@
         "effect": "write",
         "shareable": true,
         "sharedName": "delete_memo",
+        "annotations": {
+          "readOnlyHint": false,
+          "destructiveHint": true,
+          "idempotentHint": false,
+          "openWorldHint": true
+        },
+        "disabledWhenReadOnly": true
+      },
+      {
+        "name": "moon_ext__memos__upload_attachment",
+        "label": "Memos · upload_attachment",
+        "operation": "tool_upload_attachment",
+        "description": "从 Moon 本机读取文件并上传为独立附件，不自动关联备忘录。",
+        "resource": "record",
+        "effect": "write",
+        "shareable": true,
+        "sharedName": "upload_attachment",
+        "annotations": {
+          "readOnlyHint": false,
+          "destructiveHint": false,
+          "idempotentHint": false,
+          "openWorldHint": true
+        },
+        "disabledWhenReadOnly": true
+      },
+      {
+        "name": "moon_ext__memos__download_attachment",
+        "label": "Memos · download_attachment",
+        "operation": "tool_download_attachment",
+        "description": "下载附件到 Moon 本机，默认不覆盖。",
+        "resource": "record",
+        "effect": "write",
+        "shareable": true,
+        "sharedName": "download_attachment",
         "annotations": {
           "readOnlyHint": false,
           "destructiveHint": true,
@@ -1704,9 +1849,9 @@
       }
     ],
     "schemaVersion": 2,
-    "minHostVersion": "0.3.7",
+    "minHostVersion": "0.3.20",
     "name": "Memos",
-    "version": "0.1.1",
+    "version": "0.2.0",
     "ui": {
       "summary": "直连自托管 Memos 服务，为 Agent 提供读写分离的备忘录、评论与附件能力，并支持经 MCP 网关对外共享。",
       "icon": "notebook",

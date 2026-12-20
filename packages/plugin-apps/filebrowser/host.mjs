@@ -77,6 +77,7 @@ export async function activate(host) {
       client.downloadFile(
         {
           remotePath: input.remotePath,
+          override: input.override,
           localPath: resolveLocalFilePath(input.localPath, ctx),
         },
         signal,

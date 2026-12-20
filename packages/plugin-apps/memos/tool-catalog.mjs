@@ -7,13 +7,18 @@ export const READ_ONLY_TOOLS = new Set([
   "list_comments",
   "list_attachments",
 ]);
-export const DESTRUCTIVE_TOOLS = new Set(["delete_memo", "delete_attachment"]);
+export const DESTRUCTIVE_TOOLS = new Set([
+  "delete_memo",
+  "delete_attachment",
+  "download_attachment",
+]);
 import { declareApplicationTools } from "@moon/plugin-app-kit/tool-bridge.mjs";
 
 export const toolSpecifications = [
   {
     shareable: true,
     name: "list_memos",
+    oversizedPageError: "结果过大，请减小 pageSize 从首页重读。单条长文请用 get_memo 分段读取。",
     description: "列出 Memos 备忘录，支持分页、过滤表达式与排序。",
     inputSchema: object({
       pageSize: int("每页条数（1-100）", 1, 100),
@@ -25,10 +30,12 @@ export const toolSpecifications = [
   {
     shareable: true,
     name: "search_memos",
-    description: "按关键词全文搜索 Memos 备忘录内容。",
+    oversizedPageError: "结果过大，请减小 pageSize 从首页重读。单条长文请用 get_memo 分段读取。",
+    description: "按关键词全文搜索，保持 query 和 pageSize 不变，用 nextPageToken 续读。",
     inputSchema: object(
       {
         query: str("搜索关键词", { minLength: 1, maxLength: 500 }),
+        pageToken: str("上一页的 nextPageToken"),
         pageSize: int("最多返回条数（1-100）", 1, 100),
       },
       ["query"],
@@ -37,9 +44,10 @@ export const toolSpecifications = [
   {
     shareable: true,
     name: "get_memo",
-    description: "按 ID 读取单条 Memos 备忘录详情。",
+    description: "按 ID 读取详情，长正文按返回的 nextOffset 继续读取。",
     inputSchema: object(
       {
+        offset: int("正文起始位置，使用上次返回的 nextOffset", 0),
         memoId: str("备忘录 ID，如 123 或 memos/123", { minLength: 1 }),
       },
       ["memoId"],
@@ -75,18 +83,14 @@ export const toolSpecifications = [
   {
     shareable: true,
     name: "create_memo",
-    description: "创建一条新的 Memos 备忘录。",
+    description:
+      "创建备忘录，正文用 #标签。省略 visibility 使用配置默认值，私密内容指定 PRIVATE，公开需用户明确要求。",
     inputSchema: object(
       {
         content: str("Markdown 备忘录正文", { minLength: 1 }),
         visibility: str("可见性", {
           enum: ["PRIVATE", "PROTECTED", "PUBLIC"],
         }),
-        tags: {
-          type: "array",
-          items: str("标签名。Memos 从 Markdown 正文中的 #标签 提取标签，请使用 content。"),
-          maxItems: 32,
-        },
       },
       ["content"],
     ),
@@ -94,7 +98,7 @@ export const toolSpecifications = [
   {
     shareable: true,
     name: "update_memo",
-    description: "更新已有 Memos 备忘录的正文或可见性。标签由正文中的 #标签 生成。",
+    description: "更新正文或可见性，公开需用户明确要求。标签由正文中的 #标签 生成。",
     inputSchema: object(
       {
         memoId: str("备忘录 ID", { minLength: 1 }),
@@ -102,11 +106,6 @@ export const toolSpecifications = [
         visibility: str("更新后的可见性", {
           enum: ["PRIVATE", "PROTECTED", "PUBLIC"],
         }),
-        tags: {
-          type: "array",
-          items: str("标签名。Memos 从 Markdown 正文中的 #标签 提取标签，请使用 content。"),
-          maxItems: 32,
-        },
       },
       ["memoId"],
     ),
@@ -137,7 +136,7 @@ export const toolSpecifications = [
   {
     shareable: true,
     name: "upload_attachment",
-    description: "从本机路径上传文件为 Memos 附件。",
+    description: "从 Moon 本机读取文件并上传为独立附件，不自动关联备忘录。",
     inputSchema: object(
       {
         localPath: str("本机文件路径（会话内可相对工作区，外部调用需绝对路径）", {
@@ -150,12 +149,13 @@ export const toolSpecifications = [
   {
     shareable: true,
     name: "download_attachment",
-    description: "下载指定 Memos 附件到本机文件路径。",
+    description: "下载附件到 Moon 本机，默认不覆盖。",
     inputSchema: object(
       {
         attachmentId: str("附件 ID，如 123 或 attachments/123", {
           minLength: 1,
         }),
+        override: schema.boolean("明确允许覆盖已有文件，默认 false"),
         localPath: str("本机保存路径（会话内可相对工作区，外部调用需绝对路径）", {
           minLength: 1,
         }),

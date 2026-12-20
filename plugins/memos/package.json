@@ -1,7 +1,7 @@
 {
   "name": "memos",
   "displayName": "Memos",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "description": "直连自托管 Memos 服务，为 Agent 提供读写分离的备忘录、评论与附件能力，并支持经 MCP 网关对外共享。",
   "type": "module",
@@ -37,9 +37,9 @@
       ]
     },
     "schemaVersion": 2,
-    "minHostVersion": "0.3.7",
+    "minHostVersion": "0.3.20",
     "name": "Memos",
-    "version": "0.1.0",
+    "version": "0.2.0",
     "ui": {
       "summary": "直连自托管 Memos 服务，为 Agent 提供读写分离的备忘录、评论与附件能力，并支持经 MCP 网关对外共享。",
       "icon": "notebook",
@@ -50,7 +50,7 @@
     "dependencies": [],
     "compatibility": {
       "webSdk": "^2.0.0",
-      "backend": "^0.1.1"
+      "backend": "^0.2.0"
     }
   }
 }

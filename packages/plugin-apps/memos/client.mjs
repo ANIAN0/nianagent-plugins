@@ -1,4 +1,4 @@
-import { readFile, stat } from "node:fs/promises";
+import { open } from "node:fs/promises";
 import { basename } from "node:path";
 import { saveDownload } from "@moon/plugin-app-kit/download-file.mjs";
 import { redactSensitive } from "@moon/plugin-app-kit/redact.mjs";
@@ -14,6 +14,8 @@ export function normalizeBaseUrl(raw) {
   }
   if (parsed.protocol !== "http:" && parsed.protocol !== "https:")
     throw new Error("Memos 服务地址仅支持 http:// 或 https:// 协议。");
+  if (parsed.username || parsed.password || /[?#]/.test(text))
+    throw new Error("服务地址不能包含用户名、密码、查询参数或片段。");
   return parsed.origin + parsed.pathname.replace(/\/+$/, "");
 }
 
@@ -87,7 +89,10 @@ async function httpError(response, action, token) {
     await response.body?.cancel();
   }
   if (status === 401 || status === 403)
-    return new Error(`Memos ${action}身份验证或授权失败（HTTP ${status}）${detail}`);
+    return Object.assign(
+      new Error(`Memos ${action}身份验证或授权失败（HTTP ${status}）${detail}`),
+      { status },
+    );
   if (status === 410)
     return new Error(
       `Memos ${action}路由已停用（HTTP 410），请核对实例版本与反向代理路由${detail}`,
@@ -114,7 +119,12 @@ function jsonBody(method, payload) {
   };
 }
 
-export function createMemosClient({ config, getToken }) {
+export function createMemosClient({ config, getToken, onAuthFailure }) {
+  let cached;
+  const invalidate = () => {
+    cached?.controller.abort();
+    cached = undefined;
+  };
   const execute = async (signal, action, run) => {
     const baseUrl = normalizeBaseUrl(config.instanceUrl);
     const token = getToken();
@@ -124,27 +134,27 @@ export function createMemosClient({ config, getToken }) {
     const timeoutSignal = AbortSignal.timeout(timeoutMs);
     const combined = signal ? AbortSignal.any([signal, timeoutSignal]) : timeoutSignal;
 
-    const send = async (path, options = {}) => {
-      combined.throwIfAborted();
+    const send = async (path, options = {}, active = combined) => {
+      active.throwIfAborted();
       try {
         return await fetch(`${baseUrl}${path}`, {
           ...options,
           headers: { Authorization: `Bearer ${token}`, ...options.headers },
-          signal: combined,
+          signal: active,
           redirect: options.redirect || "manual",
         });
       } catch (cause) {
-        combined.throwIfAborted();
+        active.throwIfAborted();
         throw new Error(`无法连接 Memos 服务（${baseUrl}）。`, { cause });
       }
     };
 
-    try {
+    const probe = async (active) => {
       let contract;
       const outcomes = [];
       // The only alternative requests are read-only instance profile lookups.
       for (const prefix of [modernPrefix, legacyPrefix]) {
-        const response = await send(`${prefix}/instance/profile`);
+        const response = await send(`${prefix}/instance/profile`, {}, active);
         if (
           response.status === 404 ||
           response.status === 410 ||
@@ -156,9 +166,20 @@ export function createMemosClient({ config, getToken }) {
         }
         if (!response.ok) throw await httpError(response, "读取实例版本", token);
         const profile = await readJson(response, "读取实例版本");
-        contract = typeof profile?.version === "string" && instanceContract(profile.version);
-        if (!contract || contract.prefix !== prefix)
-          throw new Error("Memos 实例版本不受支持或与 API 路由不一致，请检查实例与反向代理。");
+        const version = profile?.version;
+        if (typeof version !== "string" || !version)
+          throw new Error("Memos 实例未返回版本号，请检查服务地址和反向代理。");
+        contract = instanceContract(version);
+        if (!contract) {
+          const release = /^v?\d{1,4}\.\d{1,4}\.\d{1,6}(?=$|[-+])/.exec(version)?.[0];
+          throw new Error(
+            `Memos ${release || "当前版本"} 暂不受支持。请使用 0.30、0.31、26.10 或 26.11 系列正式版。`,
+          );
+        }
+        if (contract.prefix !== prefix)
+          throw new Error(
+            `此 Memos 版本的 API 路径应为 ${contract.prefix}，当前为 ${prefix}。请检查反向代理配置。`,
+          );
         break;
       }
       if (!contract)
@@ -166,9 +187,57 @@ export function createMemosClient({ config, getToken }) {
           `无法识别 Memos 实例版本（${outcomes.join("、")}），请检查实例地址与反向代理。`,
         );
 
+      return contract;
+    };
+
+    try {
+      combined.throwIfAborted();
+      if (!cached || cached.expires < Date.now()) {
+        const entry = {
+          expires: Date.now() + 300_000,
+          controller: new AbortController(),
+          waiting: 0,
+        };
+        entry.promise = probe(
+          AbortSignal.any([entry.controller.signal, AbortSignal.timeout(timeoutMs)]),
+        ).catch((error) => {
+          if (cached === entry) invalidate();
+          throw error;
+        });
+        cached = entry;
+      }
+      const current = cached;
+      // A cancelled subscriber must not cancel another request's version lookup.
+      let contract;
+      current.waiting++;
+      const aborted = Promise.withResolvers();
+      const stop = () => aborted.reject(combined.reason);
+      combined.addEventListener("abort", stop, { once: true });
+      try {
+        combined.throwIfAborted();
+        contract = await Promise.race([current.promise, aborted.promise]);
+      } finally {
+        combined.removeEventListener("abort", stop);
+        current.waiting--;
+        if (!contract && !current.waiting && cached === current) invalidate();
+      }
+      combined.throwIfAborted();
       const request = async (path, options) => {
         const response = await send(path, options);
-        if (!response.ok) throw await httpError(response, action, token);
+        if (
+          current === cached &&
+          (response.status === 404 ||
+            response.status === 410 ||
+            (response.ok &&
+              path.startsWith(contract.prefix + "/") &&
+              response.status !== 204 &&
+              !isJson(response)))
+        )
+          invalidate();
+        if (!response.ok) {
+          const error = await httpError(response, action, token);
+          throw Object.assign(error, { status: response.status });
+        }
         return response;
       };
       return await run({
@@ -180,7 +249,11 @@ export function createMemosClient({ config, getToken }) {
       });
     } catch (cause) {
       signal?.throwIfAborted();
-      if (timeoutSignal.aborted)
+      if (cause?.status === 401 || cause?.status === 403) {
+        invalidate();
+        onAuthFailure?.(cause.message);
+      }
+      if (timeoutSignal.aborted || cause?.name === "TimeoutError")
         throw new Error(`Memos ${action}超时（${timeoutMs / 1000} 秒）。`, {
           cause,
         });
@@ -189,12 +262,13 @@ export function createMemosClient({ config, getToken }) {
   };
 
   return {
+    invalidate,
     whoami(signal) {
       return execute(signal, "连接检测", async ({ json }) => {
         const { user } = await json("/auth/me");
         if (typeof user?.username !== "string" || !user.username)
           throw new Error("Memos 连接检测未返回已认证用户。");
-        return user.username;
+        return { username: user.username, name: user.name };
       });
     },
 
@@ -216,19 +290,34 @@ export function createMemosClient({ config, getToken }) {
       });
     },
 
-    searchMemos({ query, pageSize }, signal) {
+    searchMemos({ query, pageSize, pageToken }, signal) {
       return this.listMemos(
         {
           pageSize,
+          pageToken,
           filter: `content.contains("${escapeFilterLiteral(query)}")`,
         },
         signal,
       );
     },
 
-    getMemo(memoId, signal) {
+    async getMemo(memoId, offset, signal) {
       const path = resourcePath(normalizeMemoId(memoId));
-      return execute(signal, "读取备忘录", ({ json }) => json(path));
+      const memo = await execute(signal, "读取备忘录", ({ json }) => json(path));
+      const content = redactSensitive(memo.content ?? "");
+      if (offset === undefined && JSON.stringify(memo, null, 2).length < 120 * 1024) return memo;
+      const start = offset ?? 0;
+      if (start > content.length) throw new Error("正文位置越界，请重新读取。");
+      let end = Math.min(start + 16000, content.length);
+      if (end < content.length && /[\uD800-\uDBFF]/.test(content[end - 1])) end--;
+      const part = {
+        content: content.slice(start, end),
+        offset: start,
+        ...(end < content.length && { nextOffset: end }),
+      };
+      if (JSON.stringify({ ...memo, ...part }, null, 2).length < 120 * 1024)
+        return { ...memo, ...part };
+      return { name: memo.name, visibility: memo.visibility, metadataOmitted: true, ...part };
     },
 
     createMemo({ content, visibility, tags }, signal) {
@@ -314,20 +403,45 @@ export function createMemosClient({ config, getToken }) {
 
     uploadAttachment(localPath, signal) {
       return execute(signal, "上传附件", async ({ json, signal: active }) => {
-        const info = await stat(localPath).catch(() => null);
-        if (!info?.isFile()) throw new Error(`本地文件不存在或不是常规文件：${localPath}`);
-        const buffer = await readFile(localPath, { signal: active });
-        return json(
-          "/attachments",
-          jsonBody("POST", {
-            filename: basename(localPath),
-            content: buffer.toString("base64"),
-          }),
-        );
+        const file = await open(localPath, "r").catch(() => {
+          throw new Error("本地文件不存在或无法读取。");
+        });
+        try {
+          const info = await file.stat();
+          if (!info.isFile() || !Number.isSafeInteger(info.size))
+            throw new Error("只能上传大小可确定的常规文件。");
+          const prefix = '{"filename":' + JSON.stringify(basename(localPath)) + ',"content":"';
+          const suffix = '"}';
+          const length = Buffer.byteLength(prefix) + Math.ceil(info.size / 3) * 4 + suffix.length;
+          if (!Number.isSafeInteger(length)) throw new Error("文件过大，无法上传。");
+          async function* body() {
+            yield Buffer.from(prefix);
+            let pending = Buffer.alloc(0);
+            let bytes = 0;
+            for await (const chunk of file.createReadStream({ signal: active, autoClose: false })) {
+              bytes += chunk.length;
+              if (bytes > info.size) throw new Error("上传期间文件大小发生变化。");
+              const data = pending.length ? Buffer.concat([pending, chunk]) : chunk;
+              const cut = data.length - (data.length % 3);
+              yield Buffer.from(data.toString("base64", 0, cut));
+              pending = data.subarray(cut);
+            }
+            if (bytes !== info.size) throw new Error("上传期间文件大小发生变化。");
+            yield Buffer.from(pending.toString("base64") + suffix);
+          }
+          return await json("/attachments", {
+            method: "POST",
+            duplex: "half",
+            headers: { "Content-Type": "application/json", "Content-Length": String(length) },
+            body: body(),
+          });
+        } finally {
+          await file.close();
+        }
       });
     },
 
-    downloadAttachment(attachmentId, localPath, signal) {
+    downloadAttachment(attachmentId, localPath, signal, override) {
       const id = normalizeAttachmentId(attachmentId);
       const path = resourcePath(id);
       return execute(signal, "下载附件", async ({ json, request, signal: active }) => {
@@ -355,7 +469,7 @@ export function createMemosClient({ config, getToken }) {
           await response.body?.cancel();
           throw new Error("Memos 下载附件未返回完整文件，请检查实例文件路由与反向代理。");
         }
-        const bytes = await saveDownload(response.body, localPath, active, size);
+        const bytes = await saveDownload(response.body, localPath, active, size, override);
         return { attachmentId: id, savedPath: localPath, bytes };
       });
     },

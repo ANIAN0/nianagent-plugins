@@ -1,12 +1,70 @@
-import { createWriteStream } from "node:fs";
-import { mkdir } from "node:fs/promises";
-import { dirname } from "node:path";
-import { Readable } from "node:stream";
+import { randomUUID } from "node:crypto";
+import {
+  access,
+  constants,
+  copyFile,
+  link,
+  lstat,
+  mkdir,
+  open,
+  rename,
+  unlink,
+} from "node:fs/promises";
+import { dirname, join } from "node:path";
+import { Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
 
-export async function saveDownload(body, target, signal) {
-  await mkdir(dirname(target), { recursive: true });
-  const stream = createWriteStream(target);
-  await pipeline(Readable.fromWeb(body), stream, { signal });
-  return stream.bytesWritten;
+export async function saveDownload(body, target, signal, expectedSize, override = false) {
+  const directory = dirname(target);
+  const temp = join(directory, ".moon-" + randomUUID() + ".part");
+  let file;
+  let bytes = 0;
+  try {
+    signal?.throwIfAborted();
+    if (expectedSize !== undefined && (!Number.isSafeInteger(expectedSize) || expectedSize < 0))
+      throw new Error("下载文件大小无效。");
+    await mkdir(directory, { recursive: true });
+    file = await open(temp, "wx", 0o600);
+    const count = new Transform({
+      transform(chunk, _encoding, done) {
+        bytes += chunk.length;
+        if (expectedSize !== undefined && bytes > expectedSize)
+          return done(new Error("下载内容超过预期大小。"));
+        done(null, chunk);
+      },
+    });
+    await pipeline(Readable.fromWeb(body), count, file.createWriteStream(), { signal });
+    if (expectedSize !== undefined && bytes !== expectedSize)
+      throw new Error("下载内容不完整，请重试。");
+    signal?.throwIfAborted();
+    // Linking publishes the complete file only if the destination is still absent.
+    try {
+      await link(temp, target);
+    } catch (error) {
+      if (["ENOTSUP", "EOPNOTSUPP", "EPERM", "ENOSYS", "EINVAL"].includes(error.code)) {
+        // FAT and some network drives do not support hard links.
+        signal?.throwIfAborted();
+        try {
+          await copyFile(temp, target, constants.COPYFILE_EXCL);
+          return bytes;
+        } catch (copyError) {
+          if (copyError.code !== "EEXIST") throw copyError;
+        }
+      } else if (error.code !== "EEXIST") throw error;
+      if (override !== true) throw new Error("目标已存在，请更换路径或明确指定 override=true。");
+      if (!(await lstat(target)).isFile()) throw new Error("只能覆盖常规文件。");
+      await access(target, constants.W_OK);
+      signal?.throwIfAborted();
+      await rename(temp, target);
+    }
+    return bytes;
+  } finally {
+    if (!body.locked) await body.cancel().catch(() => {});
+    if (file) {
+      await file.close();
+      await unlink(temp).catch((error) => {
+        if (error.code !== "ENOENT") throw error;
+      });
+    }
+  }
 }

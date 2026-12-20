@@ -394,13 +394,15 @@ export function createFileBrowserClient({ getConfig, getCredentials }) {
       return { uploaded: true, remotePath: target, bytes: info.size };
     },
 
-    async downloadFile({ remotePath, localPath }, signal) {
+    async downloadFile({ remotePath, localPath, override }, signal) {
       const target = remote(remotePath);
       const response = await authedRequest("下载文件", buildResourceUrl("/api/raw", target), {
         signal,
       });
       if (!response.body) throw new Error("FileBrowser 下载响应缺少文件流。");
-      const bytes = await saveDownload(response.body, localPath, signal);
+      const length = response.headers.get("content-length");
+      const size = length && !response.headers.has("content-encoding") ? Number(length) : undefined;
+      const bytes = await saveDownload(response.body, localPath, signal, size, override);
       return { remotePath: target, savedPath: localPath, bytes };
     },
 

@@ -40,6 +40,7 @@ export const memosStatus = object({
   configured: bool("是否已配置服务地址与凭据"),
   hasCredentials: bool("是否已保存 Access Token"),
   accessToken: str("已保存的 Access Token（仅本机管理页可见）"),
+  credentialRevision: str("本机凭据修订标识"),
   credentialSummary: str("脱敏后的凭据摘要"),
   instanceUrl: str("已配置的 Memos 实例地址"),
   readOnly: bool("是否处于只读模式"),
@@ -68,7 +69,7 @@ const operation = (title, input, value, effect, example = {}) => ({
 });
 
 export const memosModule = {
-  source: "backend/plugins/memos/host.mjs",
+  source: "packages/plugin-apps/memos/host.mjs",
   storage: "plugins/memos/.secrets.json（仅本机私有目录）",
   responsibility:
     "直连自托管 Memos HTTP API，提供读写分离的备忘录、评论、附件工具并支持对外 MCP 共享。",
@@ -76,44 +77,42 @@ export const memosModule = {
 
 export const memosOperations = {
   createPrivateMemo: {
-    "title": "创建私密笔记",
-    "scope": "global",
-    "remote": false,
-    "actionOnly": true,
-    "action": {
-      "major": 1,
-      "title": "创建私密笔记",
-      "effect": "write",
-      "unattended": true
+    title: "创建私密笔记",
+    scope: "global",
+    remote: false,
+    actionOnly: true,
+    timeoutMs: 150000,
+    action: {
+      major: 1,
+      title: "创建私密笔记",
+      effect: "write",
+      unattended: true,
+      preflight: "environment",
     },
-    "input": {
-      "type": "object",
-      "properties": {
-        "content": {
-          "type": "string",
-          "title": "笔记内容",
-          "minLength": 1
-        }
+    input: {
+      type: "object",
+      properties: {
+        content: {
+          type: "string",
+          title: "笔记内容",
+          minLength: 1,
+        },
       },
-      "required": [
-        "content"
-      ],
-      "additionalProperties": false
+      required: ["content"],
+      additionalProperties: false,
     },
-    "output": {
-      "type": "object",
-      "properties": {
-        "name": {
-          "type": "string",
-          "title": "笔记标识",
-          "minLength": 1
-        }
+    output: {
+      type: "object",
+      properties: {
+        name: {
+          type: "string",
+          title: "笔记标识",
+          minLength: 1,
+        },
       },
-      "required": [
-        "name"
-      ],
-      "additionalProperties": false
-    }
+      required: ["name"],
+      additionalProperties: false,
+    },
   },
   status: operation(
     "读取 Memos 插件状态与工具清单",
@@ -124,6 +123,8 @@ export const memosOperations = {
   setCredentials: operation(
     "保存 Memos Access Token",
     object({
+      instanceUrl: str("预期实例地址"),
+      credentialRevision: str("加载时的凭据修订标识"),
       accessToken: str("Memos Personal Access Token", {
         minLength: 1,
         maxLength: 4096,
@@ -131,18 +132,26 @@ export const memosOperations = {
     }),
     memosStatus,
     "将 Access Token 与当前实例地址绑定并原子写入插件私有目录。",
-    { accessToken: "memos_pat_example" },
+    {
+      instanceUrl: "http://localhost:5230",
+      credentialRevision: "从 status 获取",
+      accessToken: "memos_pat_example",
+    },
   ),
   clearCredentials: operation(
     "清除 Memos Access Token",
-    object(),
+    object({ instanceUrl: str("预期实例地址"), credentialRevision: str("加载时的凭据修订标识") }),
     memosStatus,
     "删除插件私有目录中的凭据文件并重置连接状态。",
+    { instanceUrl: "http://localhost:5230", credentialRevision: "从 status 获取" },
   ),
-  testConnection: operation(
-    "测试 Memos 服务连接与凭据",
-    object(),
-    testResult,
-    "读取当前实例版本与已认证用户，更新当前配置的连通状态。",
-  ),
+  testConnection: {
+    ...operation(
+      "测试 Memos 服务连接与凭据",
+      object(),
+      testResult,
+      "读取当前实例版本与已认证用户，更新当前配置的连通状态。",
+    ),
+    timeoutMs: 125000,
+  },
 };

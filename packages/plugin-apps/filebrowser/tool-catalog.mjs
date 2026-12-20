@@ -102,9 +102,10 @@ export const toolSpecifications = [
   {
     shareable: true,
     name: "download_file",
-    description: "将 FileBrowser 远程文件下载到本机指定路径，传输完成后才覆盖可写的常规文件。",
+    description: "将 FileBrowser 远程文件下载到本机指定路径，默认不覆盖，明确允许后才替换可写的常规文件。",
     inputSchema: object(
       {
+        override: bool("明确允许覆盖本机已有文件，默认 false"),
         remotePath: str("远程源文件路径", { minLength: 1 }),
         localPath: str("本机保存路径（会话内可相对工作区，外部调用需绝对路径）", {
           minLength: 1,
