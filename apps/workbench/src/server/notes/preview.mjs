@@ -49,7 +49,7 @@ export class PreviewSessions {
     this.map = new Map()
   }
 
-  /** @param {string} versionId */
+  /** @param {string} versionId @param {string} revision */
   open(versionId, revision) {
     const now = Date.now()
     for (const [sid, session] of this.map)

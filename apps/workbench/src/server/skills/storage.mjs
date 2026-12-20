@@ -88,6 +88,21 @@ export function buildManifest(compiledMd, assets) {
   return files
 }
 
+/**
+ * @typedef {Record<string, unknown>} SqlRow
+ * @typedef {{
+ *   id: string, skill_id: string, version_number: number, action: string,
+ *   block_id: string | null, actor: string, reason: string, created_at: string,
+ *   before_snapshot?: string | null, after_snapshot?: string | null
+ * }} RevisionRow
+ * @typedef {{id: string, skill_id: string, rel_path: string, content: string, updated_at: string}} AssetRow
+ * @typedef {{
+ *   versionNumber: number, action: string, blockId: string | null,
+ *   actor: string, reason: string, createdAt: string,
+ *   beforeSnapshot: unknown, afterSnapshot: unknown
+ * }} RevisionEntry
+ */
+
 export class SkillWorkbenchStore {
   /** @param {string} directory */
   constructor(directory) {
@@ -181,17 +196,22 @@ export class SkillWorkbenchStore {
     }
   }
 
+  get #database() {
+    if (!this.db) throw new SkillStoreError("CLOSED", "存储未打开。", 500)
+    return this.db
+  }
+
   /** @template T @param {() => T} fn @param {"read" | "write"} [mode] @returns {T} */
   tx(fn, mode = "write") {
-    if (!this.db) throw new SkillStoreError("CLOSED", "存储未打开。", 500)
-    this.db.exec(mode === "read" ? "BEGIN" : "BEGIN IMMEDIATE")
+    const db = this.#database
+    db.exec(mode === "read" ? "BEGIN" : "BEGIN IMMEDIATE")
     try {
       const result = fn()
-      this.db.exec("COMMIT")
+      db.exec("COMMIT")
       return result
     } catch (error) {
       try {
-        this.db.exec("ROLLBACK")
+        db.exec("ROLLBACK")
       } catch {
         // ignore rollback error
       }
@@ -210,6 +230,7 @@ export class SkillWorkbenchStore {
     return this.#mapSkill(row)
   }
 
+  /** @param {string} skillId @param {{revision?: string}} input */
   requireRevision(skillId, input) {
     const skill = this.requireSkill(skillId)
     if (skill.revision !== input?.revision)
@@ -250,7 +271,7 @@ export class SkillWorkbenchStore {
       throw new SkillStoreError("REASON_REQUIRED", "创建 Skill 必须填写原因。")
     }
     return this.tx(() => {
-      const existing = this.db
+      const existing = this.#database
         .prepare("SELECT id FROM skills WHERE slug = ?")
         .get(slug)
       if (existing) {
@@ -258,7 +279,7 @@ export class SkillWorkbenchStore {
       }
       const id = `sk_${randomUUID().slice(0, 12)}`
       const ts = nowIso()
-      this.db
+      this.#database
         .prepare(
           `INSERT INTO skills (id, slug, name, description, export_dir, current_version, draft_revision, created_at, updated_at)
            VALUES (?, ?, ?, ?, ?, 0, 1, ?, ?)`
@@ -290,7 +311,7 @@ export class SkillWorkbenchStore {
         if (!content) return
         const blockId = `blk_${randomUUID().slice(0, 10)}`
         const heading = String(blk.heading || "").trim()
-        this.db
+        this.#database
           .prepare(
             `INSERT INTO skill_blocks (id, skill_id, sort_order, heading, content, eval_status, created_version, created_at, updated_at)
              VALUES (?, ?, ?, ?, ?, 'unverified', 0, ?, ?)`
@@ -317,7 +338,7 @@ export class SkillWorkbenchStore {
     })
   }
 
-  /** @param {string} skillId @param {{ name?: string, description?: string, exportDir?: string, actor: string, reason: string }} input */
+  /** @param {string} skillId @param {{ revision: string, name?: string, description?: string, exportDir?: string, actor: string, reason: string }} input */
   updateSkillMeta(skillId, input) {
     const reason = String(input.reason || "").trim()
     if (!reason) {
@@ -342,7 +363,7 @@ export class SkillWorkbenchStore {
         throw new SkillStoreError("INVALID_INPUT", "Skill 名称和描述不能为空。")
       }
       const ts = nowIso()
-      this.db
+      this.#database
         .prepare(
           `UPDATE skills SET name = ?, description = ?, export_dir = ?, draft_revision = draft_revision + 1, updated_at = ? WHERE id = ?`
         )
@@ -369,10 +390,11 @@ export class SkillWorkbenchStore {
     })
   }
 
+  /** @param {string} skillId @param {string} revision */
   deleteSkill(skillId, revision) {
     return this.tx(() => {
       this.requireRevision(skillId, { revision })
-      this.db.prepare("DELETE FROM skills WHERE id = ?").run(skillId)
+      this.#database.prepare("DELETE FROM skills WHERE id = ?").run(skillId)
       return { deleted: true, skillId }
     })
   }
@@ -403,7 +425,7 @@ export class SkillWorkbenchStore {
     return rows.map((row) => this.#mapBlock(row))
   }
 
-  /** @param {string} skillId @param {{ heading?: string, content: string, insertIndex?: number, evalStatus?: string, actor: string, reason: string }} input */
+  /** @param {string} skillId @param {{ revision: string, heading?: string, content: string, insertIndex?: number, evalStatus?: string, actor: string, reason: string }} input */
   addBlock(skillId, input) {
     const content = String(input.content || "").trim()
     const reason = String(input.reason || "").trim()
@@ -432,7 +454,7 @@ export class SkillWorkbenchStore {
         blockId,
         ...active.slice(insertAt).map((b) => b.id),
       ]
-      this.db
+      this.#database
         .prepare(
           `INSERT INTO skill_blocks (id, skill_id, sort_order, heading, content, eval_status, created_version, created_at, updated_at)
            VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?)`
@@ -448,7 +470,7 @@ export class SkillWorkbenchStore {
           ts
         )
       newOrder.forEach((id, idx) => {
-        this.db
+        this.#database
           .prepare("UPDATE skill_blocks SET sort_order = ? WHERE id = ?")
           .run(idx + 1, id)
       })
@@ -468,7 +490,7 @@ export class SkillWorkbenchStore {
     })
   }
 
-  /** @param {string} skillId @param {string} blockId @param {{ heading?: string, content?: string, evalStatus?: string, actor: string, reason: string }} input */
+  /** @param {string} skillId @param {string} blockId @param {{ revision: string, heading?: string, content?: string, evalStatus?: string, actor: string, reason: string }} input */
   updateBlock(skillId, blockId, input) {
     const reason = String(input.reason || "").trim()
     if (!reason) {
@@ -496,7 +518,7 @@ export class SkillWorkbenchStore {
           ? this.#normalizeEvalStatus(input.evalStatus)
           : before.evalStatus
       const ts = nowIso()
-      this.db
+      this.#database
         .prepare(
           `UPDATE skill_blocks SET heading = ?, content = ?, eval_status = ?, updated_at = ? WHERE id = ? AND skill_id = ?`
         )
@@ -517,7 +539,7 @@ export class SkillWorkbenchStore {
     })
   }
 
-  /** @param {string} skillId @param {string} blockId @param {{ actor: string, reason: string }} input */
+  /** @param {string} skillId @param {string} blockId @param {{ revision: string, actor: string, reason: string }} input */
   deleteBlock(skillId, blockId, input) {
     const reason = String(input.reason || "").trim()
     if (!reason) {
@@ -530,14 +552,14 @@ export class SkillWorkbenchStore {
         throw new SkillStoreError("NOT_FOUND", `段落不存在：${blockId}`, 404)
       }
       const ts = nowIso()
-      this.db
+      this.#database
         .prepare(
           "UPDATE skill_blocks SET deleted_at = ?, updated_at = ? WHERE id = ? AND skill_id = ?"
         )
         .run(ts, ts, blockId, skillId)
       const remaining = this.listActiveBlocks(skillId)
       remaining.forEach((b, idx) => {
-        this.db
+        this.#database
           .prepare("UPDATE skill_blocks SET sort_order = ? WHERE id = ?")
           .run(idx + 1, b.id)
       })
@@ -556,7 +578,7 @@ export class SkillWorkbenchStore {
     })
   }
 
-  /** @param {string} skillId @param {{ orderedBlockIds: string[], actor: string, reason: string }} input */
+  /** @param {string} skillId @param {{ revision: string, orderedBlockIds: string[], actor: string, reason: string }} input */
   reorderBlocks(skillId, input) {
     const reason = String(input.reason || "").trim()
     if (!reason) {
@@ -586,7 +608,7 @@ export class SkillWorkbenchStore {
         heading: b.heading,
       }))
       nextIds.forEach((id, idx) => {
-        this.db
+        this.#database
           .prepare(
             "UPDATE skill_blocks SET sort_order = ?, updated_at = ? WHERE id = ? AND skill_id = ?"
           )
@@ -621,7 +643,7 @@ export class SkillWorkbenchStore {
           "SELECT * FROM skill_assets WHERE skill_id = ? ORDER BY rel_path ASC"
         )
         .all(skillId) ?? []
-    return rows.map((row) => ({
+    return /** @type {AssetRow[]} */ (rows).map((row) => ({
       id: row.id,
       skillId: row.skill_id,
       relPath: row.rel_path,
@@ -630,7 +652,7 @@ export class SkillWorkbenchStore {
     }))
   }
 
-  /** @param {string} skillId @param {{ relPath: string, content: string, actor: string, reason: string }} input */
+  /** @param {string} skillId @param {{ revision: string, relPath: string, content: string, actor: string, reason: string }} input */
   upsertAsset(skillId, input) {
     const relPath = assertSafeRelPath(input.relPath)
     const reason = String(input.reason || "").trim()
@@ -640,21 +662,21 @@ export class SkillWorkbenchStore {
     const content = typeof input.content === "string" ? input.content : ""
     return this.tx(() => {
       this.requireRevision(skillId, input)
-      const existing = this.db
-        .prepare(
-          "SELECT * FROM skill_assets WHERE skill_id = ? AND rel_path = ?"
-        )
-        .get(skillId, relPath)
+      const existing = /** @type {AssetRow | undefined} */ (
+        this.#database
+          .prepare("SELECT * FROM skill_assets WHERE skill_id = ? AND rel_path = ?")
+          .get(skillId, relPath)
+      )
       const ts = nowIso()
       const id = existing ? existing.id : `ast_${randomUUID().slice(0, 10)}`
       if (existing) {
-        this.db
+        this.#database
           .prepare(
             "UPDATE skill_assets SET content = ?, updated_at = ? WHERE id = ?"
           )
           .run(content, ts, id)
       } else {
-        this.db
+        this.#database
           .prepare(
             "INSERT INTO skill_assets (id, skill_id, rel_path, content, updated_at) VALUES (?, ?, ?, ?, ?)"
           )
@@ -682,7 +704,7 @@ export class SkillWorkbenchStore {
     })
   }
 
-  /** @param {string} skillId @param {string} relPath @param {{ actor: string, reason: string }} input */
+  /** @param {string} skillId @param {string} relPath @param {{ revision: string, actor: string, reason: string }} input */
   deleteAsset(skillId, relPath, input) {
     const normalized = assertSafeRelPath(relPath)
     const reason = String(input.reason || "").trim()
@@ -691,7 +713,7 @@ export class SkillWorkbenchStore {
     }
     return this.tx(() => {
       this.requireRevision(skillId, input)
-      const existing = this.db
+      const existing = this.#database
         .prepare(
           "SELECT * FROM skill_assets WHERE skill_id = ? AND rel_path = ?"
         )
@@ -703,7 +725,7 @@ export class SkillWorkbenchStore {
           404
         )
       }
-      this.db.prepare("DELETE FROM skill_assets WHERE id = ?").run(existing.id)
+      this.#database.prepare("DELETE FROM skill_assets WHERE id = ?").run(existing.id)
       const ts = nowIso()
       this.#touchSkillDraft(skillId, ts)
       this.#appendRevision(skillId, {
@@ -720,7 +742,7 @@ export class SkillWorkbenchStore {
     })
   }
 
-  /** @param {string} skillId @param {{ summary: string, actor: string }} input @param {(skill: ReturnType<SkillWorkbenchStore["requireSkill"]>, blocks: ReturnType<SkillWorkbenchStore["listActiveBlocks"]>) => string} compileMarkdown */
+  /** @param {string} skillId @param {{ revision: string, summary: string, actor: string }} input @param {(skill: ReturnType<SkillWorkbenchStore["requireSkill"]>, blocks: ReturnType<SkillWorkbenchStore["listActiveBlocks"]>) => string} compileMarkdown */
   publishVersion(skillId, input, compileMarkdown) {
     const summary = String(input.summary || "").trim()
     if (!summary) {
@@ -735,7 +757,7 @@ export class SkillWorkbenchStore {
       buildManifest("", assets)
       const ts = nowIso()
       const versionId = `ver_${randomUUID().slice(0, 10)}`
-      this.db
+      this.#database
         .prepare(
           `INSERT INTO skill_versions (id, skill_id, version_number, summary, compiled_md, blocks_snapshot, assets_snapshot, created_by, created_at)
            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
@@ -751,17 +773,17 @@ export class SkillWorkbenchStore {
           input.actor,
           ts
         )
-      this.db
+      this.#database
         .prepare(
           "UPDATE skill_revisions SET version_number = ? WHERE skill_id = ? AND version_number = 0"
         )
         .run(nextVersion, skillId)
-      this.db
+      this.#database
         .prepare(
           "UPDATE skill_blocks SET created_version = ? WHERE skill_id = ? AND created_version = 0"
         )
         .run(nextVersion, skillId)
-      this.db
+      this.#database
         .prepare(
           "UPDATE skills SET current_version = ?, updated_at = ? WHERE id = ?"
         )
@@ -821,13 +843,14 @@ export class SkillWorkbenchStore {
       versionNumber: row.version_number,
       summary: row.summary,
       compiledMd: row.compiled_md,
-      blocks: JSON.parse(row.blocks_snapshot),
-      assets: JSON.parse(row.assets_snapshot),
+      blocks: JSON.parse(/** @type {string} */ (row.blocks_snapshot)),
+      assets: JSON.parse(/** @type {string} */ (row.assets_snapshot)),
       createdBy: row.created_by,
       createdAt: row.created_at,
     }
   }
 
+  /** @param {string} skillId */
   history(skillId, offset = 0, from = 0, to = 0, all = true, summary = false) {
     const { revision } = this.requireSkill(skillId)
     const columns = summary
@@ -845,7 +868,7 @@ export class SkillWorkbenchStore {
           ? " AND (version_number = 0 OR version_number > ?)"
           : " AND version_number > ? AND version_number <= ?"
     const args = all || !high ? [] : !from || !to ? [low] : [low, high]
-    const rows = this.db
+    const rows = this.#database
       .prepare(
         "SELECT " +
           columns +
@@ -876,8 +899,9 @@ export class SkillWorkbenchStore {
           .all(skillId) ?? [])
     return this.mapRevisions(rows)
   }
+  /** @param {SqlRow[]} rows */
   mapRevisions(rows) {
-    return rows.map((row) => ({
+    return /** @type {RevisionRow[]} */ (rows).map((row) => ({
       id: row.id,
       skillId: row.skill_id,
       versionNumber: row.version_number,
@@ -893,16 +917,18 @@ export class SkillWorkbenchStore {
     }))
   }
 
+  /** @param {string} skillId @param {string} ts */
   #touchSkillDraft(skillId, ts) {
-    this.db
+    this.#database
       .prepare(
         "UPDATE skills SET draft_revision = draft_revision + 1, updated_at = ? WHERE id = ?"
       )
       .run(ts, skillId)
   }
 
+  /** @param {string} skillId @param {RevisionEntry} entry */
   #appendRevision(skillId, entry) {
-    this.db
+    this.#database
       .prepare(
         `INSERT INTO skill_revisions (id, skill_id, version_number, action, block_id, actor, reason, before_snapshot, after_snapshot, created_at)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
@@ -921,20 +947,27 @@ export class SkillWorkbenchStore {
       )
   }
 
+  /** @param {string} skillId @param {string} blockId */
   #getBlockRaw(skillId, blockId) {
-    const row = this.db
+    const row = this.#database
       .prepare("SELECT * FROM skill_blocks WHERE id = ? AND skill_id = ?")
       .get(blockId, skillId)
     return row ? this.#mapBlock(row) : null
   }
 
+  /** @param {unknown} value */
   #normalizeEvalStatus(value) {
     return value === "verified" || value === "needs_review"
       ? value
       : "unverified"
   }
 
-  #mapSkill(row) {
+  /** @param {SqlRow} record */
+  #mapSkill(record) {
+    const row = /** @type {{
+     *   id: string, slug: string, name: string, description: string, export_dir: string,
+     *   current_version: number, draft_revision: number, created_at: string, updated_at: string
+     * }} */ (record)
     return {
       id: row.id,
       slug: row.slug,
@@ -949,7 +982,13 @@ export class SkillWorkbenchStore {
     }
   }
 
-  #mapBlock(row) {
+  /** @param {SqlRow} record */
+  #mapBlock(record) {
+    const row = /** @type {{
+     *   id: string, skill_id: string, sort_order: number, heading: string, content: string,
+     *   eval_status: string, created_version: number, created_at: string, updated_at: string,
+     *   deleted_at: string | null
+     * }} */ (record)
     return {
       id: row.id,
       skillId: row.skill_id,
