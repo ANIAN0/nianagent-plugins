@@ -1,0 +1,485 @@
+import { useEffect, useState } from "react"
+import { Images, ExternalLink, Check, Search } from "lucide-react"
+import { Button } from "@/ui/button"
+import { Input } from "@/ui/input"
+import { Dialog, DialogContent, DialogTitle } from "@/ui/dialog"
+import { operation } from "./client"
+import { url, type Photo } from "./model"
+
+type MediaStatus = {
+  capabilities: string[]
+  libraries: { id: string; name: string }[]
+  defaultLibrary: string
+}
+type Hit = { ticket: string; id: string; name: string; relPath: string }
+type Page = { items: Hit[]; cursor: string }
+type PickerAction = "native" | "verify" | "more"
+type Props = {
+  role: string
+  add: (photos: Photo[]) => void
+  disabled?: boolean
+}
+const message = (e: unknown) =>
+  e instanceof Error ? e.message : "媒体库访问失败"
+export function MediaPicker(props: Props) {
+  const [shown, toggle] = useState(false)
+  return (
+    <>
+      <Button
+        type="button"
+        size="sm"
+        variant="outline"
+        disabled={props.disabled}
+        onClick={() => toggle(true)}
+      >
+        <Images />
+        媒体库
+      </Button>
+      {shown && (
+        <Dialog open onOpenChange={(open) => toggle(open)}>
+          <DialogContent
+            variant="reader"
+            className="max-w-5xl gap-3 overflow-y-auto p-4"
+          >
+            <DialogTitle>从媒体库选图</DialogTitle>
+            <Picker {...props} close={() => toggle(false)} />
+          </DialogContent>
+        </Dialog>
+      )}
+    </>
+  )
+}
+function Picker({ role, add, close }: Props & { close: () => void }) {
+  const [status, setStatus] = useState<MediaStatus>()
+  const [lib, setLib] = useState("")
+  const [text, type] = useState("")
+  const [query, search] = useState("")
+  const [page, setPage] = useState<Page>({ items: [], cursor: "" })
+  const [chosen, setChosen] = useState<Hit[]>([])
+  const [review, setReview] = useState(false)
+  function select(items: Hit[]) {
+    setChosen(items)
+    if (!items.length) setReview(false)
+  }
+  const [retry, refresh] = useState(0)
+  const [loading, load] = useState(true)
+  const [pending, setPending] = useState<PickerAction | null>(null)
+  const busy = pending !== null
+  const [error, fail] = useState<{ message: string; action?: PickerAction }>()
+  const [controllers] = useState(() => new Set<AbortController>())
+  useEffect(
+    () => () => {
+      for (const c of controllers) c.abort()
+    },
+    [controllers]
+  )
+  useEffect(() => {
+    const c = new AbortController()
+    operation<MediaStatus>("mediaStatus", {}, c.signal)
+      .then((s) => {
+        if (c.signal.aborted) return
+        if (
+          !["search", "resolve", "thumbnail"].every((cap) =>
+            s.capabilities.includes(cap)
+          )
+        )
+          throw new Error("请更新媒体库程序，或使用本机上传")
+        if (!s.libraries.length) throw new Error("请先在媒体库中登记素材目录")
+        setStatus(s)
+        setLib(
+          (current) =>
+            s.libraries.find((l) => l.id === current)?.id ||
+            s.libraries.find((l) => l.id === s.defaultLibrary)?.id ||
+            s.libraries[0].id
+        )
+      })
+      .catch((e) => {
+        if (!c.signal.aborted) {
+          load(false)
+          fail({ message: message(e) })
+        }
+      })
+    return () => c.abort()
+  }, [retry])
+  useEffect(() => {
+    if (!lib || !status) return
+    const c = new AbortController()
+    const t = setTimeout(() => {
+      operation<Page>("searchAssets", { libraryId: lib, query }, c.signal)
+        .then((data) => {
+          if (!c.signal.aborted) setPage(data)
+        })
+        .catch((e) => {
+          if (!c.signal.aborted) fail({ message: message(e) })
+        })
+        .finally(() => {
+          if (!c.signal.aborted) load(false)
+        })
+    }, 160)
+    return () => {
+      clearTimeout(t)
+      c.abort()
+    }
+  }, [lib, query, status])
+  function resetPage() {
+    setReview(false)
+    setPage({ items: [], cursor: "" })
+    load(true)
+    fail(undefined)
+  }
+  async function action(kind: PickerAction, fn: () => Promise<void>) {
+    setPending(kind)
+    fail(undefined)
+    try {
+      await fn()
+    } catch (e) {
+      fail({ message: message(e), action: kind })
+    } finally {
+      setPending(null)
+    }
+  }
+  function confirm(native = false) {
+    if (
+      native &&
+      chosen.length &&
+      !window.confirm(
+        "确认原生选择后仅加入原生所选图片。取消原生选择将保留网页已选图片。继续？"
+      )
+    )
+      return
+    void action(native ? "native" : "verify", async () => {
+      const controller = new AbortController()
+      controllers.add(controller)
+      try {
+        const rows = await operation<Photo[]>(
+          native ? "pickAssets" : "selectAssets",
+          {
+            libraryId: lib,
+            ids: chosen.map((h) => h.id),
+            tickets: chosen.map((h) => h.ticket),
+          },
+          controller.signal
+        )
+        if (rows.length && !controller.signal.aborted) {
+          add(rows.map((r) => ({ ...r, role })))
+          close()
+        }
+      } finally {
+        controllers.delete(controller)
+      }
+    })
+  }
+  return (
+    <div className="iw-picker @container">
+      <div className="ig-tools">
+        <select
+          aria-label="选择媒体库"
+          disabled={busy}
+          value={lib}
+          onChange={(e) => {
+            resetPage()
+            setLib(e.target.value)
+            select([])
+          }}
+        >
+          {status?.libraries.map((l) => (
+            <option key={l.id} value={l.id}>
+              {l.name}
+            </option>
+          ))}
+        </select>
+        <form
+          className="flex min-w-36 flex-1 gap-1"
+          onSubmit={(e) => {
+            e.preventDefault()
+            e.stopPropagation()
+            if (query !== text.trim()) {
+              resetPage()
+              search(text.trim())
+            } else if (!loading) {
+              resetPage()
+              refresh(retry + 1)
+            }
+          }}
+        >
+          <Input
+            disabled={busy || !lib}
+            placeholder="搜索文件名或目录"
+            aria-label="搜索媒体库"
+            value={text}
+            onChange={(e) => type(e.target.value)}
+          />
+          <Button type="submit" size="sm" disabled={busy}>
+            <Search />
+            搜索
+          </Button>
+        </form>
+        {status?.capabilities.includes("pick") && (
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={busy}
+            onClick={() => confirm(true)}
+          >
+            <ExternalLink />
+            {chosen.length ? "改用原生选图" : "原生选图"}
+          </Button>
+        )}
+      </div>
+      {error && (
+        <div role="alert" className="flex items-start gap-2 text-xs">
+          <div className="min-w-0 flex-1 wrap-anywhere">
+            <p className="text-destructive">{error.message}</p>
+            {error.action === "verify" && chosen.length > 0 && (
+              <p className="mt-1 text-muted-foreground">
+                刷新仅更新搜索结果。已过期的图片需清空后重选。
+              </p>
+            )}
+          </div>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => {
+              resetPage()
+              refresh(retry + 1)
+            }}
+          >
+            {chosen.length ? "刷新结果" : "重试"}
+          </Button>
+        </div>
+      )}
+      <div className="iw-media-scroll" key={review ? "chosen" : "results"}>
+        {!review && loading && <p role="status">正在读取媒体库…</p>}
+        {!review && !loading && !page.items.length && !error && (
+          <p role="status">没有找到图片，请尝试其他搜索词</p>
+        )}
+        <div className="iw-media-grid">
+          {(review ? chosen : page.items).map((h) => {
+            const index = chosen.findIndex((a) => a.relPath === h.relPath)
+            return (
+              <button
+                key={h.id}
+                disabled={busy || (index < 0 && chosen.length >= 256)}
+                aria-pressed={index >= 0}
+                title={h.relPath}
+                onClick={() =>
+                  select(
+                    index < 0
+                      ? [...chosen, h]
+                      : chosen.filter((_, i) => i !== index)
+                  )
+                }
+              >
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img loading="lazy" alt="" src={url(h.id) + "&size=thumb"} />
+                {review ? (
+                  <span className="block p-1.5 wrap-anywhere">{h.relPath}</span>
+                ) : (
+                  <span className="block truncate p-1.5">{h.name}</span>
+                )}
+                {index >= 0 && (
+                  <b>
+                    <Check size={14} />
+                    {index + 1}
+                  </b>
+                )}
+              </button>
+            )
+          })}
+        </div>
+        {!review && page.cursor && (
+          <Button
+            disabled={busy}
+            variant="outline"
+            onClick={() =>
+              action("more", async () => {
+                const more = await operation<Page>("searchAssets", {
+                  libraryId: lib,
+                  query,
+                  cursor: page.cursor,
+                })
+                setPage({
+                  items: [...page.items, ...more.items],
+                  cursor: more.cursor,
+                })
+              })
+            }
+          >
+            加载更多
+          </Button>
+        )}
+      </div>
+      <div
+        className={
+          busy
+            ? "flex items-center gap-2"
+            : "grid grid-cols-2 items-center gap-2 @sm:flex"
+        }
+      >
+        {busy ? (
+          <span role="status" className="mr-auto text-sm wrap-anywhere">
+            {pending === "native" ? (
+              <>
+                正在等待原生选图
+                <span className="block text-xs text-muted-foreground">
+                  {chosen.length > 0 && "仅添加原生窗口所选图片。"}
+                  停止等待会请求取消本次选择，不影响媒体库主窗口。
+                </span>
+              </>
+            ) : pending === "verify" ? (
+              <>正在校验 {chosen.length} 张原件…</>
+            ) : (
+              "正在加载…"
+            )}
+          </span>
+        ) : (
+          <Button
+            variant={review ? "secondary" : "ghost"}
+            size="sm"
+            className="mr-auto justify-self-start"
+            disabled={!chosen.length}
+            aria-pressed={review}
+            onClick={() => setReview(!review)}
+          >
+            {review ? "返回搜索结果" : "查看已选"} ({chosen.length})
+          </Button>
+        )}
+        {!busy && (
+          <Button
+            variant="ghost"
+            className="justify-self-end"
+            disabled={!chosen.length}
+            onClick={() => select([])}
+          >
+            清空
+          </Button>
+        )}
+        <Button
+          variant="outline"
+          onClick={() => {
+            for (const c of controllers) c.abort()
+            close()
+          }}
+        >
+          {pending === "native" ? "停止等待" : "取消"}
+        </Button>
+        {!busy && (
+          <Button disabled={!chosen.length} onClick={() => confirm()}>
+            添加所选
+          </Button>
+        )}
+      </div>
+    </div>
+  )
+}
+
+export function MediaLink({ photo }: { photo: Photo }) {
+  const [info, set] = useState("")
+  const [busy, lock] = useState(false)
+  const [storage, setStorage] = useState<{ id: string; libraryId: string }>()
+  useEffect(() => {
+    if (photo.src.startsWith("blob:")) return
+    const c = new AbortController()
+    operation<{ libraryId: string }>(
+      "assetInfo",
+      { ids: [photo.src] },
+      c.signal
+    )
+      .then((v) => {
+        if (!c.signal.aborted)
+          setStorage({ id: photo.src, libraryId: v.libraryId })
+      })
+      .catch(() => {})
+    return () => c.abort()
+  }, [photo.src])
+  if (photo.src.startsWith("blob:")) return null
+  return (
+    <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+      {storage?.id === photo.src && storage.libraryId ? (
+        <Button
+          size="sm"
+          variant="outline"
+          disabled={busy}
+          onClick={async () => {
+            lock(true)
+            try {
+              await operation("openAsset", { ids: [photo.src] })
+              set("已请求打开原件")
+            } catch (e) {
+              set(message(e))
+            } finally {
+              lock(false)
+            }
+          }}
+        >
+          <ExternalLink />
+          在媒体库打开
+        </Button>
+      ) : (
+        <a
+          href={url(photo.src)}
+          target="_blank"
+          rel="noreferrer"
+          className="inline-flex items-center gap-1 underline"
+        >
+          <ExternalLink size={14} />
+          查看原图
+        </a>
+      )}
+      <Button
+        variant="ghost"
+        size="sm"
+        disabled={busy}
+        onClick={async () => {
+          lock(true)
+          try {
+            const [r] = await operation<
+              {
+                status: string
+                relPath: string
+                width: number
+                height: number
+                libraryId: string
+                mode: string
+                candidates?: string[]
+              }[]
+            >("resolveAssets", { ids: [photo.src] })
+            const labels: Record<string, string> = {
+              available: "正常",
+              moved: "已更新位置",
+              missing: "原件缺失",
+              offline: "媒体库离线",
+              ambiguous: "文件身份待确认",
+              modified: "原件已修改",
+              error: "访问失败",
+            }
+            set(
+              [
+                labels[r.status],
+                !r.libraryId
+                  ? "原目录 · 未入库"
+                  : r.mode === "managed"
+                    ? "统一媒体库"
+                    : "引用原件",
+                r.width && r.width + "×" + r.height,
+                r.relPath,
+                ...(r.candidates || []),
+              ]
+                .filter(Boolean)
+                .join(" · ")
+            )
+          } catch (e) {
+            set(message(e))
+          } finally {
+            lock(false)
+          }
+        }}
+      >
+        检查原件
+      </Button>
+      <span className="wrap-anywhere" role="status">
+        {busy ? "正在检查…" : info}
+      </span>
+    </div>
+  )
+}

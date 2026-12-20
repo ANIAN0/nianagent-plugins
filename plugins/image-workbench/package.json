@@ -1,0 +1,53 @@
+{
+  "name": "image-workbench",
+  "displayName": "影像工作台",
+  "version": "0.1.0",
+  "private": true,
+  "description": "管理人像角色、参考素材和提示词，编排创作方案并追溯生成记录。",
+  "type": "module",
+  "devDependencies": {
+    "@moon/plugin-sdk": "file:../../vendor/moon-plugin-sdk-1.3.1.tgz",
+    "@tailwindcss/vite": "4.3.3",
+    "lucide-react": "1.49.0",
+    "react": "19.3.0",
+    "react-dom": "19.3.0",
+    "tailwindcss": "4.3.3",
+    "vite": "8.3.1"
+  },
+  "moon": {
+    "apiVersion": 1,
+    "hostRange": "^1",
+    "id": "image-workbench",
+    "frontendOnly": true,
+    "contributions": {
+      "pages": [
+        {
+          "id": "workbench",
+          "title": "管理影像工作台",
+          "version": 1,
+          "remote": false,
+          "host": "workbench",
+          "path": "/images"
+        }
+      ]
+    },
+    "schemaVersion": 2,
+    "minHostVersion": "0.3.7",
+    "name": "影像工作台",
+    "version": "0.1.0",
+    "ui": {
+      "summary": "管理人像角色、参考素材和提示词，编排创作方案并追溯生成记录。",
+      "icon": "images",
+      "category": "workspace",
+      "repository": "https://github.com/ANIAN0/nianagent-plugins/tree/main/plugins/image-workbench"
+    },
+    "capabilities": {},
+    "dependencies": [
+      "moon-workbench"
+    ],
+    "compatibility": {
+      "webSdk": "^2.0.0",
+      "backend": "^0.1.0"
+    }
+  }
+}

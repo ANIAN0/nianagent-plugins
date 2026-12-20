@@ -1,0 +1,202 @@
+{
+  "name": "@moon/image-workbench-app",
+  "displayName": "影像工作台",
+  "version": "0.1.0",
+  "private": true,
+  "description": "管理人像角色、参考素材和提示词，编排创作方案并追溯生成记录。",
+  "type": "module",
+  "scripts": {
+    "build:app": "node ../../../scripts/build-plugin-app.mjs image-workbench"
+  },
+  "devDependencies": {
+    "@moon/plugin-app-kit": "workspace:*"
+  },
+  "moon": {
+    "id": "image-workbench",
+    "apiVersion": 1,
+    "hostRange": "^1",
+    "minHostVersion": "0.3.7",
+    "app": "app.mjs",
+    "appRuntime": "on-demand-process",
+    "defaultConfiguration": {
+      "mediaExePath": "",
+      "mediaLibraryId": "",
+      "mediaScope": ""
+    },
+    "configurationSchema": {
+      "type": "object",
+      "properties": {
+        "mediaExePath": {
+          "type": "string",
+          "title": "本地媒体库 media.exe 绝对路径"
+        },
+        "mediaLibraryId": {
+          "type": "string",
+          "title": "选图、上传和作品统一使用的媒体库 ID"
+        },
+        "mediaScope": {
+          "type": "string",
+          "title": "库内创作目录",
+          "description": "已有目录，包含角色原图、生成作品、参考素材三个子目录。留空使用库根目录。"
+        }
+      },
+      "required": [],
+      "additionalProperties": false
+    },
+    "contributions": {
+      "pages": [
+        {
+          "id": "workbench",
+          "title": "管理影像工作台",
+          "version": 1,
+          "remote": false,
+          "host": "workbench",
+          "path": "/images"
+        }
+      ]
+    },
+    "effects": [
+      "保存影像工作台业务数据和受管理图片。",
+      "按需调用配置的本地媒体库查询、预览和选择素材，主动上传时复制文件到指定库。"
+    ],
+    "operations": {
+      "status": {
+        "title": "读取工作台运行状态",
+        "input": {
+          "type": "object",
+          "properties": {},
+          "required": [],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "properties": {
+                "running": {
+                  "type": "boolean",
+                  "description": "工作台是否运行"
+                },
+                "url": {
+                  "type": "string",
+                  "description": "仅 loopback 的工作台地址"
+                },
+                "port": {
+                  "type": "integer",
+                  "description": "配置端口",
+                  "minimum": 1024,
+                  "maximum": 65535
+                },
+                "revision": {
+                  "type": "integer",
+                  "description": "配置版本",
+                  "minimum": 0
+                },
+                "issue": {
+                  "type": "string",
+                  "description": "监听错误"
+                },
+                "logIssue": {
+                  "type": "string",
+                  "description": "日志写入故障"
+                }
+              },
+              "required": [
+                "running",
+                "url",
+                "port",
+                "revision",
+                "issue",
+                "logIssue"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "documentationOutput": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "properties": {
+                "running": {
+                  "type": "boolean",
+                  "description": "工作台是否运行"
+                },
+                "url": {
+                  "type": "string",
+                  "description": "仅 loopback 的工作台地址"
+                },
+                "port": {
+                  "type": "integer",
+                  "description": "配置端口",
+                  "minimum": 1024,
+                  "maximum": 65535
+                },
+                "revision": {
+                  "type": "integer",
+                  "description": "配置版本",
+                  "minimum": 0
+                },
+                "issue": {
+                  "type": "string",
+                  "description": "监听错误"
+                },
+                "logIssue": {
+                  "type": "string",
+                  "description": "日志写入故障"
+                }
+              },
+              "required": [
+                "running",
+                "url",
+                "port",
+                "revision",
+                "issue",
+                "logIssue"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "module": "Moon 影像工作台",
+        "remote": false,
+        "effect": "读取端口与运行状态。",
+        "example": {},
+        "condition": "影像工作台插件已启用。",
+        "errors": "服务未运行或存储故障。"
+      }
+    },
+    "piTools": [],
+    "schemaVersion": 2,
+    "name": "影像工作台",
+    "version": "0.1.0",
+    "ui": {
+      "summary": "管理人像角色、参考素材和提示词，编排创作方案并追溯生成记录。",
+      "icon": "images",
+      "category": "workspace",
+      "repository": "https://github.com/ANIAN0/nianagent-plugins/tree/main/packages/plugin-apps/image-workbench"
+    },
+    "capabilities": {
+      "backend": [
+        "workbench.host"
+      ]
+    },
+    "dependencies": [
+      "moon-workbench"
+    ],
+    "compatibility": {
+      "webSdk": "^2.0.0"
+    },
+    "appPolicy": "demand"
+  }
+}
