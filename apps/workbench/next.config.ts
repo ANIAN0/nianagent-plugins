@@ -1,6 +1,12 @@
 import type { NextConfig } from "next"
 import { randomBytes } from "node:crypto"
-import { existsSync, readdirSync } from "node:fs"
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  writeFileSync,
+} from "node:fs"
 import { dirname, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 
@@ -41,9 +47,38 @@ export default function config(phase: string): NextConfig {
   const port = Number(
     process.env.PORT || process.env.MOON_WORKBENCH_PORT || 19830
   )
+  if (!Number.isInteger(port) || port < 1 || port > 65535)
+    throw new Error("工作台开发端口无效")
+  // Keep the config outside distDir so Next can clean the compiler cache.
+  const distDir = `.dev/next/${port}`
+  const tsconfigPath = `.dev/tsconfig.${port}.json`
+  const file = resolve(appDir, tsconfigPath)
+  const devConfig = JSON.stringify(
+    {
+      extends: "../tsconfig.json",
+      include: [
+        "../*.ts",
+        "../*.tsx",
+        "../*.mts",
+        "../src/**/*.ts",
+        "../src/**/*.tsx",
+        "../src/**/*.mts",
+        `next/${port}/types/**/*.ts`,
+        `next/${port}/dev/types/**/*.ts`,
+      ],
+      exclude: ["../node_modules", "../next-env.d.ts", "../.next"],
+    },
+    null,
+    2
+  )
+  if (!existsSync(file) || readFileSync(file, "utf8") !== devConfig) {
+    mkdirSync(dirname(file), { recursive: true })
+    writeFileSync(file, devConfig)
+  }
   return {
     ...nextConfig,
-    distDir: `.dev/next/${port}`,
+    distDir,
+    typescript: { tsconfigPath },
     webpack(config) {
       // Use the same Tailwind loader before Next's built-in CSS pipeline.
       config.module.rules.unshift({

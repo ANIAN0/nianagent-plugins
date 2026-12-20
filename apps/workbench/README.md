@@ -2,8 +2,8 @@
 
 工作台可以单独启动，也可以由 Moon 托管。独立运行时显示全部内置模块，Social 另需运行其服务。连接 Moon 或由 Moon 托管时只显示已启用的模块。独立进程由启动者管理，托管进程随宿主退出。
 
-- 本机浏览器直接打开即可，无需密钥。仅在可信的个人设备上运行，保持回环监听。工作台校验请求来源，Moon 专属操作仍须从 Moon 打开并通过独立 RPC 鉴权。
-- 在插件仓库运行 `pnpm --filter @moon/workbench dev`，打开 `http://127.0.0.1:19831`。如需宿主能力，在 Moon「开发者 → 工作台开发服务」连接该地址。实例 ID 和密钥由程序自动管理，断开连接不停止工作台。
+- 本机浏览器直接打开即可，无需密钥。仅在可信的个人设备上运行，保持回环监听。工作台校验 Host 和请求来源，写操作要求同源或有效的本机服务凭据。Moon 专属操作仍须从 Moon 打开并通过独立 RPC 鉴权。
+- 在插件仓库运行 `pnpm --filter @moon/workbench dev`，打开 `http://127.0.0.1:19831`。如需宿主能力，在 Moon「插件」中开启「开发者模式」，进入「开发者 → 工作台开发服务」连接该地址。实例 ID 和密钥由程序自动管理，断开连接不停止工作台。
 - 开发服务默认读取同级 `nianagent/.dev/moon/bootstrap.json` 指向的数据集。找不到时使用插件仓库自己的开发数据。自定义数据目录可用 `MOON_DATA_DIR` 指定，连接时须与 Moon 一致。
 - 正式启动（已构建）运行 `pnpm --filter @moon/workbench start`，浏览器打开 `http://127.0.0.1:19830`。
 - 类型与代码检查：`pnpm --filter @moon/workbench typecheck`、`pnpm --filter @moon/workbench lint`

@@ -1,4 +1,11 @@
 {
+  "buildInputs": [
+    "scripts",
+    "packages/plugin-app-kit",
+    "packages/plugin-style",
+    "packages/workbench-shared",
+    "vendor"
+  ],
   "packages": [
     "plugins/resource-monitor",
     "plugins/notes-workbench",
@@ -44,37 +51,5 @@
     "packages/plugin-apps/file-workbench",
     "packages/plugin-apps/agents-md",
     "packages/plugin-apps/project-manager"
-  ],
-  "dependencies": {
-    "board": [
-      "moon-workbench"
-    ],
-    "agents-md": [
-      "moon-workbench"
-    ],
-    "project-manager": [
-      "moon-workbench"
-    ],
-    "git-repos": [
-      "moon-workbench"
-    ],
-    "notes-workbench": [
-      "moon-workbench"
-    ],
-    "skill-workbench": [
-      "moon-workbench"
-    ],
-    "creator-workbench": [
-      "moon-workbench"
-    ],
-    "image-workbench": [
-      "moon-workbench"
-    ],
-    "session-workbench": [
-      "moon-workbench"
-    ],
-    "social": [
-      "moon-workbench"
-    ]
-  }
+  ]
 }

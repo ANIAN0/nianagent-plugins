@@ -1,3 +1,5 @@
+import { collectPluginDependencies } from "./plugin-dependencies.mjs";
+import { workbenchInputs } from "./workbench-inputs.mjs";
 import { mkdir, readdir, readFile, unlink, writeFile } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { packagePlugin, root, run } from "./package-plugin.mjs";
@@ -62,7 +64,7 @@ for (const ancestor of tags.slice(current + 1)) {
   break;
 }
 const manifests = new Map();
-const pluginDependencies = {};
+const pluginManifests = [];
 const directories = [...index.packages, ...index.backends, "apps/workbench"];
 for (const entry of await readdir(join(root, "packages"), { withFileTypes: true })) {
   if (entry.isDirectory() && entry.name !== "plugin-apps" && entry.name !== "plugin-style")
@@ -73,7 +75,7 @@ for (const directory of directories) {
   if (index.packages.includes(directory) || index.backends.includes(directory) || directory === "apps/workbench") {
     const moon = pkg.moon;
     if (moon?.schemaVersion !== 2) throw new Error("插件必须声明 schemaVersion: 2：" + directory);
-    if (moon.dependencies?.length) pluginDependencies[moon.id] = moon.dependencies;
+    pluginManifests.push({ dir: directory, moon });
   }
   manifests.set(pkg.name, {
     directory,
@@ -85,6 +87,7 @@ for (const directory of directories) {
     }),
   });
 }
+const pluginDependencies = collectPluginDependencies(pluginManifests);
 catalog.dependencies = pluginDependencies;
 function buildInputs(directory) {
   const visited = new Set();
@@ -100,10 +103,11 @@ function reusable(group, id, directory) {
   const coordinate = previous?.[group]?.[id];
   if (coordinate?.schemaVersion !== 2) return false;
   const inputs = buildInputs(directory);
+  if (directory === "apps/workbench") inputs.push(...workbenchInputs);
   return changes.every((path) => {
+    if (inputs.some((input) => path === input || path.startsWith(input + "/"))) return false;
     if (path.startsWith("packages/plugin-style/"))
       return group !== "plugins" || id === "moon-workbench";
-    if (inputs.some((input) => path.startsWith(input + "/"))) return false;
     if (directories.some((input) => path.startsWith(input + "/"))) return true;
     if (/^(plugins\/|packages\/plugin-apps\/|apps\/workbench\/)/.test(path)) return true;
     return path === "README.md" || path === ".gitignore" || path === "moon.plugins.json";

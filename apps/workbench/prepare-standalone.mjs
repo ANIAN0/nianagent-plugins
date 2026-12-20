@@ -1,3 +1,4 @@
+import { workbenchInputs } from "../../scripts/workbench-inputs.mjs";
 import { spawnSync } from "node:child_process";
 import { cp, lstat, mkdir, mkdtemp, realpath, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from "node:path";
@@ -28,18 +29,7 @@ function run(command, args, inherit = false, env = {}) {
   return result.stdout?.trim();
 }
 const verifyOnly = process.argv.includes("--verify-only");
-const inputPaths = [
-  "apps/workbench",
-  "packages/workbench-shared",
-  "packages/plugin-app-kit",
-  "packages/plugin-apps/board",
-  "packages/plugin-apps/agents-md",
-  "packages/plugin-apps/project-manager",
-  "packages/plugin-apps/git-repos",
-  "pnpm-workspace.yaml",
-  "pnpm-lock.yaml",
-];
-if (!verifyOnly && run("git", ["status", "--porcelain", "--", ...inputPaths]))
+if (!verifyOnly && run("git", ["status", "--porcelain", "--", ...workbenchInputs]))
   throw new Error("请先提交工作台源文件及锁文件，再制备正式工作台。");
 const sourceCommit = run("git", ["rev-parse", "HEAD"]);
 const origin = run("git", ["remote", "get-url", "origin"]).replace(/\.git$/, "");

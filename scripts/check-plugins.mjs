@@ -1,3 +1,4 @@
+import { collectPluginDependencies } from "./plugin-dependencies.mjs";
 import { existsSync } from "node:fs";
 import { readdir, readFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
@@ -62,6 +63,12 @@ for (const dir of [...packageDirs, ...backendDirs, "apps/workbench"]) {
         failures.push(`${dir}/package.json 引用的 @moon/plugin-sdk 不存在：${sdkSpec}`);
     }
   }
+}
+
+try {
+  collectPluginDependencies([...byPluginId.values()].flat().map(({ dir, pkg }) => ({ dir, moon: pkg.moon })));
+} catch (error) {
+  failures.push(error.message);
 }
 
 const modulesSrc = await readFile(

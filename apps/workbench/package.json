@@ -57,10 +57,10 @@
     "hostRange": "^1",
     "schemaVersion": 2,
     "minHostVersion": "0.3.7",
-    "name": "共享工作台服务",
+    "name": "Next.js 工作台",
     "version": "0.3.2",
     "ui": {
-      "summary": "为官方插件提供共享本机工作台服务。",
+      "summary": "可独立运行的本地 Web 应用，承载已启用的工作台应用。",
       "icon": "panels-top-left",
       "category": "workspace",
       "repository": "https://github.com/ANIAN0/nianagent-plugins/tree/main/apps/workbench"
