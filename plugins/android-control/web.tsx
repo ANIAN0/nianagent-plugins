@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Copy, Download, MonitorPlay, RefreshCw, Square, Wifi, WifiOff } from "lucide-react";
 import type {
   AndroidControlAction,
@@ -55,11 +55,13 @@ export default function createPlugin(sdk: PluginWebSDK): PluginWebModule {
       try {
         parsed = JSON.parse(raw);
       } catch {
-        return defaultConfig;
+        throw new Error("配置无法读取，请刷新后重试。");
       }
     }
-    if (!parsed || typeof parsed !== "object") return defaultConfig;
+    if (!parsed || typeof parsed !== "object") throw new Error("配置无法读取，请刷新后重试。");
     const r = parsed as Record<string, unknown>;
+    if (Object.entries(defaultConfig).some(([key, example]) => typeof r[key] !== typeof example))
+      throw new Error("配置字段不完整，请检查插件版本。");
     const maxSize = Number(r.mirrorMaxSize);
     return {
       scrcpyPath: typeof r.scrcpyPath === "string" ? r.scrcpyPath.trim() : "",
@@ -78,19 +80,19 @@ export default function createPlugin(sdk: PluginWebSDK): PluginWebModule {
 
   const readConfig = async (signal?: AbortSignal): Promise<AndroidControlConfigState> => {
     const item = await sdk.host.readConfiguration(signal);
+    if (!item) throw new Error("插件配置不可用。");
     return {
-      revision: item?.revision ?? 0,
+      revision: item.revision,
       enabled: item?.enabled ?? true,
       config: normalizeConfig(item?.configuration),
     };
   };
 
   const saveConfig = async (
+    current: AndroidControlConfigState,
     next: AndroidControlConfig,
     signal?: AbortSignal,
   ): Promise<AndroidControlConfigState> => {
-    const current = await sdk.host.readConfiguration(signal);
-    if (!current) throw new Error("安卓控制插件当前不可用，请刷新后重试。");
     const plugin = await sdk.host.configure(
       {
         revision: current.revision,
@@ -107,70 +109,71 @@ export default function createPlugin(sdk: PluginWebSDK): PluginWebModule {
     };
   };
 
-  const service: AndroidControlService = {
+  const createService = (active: () => AbortSignal | undefined): AndroidControlService => ({
     read: async (signal) =>
-      (await sdk.call<{ value: AndroidControlStatus }>("status", {}, undefined, signal)).value,
+      (await sdk.call<{ value: AndroidControlStatus }>("status", {}, undefined, signal ?? active()))
+        .value,
     manage: async (action) =>
       (
         await sdk.call<{
           value: Awaited<ReturnType<AndroidControlService["manage"]>>;
-        }>(action, {})
+        }>(action, {}, undefined, active())
       ).value,
     cancelManage: async () =>
       (
         await sdk.call<{
           value: Awaited<ReturnType<AndroidControlService["cancelManage"]>>;
-        }>("cancel-manage", {})
+        }>("cancel-manage", {}, undefined, active())
       ).value,
     refreshDevices: async () =>
       (
         await sdk.call<{
           value: Awaited<ReturnType<AndroidControlService["refreshDevices"]>>;
-        }>("refresh-devices", {})
+        }>("refresh-devices", {}, undefined, active())
       ).value,
     connectWireless: async (address) =>
       (
         await sdk.call<{
           value: Awaited<ReturnType<AndroidControlService["connectWireless"]>>;
-        }>("connect-wireless", { address })
+        }>("connect-wireless", { address }, undefined, active())
       ).value,
     pairWireless: async (address, pairingCode) =>
       (
         await sdk.call<{
           value: Awaited<ReturnType<AndroidControlService["pairWireless"]>>;
-        }>("pair-wireless", { address, pairingCode })
+        }>("pair-wireless", { address, pairingCode }, undefined, active())
       ).value,
     enableTcpip: async (serial, port) =>
       (
         await sdk.call<{
           value: Awaited<ReturnType<AndroidControlService["enableTcpip"]>>;
-        }>("enable-tcpip", port ? { serial, port } : { serial })
+        }>("enable-tcpip", port ? { serial, port } : { serial }, undefined, active())
       ).value,
     disconnectWireless: async (serial) =>
       (
         await sdk.call<{
           value: Awaited<ReturnType<AndroidControlService["disconnectWireless"]>>;
-        }>("disconnect-wireless", { serial })
+        }>("disconnect-wireless", { serial }, undefined, active())
       ).value,
     startMirror: async (input) =>
       (
         await sdk.call<{
           value: Awaited<ReturnType<AndroidControlService["startMirror"]>>;
-        }>("start-mirror", input || {})
+        }>("start-mirror", input || {}, undefined, active())
       ).value,
     stopMirror: async (serial) =>
       (
         await sdk.call<{
           value: Awaited<ReturnType<AndroidControlService["stopMirror"]>>;
-        }>("stop-mirror", { serial })
+        }>("stop-mirror", { serial }, undefined, active())
       ).value,
     probeDevice: async (serial) =>
       (
         await sdk.call<{
           value: Awaited<ReturnType<AndroidControlService["probeDevice"]>>;
-        }>("probe-device", serial ? { serial } : {})
+        }>("probe-device", serial ? { serial } : {}, undefined, active())
       ).value,
-  };
+  });
 
   const errorText = (error: unknown) =>
     error instanceof Error
@@ -260,7 +263,17 @@ export default function createPlugin(sdk: PluginWebSDK): PluginWebModule {
     { label: "原始", value: 0 },
   ];
 
-  function Page({ service: source = service }: { service?: AndroidControlService }) {
+  function Page() {
+    const lifetime = useRef<AbortController | null>(null);
+    const source = useMemo(() => createService(() => lifetime.current?.signal), []);
+    const [reload, setReload] = useState(0);
+    const [ready, setReady] = useState(false);
+    const [conflict, setConflict] = useState(false);
+    const mirrorDirty = useRef(false);
+    const busyRef = useRef(false);
+    const configRef = useRef<AndroidControlConfigState | null>(null);
+    const pathDirty = useRef(false);
+    const ticket = useRef(0);
     const [value, setValue] = useState<AndroidControlStatus>();
     const [configState, setConfigState] = useState<AndroidControlConfigState>({
       revision: 0,
@@ -278,44 +291,60 @@ export default function createPlugin(sdk: PluginWebSDK): PluginWebModule {
 
     useEffect(() => {
       const controller = new AbortController();
-      void Promise.all([
-        source.read(controller.signal),
-        readConfig(controller.signal).catch(() => ({
-          revision: 0,
-          enabled: true,
-          config: defaultConfig,
-        })),
-      ])
-        .then(([statusRes, cfgRes]) => {
-          if (!controller.signal.aborted) {
-            setValue(statusRes);
-            setConfigState(cfgRes);
-            setCustomPathDraft(cfgRes.config.scrcpyPath);
-            setError("");
+      lifetime.current = controller;
+      let generation = 0;
+      const load = async (initial = false) => {
+        const serial = ++generation;
+        const request = ++ticket.current;
+        try {
+          const [cfg, status] = await Promise.all([
+            readConfig(controller.signal),
+            source.read(controller.signal),
+          ]);
+          if (controller.signal.aborted || serial !== generation || busyRef.current) return;
+          if (!initial && pathDirty.current && cfg.revision !== configRef.current?.revision) {
+            setConflict(true);
+            return;
           }
-        })
-        .catch((reason) => {
-          if (!controller.signal.aborted) setError(errorText(reason));
-        });
-
+          configRef.current = cfg;
+          setConfigState(cfg);
+          if (!pathDirty.current) setCustomPathDraft(cfg.config.scrcpyPath);
+          if (request === ticket.current || initial) setValue(status);
+          setReady(true);
+          setConflict(false);
+          if (initial) setError("");
+        } catch (reason) {
+          if (!controller.signal.aborted && serial === generation) {
+            setReady(false);
+            setError(errorText(reason));
+          }
+        }
+      };
+      void load(true);
       const refreshStatus = () => {
-        if (controller.signal.aborted) return;
+        if (busyRef.current) {
+          mirrorDirty.current = true;
+          return;
+        }
+        const request = ++ticket.current;
         void source
           .read(controller.signal)
           .then((res) => {
-            if (!controller.signal.aborted) {
+            if (!controller.signal.aborted && request === ticket.current && configRef.current)
               setValue(res);
-              setError("");
-            }
           })
           .catch((reason) => {
-            if (!controller.signal.aborted) setError(errorText(reason));
+            if (!controller.signal.aborted && request === ticket.current)
+              setError(errorText(reason));
           });
       };
-
       const offStatus = sdk.onEvent("status-changed", refreshStatus);
       const offDevices = sdk.onEvent("devices-changed", refreshStatus);
-      const offMirror = sdk.onEvent("mirror-changed", refreshStatus);
+      const offMirror = sdk.onEvent("mirror-changed", (event) => {
+        if (event && typeof event === "object" && "error" in event && event.error)
+          setError(String(event.error));
+        refreshStatus();
+      });
       const offOperation = sdk.onEvent("operation-changed", (payload) => {
         if (controller.signal.aborted) return;
         const nextOp =
@@ -325,27 +354,18 @@ export default function createPlugin(sdk: PluginWebSDK): PluginWebModule {
         if (!nextOp) return;
         setValue((prev) => (prev ? { ...prev, operation: nextOp } : prev));
       });
-      const onPluginsChanged = () => {
-        void readConfig(controller.signal)
-          .then((cfg) => {
-            if (!controller.signal.aborted) {
-              setConfigState(cfg);
-              setCustomPathDraft(cfg.config.scrcpyPath);
-            }
-          })
-          .catch(() => {});
-      };
-      window.addEventListener("moon:plugins-changed", onPluginsChanged);
-
+      const offConfig = sdk.host.onConfigurationChange(() => {
+        if (!busyRef.current) void load();
+      });
       return () => {
         controller.abort();
         offStatus();
         offDevices();
         offMirror();
         offOperation();
-        window.removeEventListener("moon:plugins-changed", onPluginsChanged);
+        offConfig();
       };
-    }, [source]);
+    }, [source, reload]);
 
     const logBoxRef = useRef<HTMLPreElement | null>(null);
     const isOperationRunning = value?.operation?.state === "running";
@@ -355,10 +375,12 @@ export default function createPlugin(sdk: PluginWebSDK): PluginWebModule {
       if (!isOperationRunning) return;
       const controller = new AbortController();
       const timer = window.setInterval(() => {
+        if (busyRef.current) return;
+        const request = ++ticket.current;
         void source
           .read(controller.signal)
           .then((res) => {
-            if (!controller.signal.aborted) setValue(res);
+            if (!controller.signal.aborted && request === ticket.current) setValue(res);
           })
           .catch(() => {});
       }, 1000);
@@ -376,37 +398,69 @@ export default function createPlugin(sdk: PluginWebSDK): PluginWebModule {
     }, [operationLogCount]);
 
     const updateConfig = async (patch: Partial<AndroidControlConfig>, toastMessage?: string) => {
-      const next = { ...configState.config, ...patch };
-      const prev = configState;
-      setConfigState({ ...prev, config: next });
+      const signal = lifetime.current?.signal;
+      const previous = configRef.current;
+      if (!previous || !signal || busyRef.current || conflict || !ready) return;
+      busyRef.current = true;
+      ++ticket.current;
       setSavingConfig(true);
       setError("");
+      let committed = false;
       try {
-        const saved = await saveConfig(next);
+        const saved = await saveConfig(previous, { ...previous.config, ...patch }, signal);
+        if (signal.aborted) return;
+        committed = true;
+        configRef.current = saved;
         setConfigState(saved);
-        setCustomPathDraft(saved.config.scrcpyPath);
-        const latest = await source.read();
-        setValue(latest);
-        if (toastMessage) {
-          sdk.host.notify(toastMessage, { tone: "success" });
+        if (patch.scrcpyPath !== undefined) {
+          pathDirty.current = false;
+          setCustomPathDraft(saved.config.scrcpyPath);
         }
+        const latest = await source.read(signal);
+        if (signal.aborted) return;
+        setValue(latest);
+        if (toastMessage) sdk.host.notify(toastMessage, { tone: "success" });
       } catch (reason) {
-        setConfigState(prev);
-        setError(errorText(reason));
+        if (signal.aborted) return;
+        if (!committed) {
+          const current = await readConfig(signal).catch(() => null);
+          if (current?.revision !== previous.revision) setConflict(true);
+        }
+        setError((committed ? "配置已保存，状态刷新失败。" : "") + errorText(reason));
       } finally {
-        setSavingConfig(false);
+        busyRef.current = false;
+        if (!signal.aborted) setSavingConfig(false);
       }
     };
 
     const runAction = async (key: string, fn: () => Promise<void>) => {
+      const signal = lifetime.current?.signal;
+      if (busyRef.current || !ready || !signal || signal.aborted) return;
+      busyRef.current = true;
+      ++ticket.current;
       setPending(key);
       setError("");
       try {
         await fn();
       } catch (reason) {
-        setError(errorText(reason));
+        if (!signal.aborted) setError(errorText(reason));
       } finally {
-        setPending("");
+        busyRef.current = false;
+        if (!signal.aborted) {
+          setPending("");
+          if (mirrorDirty.current) {
+            mirrorDirty.current = false;
+            const request = ++ticket.current;
+            void source
+              .read(signal)
+              .then((status) => {
+                if (!signal.aborted && request === ticket.current) setValue(status);
+              })
+              .catch((reason) => {
+                if (!signal.aborted) setError(errorText(reason));
+              });
+          }
+        }
       }
     };
 
@@ -427,7 +481,22 @@ export default function createPlugin(sdk: PluginWebSDK): PluginWebModule {
       });
     };
 
-    if (!value && !error) {
+    const retry = () => {
+      setReady(false);
+      setError("");
+      setReload((n) => n + 1);
+    };
+    if (!ready && error)
+      return (
+        <Alert>
+          <AlertTitle>读取失败</AlertTitle>
+          <AlertDescription className="wrap-anywhere">{error}</AlertDescription>
+          <Button variant="outline" onClick={retry}>
+            重新读取
+          </Button>
+        </Alert>
+      );
+    if (!ready) {
       return (
         <div className="flex min-w-0 flex-col gap-4">
           <Skeleton className="h-44 w-full rounded-xl" />
@@ -441,7 +510,7 @@ export default function createPlugin(sdk: PluginWebSDK): PluginWebModule {
     const devices = value?.devices ?? [];
     const operation = value?.operation;
     const runningJob = operation?.state === "running";
-    const busy = Boolean(pending) || runningJob || savingConfig;
+    const busy = Boolean(pending) || runningJob || savingConfig || conflict;
     const cfg = configState.config;
     const onlineDevices = devices.filter((d) => d.state === "device");
 
@@ -479,10 +548,40 @@ export default function createPlugin(sdk: PluginWebSDK): PluginWebModule {
             ? "环境异常"
             : "未安装 scrcpy / ADB";
 
-    const deviceIssue = devices.find((d) => d.issue)?.issue || installation?.issue || "";
+    const missingDefault =
+      cfg.defaultSerial && !onlineDevices.some((d) => d.serial === cfg.defaultSerial);
+    const deviceIssue = [
+      missingDefault ? "默认设备离线，已暂停自动选择。" : "",
+      devices.find((d) => d.issue)?.issue,
+      value?.issue || installation?.issue,
+    ]
+      .filter(Boolean)
+      .join(" ");
 
     return (
       <div className="flex min-w-0 flex-col gap-4 text-sm">
+        {conflict && (
+          <Alert>
+            <AlertTitle>配置已变化，已保留路径草稿</AlertTitle>
+            <AlertDescription>请核对新的安全设置后再保存。</AlertDescription>
+            <Button onClick={retry} variant="outline">
+              重新读取并保留路径
+            </Button>
+          </Alert>
+        )}
+        {cfg.defaultSerial && (
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            <span className="wrap-anywhere">指定设备 · {cfg.defaultSerial}</span>
+            <Button
+              disabled={busy}
+              variant="outline"
+              size="sm"
+              onClick={() => void updateConfig({ defaultSerial: "" })}
+            >
+              取消指定
+            </Button>
+          </div>
+        )}
         {(error || deviceIssue) && (
           <Alert>
             <AlertTitle>{error ? "操作未完成" : "设备连接提示"}</AlertTitle>
@@ -542,7 +641,7 @@ export default function createPlugin(sdk: PluginWebSDK): PluginWebModule {
                   })
                 }
               >
-                截屏测试
+                检测设备
               </Button>
             </div>
           </div>
@@ -583,6 +682,10 @@ export default function createPlugin(sdk: PluginWebSDK): PluginWebModule {
                   className="h-8 min-w-[160px] flex-1 font-mono text-xs"
                 />
                 <Input
+                  type="password"
+                  autoComplete="off"
+                  inputMode="numeric"
+                  maxLength={6}
                   value={pairCode}
                   onChange={(e) => setPairCode(e.target.value)}
                   placeholder="6 位配对码"
@@ -593,12 +696,15 @@ export default function createPlugin(sdk: PluginWebSDK): PluginWebModule {
                   variant="outline"
                   size="sm"
                   className="h-8"
-                  disabled={busy || !pairAddress.trim() || !pairCode.trim()}
+                  disabled={busy || !pairAddress.trim() || !/^\d{6}$/.test(pairCode.trim())}
                   onClick={() =>
                     void runAction("pair-wireless", async () => {
-                      await source.pairWireless(pairAddress.trim(), pairCode.trim());
+                      try {
+                        await source.pairWireless(pairAddress.trim(), pairCode.trim());
+                      } finally {
+                        setPairCode("");
+                      }
                       setPairAddress("");
-                      setPairCode("");
                       sdk.host.notify("无线调试配对成功，请点击连接", {
                         tone: "success",
                       });
@@ -647,7 +753,11 @@ export default function createPlugin(sdk: PluginWebSDK): PluginWebModule {
                         )}
                         {device.mirroring && (
                           <Badge variant="secondary" className="text-[11px]">
-                            投屏中
+                            {device.mirrorState === "starting"
+                              ? "进程已启动，等待画面"
+                              : device.mirrorMode === "virtual-display"
+                                ? "虚拟屏运行中"
+                                : "投屏中"}
                           </Badge>
                         )}
                       </div>
@@ -664,7 +774,7 @@ export default function createPlugin(sdk: PluginWebSDK): PluginWebModule {
                           variant={device.isDefault ? "secondary" : "outline"}
                           size="sm"
                           className="h-8"
-                          disabled={busy || device.isDefault}
+                          disabled={busy || cfg.defaultSerial === device.serial}
                           onClick={() =>
                             void updateConfig(
                               { defaultSerial: device.serial },
@@ -672,7 +782,11 @@ export default function createPlugin(sdk: PluginWebSDK): PluginWebModule {
                             )
                           }
                         >
-                          {device.isDefault ? "默认设备" : "设为默认"}
+                          {cfg.defaultSerial === device.serial
+                            ? "默认设备"
+                            : device.isDefault
+                              ? "固定为默认"
+                              : "设为默认"}
                         </Button>
                       )}
 
@@ -718,7 +832,7 @@ export default function createPlugin(sdk: PluginWebSDK): PluginWebModule {
                         </Button>
                       )}
 
-                      {online &&
+                      {(online || device.mirroring) &&
                         (device.mirroring ? (
                           <Button
                             type="button"
@@ -790,15 +904,15 @@ export default function createPlugin(sdk: PluginWebSDK): PluginWebModule {
             <PolicyRow
               id="android-mirror-screen-off"
               title="投屏时关闭手机屏幕（--turn-screen-off）"
-              checked={cfg.mirrorScreenOff}
-              disabled={busy}
+              checked={!cfg.readOnly && !cfg.mirrorReadOnly && cfg.mirrorScreenOff}
+              disabled={busy || cfg.readOnly || cfg.mirrorReadOnly}
               onCheckedChange={(checked) => void updateConfig({ mirrorScreenOff: checked })}
             />
             <PolicyRow
               id="android-mirror-stay-awake"
               title="投屏期间保持唤醒（--stay-awake）"
-              checked={cfg.mirrorStayAwake}
-              disabled={busy}
+              checked={!cfg.readOnly && !cfg.mirrorReadOnly && cfg.mirrorStayAwake}
+              disabled={busy || cfg.readOnly || cfg.mirrorReadOnly}
               onCheckedChange={(checked) => void updateConfig({ mirrorStayAwake: checked })}
             />
             <PolicyRow
@@ -819,7 +933,7 @@ export default function createPlugin(sdk: PluginWebSDK): PluginWebModule {
             <PolicyRow
               id="android-readonly"
               title="只读模式"
-              hint="仅允许观察与截图，禁止触控、输入、应用启停与文件写入"
+              hint="Agent 仅允许观察与截图，禁止触控、输入、应用启停与文件写入"
               checked={cfg.readOnly}
               disabled={busy}
               onCheckedChange={(checked) => void updateConfig({ readOnly: checked })}
@@ -827,7 +941,7 @@ export default function createPlugin(sdk: PluginWebSDK): PluginWebModule {
             <PolicyRow
               id="android-clipboard"
               title="允许访问剪贴板"
-              hint="读取或写入手机剪贴板内容"
+              hint="允许 Agent 读写剪贴板及原生投屏自动同步。关闭后仍可在投屏窗口手动操作。"
               checked={cfg.allowClipboard}
               disabled={busy || cfg.readOnly}
               onCheckedChange={(checked) => void updateConfig({ allowClipboard: checked })}
@@ -841,14 +955,14 @@ export default function createPlugin(sdk: PluginWebSDK): PluginWebModule {
             />
             <PolicyRow
               id="android-apk-install"
-              title="允许安装与卸载 APK"
+              title="允许 Agent 安装 APK"
               checked={cfg.allowApkInstall}
               disabled={busy || cfg.readOnly}
               onCheckedChange={(checked) => void updateConfig({ allowApkInstall: checked })}
             />
             <PolicyRow
               id="android-file-transfer"
-              title="允许文件传输"
+              title="允许 Agent 传输文件"
               hint="向设备推送或从设备拉取文件"
               checked={cfg.allowFileTransfer}
               disabled={busy || cfg.readOnly}
@@ -883,19 +997,21 @@ export default function createPlugin(sdk: PluginWebSDK): PluginWebModule {
                 />
                 重新检测
               </Button>
-              {installation?.state === "not-installed" && (
+              {(installation?.state === "not-installed" ||
+                (installation && !installation.scrcpyPath)) && (
                 <Button
                   type="button"
                   size="sm"
                   className="h-8"
-                  disabled={busy || !installation.packageManager}
+                  disabled={busy || !installation?.packageManager}
                   onClick={() => void runManage("install")}
                 >
                   <Download className="size-3.5" />
                   安装
                 </Button>
               )}
-              {installation?.usable &&
+              {!cfg.scrcpyPath &&
+                installation?.scrcpyPath &&
                 installation.packageManager &&
                 installation.source !== "custom" && (
                   <>
@@ -946,12 +1062,25 @@ export default function createPlugin(sdk: PluginWebSDK): PluginWebModule {
                 {installation?.adbPath || "未检测到"}
               </span>
             </div>
+            <div className="wrap-anywhere">
+              ADB 观察 {installation?.usable ? "可用" : "不可用"} · 原生投屏{" "}
+              {installation?.canMirror ? "可用" : "不可用"} · 轻量控制{" "}
+              {installation?.canControl
+                ? "协议匹配"
+                : installation?.usable
+                  ? "仅部分 ADB 操作可用"
+                  : "不可用"}
+            </div>
             <div className="grid gap-1 pt-1 sm:grid-cols-[72px_minmax(0,1fr)] sm:items-center">
               <span className="text-muted-foreground">自定义目录</span>
               <div className="flex flex-wrap items-center gap-2">
                 <Input
                   value={customPathDraft}
-                  onChange={(e) => setCustomPathDraft(e.target.value)}
+                  disabled={savingConfig}
+                  onChange={(e) => {
+                    pathDirty.current = e.target.value !== configState.config.scrcpyPath;
+                    setCustomPathDraft(e.target.value);
+                  }}
                   placeholder="留空则自动从系统 PATH 检测，例如 H:\工具\scrcpy-win64-v3.1"
                   className="h-8 min-w-[200px] flex-1 font-mono text-xs"
                 />

@@ -1,4 +1,3 @@
-import { spawn } from "node:child_process";
 import net from "node:net";
 import { randomInt, randomUUID } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
@@ -153,8 +152,6 @@ function msgStartApp(packageName) {
   return buf;
 }
 
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-
 function waitForRequest(promise, signal) {
   if (!signal) return promise;
   signal.throwIfAborted();
@@ -212,14 +209,18 @@ async function connectControlSocket(port, signal) {
   }
 }
 
-export function createScrcpyControlPool({ adb, runAdb, getInstallation }) {
+export function createScrcpyControlPool({ processes, adb, runAdb, getInstallation, cleanup }) {
   const connections = new Map();
-  const pendingJarRemovals = new Map();
+
   const IDLE_MS = 5 * 60 * 1000;
   let stopped = false;
 
-  const exec = async (adbPath, args, timeoutMs) => {
-    const result = await runAdb(adbPath, args, { timeoutMs });
+  const exec = async (adbPath, args, timeoutMs, signal) => {
+    const result = await runAdb(adbPath, args, {
+      timeoutMs,
+      signal,
+      ...(!signal && { onQuiesce: "keep" }),
+    });
     if (result.code !== 0) {
       throw new Error(diagnoseAdbError(result.stderr || result.stdout));
     }
@@ -239,10 +240,9 @@ export function createScrcpyControlPool({ adb, runAdb, getInstallation }) {
       await entry.ready.catch(() => {});
       const { adbPath, serial, serverProcess, socket, socketName, remoteJar } = entry;
       socket?.destroy();
-      serverProcess?.kill();
-      if (serverProcess) await entry.serverClosed;
+      await serverProcess?.stop().catch(() => console.warn("安卓控制进程停止未确认"));
       await Promise.all([
-        (async () => {
+        cleanup(async () => {
           if (!socketName) return;
           const forwards = await exec(adbPath, ["forward", "--list"], 3000);
           const line = forwards.split(/\r?\n/).find((item) => {
@@ -257,13 +257,8 @@ export function createScrcpyControlPool({ adb, runAdb, getInstallation }) {
             const port = line.trim().split(/\s+/)[1];
             await exec(adbPath, ["-s", serial, "forward", "--remove", port], 3000);
           }
-        })().catch(() => {}),
-        remoteJar &&
-          removeJar(adbPath, serial, remoteJar).catch(() => {
-            const jars = pendingJarRemovals.get(serial) || new Set();
-            jars.add(remoteJar);
-            pendingJarRemovals.set(serial, jars);
-          }),
+        }),
+        remoteJar && cleanup(() => removeJar(adbPath, serial, remoteJar)),
       ]);
       connections.delete(serial);
     })();
@@ -296,27 +291,21 @@ export function createScrcpyControlPool({ adb, runAdb, getInstallation }) {
 
     const { adbPath } = info;
     entry.adbPath = adbPath;
-    const pending = pendingJarRemovals.get(serial);
-    if (pending) {
-      for (const path of pending) {
-        signal.throwIfAborted();
-        await removeJar(adbPath, serial, path);
-        pending.delete(path);
-      }
-      pendingJarRemovals.delete(serial);
-      signal.throwIfAborted();
-    }
-
     const scidHex = randomInt(1, 0x7fffffff).toString(16).padStart(8, "0");
     const socketName = `scrcpy_${scidHex}`;
     const remoteJar = `/data/local/tmp/moon-scrcpy-${randomUUID()}.jar`;
     entry.remoteJar = remoteJar;
-    await exec(adbPath, ["-s", serial, "push", info.serverPath, remoteJar], 20000);
+    await exec(adbPath, ["-s", serial, "push", info.serverPath, remoteJar], 20000, signal);
     signal.throwIfAborted();
 
     entry.socketName = socketName;
     const port = Number(
-      await exec(adbPath, ["-s", serial, "forward", "tcp:0", `localabstract:${socketName}`], 8000),
+      await exec(
+        adbPath,
+        ["-s", serial, "forward", "tcp:0", `localabstract:${socketName}`],
+        8000,
+        signal,
+      ),
     );
     signal.throwIfAborted();
     if (!Number.isInteger(port) || port < 1 || port > 65535) {
@@ -348,12 +337,18 @@ export function createScrcpyControlPool({ adb, runAdb, getInstallation }) {
       `${serverCommand} & pid=$!`,
       'wait "$pid"; status=$?; pid=; exit "$status"',
     ].join("; ");
-    const serverProcess = spawn(adbPath, ["-s", serial, "shell", "-T", "-n", command], {
-      windowsHide: true,
-      stdio: ["ignore", "pipe", "pipe"],
+    const serverProcess = await processes.supervise({
+      name: socketName,
+      binary: adbPath,
+      args: ["-s", serial, "shell", "-T", "-n", command],
+      onQuiesce: "stop",
+      onUpdate: "stop",
     });
     entry.serverProcess = serverProcess;
-    entry.serverClosed = new Promise((resolve) => serverProcess.once("close", resolve));
+    if (signal.aborted || entry.closing) {
+      await serverProcess.stop();
+      throw signal.reason ?? new Error("设备控制通道已关闭。");
+    }
 
     const serverEnded = new AbortController();
     const cleanup = () => {
@@ -367,8 +362,7 @@ export function createScrcpyControlPool({ adb, runAdb, getInstallation }) {
     };
     serverProcess.stdout.on("data", collect);
     serverProcess.stderr.on("data", collect);
-    serverProcess.once("error", (error) => serverEnded.abort(error));
-    serverProcess.once("close", (code) => {
+    serverProcess.done.then(({ code }) => {
       serverEnded.abort(new Error(`scrcpy-server 提前退出（退出码 ${code}）`));
       if (entry.socket) cleanup();
     });
@@ -386,25 +380,28 @@ export function createScrcpyControlPool({ adb, runAdb, getInstallation }) {
       entry.socket = socket;
       startup.throwIfAborted();
       let recvBuf = initialRemainder;
-      const clipboardWaiters = [];
-      let lastClipboard = "";
-
+      let pending;
+      const failPending = () => pending?.reject(new Error("剪贴板连接已断开，结果未确认。"));
+      socket.once("close", failPending);
+      let sequence = 0n;
       const parseDeviceMessages = () => {
         while (recvBuf.length >= 1) {
           const type = recvBuf.readUInt8(0);
           if (type === 0) {
             if (recvBuf.length < 5) return;
             const len = recvBuf.readUInt32BE(1);
+            if (len > 256 * 1024) {
+              socket.destroy();
+              return;
+            }
             if (recvBuf.length < 5 + len) return;
             const text = recvBuf.subarray(5, 5 + len).toString("utf8");
             recvBuf = recvBuf.subarray(5 + len);
-            lastClipboard = text;
-            while (clipboardWaiters.length > 0) {
-              const waiter = clipboardWaiters.shift();
-              waiter.resolve(text);
-            }
+            if (pending?.kind === "read") pending.resolve(text);
           } else if (type === 1) {
             if (recvBuf.length < 9) return;
+            const ack = recvBuf.readBigUInt64BE(1);
+            if (pending?.kind === "write" && pending.sequence === ack) pending.resolve();
             recvBuf = recvBuf.subarray(9);
           } else if (type === 2) {
             if (recvBuf.length < 5) return;
@@ -439,25 +436,33 @@ export function createScrcpyControlPool({ adb, runAdb, getInstallation }) {
           socket.write(buf, (err) => (err ? reject(err) : resolve()));
         });
 
-      return {
-        writeBuf,
-        requestClipboard: async () => {
-          const waitPromise = new Promise((resolve) => {
-            const timer = setTimeout(() => {
-              const idx = clipboardWaiters.findIndex((w) => w.resolve === wrapped);
-              if (idx >= 0) clipboardWaiters.splice(idx, 1);
-              resolve(lastClipboard);
-            }, 600);
-            const wrapped = (text) => {
-              clearTimeout(timer);
-              resolve(text);
-            };
-            clipboardWaiters.push({ resolve: wrapped });
-          });
-          await writeBuf(msgGetClipboard(0));
-          return waitPromise;
-        },
+      const clipboard = async (kind, signal, text, paste) => {
+        signal?.throwIfAborted();
+        if (kind === "write" && Buffer.byteLength(text) > 256 * 1024 - 14)
+          throw new Error("剪贴板文本过长。");
+        const reply = Promise.withResolvers();
+        const id = ++sequence;
+        pending = { kind, sequence: id, ...reply };
+        const timer = setTimeout(
+          () => reply.reject(new Error("剪贴板响应超时，结果未确认，请重新观察。")),
+          2000,
+        );
+        try {
+          const message = kind === "read" ? msgGetClipboard(0) : msgSetClipboard(id, text, paste);
+          const [, value] = await waitForRequest(
+            Promise.all([writeBuf(message), reply.promise]),
+            signal,
+          );
+          return value;
+        } catch (error) {
+          socket.destroy();
+          throw error;
+        } finally {
+          clearTimeout(timer);
+          pending = undefined;
+        }
       };
+      return { writeBuf, clipboard };
     } catch (error) {
       const detail = serverOutput.trim();
       if (!detail || signal.aborted) throw error;
@@ -499,6 +504,7 @@ export function createScrcpyControlPool({ adb, runAdb, getInstallation }) {
       return await operation;
     } finally {
       entry.users -= 1;
+      if (!entry.users && signal?.aborted) await closeEntry(entry);
       if (!entry.users && !entry.closing) {
         entry.idleTimer = setTimeout(() => void closeEntry(entry), IDLE_MS);
         entry.idleTimer.unref();
@@ -507,11 +513,16 @@ export function createScrcpyControlPool({ adb, runAdb, getInstallation }) {
   };
 
   const withFallback = async (serial, signal, scrcpyFn, adbFallbackFn) => {
+    let started = false;
     try {
-      await useConnection(serial, signal, scrcpyFn);
+      await useConnection(serial, signal, async (conn) => {
+        started = true;
+        await scrcpyFn(conn);
+      });
       return { transport: "scrcpy-control" };
     } catch (error) {
       signal?.throwIfAborted();
+      if (started) throw new Error("动作可能已发送，请重新观察设备，勿重复操作。" + error.message);
       if (stopped || !adbFallbackFn) throw error;
       await adbFallbackFn();
       return {
@@ -521,7 +532,17 @@ export function createScrcpyControlPool({ adb, runAdb, getInstallation }) {
     }
   };
 
+  const press = async (conn, down, up, hold) => {
+    await conn.writeBuf(down);
+    try {
+      await hold();
+    } finally {
+      await conn.writeBuf(up());
+    }
+  };
   return {
+    closeIdle: () =>
+      Promise.all([...connections.values()].filter((entry) => !entry.users).map(closeEntry)),
     closeConnection,
     closeAll,
     tap: async (serial, x, y, screen, signal) =>
@@ -529,9 +550,12 @@ export function createScrcpyControlPool({ adb, runAdb, getInstallation }) {
         serial,
         signal,
         async (conn) => {
-          await conn.writeBuf(msgInjectTouch(ACTION_DOWN, x, y, screen.width, screen.height));
-          await sleep(30);
-          await conn.writeBuf(msgInjectTouch(ACTION_UP, x, y, screen.width, screen.height));
+          await press(
+            conn,
+            msgInjectTouch(ACTION_DOWN, x, y, screen.width, screen.height),
+            () => msgInjectTouch(ACTION_UP, x, y, screen.width, screen.height),
+            () => delay(30, undefined, { signal }),
+          );
         },
         () => adb.fallbackTap(serial, x, y, signal),
       ),
@@ -540,9 +564,12 @@ export function createScrcpyControlPool({ adb, runAdb, getInstallation }) {
         serial,
         signal,
         async (conn) => {
-          await conn.writeBuf(msgInjectTouch(ACTION_DOWN, x, y, screen.width, screen.height));
-          await sleep(Math.max(300, Math.min(3000, durationMs || 650)));
-          await conn.writeBuf(msgInjectTouch(ACTION_UP, x, y, screen.width, screen.height));
+          await press(
+            conn,
+            msgInjectTouch(ACTION_DOWN, x, y, screen.width, screen.height),
+            () => msgInjectTouch(ACTION_UP, x, y, screen.width, screen.height),
+            () => delay(Math.max(300, Math.min(3000, durationMs || 650)), undefined, { signal }),
+          );
         },
         () =>
           adb.fallbackSwipe(
@@ -562,15 +589,21 @@ export function createScrcpyControlPool({ adb, runAdb, getInstallation }) {
         async (conn) => {
           const totalMs = Math.max(80, Math.min(3000, durationMs || 260));
           const steps = Math.max(6, Math.min(30, Math.round(totalMs / 16)));
-          await conn.writeBuf(msgInjectTouch(ACTION_DOWN, x1, y1, screen.width, screen.height));
-          for (let i = 1; i <= steps; i++) {
-            await sleep(totalMs / steps);
-            const t = i / steps;
-            const cx = x1 + (x2 - x1) * t;
-            const cy = y1 + (y2 - y1) * t;
-            await conn.writeBuf(msgInjectTouch(ACTION_MOVE, cx, cy, screen.width, screen.height));
-          }
-          await conn.writeBuf(msgInjectTouch(ACTION_UP, x2, y2, screen.width, screen.height));
+          let x = x1,
+            y = y1;
+          await press(
+            conn,
+            msgInjectTouch(ACTION_DOWN, x, y, screen.width, screen.height),
+            () => msgInjectTouch(ACTION_UP, x, y, screen.width, screen.height),
+            async () => {
+              for (let i = 1; i <= steps; i++) {
+                await delay(totalMs / steps, undefined, { signal });
+                x = x1 + ((x2 - x1) * i) / steps;
+                y = y1 + ((y2 - y1) * i) / steps;
+                await conn.writeBuf(msgInjectTouch(ACTION_MOVE, x, y, screen.width, screen.height));
+              }
+            },
+          );
         },
         () => adb.fallbackSwipe(serial, x1, y1, x2, y2, durationMs || 260, signal),
       ),
@@ -590,7 +623,7 @@ export function createScrcpyControlPool({ adb, runAdb, getInstallation }) {
         async (conn) => {
           for (const chunk of splitUtf8Text(text)) {
             await conn.writeBuf(msgInjectTextChunk(chunk));
-            await sleep(15);
+            await delay(15, undefined, { signal });
           }
         },
         () => adb.fallbackText(serial, text, signal),
@@ -602,9 +635,12 @@ export function createScrcpyControlPool({ adb, runAdb, getInstallation }) {
         serial,
         signal,
         async (conn) => {
-          await conn.writeBuf(msgInjectKeycode(ACTION_DOWN, code));
-          await sleep(20);
-          await conn.writeBuf(msgInjectKeycode(ACTION_UP, code));
+          await press(
+            conn,
+            msgInjectKeycode(ACTION_DOWN, code),
+            () => msgInjectKeycode(ACTION_UP, code),
+            () => delay(20, undefined, { signal }),
+          );
         },
         () => adb.fallbackKeyevent(serial, code, signal),
       );
@@ -629,9 +665,12 @@ export function createScrcpyControlPool({ adb, runAdb, getInstallation }) {
         serial,
         signal,
         async (conn) => {
-          await conn.writeBuf(msgBackOrScreenOn(ACTION_DOWN));
-          await sleep(20);
-          await conn.writeBuf(msgBackOrScreenOn(ACTION_UP));
+          await press(
+            conn,
+            msgBackOrScreenOn(ACTION_DOWN),
+            () => msgBackOrScreenOn(ACTION_UP),
+            () => delay(20, undefined, { signal }),
+          );
         },
         () => adb.fallbackKeyevent(serial, ANDROID_KEYCODES.back, signal),
       ),
@@ -678,12 +717,12 @@ export function createScrcpyControlPool({ adb, runAdb, getInstallation }) {
         () => adb.launchApp(serial, packageName, signal),
       ),
     getClipboard: async (serial, signal) => {
-      const text = await useConnection(serial, signal, (conn) => conn.requestClipboard());
+      const text = await useConnection(serial, signal, (conn) => conn.clipboard("read", signal));
       return { text, transport: "scrcpy-control" };
     },
     setClipboard: async (serial, text, paste, signal) => {
       await useConnection(serial, signal, (conn) =>
-        conn.writeBuf(msgSetClipboard(Date.now(), text, Boolean(paste))),
+        conn.clipboard("write", signal, text, Boolean(paste)),
       );
       return { transport: "scrcpy-control" };
     },

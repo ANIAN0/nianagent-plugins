@@ -1,6 +1,6 @@
 import { access, lstat, readdir, stat } from "node:fs/promises";
 import { homedir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import {
   findExecutable as discover,
   isFile,
@@ -88,8 +88,8 @@ async function resolveCustomInput(customPath) {
     return { valid: true, dir: resolved, issue: "" };
   }
   const info = await lstat(resolved).catch(() => null);
-  if (info?.isFile()) {
-    return { valid: true, dir: dirname(resolved), issue: "" };
+  if (info?.isFile() && scrcpyNames.includes(basename(resolved).toLowerCase())) {
+    return { valid: true, dir: dirname(resolved), executable: resolved, issue: "" };
   }
   return {
     valid: false,
@@ -216,7 +216,11 @@ export function softwareService(run) {
   const probe = async (customPath = "", signal) => {
     const custom = await resolveCustomInput(customPath);
     const [scrcpyHit, adbHit, packageManager] = await Promise.all([
-      findExecutable(scrcpyNames, custom.dir),
+      !custom.valid
+        ? null
+        : custom.executable
+          ? { path: custom.executable, source: "custom" }
+          : findExecutable(scrcpyNames, custom.dir),
       findExecutable(adbNames, custom.dir),
       detectPackageManager(),
     ]);
@@ -237,7 +241,8 @@ export function softwareService(run) {
         });
         if (res.code === 0) {
           scrcpyVersion = parseScrcpyVersion(res.stdout);
-          scrcpyUsable = true;
+          scrcpyUsable = Boolean(scrcpyVersion);
+          if (!scrcpyUsable) issues.push("未识别 scrcpy 版本，请核对实际执行文件。");
         } else {
           issues.push(failureDetail(res, "scrcpy --version 执行失败"));
         }
@@ -299,6 +304,10 @@ export function softwareService(run) {
       );
     }
 
+    const canControl = Boolean(
+      adbUsable && serverPath && scrcpyUsable && scrcpyVersion === SCRCPY_CONTROL_VERSION,
+    );
+    if (!canControl && state === "ready") state = "partial";
     const source = scrcpyHit?.source || adbHit?.source || null;
 
     return {
@@ -311,6 +320,7 @@ export function softwareService(run) {
       adbPath: adbHit?.path || null,
       serverPath,
       usable: adbUsable,
+      canControl,
       canMirror: scrcpyUsable && adbUsable,
       issue: issues.join(" "),
     };
@@ -341,8 +351,11 @@ export function softwareService(run) {
   };
 
   const manage = async (action, options = {}) => {
-    const current = await read({ customPath: options.customPath, force: true });
-    if ((action === "upgrade" || action === "uninstall") && current.source === "custom") {
+    const current = await read({ customPath: options.customPath, force: true }, options.signal);
+    if (
+      (action === "upgrade" || action === "uninstall") &&
+      (current.source === "custom" || options.customPath)
+    ) {
       throw new Error(
         "当前使用的是自定义目录中的 scrcpy，不由系统包管理器管理。如需升级，请直接更新该目录，或清空自定义路径后通过系统包管理器安装。",
       );
@@ -428,7 +441,14 @@ export function softwareService(run) {
       }
       throw new Error(failureDetail(res, `${pm} ${action} scrcpy 失败`));
     }
-    return read({ customPath: options.customPath, force: true });
+    const after = await read({ customPath: options.customPath, force: true }, options.signal);
+    if (action === "uninstall" ? after.scrcpyPath : !after.canMirror)
+      throw new Error(
+        "包管理命令已完成，但当前环境未达到目标，请核对实际安装路径和依赖。" + after.issue,
+      );
+    if (action === "upgrade" && current.scrcpyVersion === after.scrcpyVersion)
+      throw new Error("包管理命令已完成，未检测到版本变化，请核对安装来源或是否已是最新版。");
+    return after;
   };
 
   return {

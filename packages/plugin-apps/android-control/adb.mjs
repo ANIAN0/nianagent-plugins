@@ -1,4 +1,29 @@
+import { randomUUID } from "node:crypto";
+import { isIP } from "node:net";
+import { setTimeout as wait } from "node:timers/promises";
+import { lstat, mkdir, unlink } from "node:fs/promises";
+import { dirname, join } from "node:path";
+import { publishStagedFile } from "@moon/plugin-app-kit/download-file.mjs";
 import { parseUiTreeXml } from "./ui-tree.mjs";
+
+export function wirelessAddress(value, pairing = false) {
+  const match = /^(\[[a-fA-F0-9:]+\]|[\d.]+)(?::(\d{1,5}))?$/.exec(String(value).trim());
+  if (!match || !isIP(match[1].replace(/[\[\]]/g, "")) || (pairing && !match[2]))
+    throw new Error("请输入有效的设备 IP 和端口。");
+  const port = Number(match[2] ?? 5555);
+  if (port < 1 || port > 65535) throw new Error("端口必须为 1–65535。");
+  return match[1] + ":" + port;
+}
+
+function quoted(path) {
+  if (
+    !path.startsWith("/") ||
+    /[\x00-\x1f]/.test(path) ||
+    path.split("/").some((p) => p === "." || p === "..")
+  )
+    throw new Error("请提供设备端绝对路径。");
+  return "'" + path.replaceAll("'", "'\\''") + "'";
+}
 
 export function diagnoseAdbError(message) {
   const text = String(message || "");
@@ -34,16 +59,18 @@ function parseDevicesLine(line) {
       model = token.slice(6).replace(/_/g, " ");
     }
   }
-  const transport = serial.includes(":") ? "tcpip" : "usb";
+  const transport =
+    serial.includes(":") || serial.includes("_adb-tls-connect._tcp") ? "tcpip" : "usb";
   return {
     serial,
+    transportId: parts.find((token) => token.startsWith("transport_id:")) ?? "",
     state,
     transport,
     model,
   };
 }
 
-export function createAdbClient({ run, runBinary, getAdbPath }) {
+export function createAdbClient({ run, runBinary, getAdbPath, cleanDeviceFile }) {
   const execAdb = async (args, options = {}) => {
     const adbPath = getAdbPath();
     if (!adbPath) {
@@ -128,7 +155,7 @@ export function createAdbClient({ run, runBinary, getAdbPath }) {
     return enriched;
   };
 
-  const getScreenSize = async (serial, signal) => {
+  const getScreenSize = async (serial, signal, png) => {
     const sizeRes = await execAdb(["-s", serial, "shell", "wm", "size"], {
       signal,
       timeoutMs: 5000,
@@ -137,20 +164,18 @@ export function createAdbClient({ run, runBinary, getAdbPath }) {
     const overrideMatch = sizeRes.stdout.match(/Override size:\s*(\d+)x(\d+)/i);
     const physicalMatch = sizeRes.stdout.match(/Physical size:\s*(\d+)x(\d+)/i);
     const match = overrideMatch || physicalMatch;
-    let width = match ? Number(match[1]) : 1080;
-    let height = match ? Number(match[2]) : 2400;
+    if (!match) return screenshotSize(serial, signal, png);
+    let width = Number(match[1]),
+      height = Number(match[2]);
 
     const rotRes = await execAdb(
       ["-s", serial, "shell", "dumpsys input | grep SurfaceOrientation"],
       { signal, timeoutMs: 5000, allowFailure: true },
     );
     const rotMatch = rotRes.stdout.match(/SurfaceOrientation:\s*(\d)/);
-    const rotation = rotMatch ? Number(rotMatch[1]) : 0;
-    if ((rotation === 1 || rotation === 3) && width < height) {
-      [width, height] = [height, width];
-    } else if ((rotation === 0 || rotation === 2) && width > height) {
-      // Keep physical aspect unless device reports landscape natively; only swap when needed
-    }
+    if (!rotMatch) return screenshotSize(serial, signal, png);
+    const rotation = Number(rotMatch[1]);
+    if (rotation === 1 || rotation === 3) [width, height] = [height, width];
     return { width, height, rotation };
   };
 
@@ -211,47 +236,51 @@ export function createAdbClient({ run, runBinary, getAdbPath }) {
       timeoutMs: 15000,
       label: "adb screencap",
     });
-    if (!buffer || buffer.length < 16) {
+    if (
+      !buffer ||
+      buffer.length < 33 ||
+      buffer.subarray(0, 8).toString("hex") !== "89504e470d0a1a0a" ||
+      buffer.toString("ascii", 12, 16) !== "IHDR" ||
+      buffer.toString("ascii", buffer.length - 8, buffer.length - 4) !== "IEND"
+    ) {
       throw new Error("设备截图返回空数据，请检查设备是否处于锁屏或受保护界面。");
     }
     return buffer;
   };
 
+  const screenshotSize = async (serial, signal, buffer) => {
+    const png = buffer ?? (await screenshot(serial, signal));
+    const width = png.readUInt32BE(16),
+      height = png.readUInt32BE(20);
+    if (!width || !height) throw new Error("无法确认屏幕尺寸。");
+    return { width, height, rotation: null };
+  };
+
   const dumpUiTree = async (serial, options = {}, signal) => {
-    const dumpArgs = ["-s", serial, "shell", "uiautomator", "dump", "/data/local/tmp/moon-ui.xml"];
-    let dumpRes = await execAdb(dumpArgs, {
-      signal,
-      timeoutMs: 12000,
-      allowFailure: true,
-    });
-    if (
-      dumpRes.code !== 0 ||
-      /could not get idle state|ERROR:/i.test(dumpRes.stdout + dumpRes.stderr)
-    ) {
-      dumpRes = await execAdb(
-        [
-          "-s",
-          serial,
-          "shell",
-          "uiautomator",
-          "dump",
-          "--compressed",
-          "/data/local/tmp/moon-ui.xml",
-        ],
-        { signal, timeoutMs: 12000, allowFailure: true },
-      );
+    const path = "/data/local/tmp/moon-ui-" + randomUUID() + ".xml";
+    try {
+      for (const flags of [[], ["--compressed"]]) {
+        const result = await execAdb(
+          ["-s", serial, "shell", "uiautomator", "dump", ...flags, path],
+          { signal, timeoutMs: 12000, allowFailure: true },
+        );
+        if (
+          result.code !== 0 ||
+          /could not get idle state|ERROR:/i.test(result.stdout + result.stderr)
+        ) {
+          if (!flags.length) continue;
+          throw new Error(diagnoseAdbError(result.stderr || result.stdout || "控件树导出失败。"));
+        }
+        const xml = (
+          await execAdbBinary(["-s", serial, "exec-out", "cat", path], { signal, timeoutMs: 8000 })
+        ).toString("utf8");
+        if (!xml.includes("<hierarchy") || !xml.includes("</hierarchy>"))
+          throw new Error("控件树不完整，请重新观察。");
+        return parseUiTreeXml(xml, options);
+      }
+    } finally {
+      await cleanDeviceFile(serial, quoted(path));
     }
-    const xmlBuf = await execAdbBinary(
-      ["-s", serial, "exec-out", "cat", "/data/local/tmp/moon-ui.xml"],
-      { signal, timeoutMs: 8000, label: "读取 UI 控件树" },
-    );
-    const xml = xmlBuf.toString("utf8");
-    if (!xml.includes("<hierarchy")) {
-      throw new Error(
-        diagnoseAdbError(dumpRes.stderr || dumpRes.stdout || "无法获取当前界面的 UI 控件树。"),
-      );
-    }
-    return parseUiTreeXml(xml, options);
   };
 
   const listApps = async (serial, options = {}, signal) => {
@@ -270,27 +299,42 @@ export function createAdbClient({ run, runBinary, getAdbPath }) {
       packages = packages.filter((pkg) => pkg.toLowerCase().includes(filter));
     }
     packages.sort();
-    return packages.slice(0, options.limit ?? 150);
+    return packages;
   };
 
+  async function waitForDevice(serial, online, signal) {
+    for (let attempt = 0; attempt < 8; attempt++) {
+      const result = await execAdb(["devices", "-l"], { signal, timeoutMs: 3000 });
+      const device = result.stdout
+        .split(/\r?\n/)
+        .map(parseDevicesLine)
+        .find((d) => d?.serial === serial);
+      if (online ? device?.state === "device" : !device) return;
+      if (device?.state === "unauthorized" && online)
+        throw new Error("设备尚未授权，请在手机端确认。");
+      await wait(350, undefined, { signal });
+    }
+    throw new Error("未确认设备" + (online ? "上线" : "断开") + "，请刷新设备列表。");
+  }
+
   const connectWireless = async (address, signal) => {
-    const target = String(address || "").trim();
-    if (!target) throw new Error("请输入设备 IP:端口。");
-    const normalized = target.includes(":") ? target : `${target}:5555`;
-    const res = await execAdb(["connect", normalized], {
+    const serial = wirelessAddress(address);
+    const res = await execAdb(["connect", serial], {
       signal,
-      timeoutMs: 15000,
+      timeoutMs: 10000,
+      allowFailure: true,
     });
-    const out = (res.stdout || res.stderr || "").trim();
-    const ok = /connected to|already connected/i.test(out);
-    if (!ok) throw new Error(out || `无法连接到 ${normalized}`);
-    return { ok: true, serial: normalized, message: out };
+    const message = (res.stdout || res.stderr || "").trim();
+    if (res.code !== 0 || !/^(already )?connected to /i.test(message))
+      throw new Error(message || "连接失败。");
+    await waitForDevice(serial, true, signal);
+    return { ok: true, serial, message };
   };
 
   const pairWireless = async (address, pairingCode, signal) => {
-    const target = String(address || "").trim();
+    const target = wirelessAddress(address, true);
     const code = String(pairingCode || "").trim();
-    if (!target || !code) {
+    if (!/^\d{6}$/.test(code)) {
       throw new Error("请输入配对 IP:端口 与 6 位配对码。");
     }
     const res = await execAdb(["pair", target, code], {
@@ -322,6 +366,7 @@ export function createAdbClient({ run, runBinary, getAdbPath }) {
   };
 
   const enableTcpip = async (serial, port = 5555, signal) => {
+    if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error("无线端口无效。");
     const ip = await getDeviceIp(serial, signal);
     if (!ip) {
       throw new Error("未获取到设备 Wi-Fi IP，请确认手机已连接同一局域网 Wi-Fi。");
@@ -330,41 +375,100 @@ export function createAdbClient({ run, runBinary, getAdbPath }) {
       signal,
       timeoutMs: 10000,
     });
-    await new Promise((r) => setTimeout(r, 1200));
-    const address = `${ip}:${port}`;
-    const connected = await connectWireless(address, signal);
-    return { ok: connected.ok, address };
+    const address = wirelessAddress(ip + ":" + port);
+    for (let attempt = 1; attempt <= 4; attempt++) {
+      await wait(400 * attempt, undefined, { signal });
+      const res = await execAdb(["connect", address], {
+        signal,
+        timeoutMs: 5000,
+        allowFailure: true,
+      });
+      if (res.code === 0 && /^(already )?connected to /i.test(res.stdout.trim())) break;
+    }
+    await waitForDevice(address, true, signal);
+    return { ok: true, address };
   };
 
   const disconnectWireless = async (serial, signal) => {
+    if (!serial || serial.startsWith("-") || /\s/.test(serial))
+      throw new Error("无线设备标识无效。");
     await execAdb(["disconnect", serial], { signal, timeoutMs: 8000 });
+    await waitForDevice(serial, false, signal);
     return { ok: true };
   };
 
   const installApk = async (serial, apkPath, signal) => {
+    if (!/\.apk$/i.test(apkPath) || !(await lstat(apkPath)).isFile())
+      throw new Error("请选择常规 APK 文件。");
     const res = await execAdb(["-s", serial, "install", "-r", apkPath], {
       signal,
       timeoutMs: 120000,
     });
     const out = (res.stdout || "").trim();
-    if (!/Success/i.test(out)) {
+    if (!/^Success\b/im.test(out)) {
       throw new Error(out || "APK 安装失败。");
     }
     return out;
   };
 
-  const pushFile = async (serial, localPath, remotePath, signal) => {
-    await execAdb(["-s", serial, "push", localPath, remotePath], {
-      signal,
-      timeoutMs: 120000,
-    });
+  const remoteSize = async (serial, path, signal) => {
+    const q = quoted(path);
+    const res = await execAdb(
+      ["-s", serial, "shell", "test -f " + q + " && test ! -L " + q + " && stat -c %s " + q],
+      { signal, timeoutMs: 6000 },
+    );
+    const size = Number(res.stdout.trim());
+    if (!/^\d+$/.test(res.stdout.trim()) || !Number.isSafeInteger(size))
+      throw new Error("无法确定设备文件大小。");
+    return size;
+  };
+  const pushFile = async (serial, localPath, remotePath, signal, override) => {
+    const source = await lstat(localPath);
+    if (!source.isFile()) throw new Error("只支持推送常规文件。");
+    if (remotePath.endsWith("/")) throw new Error("请指定目标文件名。");
+    const target = quoted(remotePath);
+    const temp =
+      remotePath.slice(0, remotePath.lastIndexOf("/") + 1) + ".moon-" + randomUUID() + ".part";
+    const part = quoted(temp);
+    try {
+      await execAdb(["-s", serial, "push", localPath, temp], { signal, timeoutMs: 120000 });
+      if ((await remoteSize(serial, temp, signal)) !== source.size)
+        throw new Error("推送大小不匹配，未发布文件。");
+      const command =
+        "test ! -L " +
+        target +
+        " && (test ! -e " +
+        target +
+        (override ? " || test -f " + target : "") +
+        ") && mv " +
+        (override ? "" : "-n ") +
+        part +
+        " " +
+        target +
+        " && test ! -e " +
+        part;
+      await execAdb(["-s", serial, "shell", command], { signal, timeoutMs: 8000 }).catch(() => {
+        throw new Error("设备文件发布未确认，请检查目标路径。覆盖已有文件需 override=true。");
+      });
+      if ((await remoteSize(serial, remotePath, signal)) !== source.size)
+        throw new Error("设备端文件大小未确认。");
+    } finally {
+      await cleanDeviceFile(serial, part);
+    }
   };
 
-  const pullFile = async (serial, remotePath, localPath, signal) => {
-    await execAdb(["-s", serial, "pull", remotePath, localPath], {
-      signal,
-      timeoutMs: 120000,
-    });
+  const pullFile = async (serial, remotePath, localPath, signal, override) => {
+    const size = await remoteSize(serial, remotePath, signal);
+    await mkdir(dirname(localPath), { recursive: true });
+    const temp = join(dirname(localPath), ".moon-" + randomUUID() + ".part");
+    try {
+      await execAdb(["-s", serial, "pull", remotePath, temp], { signal, timeoutMs: 120000 });
+      await publishStagedFile(temp, localPath, signal, size, override);
+    } finally {
+      await unlink(temp).catch((error) => {
+        if (error.code !== "ENOENT") throw error;
+      });
+    }
   };
 
   const stopApp = async (serial, packageName, signal) => {
@@ -445,6 +549,7 @@ export function createAdbClient({ run, runBinary, getAdbPath }) {
     getScreenSize,
     getDeviceInfo,
     screenshot,
+    screenshotSize,
     dumpUiTree,
     listApps,
     connectWireless,

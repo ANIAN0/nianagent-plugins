@@ -1,7 +1,7 @@
 {
   "name": "android-control",
   "displayName": "安卓控制",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "description": "基于 scrcpy 与 ADB 控制安卓设备，支持原生低延迟投屏、scrcpy-server 轻量控制通道、UI 控件树观察与安全策略守卫。",
   "type": "module",
@@ -37,9 +37,9 @@
       ]
     },
     "schemaVersion": 2,
-    "minHostVersion": "0.3.7",
+    "minHostVersion": "0.3.20",
     "name": "安卓控制",
-    "version": "0.1.0",
+    "version": "0.2.0",
     "ui": {
       "summary": "基于 scrcpy 与 ADB 控制安卓设备，支持原生低延迟投屏、scrcpy-server 轻量控制通道、UI 控件树观察与安全策略守卫。",
       "icon": "smartphone",
@@ -50,7 +50,7 @@
     "dependencies": [],
     "compatibility": {
       "webSdk": "^2.0.0",
-      "backend": "^0.1.1"
+      "backend": "^0.2.0"
     }
   }
 }

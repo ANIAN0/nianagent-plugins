@@ -32,12 +32,12 @@ function parseBounds(boundsStr) {
     top,
     right,
     bottom,
-    center: [Math.round((left + right) / 2), Math.round((top + bottom) / 2)],
+    center: [Math.floor((left + right) / 2), Math.floor((top + bottom) / 2)],
   };
 }
 
 export function parseUiTreeXml(xmlText, options = {}) {
-  const maxNodes = options.maxNodes ?? 180;
+  const maxNodes = options.limit ?? 180;
   const includeNonInteractive = Boolean(options.includeNonInteractive);
   const nodes = [];
   const refs = new Map();
@@ -50,8 +50,8 @@ export function parseUiTreeXml(xmlText, options = {}) {
     const bounds = parseBounds(attrs.bounds);
     if (!bounds) continue;
 
-    const text = (attrs.text || "").trim();
-    const contentDesc = (attrs["content-desc"] || "").trim();
+    const text = attrs.password === "true" ? "[密码]" : (attrs.text || "").trim();
+    const contentDesc = attrs.password === "true" ? "" : (attrs["content-desc"] || "").trim();
     const resourceId = (attrs["resource-id"] || "").trim();
     const cls = (attrs.class || "").split(".").pop() || "";
     const clickable = attrs.clickable === "true";
@@ -71,9 +71,11 @@ export function parseUiTreeXml(xmlText, options = {}) {
     }
 
     index += 1;
-    const ref = `@e${index}`;
+    if (index <= (options.offset ?? 0) || nodes.length >= maxNodes) continue;
+    const ref = "@e" + ((options.base ?? 0) + index);
     const item = {
       ref,
+      package: attrs.package,
       class: cls,
       text: text || undefined,
       contentDesc: contentDesc || undefined,
@@ -87,17 +89,13 @@ export function parseUiTreeXml(xmlText, options = {}) {
       enabled,
     };
     nodes.push(item);
-    refs.set(ref, {
-      center: bounds.center,
-      bounds: item.bounds,
-      text: text || contentDesc || cls,
-    });
-
-    if (nodes.length >= maxNodes) break;
+    refs.set(ref, item);
   }
 
   return {
-    total: nodes.length,
+    total: index,
+    nextOffset:
+      (options.offset ?? 0) + nodes.length < index ? (options.offset ?? 0) + nodes.length : null,
     nodes,
     refs,
   };

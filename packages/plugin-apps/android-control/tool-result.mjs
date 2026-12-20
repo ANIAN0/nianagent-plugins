@@ -42,7 +42,15 @@ export const observeInputSchema = {
     },
     serial: {
       type: "string",
-      description: "可选目标设备序列号；未指定时自动使用默认设备或唯一在线设备。",
+      description:
+        "可选目标设备序列号；未指定时只使用指定的默认设备，未配置默认时可自动选择唯一在线设备。",
+    },
+    offset: { type: "integer", minimum: 0, description: "ui-tree 和 list-apps 的起始位置" },
+    limit: {
+      type: "integer",
+      minimum: 1,
+      maximum: 180,
+      description: "分页数量，默认控件 180、应用 150",
     },
     includeNonInteractive: {
       type: "boolean",
@@ -72,18 +80,22 @@ export const actInputSchema = {
     },
     serial: {
       type: "string",
-      description: "可选目标设备序列号；未指定时自动使用默认设备或唯一在线设备。",
+      description:
+        "可选目标设备序列号；未指定时只使用指定的默认设备，未配置默认时可自动选择唯一在线设备。",
     },
     ref: {
       type: "string",
-      description: "tap / long-press 可选：来自 ui-tree 的控件引用，例如 @e3。",
+      description:
+        "tap / long-press 可选：仅使用本会话最近一次 ui-tree 返回的完整 @eN，界面变化或交互后重新观察。",
     },
     x: { type: "number", description: "横坐标像素值。" },
     y: { type: "number", description: "纵坐标像素值。" },
     x2: { type: "number", description: "swipe 终点横坐标。" },
     y2: { type: "number", description: "swipe 终点纵坐标。" },
     durationMs: {
-      type: "number",
+      type: "integer",
+      minimum: 1,
+      maximum: 3000,
       description: "swipe / long-press 持续时间（毫秒）。",
     },
     direction: {
@@ -92,7 +104,9 @@ export const actInputSchema = {
       description: "scroll 滚动方向。",
     },
     amount: {
-      type: "number",
+      type: "integer",
+      minimum: 1,
+      maximum: 16,
       description: "scroll 滚动幅度（1~16，默认 4）。",
     },
     text: {
@@ -125,6 +139,7 @@ export const actInputSchema = {
       type: "string",
       description: "launch-app / stop-app / open-mirror 的应用包名。",
     },
+    override: { type: "boolean", description: "文件传输允许覆盖已有常规文件，默认 false" },
     localPath: {
       type: "string",
       description: "install-apk / push-file / pull-file 的本机文件路径。",
@@ -141,6 +156,11 @@ export const actInputSchema = {
   required: ["action"],
   additionalProperties: false,
 };
+
+export function validatePackage(value) {
+  if (!/^[a-zA-Z][a-zA-Z0-9_]*(?:\.[a-zA-Z][a-zA-Z0-9_]*)*$/.test(value) || value.length > 255)
+    throw new Error("应用包名无效。");
+}
 
 export function validateAndroidPolicy({ mode, input, config }) {
   const action = String(input?.action || "").trim();
@@ -169,7 +189,13 @@ export function validateAndroidPolicy({ mode, input, config }) {
     );
   }
 
-  if ((action === "launch-app" || action === "stop-app") && !config.allowAppLifecycle) {
+  if (input.packageName !== undefined) validatePackage(input.packageName);
+  if (
+    (action === "launch-app" ||
+      action === "stop-app" ||
+      (action === "open-mirror" && input.packageName)) &&
+    !config.allowAppLifecycle
+  ) {
     throw new Error(
       "当前安全策略禁止启动或停止应用（allowAppLifecycle=false）。如需执行，请在插件详情页开启。",
     );
@@ -193,7 +219,7 @@ export function validateAndroidPolicy({ mode, input, config }) {
 export function formatTextToolResult(payload, details = {}) {
   let text = typeof payload === "string" ? payload : JSON.stringify(payload, null, 2);
   if (Buffer.byteLength(text, "utf8") > MAX_TEXT_BYTES) {
-    text = `${text.slice(0, MAX_TEXT_BYTES)}\n... [输出超过上限已截断]`;
+    throw new Error("结果过大，请通过 offset 和 limit 缩小范围。");
   }
   return {
     content: [{ type: "text", text }],

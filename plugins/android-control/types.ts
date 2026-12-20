@@ -21,6 +21,8 @@ export type AndroidDevice = {
   androidVersion: string;
   isDefault: boolean;
   mirroring: boolean;
+  mirrorMode: string | null;
+  mirrorState: "starting" | "running" | "closed" | "failed";
   mirrorPid: number | null;
   issue: string;
 };
@@ -36,6 +38,7 @@ export type AndroidInstallation = {
   serverPath: string | null;
   usable: boolean;
   canMirror: boolean;
+  canControl: boolean;
   issue: string;
 };
 
@@ -73,7 +76,7 @@ export type AndroidControlService = {
     serial?: string;
     virtualDisplay?: string;
     startApp?: string;
-  }) => Promise<{ serial: string; pid: number; mode: string }>;
+  }) => Promise<{ serial: string; pid: number; mode: string; state: string }>;
   stopMirror: (serial: string) => Promise<{ ok: boolean }>;
   probeDevice: (serial?: string) => Promise<ProbeDeviceResult>;
 };

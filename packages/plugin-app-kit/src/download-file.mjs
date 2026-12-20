@@ -43,27 +43,7 @@ export async function saveDownload(body, target, signal, expectedSize, override 
     signal?.throwIfAborted();
     if (digest && digest.digest("hex") !== sha256.toLowerCase())
       throw new Error("下载内容与远程文件校验值不一致，未写入目标文件。");
-    // Linking publishes the complete file only if the destination is still absent.
-    try {
-      await link(temp, target);
-    } catch (error) {
-      if (["ENOTSUP", "EOPNOTSUPP", "EPERM", "ENOSYS", "EINVAL"].includes(error.code)) {
-        // FAT and some network drives do not support hard links.
-        signal?.throwIfAborted();
-        try {
-          await copyFile(temp, target, constants.COPYFILE_EXCL);
-          return bytes;
-        } catch (copyError) {
-          if (copyError.code !== "EEXIST") throw copyError;
-        }
-      } else if (error.code !== "EEXIST") throw error;
-      if (override !== true) throw new Error("目标已存在，请更换路径或明确指定 override=true。");
-      if (!(await lstat(target)).isFile()) throw new Error("只能覆盖常规文件。");
-      await access(target, constants.W_OK);
-      signal?.throwIfAborted();
-      await rename(temp, target);
-    }
-    return bytes;
+    return await publishStagedFile(temp, target, signal, expectedSize, override);
   } finally {
     if (!body.locked) await body.cancel().catch(() => {});
     if (file) {
@@ -73,4 +53,37 @@ export async function saveDownload(body, target, signal, expectedSize, override 
       });
     }
   }
+}
+
+// For external downloaders writing to a caller-owned temporary file in the target directory.
+// The caller removes the temporary path in finally, including on cancellation.
+export async function publishStagedFile(temp, target, signal, expectedSize, override = false) {
+  signal?.throwIfAborted();
+  const file = await lstat(temp);
+  if (!file.isFile() || dirname(temp) !== dirname(target) || temp === target)
+    throw new Error("临时下载文件无效。");
+  const bytes = file.size;
+  if (expectedSize !== undefined && bytes !== expectedSize) throw new Error("下载文件大小不符。");
+  signal?.throwIfAborted();
+  // Linking publishes the complete file only if the destination is still absent.
+  try {
+    await link(temp, target);
+  } catch (error) {
+    if (["ENOTSUP", "EOPNOTSUPP", "EPERM", "ENOSYS", "EINVAL"].includes(error.code)) {
+      // FAT and some network drives do not support hard links.
+      signal?.throwIfAborted();
+      try {
+        await copyFile(temp, target, constants.COPYFILE_EXCL);
+        return bytes;
+      } catch (copyError) {
+        if (copyError.code !== "EEXIST") throw copyError;
+      }
+    } else if (error.code !== "EEXIST") throw error;
+    if (override !== true) throw new Error("目标已存在，请更换路径或明确指定 override=true。");
+    if (!(await lstat(target)).isFile()) throw new Error("只能覆盖常规文件。");
+    await access(target, constants.W_OK);
+    signal?.throwIfAborted();
+    await rename(temp, target);
+  }
+  return bytes;
 }

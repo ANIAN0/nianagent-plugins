@@ -1,7 +1,7 @@
 {
   "name": "@moon/android-control-app",
   "displayName": "安卓控制",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "private": true,
   "description": "基于 scrcpy 与 ADB 控制安卓设备，支持原生低延迟投屏、scrcpy-server 轻量控制通道、UI 控件树观察与安全策略守卫。",
   "type": "module",
@@ -38,7 +38,7 @@
         "defaultSerial": {
           "type": "string",
           "title": "默认设备序列号",
-          "description": "多台设备同时在线时使用的默认设备；仅有一台在线设备时自动选中。"
+          "description": "已指定的默认设备离线时停止自动选择；未指定且只有一台在线时自动选中。"
         },
         "readOnly": {
           "type": "boolean",
@@ -57,8 +57,8 @@
         },
         "allowApkInstall": {
           "type": "boolean",
-          "title": "允许安装与卸载 APK",
-          "description": "开启后允许向设备安装或卸载应用包。"
+          "title": "允许安装 APK",
+          "description": "开启后允许向设备安装应用包。"
         },
         "allowFileTransfer": {
           "type": "boolean",
@@ -119,7 +119,8 @@
     "effects": [
       "通过 ADB 读取安卓设备屏幕截图、UI 无障碍控件树、设备信息与已安装应用列表",
       "通过 scrcpy-server 轻量控制通道向设备注入触控、滑动、按键与文本输入",
-      "按用户或代理请求拉起并托管官方原生 scrcpy 投屏窗口",
+      "按用户或代理请求拉起并托管官方原生 scrcpy 投屏窗口，人工接管时可操作设备",
+      "经配置授权后允许 Agent 访问剪贴板、启停应用、安装 APK 及在本机与设备间传输文件",
       "按用户主动操作通过系统包管理器安装、升级或卸载 scrcpy"
     ],
     "hostRange": "^1",
@@ -260,7 +261,11 @@
                     },
                     "canMirror": {
                       "type": "boolean",
-                      "description": "是否具备原生投屏与 scrcpy-server 控制能力"
+                      "description": "是否具备原生投屏能力"
+                    },
+                    "canControl": {
+                      "type": "boolean",
+                      "description": "轻量控制协议和依赖是否匹配"
                     },
                     "issue": {
                       "type": "string",
@@ -278,6 +283,7 @@
                     "serverPath",
                     "usable",
                     "canMirror",
+                    "canControl",
                     "issue"
                   ],
                   "additionalProperties": false
@@ -325,6 +331,21 @@
                         "type": "boolean",
                         "description": "是否正在投屏"
                       },
+                      "mirrorState": {
+                        "type": "string",
+                        "description": "启动中、运行中、异常或已关闭"
+                      },
+                      "mirrorMode": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "description": "普通投屏或虚拟显示屏"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
                       "mirrorPid": {
                         "anyOf": [
                           {
@@ -349,6 +370,8 @@
                       "androidVersion",
                       "isDefault",
                       "mirroring",
+                      "mirrorState",
+                      "mirrorMode",
                       "mirrorPid",
                       "issue"
                     ],
@@ -1134,6 +1157,21 @@
                         "type": "boolean",
                         "description": "是否正在投屏"
                       },
+                      "mirrorState": {
+                        "type": "string",
+                        "description": "启动中、运行中、异常或已关闭"
+                      },
+                      "mirrorMode": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "description": "普通投屏或虚拟显示屏"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
                       "mirrorPid": {
                         "anyOf": [
                           {
@@ -1158,6 +1196,8 @@
                       "androidVersion",
                       "isDefault",
                       "mirroring",
+                      "mirrorState",
+                      "mirrorMode",
                       "mirrorPid",
                       "issue"
                     ],
@@ -1261,7 +1301,8 @@
             },
             "pairingCode": {
               "type": "string",
-              "description": "6 位无线配对码"
+              "description": "6 位无线配对码",
+              "pattern": "^[0-9]{6}$"
             }
           },
           "required": [
@@ -1328,7 +1369,9 @@
             },
             "port": {
               "type": "integer",
-              "description": "TCP/IP 端口"
+              "description": "TCP/IP 端口",
+              "minimum": 1,
+              "maximum": 65535
             }
           },
           "required": [
@@ -1381,7 +1424,8 @@
         "effect": "读取设备 Wi-Fi IP，开启 adb tcpip 并自动连接。",
         "example": {},
         "condition": "安卓控制插件已启用；管理操作仅由本机用户主动触发。",
-        "errors": "返回实际依赖检测、ADB 连接、设备授权或策略拦截失败原因。"
+        "errors": "返回实际依赖检测、ADB 连接、设备授权或策略拦截失败原因。",
+        "timeoutMs": 90000
       },
       "disconnect-wireless": {
         "title": "断开无线设备",
@@ -1491,12 +1535,17 @@
                 "mode": {
                   "type": "string",
                   "description": "投屏模式"
+                },
+                "state": {
+                  "type": "string",
+                  "description": "启动或运行状态"
                 }
               },
               "required": [
                 "serial",
                 "pid",
-                "mode"
+                "mode",
+                "state"
               ],
               "additionalProperties": false
             }
@@ -1672,7 +1721,18 @@
             },
             "serial": {
               "type": "string",
-              "description": "可选目标设备序列号；未指定时自动使用默认设备或唯一在线设备。"
+              "description": "可选目标设备序列号；未指定时只使用指定的默认设备，未配置默认时可自动选择唯一在线设备。"
+            },
+            "offset": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "ui-tree 和 list-apps 的起始位置"
+            },
+            "limit": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 180,
+              "description": "分页数量，默认控件 180、应用 150"
             },
             "includeNonInteractive": {
               "type": "boolean",
@@ -1717,7 +1777,8 @@
           "additionalProperties": false
         },
         "readOnly": true,
-        "toolOnly": true
+        "toolOnly": true,
+        "timeoutMs": 90000
       },
       "tool_android_act": {
         "input": {
@@ -1751,11 +1812,11 @@
             },
             "serial": {
               "type": "string",
-              "description": "可选目标设备序列号；未指定时自动使用默认设备或唯一在线设备。"
+              "description": "可选目标设备序列号；未指定时只使用指定的默认设备，未配置默认时可自动选择唯一在线设备。"
             },
             "ref": {
               "type": "string",
-              "description": "tap / long-press 可选：来自 ui-tree 的控件引用，例如 @e3。"
+              "description": "tap / long-press 可选：仅使用本会话最近一次 ui-tree 返回的完整 @eN，界面变化或交互后重新观察。"
             },
             "x": {
               "type": "number",
@@ -1774,7 +1835,9 @@
               "description": "swipe 终点纵坐标。"
             },
             "durationMs": {
-              "type": "number",
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 3000,
               "description": "swipe / long-press 持续时间（毫秒）。"
             },
             "direction": {
@@ -1788,7 +1851,9 @@
               "description": "scroll 滚动方向。"
             },
             "amount": {
-              "type": "number",
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 16,
               "description": "scroll 滚动幅度（1~16，默认 4）。"
             },
             "text": {
@@ -1820,6 +1885,10 @@
             "packageName": {
               "type": "string",
               "description": "launch-app / stop-app / open-mirror 的应用包名。"
+            },
+            "override": {
+              "type": "boolean",
+              "description": "文件传输允许覆盖已有常规文件，默认 false"
             },
             "localPath": {
               "type": "string",
@@ -1864,7 +1933,8 @@
           "additionalProperties": false
         },
         "readOnly": false,
-        "toolOnly": true
+        "toolOnly": true,
+        "timeoutMs": 210000
       }
     },
     "piTools": [
@@ -1882,7 +1952,7 @@
       {
         "name": "android_act",
         "label": "安卓控制（交互）",
-        "description": "通过 scrcpy-server 轻量控制通道与 ADB 操作安卓设备：点击(tap，支持 @eN 引用或坐标)、长按(long-press)、滑动(swipe)、滚动(scroll)、输入中文/文本(input-text)、按键(key)、亮/息屏(wake/sleep)、通知栏、启停应用、剪贴板、文件传输以及拉起原生投屏窗口(open-mirror)供人工接管。",
+        "description": "先用 android_observe 的 ui-tree 获取当前控件引用，页面变化后重新观察。通过 scrcpy 控制通道或 ADB 操作安卓设备，发送后重新观察以确认结果，不确定时切勿重复执行：点击(tap，支持 @eN 引用或坐标)、长按(long-press)、滑动(swipe)、滚动(scroll)、输入中文/文本(input-text)、按键(key)、亮/息屏(wake/sleep)、通知栏、启停应用、剪贴板、文件传输以及拉起原生投屏窗口(open-mirror)供人工接管。",
         "annotations": {
           "readOnlyHint": false
         },
@@ -1891,11 +1961,11 @@
         "operation": "tool_android_act"
       }
     ],
-    "appCloseMs": 4000,
+    "appCloseMs": 10000,
     "schemaVersion": 2,
-    "minHostVersion": "0.3.7",
+    "minHostVersion": "0.3.20",
     "name": "安卓控制",
-    "version": "0.1.1",
+    "version": "0.2.0",
     "ui": {
       "summary": "基于 scrcpy 与 ADB 控制安卓设备，支持原生低延迟投屏、scrcpy-server 轻量控制通道、UI 控件树观察与安全策略守卫。",
       "icon": "smartphone",
@@ -1905,8 +1975,7 @@
     "capabilities": {
       "backend": [
         "processes",
-        "processes.closeExec",
-        "storage"
+        "processes.closeExec"
       ]
     },
     "dependencies": [],
