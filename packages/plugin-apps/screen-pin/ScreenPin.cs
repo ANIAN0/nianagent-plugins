@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Imaging;
 using System.IO;
-using System.IO.Pipes;
 using System.Linq;
 using System.Runtime.InteropServices;
 using System.Windows.Forms;
@@ -41,6 +40,37 @@ public sealed partial class MoonScreenPin : NativeWindow
     PinSession state = new PinSession();
     Editor editor;
     bool stopping;
+    readonly Timer idle = new Timer { Interval = 1000 };
+    int lastAction, idleTicks;
+    bool handling, unsaved;
+    static void Reply(string line)
+    {
+        Console.WriteLine(line);
+        Console.Out.Flush();
+    }
+    void CheckIdle()
+    {
+        if (stopping || handling || editor != null || delay.Enabled || viewSave.Enabled ||
+            Application.OpenForms.Cast<Form>().Any(f => f.Visible))
+        {
+            idleTicks = 0;
+            return;
+        }
+        if (++idleTicks >= 10)
+        {
+            idleTicks = 0;
+            if (unsaved)
+            {
+                try { Save(); }
+                catch (Exception ex)
+                {
+                    Console.Error.WriteLine(ex.Message);
+                    return;
+                }
+            }
+            Reply("IDLE " + lastAction);
+        }
+    }
     readonly Timer delay = new Timer();
     readonly Timer viewSave = new Timer { Interval = 250 };
     void SaveViewSoon()
@@ -80,52 +110,32 @@ public sealed partial class MoonScreenPin : NativeWindow
                 string line;
                 while ((line = Console.In.ReadLine()) != null)
                 {
-                    if (line.StartsWith("ACTION "))
-                    {
-                        int action;
-                        if (int.TryParse(line.Substring(7).Trim(), out action) && action >= 1 && action <= 4)
-                            PostMessage(handle, 0x8002, new IntPtr(action), IntPtr.Zero);
-                    }
+                    string[] fields = line.Split(' ');
+                    int action, id;
+                    if (fields.Length == 3 && fields[0] == "ACTION" &&
+                        int.TryParse(fields[1], out id) && id > 0 &&
+                        int.TryParse(fields[2], out action) && action >= 1 && action <= 4)
+                        PostMessage(handle, 0x8002, new IntPtr(action), new IntPtr(id));
                 }
                 PostMessage(handle, 0x8001, IntPtr.Zero, IntPtr.Zero);
             });
             watcher.IsBackground = true;
             watcher.Start();
-            int desktopPid;
-            if (int.TryParse(Environment.GetEnvironmentVariable("MOON_DESKTOP_PID"), out desktopPid))
-            {
-                var pipeWatcher = new System.Threading.Thread(delegate() {
-                    try
-                    {
-                        using (var pipe = new NamedPipeServerStream("moon-screen-pin-" + desktopPid, PipeDirection.In, 1))
-                        {
-                            while (!app.stopping)
-                            {
-                                pipe.WaitForConnection();
-                                int action = pipe.ReadByte();
-                                pipe.Disconnect();
-                                if (action >= 1 && action <= 4)
-                                    PostMessage(handle, 0x8002, new IntPtr(action), IntPtr.Zero);
-                            }
-                        }
-                    }
-                    catch (IOException) { /* Host stdin remains available. */ }
-                    catch (UnauthorizedAccessException) { }
-                });
-                pipeWatcher.IsBackground = true;
-                pipeWatcher.Start();
-            }
+            app.idle.Tick += delegate { app.CheckIdle(); };
             app.viewSave.Tick += delegate { Safe(app.Save); };
             app.LoadSession();
             Editor.Warmup();
-            Console.WriteLine("READY");
-            Console.Out.Flush();
             app.ApplyGroup();
+            Reply("READY");
+            app.idle.Start();
+            if (app.warning.Length > 0)
+                app.ShowWarning();
             Application.Run();
         }
         finally
         {
-            if (app.viewSave.Enabled) Safe(app.Save);
+            app.idle.Dispose();
+            if (app.viewSave.Enabled || app.unsaved) Safe(app.Save);
             app.viewSave.Dispose();
             app.stopping = true;
             app.delay.Dispose();
@@ -142,34 +152,47 @@ public sealed partial class MoonScreenPin : NativeWindow
         {
             if (m.Msg == 0x8001)
             {
-                if (viewSave.Enabled) Safe(Save);
+                if (viewSave.Enabled || unsaved) Safe(Save);
                 stopping = true;
                 Application.ExitThread();
             }
-            if (m.Msg == 0x8002 && editor == null && !stopping)
+            if (m.Msg == 0x8002 && !stopping)
             {
-                switch (m.WParam.ToInt32())
+                lastAction = m.LParam.ToInt32();
+                idleTicks = 0;
+                if (editor != null || handling)
                 {
-                case 1:
-                    delay.Stop();
-                    CaptureDesktop(Rectangle.Empty);
-                    break;
-                case 2:
-                    Paste();
-                    break;
-                case 3:
-                    state.Hidden = !state.Hidden;
-                    ApplyGroup();
-                    Save();
-                    break;
-                case 4:
-                    foreach (var p in windows.Values.ToArray())
-                        p.PassThrough(false);
-                    foreach (var r in state.Pins)
-                        r.Through = false;
-                    Save();
-                    break;
+                    Reply("BUSY " + lastAction);
+                    return;
                 }
+                handling = true;
+                Reply("ACK " + lastAction);
+                try
+                {
+                    switch (m.WParam.ToInt32())
+                    {
+                    case 1:
+                        delay.Stop();
+                        CaptureDesktop(Rectangle.Empty);
+                        break;
+                    case 2:
+                        Paste();
+                        break;
+                    case 3:
+                        state.Hidden = !state.Hidden;
+                        ApplyGroup();
+                        Save();
+                        break;
+                    case 4:
+                        foreach (var p in windows.Values.ToArray())
+                            p.PassThrough(false);
+                        foreach (var r in state.Pins)
+                            r.Through = false;
+                        Save();
+                        break;
+                    }
+                }
+                finally { handling = false; }
             }
         }
         catch (Exception ex)
@@ -188,20 +211,73 @@ public sealed partial class MoonScreenPin : NativeWindow
     {
         return Path.Combine(root, Guid.ParseExact(id, "N").ToString("N") + ".image");
     }
+    string warning = "";
+    void ShowWarning()
+    {
+        Reply("WARNING " + Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(warning.Trim())));
+        warning = "";
+    }
     void LoadSession()
     {
         Directory.CreateDirectory(root);
-        if (File.Exists(SessionPath))
+        bool loaded = false, damaged = false;
+        foreach (var path in new[] { SessionPath, SessionPath + ".bak" })
+        {
+            if (!File.Exists(path)) continue;
             try
             {
-                using (var f = File.OpenRead(SessionPath)) state = ReadSession(f);
+                using (var f = File.OpenRead(path)) state = ReadSession(f);
             }
-            catch (Exception)
+            catch (Exception ex)
             {
-                if (!File.Exists(SessionPath + ".bak"))
+                if (!(ex is SerializationException || ex is InvalidDataException ||
+                      ex is System.Xml.XmlException || ex is FormatException || ex is OverflowException))
                     throw;
-                using (var f = File.OpenRead(SessionPath + ".bak")) state = ReadSession(f);
+                File.Move(path, path + "." + Guid.NewGuid().ToString("N") + ".corrupt");
+                damaged = true;
+                continue;
             }
+            loaded = true;
+            if (path != SessionPath)
+            {
+                warning += "贴图会话已从备份恢复。\n";
+                Save();
+            }
+            break;
+        }
+        if (!loaded && damaged)
+        {
+            warning += "历史会话损坏，已隔离，现使用空白会话。\n";
+            Save();
+        }
+        var invalid = new HashSet<string>();
+        int unavailable = 0;
+        foreach (string id in ImageIds(state))
+        {
+            try
+            {
+                using (var stream = File.OpenRead(Asset(id)))
+                using (Image image = Image.FromStream(stream))
+                    if (image.Width < 1 || image.Height < 1) invalid.Add(id);
+            }
+            catch (FileNotFoundException) { invalid.Add(id); }
+            catch (ArgumentException) { invalid.Add(id); }
+            // An unavailable drive or low memory must not discard a valid reference.
+            catch (IOException) { unavailable++; }
+            catch (UnauthorizedAccessException) { unavailable++; }
+            catch (OutOfMemoryException) { unavailable++; }
+        }
+        if (unavailable > 0)
+            warning += "有 " + unavailable + " 张图片暂时无法读取，已保留原记录。\n";
+        if (invalid.Count > 0)
+        {
+            state.History.RemoveAll(id => invalid.Contains(id));
+            state.Pins.RemoveAll(pin => invalid.Contains(pin.ImageId));
+            warning += "已跳过 " + invalid.Count + " 张缺失或损坏的图片。\n";
+            Save();
+        }
+        UpdateRestoreMarker();
+        if (loaded && unavailable == 0) Sweep();
         delay.Tick += delegate
         {
             delay.Stop();
@@ -214,15 +290,55 @@ public sealed partial class MoonScreenPin : NativeWindow
         viewSave.Stop();
         if (stopping)
             return;
+        unsaved = true;
         string tmp = SessionPath + ".tmp";
-        using (var f = File.Create(tmp))
-            WriteSession(f, state);
-        if (File.Exists(SessionPath))
-            File.Replace(tmp, SessionPath, SessionPath + ".bak");
-        else
-            File.Move(tmp, SessionPath);
+        try
+        {
+            using (var f = File.Create(tmp)) WriteSession(f, state);
+            if (File.Exists(SessionPath))
+                File.Replace(tmp, SessionPath, SessionPath + ".bak");
+            else
+                File.Move(tmp, SessionPath);
+            unsaved = false;
+        }
+        finally { TryDelete(tmp); }
+        UpdateRestoreMarker();
+    }
+    static void TryDelete(string file)
+    {
+        try { File.Delete(file); }
+        catch (IOException) { }
+        catch (UnauthorizedAccessException) { }
+    }
+    void UpdateRestoreMarker()
+    {
+        string marker = Path.Combine(Path.GetDirectoryName(root), "desktop-restore.json");
+        string tmp = marker + ".tmp";
+        try
+        {
+            if (state.Hidden || !state.Pins.Any(p => !p.Closed && p.Group == state.Group))
+            {
+                File.Delete(marker);
+                return;
+            }
+            File.WriteAllText(tmp, "{\"schemaVersion\":1,\"hasVisiblePins\":true}");
+            if (File.Exists(marker)) File.Replace(tmp, marker, null);
+            else File.Move(tmp, marker);
+        }
+        catch (Exception ex)
+        {
+            warning += "无法更新自动恢复标记：" + ex.Message + "\n";
+            ShowWarning();
+        }
+        finally { TryDelete(tmp); }
     }
     void Sweep()
+    {
+        if (unsaved) return;
+        try { SweepUnused(); }
+        catch (Exception ex) { Console.Error.WriteLine(ex.Message); }
+    }
+    void SweepUnused()
     {
         var used = new HashSet<string>(state.History.Concat(state.Pins.Select(p => p.ImageId)));
         if (File.Exists(SessionPath + ".bak"))
@@ -246,17 +362,23 @@ public sealed partial class MoonScreenPin : NativeWindow
             string id = Path.GetFileNameWithoutExtension(file);
             Guid key;
             if (Guid.TryParseExact(id, "N", out key) && !used.Contains(id))
-                File.Delete(file);
+                TryDelete(file);
         }
     }
     string Store(Image image)
     {
         string id = Guid.NewGuid().ToString("N");
-        if (image.FrameDimensionsList.Length > 0 && image.RawFormat.Guid == ImageFormat.Gif.Guid)
-            image.Save(Asset(id), ImageFormat.Gif);
-        else
-            image.Save(Asset(id), ImageFormat.Png);
-        return id;
+        try
+        {
+            image.Save(Asset(id), image.FrameDimensionsList.Length > 0 && image.RawFormat.Guid == ImageFormat.Gif.Guid
+                ? ImageFormat.Gif : ImageFormat.Png);
+            return id;
+        }
+        catch
+        {
+            TryDelete(Asset(id));
+            throw;
+        }
     }
     void Remember(string id)
     {
@@ -381,8 +503,12 @@ public sealed partial class MoonScreenPin : NativeWindow
         var b = new Rectangle(area.Location, new Size(Math.Max(1, (int)(image.Width * zoom)),
                                                       Math.Max(1, (int)(image.Height * zoom))));
         b.Offset((area.Width - b.Width) / 2, (area.Height - b.Height) / 2);
-        AddPin(id, b, zoom);
-        Save();
+        try
+        {
+            AddPin(id, b, zoom);
+            Save();
+        }
+        finally { Sweep(); }
     }
     internal static void Safe(Action action)
     {

@@ -228,24 +228,62 @@ public sealed partial class MoonScreenPin
             Clipboard.SetImage(image);
         if (mode == "save" || mode == "quick")
             SaveFile(image, mode == "quick");
-        if (state.AutoSave && mode != "quick")
-            SaveFile(image, true);
-        string id = Store(image);
-        if (mode == "pin")
-            AddPin(id, position);
-        if (mode == "apply" && editing != null)
+        bool delivered = mode == "copy" || mode == "save" || mode == "quick";
+        var warnings = new System.Collections.Generic.List<string>();
+        try
         {
-            editing.ImageId = id;
-            editing.MirrorX = editing.MirrorY = false;
-            editing.Rotation = 0;
-            windows[editing].Reload();
-            windows[editing].ResizeView();
+            string id = Store(image);
+            if (mode == "pin")
+                AddPin(id, position);
+            if (mode == "apply")
+            {
+                var pin = windows[editing];
+                string previous = editing.ImageId;
+                bool mirrorX = editing.MirrorX, mirrorY = editing.MirrorY;
+                int rotation = editing.Rotation;
+                try
+                {
+                    editing.ImageId = id;
+                    editing.MirrorX = editing.MirrorY = false;
+                    editing.Rotation = 0;
+                    pin.Reload();
+                    pin.ResizeView();
+                }
+                catch
+                {
+                    editing.ImageId = previous;
+                    editing.MirrorX = mirrorX;
+                    editing.MirrorY = mirrorY;
+                    editing.Rotation = rotation;
+                    pin.Reload();
+                    pin.ResizeView();
+                    throw;
+                }
+            }
+            delivered = true;
+            Remember(id);
+            if (fromDesktop)
+                state.LastRegion = position;
+            Save();
         }
-        Remember(id);
-        if (fromDesktop)
-            state.LastRegion = position;
-        Save();
-        Sweep();
+        catch (Exception ex)
+        {
+            if (!delivered) throw;
+            warnings.Add("历史或布局保存失败：" + ex.Message);
+        }
+        finally { Sweep(); }
+        if (state.AutoSave && mode != "quick")
+        {
+            try { SaveFile(image, true); }
+            catch (Exception ex) { warnings.Add("自动保存失败：" + ex.Message); }
+        }
         source.Close();
+        if (warnings.Count > 0)
+        {
+            string success = mode == "copy" ? "已复制到剪贴板。" :
+                mode == "save" || mode == "quick" ? "文件已保存。" : "贴图已更新。";
+            MessageBox.Show(success + Environment.NewLine + String.Join(Environment.NewLine, warnings),
+                            "Moon · 截图贴图", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        }
     }
 }

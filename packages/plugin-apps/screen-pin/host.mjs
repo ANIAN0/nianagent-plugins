@@ -1,359 +1,160 @@
-import { createHash } from "node:crypto"
-import { existsSync } from "node:fs"
-import { mkdir, readdir, readFile, rm } from "node:fs/promises"
-import { spawn } from "node:child_process"
+import { readFile } from "node:fs/promises"
 import { join } from "node:path"
-
-function frameworkRoot() {
-  const systemRoot =
-    process.env.SystemRoot || process.env.SYSTEMROOT || "C:\\Windows"
-  return join(systemRoot, "Microsoft.NET", "Framework64", "v4.0.30319")
-}
-
-async function listSourceFiles(sourceDir) {
-  const names = (await readdir(sourceDir))
-    .filter((name) => name.endsWith(".cs"))
-    .sort()
-  return names.map((name) => join(sourceDir, name))
-}
-
-async function computeSourceHash(files) {
-  const hash = createHash("sha256")
-  for (const file of files) {
-    hash.update(file)
-    hash.update("\0")
-    hash.update(await readFile(file))
-  }
-  return hash.digest("hex").slice(0, 12)
-}
-
-async function ensureCompiledExe(dataDir, sourceDir, onChild) {
-  const fx = frameworkRoot()
-  const csc = join(fx, "csc.exe")
-  if (!existsSync(csc)) return null
-
-  const files = await listSourceFiles(sourceDir)
-  if (files.length === 0) return null
-
-  const hash = await computeSourceHash(files)
-  const binDir = join(dataDir, "screen-pin", "bin")
-  const exePath = join(binDir, `screen-pin-${hash}.exe`)
-  if (existsSync(exePath)) return exePath
-
-  await mkdir(binDir, { recursive: true })
-  const tmpPath = join(binDir, `screen-pin-${hash}.${process.pid}.tmp.exe`)
-  const refs = [
-    join(fx, "System.dll"),
-    join(fx, "System.Windows.Forms.dll"),
-    join(fx, "System.Drawing.dll"),
-    join(fx, "System.Xml.dll"),
-    join(fx, "System.Core.dll"),
-    join(fx, "System.IO.Compression.dll"),
-    join(fx, "System.Runtime.Serialization.dll"),
-    join(fx, "WPF", "UIAutomationClient.dll"),
-    join(fx, "WPF", "UIAutomationTypes.dll"),
-    join(fx, "WPF", "WindowsBase.dll"),
-  ]
-  const args = [
-    "/nologo",
-    "/optimize+",
-    "/target:winexe",
-    `/out:${tmpPath}`,
-    ...refs.map((ref) => `/reference:${ref}`),
-    ...files,
-  ]
-
-  await new Promise((resolve, reject) => {
-    const child = spawn(csc, args, {
-      cwd: sourceDir,
-      stdio: ["ignore", "pipe", "pipe"],
-      windowsHide: true,
-    })
-    onChild?.(child)
-    let output = ""
-    child.stdout?.on("data", (chunk) => {
-      output += chunk.toString("utf8")
-    })
-    child.stderr?.on("data", (chunk) => {
-      output += chunk.toString("utf8")
-    })
-    child.once("error", reject)
-    child.once("close", (code) => {
-      onChild?.(null)
-      if (code === 0) resolve()
-      else reject(new Error(output.trim() || `csc.exe 退出码 ${code}`))
-    })
-  })
-
-  try {
-    const { rename } = await import("node:fs/promises")
-    await rename(tmpPath, exePath)
-  } catch {
-    await rm(tmpPath, { force: true }).catch(() => {})
-    if (!existsSync(exePath)) return null
-  }
-  return exePath
-}
+import { createInterface } from "node:readline"
 
 export async function activate(host) {
   if (process.platform !== "win32")
     throw new Error("截图贴图需要 Windows 桌面。")
 
   let closed = false
-  let uiProcess = null
-  let spawningChild = null
-  let uiStarting = null
-  let lastUiError = ""
+  let current
+  let queue = Promise.resolve()
+  let lastError = ""
+  let sequence = 0
+  let lastNotice = 0
 
-  const terminateChild = (proc) => {
-    if (!proc || proc.exitCode !== null || proc.killed) return Promise.resolve()
-    try {
-      proc.stdin?.end()
-    } catch {
-      // ignore
+  function report(error) {
+    const message = error instanceof Error ? error.message : String(error)
+    if (!closed && (message !== lastError || Date.now() - lastNotice > 5000)) {
+      host.emit("desktop.error", message)
+      lastNotice = Date.now()
     }
-    return new Promise((resolve) => {
-      const timer = setTimeout(() => {
-        try {
-          proc.kill()
-        } catch {
-          // ignore
-        }
-        resolve()
-      }, 1500)
-      proc.once("exit", () => {
-        clearTimeout(timer)
-        resolve()
-      })
-    })
+    lastError = message
   }
 
-  const spawnUi = async () => {
-    if (closed) return null
-    if (uiProcess && uiProcess.exitCode === null && !uiProcess.killed)
-      return uiProcess
-    if (uiStarting) return await uiStarting
-
-    uiStarting = (async () => {
-      let compileError = ""
-      const exePath = await ensureCompiledExe(
-        host.directory,
-        import.meta.dirname,
-        (child) => {
-          spawningChild = child
-          if (closed && child) {
-            try {
-              child.kill()
-            } catch {
-              // ignore
-            }
-          }
-        }
-      ).catch((error) => {
-        compileError = error instanceof Error ? error.message : String(error)
-        return null
-      })
-      if (closed) return null
-
-      const env = {
-        ...process.env,
-        MOON_SCREEN_PIN_DATA: host.directory,
-      }
-
-      const child = exePath
-        ? spawn(exePath, [], {
-            cwd: import.meta.dirname,
-            env,
-            stdio: ["pipe", "pipe", "pipe"],
-            windowsHide: true,
-          })
-        : spawn(
-            join(
-              process.env.SystemRoot || process.env.SYSTEMROOT || "C:\\Windows",
-              "System32",
-              "WindowsPowerShell",
-              "v1.0",
-              "powershell.exe"
-            ),
-            [
-              "-NoProfile",
-              "-NonInteractive",
-              "-STA",
-              "-Command",
-              [
-                "$ErrorActionPreference='Stop'; try {",
-                "$refs=@('System','System.Windows.Forms','System.Drawing','System.Xml','System.Core','System.IO.Compression','System.Runtime.Serialization','UIAutomationClient','UIAutomationTypes','WindowsBase')",
-                "$assemblies=foreach($ref in $refs){ Add-Type -AssemblyName $ref; ([AppDomain]::CurrentDomain.GetAssemblies() | Where-Object { $_.GetName().Name -eq $ref } | Select-Object -First 1).Location }",
-                "Add-Type -Path (Get-ChildItem -LiteralPath . -Filter '*.cs').FullName -ReferencedAssemblies $assemblies",
-                "[MoonScreenPin]::Run()",
-                "} catch { $detail=[Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($_.Exception.Message)); [Console]::WriteLine('START_FAILED '+$detail); exit 1 }",
-              ].join("\n"),
-            ],
-            {
-              cwd: import.meta.dirname,
-              env,
-              stdio: ["pipe", "pipe", "pipe"],
-              windowsHide: true,
-            }
-          )
-
-      spawningChild = child
-      const releaseWindow = host.keepAlive()
-      child.once("close", releaseWindow)
-      // 防止子进程空闲退出瞬间写入 stdin 触发未捕获的 EPIPE 导致共享 Node 宿主退出
-      child.stdin?.on("error", () => {
-        if (uiProcess === child) uiProcess = null
-      })
-
-      child.once("exit", () => {
-        if (spawningChild === child) spawningChild = null
-        if (uiProcess === child) uiProcess = null
-      })
-
-      await new Promise((resolve, reject) => {
-        let buffer = ""
-        const onData = (chunk) => {
-          buffer += chunk.toString("utf8")
-          let nl
-          while ((nl = buffer.indexOf("\n")) !== -1) {
-            const line = buffer.slice(0, nl).trim()
-            buffer = buffer.slice(nl + 1)
-            if (line === "READY") {
-              cleanup()
-              resolve()
-              return
-            }
-            if (line.startsWith("START_FAILED ")) {
-              cleanup()
-              const detail = Buffer.from(
-                line.slice("START_FAILED ".length),
-                "base64"
-              ).toString("utf8")
-              const prefix = compileError
-                ? `截图编译回退失败（编译错误：${compileError}）：`
-                : "截图贴图启动失败："
-              reject(new Error(`${prefix}${detail}`))
-              return
-            }
-          }
-        }
-        const onError = (err) => {
-          cleanup()
-          reject(err)
-        }
-        const onExit = (code) => {
-          cleanup()
-          reject(new Error(`截图界面进程提前退出（${code ?? "unknown"}）。`))
-        }
-        const timer = setTimeout(() => {
-          cleanup()
-          try {
-            child.kill()
-          } catch {
-            // ignore
-          }
-          reject(new Error("截图界面进程启动超时。"))
-        }, 15000)
-        const cleanup = () => {
-          clearTimeout(timer)
-          child.stdout?.off("data", onData)
-          child.off("error", onError)
-          child.off("exit", onExit)
-        }
-        child.stdout?.on("data", onData)
-        child.once("error", onError)
-        child.once("exit", onExit)
-      })
-
-      spawningChild = null
-      if (closed) {
-        await terminateChild(child)
-        return null
-      }
-      uiProcess = child
-      lastUiError = ""
-      return child
-    })()
-
-    try {
-      return await uiStarting
-    } finally {
-      uiStarting = null
-    }
-  }
-
-  const writeAction = (child, action) =>
-    new Promise((resolve, reject) => {
-      if (
-        !child.stdin ||
-        child.stdin.destroyed ||
-        !child.stdin.writable ||
-        child.exitCode !== null ||
-        child.killed
-      ) {
-        reject(new Error("截图界面进程已关闭。"))
-        return
-      }
-      child.stdin.write(`ACTION ${action}\n`, (err) => {
-        if (err) reject(err)
-        else resolve()
-      })
-    })
-
-  const dispatchAction = async (action) => {
-    if (closed) return
-    for (let attempt = 0; attempt < 2; attempt++) {
-      try {
-        const child = await spawnUi()
-        if (!child || closed) return
-        await writeAction(child, action)
-        lastUiError = ""
-        return
-      } catch (error) {
-        if (attempt === 0 && !closed) {
-          uiProcess = null
-          continue
-        }
-        lastUiError = error instanceof Error ? error.message : String(error)
-      }
-    }
-  }
-
-  const stopHotkey = host.onScreenPinHotkey((action) => {
+  function enqueue(work) {
     const release = host.keepAlive()
-    const task = action === "restore" ? spawnUi() : dispatchAction(action)
-    void task.catch((error) => { lastUiError = String(error) }).finally(release)
-  })
-  host.scope.onDispose(stopHotkey)
+    queue = queue.then(() => {
+      if (!closed) return work()
+    }).catch(report).finally(release)
+  }
 
-  // 后台静默预热常驻进程，避免首次按 F1 时出现编译与 CLR 冷启动延迟
-  void spawnUi().catch((error) => {
-    lastUiError = error instanceof Error ? error.message : String(error)
+  async function stop(ui) {
+    if (!ui) return
+    ui.stopping = true
+    await ui.child.stop()
+    if (current === ui) current = undefined
+  }
+
+  // Only one request is outstanding. Unknown outcomes must never replay a toggle.
+  function waitFor(ui, expected, timeout) {
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => ui.finish(new Error(
+        expected === "READY" ? "截图界面启动超时。" : "截图操作未确认，请检查当前窗口。"
+      )), timeout)
+      ui.expected = expected
+      ui.finish = (error) => {
+        clearTimeout(timer)
+        ui.finish = undefined
+        if (error) reject(error)
+        else resolve()
+      }
+    })
+  }
+
+  async function start() {
+    if (current?.stopping) await stop(current)
+    if (current?.child.state === "running") return current
+    const child = await host.processes.supervise({
+      name: "screen-pin",
+      binary: join(import.meta.dirname, "screen-pin.exe"),
+      cwd: import.meta.dirname,
+      env: { MOON_SCREEN_PIN_DATA: host.directory },
+      stdinMode: "pipe",
+      onQuiesce: "keep",
+    })
+    const ui = { child, last: 0, stopping: false }
+    current = ui
+    if (closed) {
+      await stop(ui)
+      return ui
+    }
+    child.stderr.resume()
+    const ready = waitFor(ui, "READY", 15000)
+    const lines = createInterface({ input: child.stdout })
+    lines.on("line", (line) => {
+      if (line === ui.expected) ui.finish?.()
+      else if (line.startsWith("START_FAILED ")) {
+        const detail = Buffer.from(line.slice(13), "base64").toString("utf8")
+        ui.finish?.(new Error("截图界面启动失败：" + detail))
+      } else if (line.startsWith("WARNING ") && !closed) {
+        host.emit("desktop.error", Buffer.from(line.slice(8), "base64").toString("utf8"))
+      } else if (line.startsWith("IDLE ") && !closed) {
+        const last = Number(line.slice(5))
+        enqueue(async () => {
+          if (current === ui && last === ui.last) await stop(ui)
+        })
+      } else if (line === "BUSY " + ui.last) {
+        ui.finish?.(new Error("请先完成当前截图或编辑。"))
+      }
+    })
+    void child.done.then(({ code }) => {
+      lines.close()
+      if (current === ui) current = undefined
+      const error = new Error("截图进程意外退出，退出码 " + (code ?? "未知"))
+      if (ui.finish) ui.finish(error)
+      else if (!ui.stopping && !closed) report(error)
+    })
+    try {
+      await ready
+      return ui
+    } catch (error) {
+      await stop(ui)
+      throw error
+    }
+  }
+
+  async function dispatch(action) {
+    if (action === "restore") {
+      const path = join(host.directory, "desktop-restore.json")
+      const contents = await readFile(path, "utf8").catch((error) => {
+        if (error.code === "ENOENT") return null
+        throw error
+      })
+      if (contents === null) return
+      let marker
+      try {
+        marker = JSON.parse(contents)
+      } catch {
+        throw new Error("自动恢复标记损坏。请使用截图快捷键重新加载会话。")
+      }
+      if (marker?.schemaVersion !== 1) throw new Error("贴图恢复标记版本无效。")
+      if (marker.hasVisiblePins !== true) return
+    }
+    let ui
+    try {
+      ui = await start()
+    } catch (error) {
+      // Startup failed before any command was sent.
+      if (closed || current) throw error
+      ui = await start()
+    }
+    if (closed) return
+    if (action !== "restore") {
+      ui.last = sequence = sequence === 2147483647 ? 1 : sequence + 1
+      const accepted = waitFor(ui, "ACK " + ui.last, 5000)
+      try {
+        await Promise.all([accepted, ui.child.write("ACTION " + ui.last + " " + action + "\n")])
+      } finally {
+        ui.finish?.()
+      }
+    }
+    lastError = ""
+  }
+
+  const unsubscribe = host.onScreenPinHotkey((action) => {
+    if (!closed) enqueue(() => dispatch(action))
   })
+  host.scope.onDispose(unsubscribe)
 
   return {
-    status: () =>
-      lastUiError
-        ? `截图界面异常：${lastUiError}`
-        : "F1 截图、F3 剪贴板贴图已就绪（原生热键待命）",
+    status: () => lastError ? "截图界面异常：" + lastError : "截图贴图已就绪（原生热键待命）",
     close: async () => {
       closed = true
-      stopHotkey()
-      const activeSpawn = spawningChild
-      spawningChild = null
-      if (activeSpawn && activeSpawn.exitCode === null && !activeSpawn.killed) {
-        try {
-          activeSpawn.kill()
-        } catch {
-          // ignore
-        }
-      }
-      const proc = uiProcess
-      uiProcess = null
-      await Promise.all([
-        terminateChild(proc),
-        uiStarting ? uiStarting.catch(() => {}) : Promise.resolve(),
-      ])
+      unsubscribe()
+      current?.finish?.(new Error("截图贴图正在停用。"))
+      await queue
+      await stop(current)
     },
   }
 }

@@ -77,6 +77,26 @@ public sealed partial class MoonScreenPin
             }
         }
     }
+    // Store writes only PNG and GIF. Check dimensions before allocating a decoded image.
+    static long ImagePixels(MemoryStream buffer)
+    {
+        var bytes = buffer.GetBuffer();
+        long width, height;
+        if (buffer.Length >= 24 && bytes[0] == 137 && bytes[1] == 'P' && bytes[2] == 'N' && bytes[3] == 'G')
+        {
+            width = (bytes[16] << 24) | (bytes[17] << 16) | (bytes[18] << 8) | bytes[19];
+            height = (bytes[20] << 24) | (bytes[21] << 16) | (bytes[22] << 8) | bytes[23];
+        }
+        else if (buffer.Length >= 10 && bytes[0] == 'G' && bytes[1] == 'I' && bytes[2] == 'F')
+        {
+            width = bytes[6] | (bytes[7] << 8);
+            height = bytes[8] | (bytes[9] << 8);
+        }
+        else throw new InvalidDataException("备份图片格式无效。");
+        if (width < 1 || height < 1 || width * height > 64000000)
+            throw new InvalidDataException("备份图片像素超出限制。");
+        return width * height;
+    }
     void ImportBackup()
     {
         using (var dialog = new OpenFileDialog { Filter = "Moon 贴图备份|*.zip" })
@@ -87,10 +107,24 @@ public sealed partial class MoonScreenPin
             using (var file = File.OpenRead(dialog.FileName)) using (
                 var zip = new ZipArchive(file, ZipArchiveMode.Read))
             {
+                const int maxImageBytes = 256 * 1024 * 1024;
+                const long maxTotal = 1024L * 1024 * 1024;
+                if (zip.Entries.Count > 513 || file.Length > maxTotal + 1024 * 1024)
+                    throw new InvalidDataException("备份最多包含 512 张图片，大小上限为 1 GiB。");
+                long total = 0;
+                foreach (var item in zip.Entries)
+                {
+                    if (item.Length < 1 || item.Length > maxImageBytes || (total += item.Length) > maxTotal)
+                        throw new InvalidDataException("备份解压后的大小超出限制。");
+                }
                 var entry = zip.GetEntry("session.xml");
                 if (entry == null)
                     throw new InvalidDataException("备份缺少会话清单。");
                 using (var data = entry.Open()) imported = ReadSession(data);
+                if (imported.Pins.Count > 512 || imported.History.Count > 30 ||
+                    imported.Pins.Count(pin => !pin.Closed) + state.Pins.Count(pin => !pin.Closed) > 128)
+                    throw new InvalidDataException("备份记录过多或合并后打开的贴图超过 128 张。");
+                long actual = entry.Length, pixels = 0;
                 var mapped = new Dictionary<string, string>();
                 var staged = new List<string>();
                 try
@@ -102,20 +136,33 @@ public sealed partial class MoonScreenPin
                             throw new InvalidDataException("备份缺少图片。");
                         using (var data = part.Open()) using (var buffer = new MemoryStream())
                         {
-                            const int maxImageBytes = 256 * 1024 * 1024;
                             if (part.Length < 1 || part.Length > maxImageBytes)
                                 throw new InvalidDataException("备份中的图片大小无效。");
                             byte[] chunk = new byte[81920];
                             int count;
                             while ((count = data.Read(chunk, 0, chunk.Length)) > 0)
                             {
-                                if (buffer.Length + count > maxImageBytes)
+                                if (buffer.Length + count > part.Length || (actual += count) > maxTotal)
                                     throw new InvalidDataException("备份图片超出大小限制。");
                                 buffer.Write(chunk, 0, count);
                             }
+                            if (buffer.Length != part.Length)
+                                throw new InvalidDataException("备份图片不完整。");
+                            long size = ImagePixels(buffer);
+                            int copies = Math.Max(1, imported.Pins.Count(pin => !pin.Closed && pin.ImageId == id));
+                            pixels += size * copies;
+                            if (pixels > 256000000)
+                                throw new InvalidDataException("备份图片总像素超出限制。");
                             buffer.Position = 0;
                             using (var image = System.Drawing.Image.FromStream(buffer, true, true))
                             {
+                                if ((long)image.Width * image.Height != size)
+                                    throw new InvalidDataException("备份图片尺寸不一致。");
+                                var dimension = new System.Drawing.Imaging.FrameDimension(image.FrameDimensionsList[0]);
+                                int frames = image.GetFrameCount(dimension);
+                                if (frames < 1 || frames > 4096 || size * (frames - 1) * copies > 256000000 - pixels)
+                                    throw new InvalidDataException("备份动画帧数或总像素超出限制。");
+                                pixels += size * (frames - 1) * copies;
                                 string fresh = Store(image);
                                 mapped.Add(id, fresh);
                                 staged.Add(fresh);
@@ -138,6 +185,7 @@ public sealed partial class MoonScreenPin
                     foreach (var closed in excessClosed)
                         next.Pins.Remove(closed);
                     var old = state;
+                    bool previousUnsaved = unsaved || viewSave.Enabled;
                     state = next;
                     try
                     {
@@ -146,13 +194,15 @@ public sealed partial class MoonScreenPin
                     catch
                     {
                         state = old;
+                        unsaved = previousUnsaved;
+                        if (unsaved) SaveViewSoon();
                         throw;
                     }
                 }
                 catch
                 {
                     foreach (string fresh in staged)
-                        File.Delete(Asset(fresh));
+                        TryDelete(Asset(fresh));
                     throw;
                 }
             }

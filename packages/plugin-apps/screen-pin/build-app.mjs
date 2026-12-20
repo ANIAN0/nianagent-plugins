@@ -1,11 +1,41 @@
-export const entry = "host.mjs";
-export const operations = {};
-export const piTools = undefined;
-export const assets = [
-  "Backup.cs",
-  "Capture.cs",
-  "Editor.cs",
-  "Markup.cs",
-  "Pin.cs",
-  "ScreenPin.cs",
-];
+import { execFileSync } from "node:child_process"
+import { mkdirSync, readdirSync } from "node:fs"
+import { join } from "node:path"
+
+export const entry = "host.mjs"
+export const operations = {}
+export const piTools = undefined
+export const assets = ["screen-pin.exe"]
+
+export function prepareAssets() {
+  if (process.platform !== "win32") throw new Error("截图贴图需要在 Windows 上构建。")
+  const source = import.meta.dirname
+  const fx = join(process.env.SystemRoot || "C:\\Windows", "Microsoft.NET", "Framework64", "v4.0.30319")
+  const files = readdirSync(source).filter(name => name.endsWith(".cs")).sort()
+  const output = join(source, "../../../.dev/screen-pin-native")
+  mkdirSync(output, { recursive: true })
+  const exe = join(output, assets[0])
+  const refs = [
+    join(fx, "System.dll"),
+    join(fx, "System.Windows.Forms.dll"),
+    join(fx, "System.Drawing.dll"),
+    join(fx, "System.Xml.dll"),
+    join(fx, "System.Core.dll"),
+    join(fx, "System.IO.Compression.dll"),
+    join(fx, "System.Runtime.Serialization.dll"),
+    join(fx, "WPF", "UIAutomationClient.dll"),
+    join(fx, "WPF", "UIAutomationTypes.dll"),
+    join(fx, "WPF", "WindowsBase.dll"),
+  ]
+  const args = [
+    "/nologo",
+    "/optimize+",
+    "/target:winexe",
+    `/out:${exe}`,
+    ...refs.map((ref) => `/reference:${ref}`),
+    ...files,
+  ]
+
+  execFileSync(join(fx, "csc.exe"), args, { cwd: source, windowsHide: true, stdio: "inherit" })
+  return { [assets[0]]: exe }
+}
