@@ -35,6 +35,8 @@ export async function packagePlugin(source, id, backend, context) {
     !/^\d+\.\d+\.\d+(?:-[a-z0-9.-]+)?$/.test(manifest.version)
   )
     throw new Error("插件发布清单无效：" + id);
+  if (moon.legacyPi !== undefined || moon.appStartup !== undefined)
+    throw new Error("插件入口或启动策略已失效，请使用 pi 和 appPolicy：" + id);
   const platform = moon.artifactPlatform ?? "any";
   if (platform !== "any" && platform !== process.platform + "-" + process.arch)
     throw new Error("请在 " + platform + " 上构建插件：" + id);
@@ -81,11 +83,6 @@ export async function packagePlugin(source, id, backend, context) {
           join(stage, extra),
         );
       }
-    }
-    if (moon.legacyPi) {
-      if (moon.legacyPi !== "pi.mjs")
-        throw new Error("旧 Pi 入口必须是包内 pi.mjs。");
-      await copyFile(join(source, moon.legacyPi), join(stage, moon.legacyPi));
     }
     const published = {
       name: manifest.name,

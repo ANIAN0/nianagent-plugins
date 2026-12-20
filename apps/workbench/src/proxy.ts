@@ -5,12 +5,14 @@ import { NextResponse, type NextRequest } from "next/server"
 import { isPreviewHost } from "./server/notes/preview.mjs"
 import {
   classifyPreviewPath,
+  creatorPreviewId,
   previewContentRoute,
   previewHostHeader,
   previewPathHeader,
 } from "@/server/preview-routing"
 import { workbenchPort } from "@/server/workbench-port"
 import {
+  connectionConfig,
   enabledModules,
   isPluginRpcPath,
   moduleForPath,
@@ -18,18 +20,27 @@ import {
 } from "@/server/workbench-modules"
 import {
   matchesWorkbenchToken,
+  rpcBrowserCredential,
   workbenchCookie,
   workbenchTokenHeader,
 } from "@/server/workbench-auth"
 
-async function consumeInvitation(invitation: string, path: string, token: string) {
-  const config = process.env.MOON_WORKBENCH_PLUGIN_CONFIG
+async function consumeInvitation(
+  invitation: string,
+  path: string,
+  token: string
+) {
+  const config = connectionConfig()
   if (!config || !/^[A-Za-z0-9_-]{32}$/.test(invitation)) return false
   const file = join(dirname(config), "workbench-invitations", invitation)
   try {
     const grant = JSON.parse(await readFile(file, "utf8"))
-    if (grant.path !== path || !(grant.expires > Date.now()) ||
-      grant.instance !== createHash("sha256").update(token).digest("hex")) return false
+    if (
+      grant.path !== path ||
+      !(grant.expires > Date.now()) ||
+      grant.instance !== createHash("sha256").update(token).digest("hex")
+    )
+      return false
     // Only the request that removes the invitation can claim it.
     await unlink(file)
     return true
@@ -42,42 +53,58 @@ export async function proxy(request: NextRequest) {
   const port = workbenchPort()
   const host = request.headers.get("host")
   if (host === `127.0.0.1:${port}` || host === `localhost:${port}`) {
-    if (request.nextUrl.pathname === previewContentRoute) {
+    if (request.nextUrl.pathname === previewContentRoute || request.nextUrl.pathname === "/api/creator/content") {
       return new NextResponse(null, { status: 404 })
     }
     const origin = request.headers.get("origin")
     const pluginRpc = isPluginRpcPath(request.nextUrl.pathname)
-    if (
-      !pluginRpc &&
-      request.nextUrl.pathname.startsWith("/api/") &&
-      origin !== null &&
-      origin !== `http://127.0.0.1:${port}` &&
-      origin !== `http://localhost:${port}`
-    ) {
-      return NextResponse.json(
-        { error: "仅允许工作台同源访问。" },
-        { status: 403 }
-      )
-    }
     const headers = new Headers(request.headers)
     const token = process.env.MOON_WORKBENCH_LINK_TOKEN
+    const site = headers.get("sec-fetch-site")
+    const api = request.nextUrl.pathname.startsWith("/api/")
+    const path = request.nextUrl.pathname
+    // Native consumers exchange a one-use link for access to this API path only.
+    const apiGrant =
+      token && api
+        ? createHash("sha256").update(`api:${path}:${token}`).digest("hex")
+        : undefined
+    const trusted =
+      !!token &&
+      (matchesWorkbenchToken(headers.get(workbenchTokenHeader), token) ||
+        (!!apiGrant &&
+          matchesWorkbenchToken(
+            request.cookies.get(workbenchCookie(port))?.value,
+            apiGrant
+          )))
+    if (
+      !pluginRpc &&
+      (api || !["GET", "HEAD"].includes(request.method)) &&
+      ((origin !== null && origin !== `http://${host}`) ||
+        (site !== null && site !== "same-origin") ||
+        (!trusted &&
+          !["GET", "HEAD"].includes(request.method) &&
+          origin === null))
+    )
+      return NextResponse.json({ error: "仅允许工作台同源访问。" }, { status: 403 })
+
     if (token) {
       const cookie = workbenchCookie(port)
       const invitation = request.nextUrl.searchParams.get(
         "moonWorkbenchSession"
       )
       if (invitation !== null) {
-        if (request.method !== "GET" ||
-          !(await consumeInvitation(invitation, request.nextUrl.pathname, token)))
-          return new NextResponse(null, { status: 403 })
-        const targetHost =
-          host === `127.0.0.1:${port}` || host === `localhost:${port}`
-            ? host
-            : `127.0.0.1:${port}`
-        const clean = new URL(
-          `${request.nextUrl.pathname}${request.nextUrl.search}`,
-          `http://${targetHost}`
+        if (
+          request.method !== "GET" ||
+          !(await consumeInvitation(
+            invitation,
+            request.nextUrl.pathname,
+            token
+          ))
         )
+          return new NextResponse(null, { status: 403 })
+        const clean = new URL(`http://${host}`)
+        clean.pathname = request.nextUrl.pathname
+        clean.search = request.nextUrl.search
         clean.searchParams.delete("moonWorkbenchSession")
         const response = NextResponse.redirect(clean, {
           headers: {
@@ -86,25 +113,26 @@ export async function proxy(request: NextRequest) {
             "cache-control": "no-store",
           },
         })
-        response.cookies.set(cookie, token, {
+        if (apiGrant) {
+          response.cookies.set(cookie, apiGrant, {
+            httpOnly: true,
+            sameSite: "strict",
+            path,
+          })
+          return response
+        }
+        response.cookies.set(cookie, rpcBrowserCredential(token), {
           httpOnly: true,
           sameSite: "strict",
-          path: "/",
+          path: "/api/plugins",
         })
         return response
       }
-      // The plugin gateway checks its own credentials and exact origin.
-      if (!pluginRpc) {
-        if (
-          !matchesWorkbenchToken(headers.get(workbenchTokenHeader), token) &&
-          !matchesWorkbenchToken(request.cookies.get(cookie)?.value, token)
-        )
-          return new NextResponse(null, { status: 403 })
-        headers.delete(workbenchTokenHeader)
-      }
     }
+    // Only the dedicated gateway can consume Moon credentials.
+    if (!pluginRpc) headers.delete(workbenchTokenHeader)
     const owner = moduleForPath(request.nextUrl.pathname)
-    if (owner && await workbenchIsUpdating())
+    if (owner && (await workbenchIsUpdating()))
       return NextResponse.json({ error: "工作台正在更新。" }, { status: 503 })
     if (owner && !(await enabledModules()).includes(owner))
       return NextResponse.json({ error: "工作台模块已停用。" }, { status: 404 })
@@ -115,7 +143,8 @@ export async function proxy(request: NextRequest) {
       headers: { "content-security-policy": "frame-ancestors 'none'" },
     })
   }
-  if (!host || !isPreviewHost(host, port)) {
+  const creator = creatorPreviewId(host, port)
+  if (!host || (!creator && !isPreviewHost(host, port))) {
     return new NextResponse(null, { status: 404 })
   }
   if (request.method !== "GET") {
@@ -124,11 +153,12 @@ export async function proxy(request: NextRequest) {
 
   const path = request.nextUrl.pathname
   if (!classifyPreviewPath(path)) return new NextResponse(null, { status: 404 })
-  if (await workbenchIsUpdating()) return new NextResponse(null, { status: 503 })
-  if (!(await enabledModules()).some(module => module.id === "notes"))
+  if (await workbenchIsUpdating())
+    return new NextResponse(null, { status: 503 })
+  if (!(await enabledModules()).some((module) => module.id === (creator ? "creator" : "notes")))
     return new NextResponse(null, { status: 404 })
 
-  const destination = new URL(previewContentRoute, request.url)
+  const destination = new URL(creator ? "/api/creator/content" : previewContentRoute, request.url)
   // Next can replace Host during an internal rewrite. Preserve the checked value.
   const headers = new Headers(request.headers)
   headers.delete("authorization")

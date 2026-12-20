@@ -12,9 +12,12 @@ export function repoRoot(): string {
   return cwd
 }
 
+export function workbenchDataRoot() {
+  return resolve(process.env.MOON_DATA_DIR || join(repoRoot(), ".dev", "moon", "data"))
+}
+
 export function getSharedCore() {
-  const root =
-    process.env.MOON_DATA_DIR || join(repoRoot(), ".dev", "moon", "data")
+  const root = workbenchDataRoot()
   const dirs = workbenchDirectories(join(root, "plugins"))
   // 原单模块命令传入的目录只属于被指定的模块。
   const legacy = process.env.MOON_WORKBENCH_DATA_DIR

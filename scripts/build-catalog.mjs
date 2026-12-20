@@ -46,9 +46,11 @@ for (const ancestor of tags.slice(current + 1)) {
   const response = await fetch(url, { signal: AbortSignal.timeout(60000) });
   if (response.status === 404) continue;
   if (!response.ok) throw new Error("读取前次发布目录失败：" + response.status);
-  previous = await response.json();
+  const candidate = await response.json();
+  // A different catalog format cannot supply reusable coordinates.
+  if (candidate.schema !== catalog.schema) break;
+  previous = candidate;
   if (
-    ![1, 2].includes(previous.schema) ||
     previous.origin !== origin ||
     previous.tag !== ancestor ||
     previous.sourceCommit !== run("git", ["rev-parse", ancestor + "^{commit}"])

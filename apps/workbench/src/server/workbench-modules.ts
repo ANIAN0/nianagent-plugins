@@ -1,12 +1,22 @@
+import { createHash } from "node:crypto"
+import { workbenchDataRoot } from "./core"
 import { access, readFile } from "node:fs/promises"
-import { resolve } from "node:path"
+import { dirname, join, resolve } from "node:path"
 
 // Pages use /<id> and APIs use /api/<id>. Existing modules also own the listed routes.
+const pages = new Set(process.env.MOON_WORKBENCH_PAGES?.split(","))
 export const workbenchModules = [
   { id: "notes", plugin: "notes-workbench", title: "笔记", routes: ["/api/v2", "/api/sync"] },
   { id: "skills", plugin: "skill-workbench", title: "Skill", routes: ["/api/skill-management"] },
+  { id: "creator", plugin: "creator-workbench", title: "创作", routes: [] },
+  { id: "images", plugin: "image-workbench", title: "影像", routes: [] },
   { id: "sessions", plugin: "session-workbench", title: "会话", routes: [] },
-]
+  { id: "social", plugin: "social", title: "社交", routes: [] },
+  { id: "board", plugin: "board", title: "Board 消息板", routes: [] },
+  { id: "agents-md", plugin: "agents-md", title: "AGENTS.md", routes: [] },
+  { id: "project-manager", plugin: "project-manager", title: "项目管理", routes: [] },
+  { id: "git-repos", plugin: "git-repos", title: "Git 仓库", routes: [] },
+].filter(({ id }) => pages.has(id))
 
 const moduleRoutes = new Map<string, typeof workbenchModules[number]>()
 const pluginRpcPath = "/api/plugins"
@@ -32,12 +42,42 @@ export function isPluginRpcPath(path: string) {
 }
 
 type PluginConfig = {
+  development?: Record<string, { inactive?: boolean; dataDirectory?: string }>
   aliases?: Record<string, string>
-  entries?: Record<string, { enabled?: boolean }>
+  entries?: Record<string, { enabled?: boolean; configuration?: string }>
 }
 
-async function readPluginConfig(): Promise<PluginConfig | null> {
-  const file = process.env.MOON_WORKBENCH_PLUGIN_CONFIG
+export function connectionConfig() {
+  return process.env.MOON_WORKBENCH_PLUGIN_CONFIG ||
+    (process.env.MOON_WORKBENCH_DEV_ID
+      ? join(workbenchDataRoot(), "plugins", "configuration.json")
+      : undefined)
+}
+
+export function developmentEndpoint() {
+  const config = connectionConfig()
+  const token = process.env.MOON_WORKBENCH_LINK_TOKEN
+  if (!config || !token || !process.env.MOON_WORKBENCH_DEV_ID) return
+  const key = createHash("sha256").update(token).digest("hex")
+  return join(dirname(config), "workbench-invitations", `rpc-${key}.json`)
+}
+
+export async function activePluginConfig() {
+  const endpoint = developmentEndpoint()
+  if (!endpoint) return process.env.MOON_WORKBENCH_PLUGIN_CONFIG
+  try {
+    const { pid } = JSON.parse(await readFile(endpoint, "utf8"))
+    if (!Number.isSafeInteger(pid) || pid <= 0) return
+    // A crashed Moon process cannot remove its endpoint on exit.
+    process.kill(pid, 0)
+    return connectionConfig()
+  } catch (error) {
+    if (["ENOENT", "ESRCH"].includes((error as NodeJS.ErrnoException).code ?? "")) return
+    throw error
+  }
+}
+
+async function readPluginConfig(file: string | undefined): Promise<PluginConfig | null> {
   if (!file) return null
   try {
     return JSON.parse(await readFile(file, "utf8"))
@@ -47,22 +87,50 @@ async function readPluginConfig(): Promise<PluginConfig | null> {
   }
 }
 
+function dataDirectory(file: string, config: PluginConfig | null, id: string) {
+  const dev = config?.development?.[id]
+  if (!dev?.inactive && dev?.dataDirectory) return dev.dataDirectory
+  return join(dirname(file), id)
+}
+
+export async function businessSettings(plugin: string) {
+  const managed = await activePluginConfig()
+  const file = managed || join(workbenchDataRoot(), "plugins", "configuration.json")
+  const config = await readPluginConfig(file)
+  if (managed && !pluginIsEnabled(config, plugin))
+    throw Object.assign(new Error("工作台应用已停用。"), { status: 404 })
+  const id = config?.aliases?.[plugin] ?? plugin
+  return {
+    directory: dataDirectory(file, config, id),
+    configuration: JSON.parse(config?.entries?.[id]?.configuration ?? "{}"),
+  }
+}
+
+export async function pluginDataDirectory(plugin: string) {
+  const file = await activePluginConfig()
+  if (!file) return
+  const config = await readPluginConfig(file)
+  return dataDirectory(file, config, config?.aliases?.[plugin] ?? plugin)
+}
+
 function pluginIsEnabled(config: PluginConfig | null, plugin: string) {
-  return config?.entries?.[config.aliases?.[plugin] ?? plugin]?.enabled === true
+  return (!!process.env.MOON_WORKBENCH_DEV_ID || config?.entries?.["moon-workbench"]?.enabled !== false) &&
+    config?.entries?.[config.aliases?.[plugin] ?? plugin]?.enabled === true
 }
 
 export async function enabledModules() {
-  if (!process.env.MOON_WORKBENCH_PLUGIN_CONFIG) return workbenchModules
-  const config = await readPluginConfig()
+  const file = await activePluginConfig()
+  if (!file) return workbenchModules
+  const config = await readPluginConfig(file)
   return workbenchModules.filter(({ plugin }) => pluginIsEnabled(config, plugin))
 }
 
 export async function isWorkbenchPluginEnabled(plugin: string) {
-  return pluginIsEnabled(await readPluginConfig(), plugin)
+  return pluginIsEnabled(await readPluginConfig(await activePluginConfig()), plugin)
 }
 
 export async function workbenchIsUpdating() {
-  const file = process.env.MOON_WORKBENCH_PLUGIN_CONFIG
+  const file = await activePluginConfig()
   if (!file) return false
   try {
     await access(resolve(file, "../../plugin-packages/.catalog-workbench.json"))

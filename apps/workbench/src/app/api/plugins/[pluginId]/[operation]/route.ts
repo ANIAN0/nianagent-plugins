@@ -1,10 +1,14 @@
+import { createHmac } from "node:crypto"
+import { readFile } from "node:fs/promises"
 import type { NextRequest } from "next/server"
 import {
   matchesWorkbenchToken,
+  rpcBrowserCredential,
   workbenchCookie,
   workbenchTokenHeader,
 } from "@/server/workbench-auth"
 import {
+  developmentEndpoint,
   isWorkbenchPluginEnabled,
   workbenchIsUpdating,
 } from "@/server/workbench-modules"
@@ -43,7 +47,7 @@ export async function POST(
   )
   const cookieMatches = origin !== null && matchesWorkbenchToken(
     request.cookies.get(workbenchCookie(port))?.value,
-    token
+    rpcBrowserCredential(token)
   )
   if (!tokenMatches && !cookieMatches)
     return reject(403, "工作台会话无效，请从 Moon 重新打开。")
@@ -65,8 +69,21 @@ export async function POST(
   const contentType = request.headers.get("content-type")?.split(";", 1)[0]
   if (contentType?.trim().toLowerCase() !== "application/json")
     return reject(415, "插件操作需要 JSON 请求体。")
-  const rpcUrl = process.env.MOON_CORE_RPC_URL
-  const rpcToken = process.env.MOON_CORE_RPC_TOKEN
+  let rpcUrl = process.env.MOON_CORE_RPC_URL
+  let rpcToken = process.env.MOON_CORE_RPC_TOKEN
+  const file = developmentEndpoint()
+  if (file) {
+    try {
+      const { url, nonce, signature } = JSON.parse(await readFile(file, "utf8"))
+      const sign = (text: string) => createHmac("sha256", token).update(text).digest("base64url")
+      if (!matchesWorkbenchToken(signature, sign(`endpoint:${nonce}:${url}`)))
+        return reject(403, "开发服务连接已变化，请重新连接。")
+      rpcUrl = url
+      rpcToken = sign(`rpc:${nonce}`)
+    } catch {
+      return reject(503, "请在 Moon 的开发者页面连接工作台。")
+    }
+  }
   if (!rpcToken || !rpcUrl || !/^http:\/\/127\.0\.0\.1:\d+\/pluginCall$/.test(rpcUrl))
     return reject(503, "核心工作台 RPC 未连接。")
 

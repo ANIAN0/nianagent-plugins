@@ -65,7 +65,7 @@ try {
       directory,
       app: "app.mjs",
       ...(Array.isArray(configuration.assets) ? { assets: configuration.assets } : {}),
-      changedEntries: ["app"],
+      changedEntries: manifest.moon.cli ? ["app", "cli"] : ["app"],
     }),
     { flag: "wx" },
   );

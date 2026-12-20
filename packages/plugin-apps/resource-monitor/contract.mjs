@@ -201,7 +201,7 @@ export const characterTools = [
     name: "moon_ext__resource-monitor__character_upload_asset",
     label: "桌面浮窗 · 上传角色素材",
     operation: "characterUploadAsset",
-    description: "上传已生成的角色素材。data 为文件原始字节的 Base64；动作图像需符合角色画布和帧数。",
+    description: "上传已生成的角色素材。新角色先用 character_save 保存角色，再上传素材。data 为文件原始字节的 Base64；动作图像需符合角色画布和帧数。",
     resource: "record",
     effect: "write",
   },
