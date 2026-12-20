@@ -14,7 +14,7 @@ const tools = declareNamedTools("file", [
     name: "open_file",
     label: "打开文件",
     description:
-      "请求发起客户端在仍查看当前会话时打开当前文件预览。返回请求事实，不代表客户端实际打开；不覆盖展开或重播历史。",
+      "仅预览用 open_file，交付成果用 send_file_link。请求发起客户端在仍查看当前会话时打开当前文件预览。返回请求事实，不代表客户端实际打开；不覆盖展开或重播历史。",
     inputSchema: path,
     annotations: { readOnlyHint: true },
   },

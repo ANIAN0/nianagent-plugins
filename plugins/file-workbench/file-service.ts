@@ -3,6 +3,17 @@ import { createContext, useContext } from "react";
 import { callPlugin } from "./sdk-bridge";
 import type { ConversationChatTool } from "@moon/plugin-sdk";
 
+export function editorConfiguration(raw: string) {
+  const parsed = JSON.parse(raw || "{}");
+  if (
+    !parsed ||
+    typeof parsed !== "object" ||
+    Array.isArray(parsed) ||
+    (parsed.editorPath !== undefined && typeof parsed.editorPath !== "string")
+  )
+    throw new Error("外部编辑器设置无效，请检查插件配置。");
+  return { ...parsed, editorPath: (parsed.editorPath ?? "") as string };
+}
 export type FileWorkbenchService = {
   call: <T>(
     operation: string,
@@ -22,9 +33,11 @@ export const fileWorkbenchService: FileWorkbenchService = {
     const desktop = getSdk().host.files?.desktop;
     if (!desktop) return undefined;
     return {
-      editorPath: async (signal) =>
-        JSON.parse((await getSdk().host.readConfiguration(signal))?.configuration || "{}")
-          .editorPath || "",
+      editorPath: async (signal) => {
+        const plugin = await getSdk().host.readConfiguration(signal);
+        if (!plugin) throw new Error("无法获取编辑器设置。");
+        return editorConfiguration(plugin.configuration).editorPath;
+      },
       exportFile: desktop.exportFile,
       open: desktop.open,
     };

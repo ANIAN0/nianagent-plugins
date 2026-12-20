@@ -1,7 +1,7 @@
 {
   "name": "file-workbench",
   "displayName": "文件",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "private": true,
   "description": "查看当前文件、引用选区与交付文件链接。手动修改在外部编辑器完成。",
   "type": "module",
@@ -17,7 +17,7 @@
     "@codemirror/search": "6.7.2",
     "@codemirror/state": "6.7.6",
     "@codemirror/view": "6.43.14",
-    "@moon/plugin-sdk": "file:../../vendor/moon-plugin-sdk-1.3.1.tgz",
+    "@moon/plugin-sdk": "file:../../vendor/moon-plugin-sdk-1.4.0.tgz",
     "@tailwindcss/vite": "4.3.3",
     "lucide-react": "1.49.0",
     "pdfjs-dist": "6.4.299",
@@ -32,7 +32,7 @@
     "id": "file-workbench",
     "apiVersion": 1,
     "hostRange": "^1",
-    "webSdkMinor": 3,
+    "webSdkMinor": 4,
     "web": "index.mjs",
     "frontendOnly": true,
     "contributions": {
@@ -71,9 +71,9 @@
       ]
     },
     "schemaVersion": 2,
-    "minHostVersion": "0.3.7",
+    "minHostVersion": "0.3.20",
     "name": "文件",
-    "version": "0.2.1",
+    "version": "0.3.0",
     "ui": {
       "summary": "查看当前文件、引用选区与交付文件链接。手动修改在外部编辑器完成。",
       "icon": "file-text",
@@ -100,7 +100,7 @@
     "dependencies": [],
     "compatibility": {
       "webSdk": "^2.0.0",
-      "backend": "^0.2.0"
+      "backend": "^0.3.0"
     }
   }
 }

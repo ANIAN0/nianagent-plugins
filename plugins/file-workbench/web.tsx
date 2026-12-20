@@ -41,6 +41,7 @@ import {
   FileWorkbenchServiceContext,
   useFileWorkbenchService,
   fileWorkbenchService,
+  editorConfiguration,
   type FileWorkbenchService,
 } from "./file-service";
 import type { PluginContext, PluginDeliveryProps, PluginWebModule } from "@moon/plugin-sdk";
@@ -58,19 +59,11 @@ const messageOf = (error: unknown) =>
       : error && typeof error === "object" && "message" in error
         ? String(error.message)
         : "本机文件操作未能完成，请重试。";
-const parsePluginConfig = (raw: string): Record<string, unknown> => {
-  try {
-    const parsed = JSON.parse(raw || "{}");
-    return parsed && typeof parsed === "object" && !Array.isArray(parsed)
-      ? (parsed as Record<string, unknown>)
-      : {};
-  } catch {
-    return {};
-  }
-};
-
 export function Page({ pluginId }: { pluginId: string }) {
   const [editors, setEditors] = useState<InstalledEditor[]>([]);
+  const baseline =
+    useRef<Awaited<ReturnType<PluginWebSDK["host"]["readConfiguration"]>>>(undefined);
+  const [conflict, setConflict] = useState(false);
   const [savedPath, setSavedPath] = useState("");
   const [draftPath, setDraftPath] = useState("");
   const [loaded, setLoaded] = useState(false);
@@ -78,15 +71,30 @@ export function Page({ pluginId }: { pluginId: string }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   useEffect(() => {
+    const check = () => {
+      void getSdk()
+        .host.readConfiguration()
+        .then((current) => {
+          if (current && baseline.current && current.revision > baseline.current.revision)
+            setConflict(true);
+        })
+        .catch((error) => setError(messageOf(error)));
+    };
+    return getSdk().host.onConfigurationChange(check);
+  }, []);
+  useEffect(() => {
     const controller = new AbortController();
     void getSdk()
       .host.readConfiguration(controller.signal)
       .then((plugin) => {
         if (controller.signal.aborted) return;
-        const config = plugin ? parsePluginConfig(plugin.configuration) : {};
-        const current = typeof config.editorPath === "string" ? config.editorPath : "";
+        if (!plugin) throw new Error("无法读取文件插件设置。");
+        const current = editorConfiguration(plugin.configuration).editorPath;
         setSavedPath(current);
-        setDraftPath(current);
+        if (!baseline.current) setDraftPath(current);
+        baseline.current = plugin;
+        setConflict(false);
+        setError("");
         setLoaded(true);
       })
       .catch((err) => {
@@ -108,16 +116,19 @@ export function Page({ pluginId }: { pluginId: string }) {
     }
   };
   const saveEditorPath = async (path: string) => {
-    const plugin = await getSdk().host.readConfiguration();
+    setDraftPath(path);
+    if (conflict) throw new Error("草稿已保留，请重新读取后再保存。");
+    const plugin = baseline.current;
     if (!plugin) throw new Error("文件插件已不可用，请重新读取插件状态。");
-    await getSdk().host.configure({
+    baseline.current = await getSdk().host.configure({
       revision: plugin.revision,
       enabled: plugin.enabled,
       configuration: JSON.stringify({
-        ...parsePluginConfig(plugin.configuration),
+        ...editorConfiguration(plugin.configuration),
         editorPath: path,
       }),
     });
+    setConflict(false);
     setSavedPath(path);
     setDraftPath(path);
     notifyToast(path ? "外部编辑器已更新" : "已恢复系统默认程序", {
@@ -128,10 +139,24 @@ export function Page({ pluginId }: { pluginId: string }) {
   const dirty = loaded && draftPath.trim() !== savedPath;
   return (
     <div className="flex min-w-0 flex-col gap-4" aria-label="外部编辑器设置">
-      {error && (
+      {(error || conflict) && (
         <Alert>
-          <AlertTitle>操作未完成</AlertTitle>
+          <AlertTitle>{conflict ? "设置已被其他窗口修改，请重新读取" : "操作未完成"}</AlertTitle>
           <AlertDescription>{error}</AlertDescription>
+          {loaded && (
+            <Button
+              disabled={busy}
+              variant="outline"
+              onClick={() => {
+                setLoaded(false);
+                setError("");
+                getSdk().host.refresh();
+                setLoadRevision((value) => value + 1);
+              }}
+            >
+              重新读取并保留草稿
+            </Button>
+          )}
         </Alert>
       )}
       {!loaded ? (
@@ -155,6 +180,9 @@ export function Page({ pluginId }: { pluginId: string }) {
         )
       ) : (
         <section className="flex flex-col gap-4 rounded-xl border bg-card p-4">
+          {dirty && (
+            <p className="text-xs break-all">当前保存的程序为 {savedPath || "系统默认程序"}</p>
+          )}
           <Field>
             <FieldLabel htmlFor="file-workbench-editor-path">外部编辑器路径</FieldLabel>
             <div className="flex flex-wrap items-center gap-2">
@@ -330,7 +358,19 @@ async function readComplete(
   if (index !== info.bytes) throw new Error("文件读取不完整，未保存部分内容。");
   return bytes;
 }
+type TreeState = "loading" | "failed" | "match" | "none" | "partial" | "empty";
+function useVisible(active: boolean) {
+  const [foreground, setForeground] = useState(() => !document.hidden);
+  useEffect(() => {
+    const changed = () => setForeground(!document.hidden);
+    document.addEventListener("visibilitychange", changed);
+    return () => document.removeEventListener("visibilitychange", changed);
+  }, []);
+  return active && foreground;
+}
 function Tree({
+  active,
+  report,
   sessionId,
   path,
   refreshTick,
@@ -338,6 +378,8 @@ function Tree({
   activePath,
   onOpen,
 }: {
+  active: boolean;
+  report: (path: string, state?: TreeState) => void;
   sessionId: string;
   path: string;
   refreshTick: number;
@@ -357,52 +399,81 @@ function Tree({
   }>();
   const [open, setOpen] = useState<Set<string>>(() => new Set());
   const [error, setError] = useState("");
+  const [retry, setRetry] = useState(0);
+  const [pending, setPending] = useState(true);
+  const entries = result?.entries.filter(
+    (entry) =>
+      !filter || entry.directory || entry.name.toLowerCase().includes(filter.toLowerCase()),
+  );
+  const state: TreeState = pending
+    ? "loading"
+    : error
+      ? "failed"
+      : entries?.some((entry) => !entry.directory)
+        ? "match"
+        : result?.truncated
+          ? "partial"
+          : result?.entries.length
+            ? "none"
+            : "empty";
+  useLayoutEffect(() => {
+    report(path, state);
+    return () => report(path);
+  }, [path, report, state]);
   useEffect(() => {
+    if (!active) return;
+    setPending(true);
     const controller = new AbortController();
-    void call<typeof result>("tree", { path }, sessionId, controller.signal)
+    void call<NonNullable<typeof result>>("tree", { path }, sessionId, controller.signal)
       .then((value) => {
         if (controller.signal.aborted) return;
         setResult(value);
+        const directories = new Set(
+          value.entries.filter((entry) => entry.directory).map((entry) => entry.path),
+        );
+        setOpen((previous) => new Set([...previous].filter((item) => directories.has(item))));
         setError("");
       })
       .catch((error) => {
         if (!controller.signal.aborted) setError(messageOf(error));
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setPending(false);
       });
-    return () => {
-      controller.abort();
-    };
-  }, [sessionId, path, refreshTick, call]);
+    return () => controller.abort();
+  }, [sessionId, path, refreshTick, retry, active, call]);
   return (
     <div className="file-tree-level">
       {error && (
         <p className="file-message" role="alert">
-          {error}
+          {error} {result && "下方为上次读取的目录，可能已过期。"}
+          <Button
+            size="sm"
+            variant="ghost"
+            disabled={pending}
+            onClick={() => setRetry((value) => value + 1)}
+          >
+            重试此目录
+          </Button>
         </p>
       )}
-      {!result && !error && (
+      {pending && (
         <p className="file-message" role="status">
           正在读取目录…
         </p>
       )}
       {result?.entries.length === 0 && !error && <p className="file-message">此目录为空。</p>}
-      {result?.entries
-        .filter(
-          (entry) =>
-            !filter ||
-            entry.directory ||
-            entry.name.toLowerCase().includes(filter.toLowerCase()),
-        )
-        .map((entry) => {
-          const expanded = entry.directory && open.has(entry.path);
-          const isCurrent = !entry.directory && activePath === entry.path;
-          return (
-            <div key={entry.path}>
-              <Button
-                variant="ghost"
-                size="sm"
-                className="file-tree-entry"
-                data-active={isCurrent ? "true" : undefined}
-                title={entry.path}
+      {entries?.map((entry) => {
+        const expanded = entry.directory && open.has(entry.path);
+        const isCurrent = !entry.directory && activePath === entry.path;
+        return (
+          <div key={entry.path}>
+            <Button
+              variant="ghost"
+              size="sm"
+              className="file-tree-entry"
+              data-active={isCurrent ? "true" : undefined}
+              title={entry.path}
               aria-expanded={entry.directory ? expanded : undefined}
               onClick={() => {
                 if (!entry.directory) onOpen(entry.path);
@@ -441,6 +512,8 @@ function Tree({
             </Button>
             {expanded && (
               <Tree
+                active={active}
+                report={report}
                 sessionId={sessionId}
                 path={entry.path}
                 refreshTick={refreshTick}
@@ -461,7 +534,9 @@ function FileBody({
   sessionId,
   onUpdate,
   onMaterial,
+  active,
 }: {
+  active: boolean;
   tab: FileTab;
   sessionId: string;
   onUpdate: (update: Partial<FileTab>) => void;
@@ -473,13 +548,17 @@ function FileBody({
     offset: number;
     next: number;
     nextLine: number;
+    endLine: number;
+    limited: boolean;
     complete: boolean;
     line: number;
   }>();
   const [blob, setBlob] = useState("");
   const [pdf, setPdf] = useState<Uint8Array>();
   const [error, setError] = useState("");
+  const [stateError, setStateError] = useState("");
   const [revision, setRevision] = useState(0);
+  const [jumpError, setJumpError] = useState("");
   const [jumpLine, setJumpLine] = useState("");
   const [pendingJumpLine, setPendingJumpLine] = useState<number | undefined>();
   const [selection, setSelection] = useState<object>();
@@ -498,6 +577,7 @@ function FileBody({
   if (owner !== ownerKey) {
     setOwner(ownerKey);
     setError("");
+    setStateError("");
     setSelection(undefined);
     setText(undefined);
     setBlob("");
@@ -509,7 +589,7 @@ function FileBody({
     () => () => {
       quoteRequest.current?.abort();
     },
-    [tab.source, tab.offset, tab.info.path, tab.info.version, revision],
+    [active, pendingJumpLine, tab.source, tab.offset, tab.info.path, tab.info.version, revision],
   );
   const rendered = useRef<HTMLDivElement>(null);
   const latest = useRef(tab);
@@ -517,41 +597,49 @@ function FileBody({
     latest.current = tab;
   }, [tab]);
   const updateTab = useEffectEvent(onUpdate);
+  const changed = useEffectEvent(() => {
+    if (selection || pending) setStateError("文件已变化。可明确引用旧选区，或重新读取文件。");
+    else setRevision((value) => value + 1);
+  });
   useEffect(() => {
+    if (!active) return;
     const controller = new AbortController();
     let url = "";
     void (async () => {
       const info =
         revision > 0
-          ? await call<FileInfo>(
-              "info",
-              { path: tab.info.requested },
-              sessionId,
-              controller.signal,
-            )
+          ? await call<FileInfo>("info", { path: tab.info.requested }, sessionId, controller.signal)
           : tab.info;
       if (info.kind === "text" || info.kind === "markdown") {
-        const page = await call<NonNullable<typeof text>>(
-          "text",
-          {
-            path: info.requested,
-            ...(pendingJumpLine !== undefined
-              ? { atLine: pendingJumpLine }
-              : info.version === tab.info.version
-                ? { offset: tab.offset, line: tab.line }
-                : { atLine: tab.line }),
-            expected: info.version,
-          },
-          sessionId,
-          controller.signal,
-        );
+        const readPage = (atLine?: number) =>
+          call<NonNullable<typeof text>>(
+            "text",
+            {
+              path: info.requested,
+              ...(atLine !== undefined
+                ? { atLine }
+                : info.version === tab.info.version
+                  ? { offset: tab.offset, line: tab.line }
+                  : { atLine: 1 }),
+              expected: info.version,
+            },
+            sessionId,
+            controller.signal,
+          );
+        const relocated =
+          info.version !== tab.info.version && pendingJumpLine === undefined && tab.line > 1;
+        const page = await readPage(relocated ? tab.line : pendingJumpLine).catch((error) => {
+          if (controller.signal.aborted || !relocated) throw error;
+          setJumpError("原位置无法恢复，已尝试从第一行重新读取。");
+          return readPage(1);
+        });
         if (!controller.signal.aborted) {
           setText(page);
           if (pendingJumpLine !== undefined) {
             setPendingJumpLine(undefined);
             updateTab({ info, offset: page.offset, line: page.line, scroll: 0 });
           } else if (info.version !== tab.info.version) {
-            updateTab({ info, offset: page.offset, line: page.line });
+            updateTab({ info, offset: page.offset, line: page.line, scroll: 0 });
           }
         }
       } else if (info.kind === "image" || info.kind === "pdf") {
@@ -569,13 +657,18 @@ function FileBody({
         updateTab({ info });
       }
     })().catch((error) => {
-      if (!controller.signal.aborted) setError(error.message);
+      if (controller.signal.aborted) return;
+      if (pendingJumpLine !== undefined) {
+        setPendingJumpLine(undefined);
+        setJumpError(messageOf(error));
+      } else setError(messageOf(error));
     });
     return () => {
       controller.abort();
       if (url) URL.revokeObjectURL(url);
     };
   }, [
+    active,
     sessionId,
     tab.info.requested,
     tab.info.path,
@@ -588,6 +681,7 @@ function FileBody({
   ]);
   useEffect(() => {
     const controller = new AbortController();
+    if (!active) return;
     let checking = false;
     const checkState = () => {
       if (checking || document.hidden || controller.signal.aborted) return;
@@ -599,10 +693,12 @@ function FileBody({
         controller.signal,
       )
         .then((state) => {
-          if (state.version !== latest.current.info.version) setRevision((value) => value + 1);
+          if (controller.signal.aborted) return;
+          if (state.version !== latest.current.info.version) changed();
+          else setStateError("");
         })
         .catch((error) => {
-          if (!controller.signal.aborted) setError(error.message);
+          if (!controller.signal.aborted) setStateError(messageOf(error));
         })
         .finally(() => {
           checking = false;
@@ -611,6 +707,7 @@ function FileBody({
     const onVisible = () => {
       if (!document.hidden) checkState();
     };
+    checkState();
     const timer = window.setInterval(checkState, 5000);
     document.addEventListener("visibilitychange", onVisible);
     window.addEventListener("focus", checkState);
@@ -620,7 +717,7 @@ function FileBody({
       window.removeEventListener("focus", checkState);
       controller.abort();
     };
-  }, [sessionId, tab.info.requested, call]);
+  }, [active, sessionId, tab.info.requested, call]);
   useLayoutEffect(() => {
     if (text) {
       if (rendered.current) rendered.current.scrollTop = tab.scroll;
@@ -644,7 +741,7 @@ function FileBody({
       selectionKind: "markdown",
     });
   };
-  const quote = async () => {
+  const quote = async (stale: boolean) => {
     if (!selection) return;
     const request = new AbortController();
     quoteRequest.current?.abort();
@@ -654,7 +751,7 @@ function FileBody({
     try {
       const value = await call<{ material: MaterialReference }>(
         "selection",
-        selection,
+        { ...selection, path: tab.info.requested, expected: tab.info.version, stale },
         sessionId,
         request.signal,
       );
@@ -662,8 +759,21 @@ function FileBody({
       onMaterial(value.material);
       setSelection(undefined);
     } catch (error) {
-      if (!request.signal.aborted)
-        setError(error instanceof Error ? error.message : "选区引用失败。");
+      if (!request.signal.aborted) {
+        setError(messageOf(error));
+        try {
+          const state = await call<{ version: string }>(
+            "state",
+            { path: tab.info.requested },
+            sessionId,
+            request.signal,
+          );
+          if (!request.signal.aborted && state.version !== tab.info.version)
+            setStateError("来源已变化。");
+        } catch {
+          if (!request.signal.aborted) setStateError("无法核实选区来源。");
+        }
+      }
     } finally {
       if (quoteRequest.current === request) {
         quoteRequest.current = null;
@@ -680,7 +790,10 @@ function FileBody({
         <Button
           variant="ghost"
           size="sm"
-          onClick={() => setRevision((value) => value + 1)}
+          onClick={() => {
+            setJumpError("");
+            setRevision((value) => value + 1);
+          }}
           aria-label="重新读取当前文件"
         >
           <RefreshCw />
@@ -697,18 +810,29 @@ function FileBody({
             {tab.source ? "渲染" : "源码"}
           </Button>
         )}
-        {(tab.info.kind === "text" || tab.info.kind === "markdown") && (
+        {["text", "markdown", "pdf"].includes(tab.info.kind) && (
           <Button
             variant="outline"
             size="sm"
             disabled={!selection || pending}
-            onClick={() => void quote()}
+            onClick={() => void quote(Boolean(stateError))}
           >
             <Quote />
-            引用选区
+            {stateError ? "引用旧选区" : "引用选区"}
           </Button>
         )}
       </div>
+      {jumpError && (
+        <p className="file-message" role="alert">
+          {jumpError}
+        </p>
+      )}
+      {stateError && (
+        <p className="file-message" role="alert">
+          {(text || blob || pdf) && "下方是上次读取的内容，可能已过期。"}
+          {stateError}
+        </p>
+      )}
       {error && (
         <p className="file-message" role="alert">
           {error}
@@ -748,18 +872,18 @@ function FileBody({
       {text && (
         <div className="file-body-toolbar">
           <span className="text-xs text-muted-foreground">
-            第 {text.line}–{Math.max(text.line, text.nextLine - 1)} 行
-            {text.complete && tab.offset === 0 ? "（全文）" : ""}
+            第 {text.line}–{text.endLine} 行{text.complete && tab.offset === 0 ? "（全文）" : ""}
           </span>
           <form
             className="flex items-center gap-1"
             onSubmit={(event) => {
               event.preventDefault();
-              const parsed = Number.parseInt(jumpLine.trim(), 10);
+              setJumpError("");
+              const parsed = /^\d+$/.test(jumpLine.trim()) ? Number(jumpLine) : NaN;
               if (Number.isSafeInteger(parsed) && parsed >= 1) {
                 setPendingJumpLine(parsed);
                 setJumpLine("");
-              }
+              } else setJumpError("请输入有效的正整数行号。");
             }}
           >
             <Input
@@ -785,10 +909,10 @@ function FileBody({
           <Button
             variant="outline"
             size="sm"
-            disabled={text.complete}
+            disabled={text.complete || text.limited}
             onClick={() => onUpdate({ offset: text.next, line: text.nextLine, scroll: 0 })}
           >
-            下一页
+            {text.limited ? "已达32MiB上限" : "下一页"}
           </Button>
         </div>
       )}
@@ -804,9 +928,7 @@ function FileBody({
       {pdf && tab.info.kind === "pdf" && (
         <PdfBody
           data={pdf}
-          path={tab.info.path}
-          sessionId={sessionId}
-          onMaterial={onMaterial}
+          onSelect={setSelection}
           position={tab.media}
           onPosition={(media) => onUpdate({ media })}
         />
@@ -925,6 +1047,19 @@ export function FileDirectory(props: PluginContext & { service?: FileWorkbenchSe
   const [refreshTick, setRefreshTick] = useState(0);
   const [collapseTick, setCollapseTick] = useState(0);
   const [filter, setFilter] = useState("");
+  const active = useVisible(props.active);
+  const [levels, setLevels] = useState(new Map<string, TreeState>());
+  const report = useCallback((path: string, state?: TreeState) => {
+    setLevels((previous) => {
+      const next = new Map(previous);
+      if (state) next.set(path, state);
+      else next.delete(path);
+      return next;
+    });
+  }, []);
+  const noMatches =
+    levels.get(props.cwd) === "none" &&
+    [...levels.values()].every((state) => state === "none" || state === "empty");
   const rootName = nameOf(props.cwd) || props.cwd;
   return (
     <FileWorkbenchServiceContext value={useSessionFileService(props)}>
@@ -976,7 +1111,14 @@ export function FileDirectory(props: PluginContext & { service?: FileWorkbenchSe
           </div>
         </div>
         <nav className="file-directory" aria-label="目录树">
+          {filter.trim() && noMatches && (
+            <p className="file-message" role="status">
+              已展开的目录中没有匹配的文件。可展开其他目录或清除筛选。
+            </p>
+          )}
           <Tree
+            active={active}
+            report={report}
             key={collapseTick}
             sessionId={props.sessionId}
             path={props.cwd}
@@ -993,10 +1135,12 @@ export function FileDirectory(props: PluginContext & { service?: FileWorkbenchSe
 export function FileChanges(props: PluginContext & { service?: FileWorkbenchService }) {
   const payload = props.payload as { occurrenceId?: string } | undefined;
   const files = useSessionFileService(props);
+  const active = useVisible(props.active);
   return (
     <FileWorkbenchServiceContext value={files}>
       <ChangesViewer
-        key={payload?.occurrenceId || "git"}
+        active={active}
+        key={JSON.stringify([props.sessionId, payload?.occurrenceId])}
         sessionId={props.sessionId}
         requested={payload?.occurrenceId}
         onOpen={async (path) => {
@@ -1017,39 +1161,64 @@ function FilePanelContent({
   sessionId,
   resource,
   active,
-  reference: onMaterial,
+  reference: referenceMaterial,
   payload,
 }: PluginContext) {
   const { call, desktop } = useFileWorkbenchService();
-  const [foreground, setForeground] = useState(() => !document.hidden);
+  const [receipt, setReceipt] = useState<{ text: string }>();
   useEffect(() => {
-    const changed = () => setForeground(!document.hidden);
-    document.addEventListener("visibilitychange", changed);
-    return () => document.removeEventListener("visibilitychange", changed);
-  }, []);
-  const visibleConsumer = active && foreground;
+    if (!receipt) return;
+    const timer = window.setTimeout(() => setReceipt(undefined), 2000);
+    return () => window.clearTimeout(timer);
+  }, [receipt]);
+  const onMaterial = useCallback<PluginContext["reference"]>(
+    (material) => {
+      const outcome = referenceMaterial(material);
+      if (outcome !== "added" && outcome !== "existing")
+        throw new Error("当前草稿未接收引用，请重新打开会话。");
+      setReceipt({
+        text:
+          outcome === "existing"
+            ? "草稿已有此引用"
+            : material.type === "selection"
+              ? "草稿已引用选区"
+              : "草稿已引用文件路径",
+      });
+      return outcome;
+    },
+    [referenceMaterial],
+  );
+  const visibleConsumer = useVisible(active);
   const path = resource || (payload as { path?: string } | undefined)?.path || "";
   const cacheKey = JSON.stringify([sessionId, path]);
   const [layout, setLayout] = useState<Layout>(() => layouts.get(cacheKey) || {});
-  const [editorPath, setEditorPath] = useState("");
+  const [editorPath, setEditorPath] = useState<string>();
+  const [editorError, setEditorError] = useState("");
+  const [editorRetry, setEditorRetry] = useState(0);
   useEffect(() => {
-    if (!desktop || !active) return;
-    const controller = new AbortController();
+    if (!desktop || !visibleConsumer) return;
+    let request: AbortController | undefined;
     const read = () => {
+      request?.abort();
+      const controller = (request = new AbortController());
+      setEditorPath(undefined);
+      setEditorError("");
       void desktop
         .editorPath(controller.signal)
         .then((path) => {
           if (!controller.signal.aborted) setEditorPath(path);
         })
-        .catch(() => {});
+        .catch((error) => {
+          if (!controller.signal.aborted) setEditorError(messageOf(error));
+        });
     };
     read();
-    window.addEventListener("moon:plugins-changed", read);
+    const unsubscribe = getSdk().host.onConfigurationChange(read);
     return () => {
-      controller.abort();
-      window.removeEventListener("moon:plugins-changed", read);
+      unsubscribe();
+      request?.abort();
     };
-  }, [desktop, active]);
+  }, [desktop, visibleConsumer, editorRetry]);
   const [error, setError] = useState("");
   const [downloading, setDownloading] = useState(false);
   const downloadRequest = useRef<AbortController | null>(null);
@@ -1092,7 +1261,10 @@ function FilePanelContent({
         update((previous) => ({
           tab:
             previous.tab?.info.path === info.path
-              ? { ...previous.tab, info }
+              ? {
+                  ...previous.tab,
+                  info: previous.tab.info.version === info.version ? info : previous.tab.info,
+                }
               : { info, offset: 0, line: 1, scroll: 0, source: false },
         }));
       })
@@ -1135,7 +1307,7 @@ function FilePanelContent({
           const result = await desktop.exportFile(info.requested, info.name);
           if (mounted.current) {
             notifyToast(result ? "原文件已另存。" : "已取消另存。", {
-              tone: result ? "success" : "info",
+              tone: result ? "success" : undefined,
             });
           }
           return;
@@ -1151,7 +1323,7 @@ function FilePanelContent({
         notifyToast("原文件已开始下载。", { tone: "success" });
       } catch (error) {
         if (request.signal.aborted) {
-          if (mounted.current) notifyToast("已取消下载。", { tone: "info" });
+          if (mounted.current) notifyToast("已取消下载。");
           return;
         }
         throw error;
@@ -1163,6 +1335,7 @@ function FilePanelContent({
     [sessionId, call, desktop, active],
   );
   const tab = layout.tab;
+  const needsEditor = tab && ["text", "markdown"].includes(tab.info.kind);
   return (
     <section className="file-rail" aria-label="文件预览">
       {error && (
@@ -1193,22 +1366,48 @@ function FilePanelContent({
               >
                 {tab.info.displayPath || tab.info.name}
               </span>
+              {receipt && (
+                <span role="status" className="ml-auto shrink-0 text-xs text-muted-foreground">
+                  {receipt.text}
+                </span>
+              )}
               <Button
                 variant="ghost"
                 size="icon-xs"
-                aria-label="复制文件路径"
-                title="复制文件路径"
+                aria-label={
+                  tab.info.displayPath && !/^(?:[a-z]:[/\\]|\/)/i.test(tab.info.displayPath)
+                    ? "复制相对路径"
+                    : "复制绝对路径"
+                }
+                title={tab.info.displayPath || tab.info.path}
                 onClick={() => {
                   const text = tab.info.displayPath || tab.info.path;
-                  void navigator.clipboard
-                    ?.writeText(text)
-                    .then(() => notifyToast("已复制文件路径", { tone: "success" }))
+                  void getSdk()
+                    .host.files!.copyPath(text)
+                    .then(() =>
+                      notifyToast(
+                        /^(?:[a-z]:[/\\]|\/)/i.test(text) ? "已复制绝对路径" : "已复制相对路径",
+                        { tone: "success" },
+                      ),
+                    )
                     .catch(() => notifyToast("复制路径失败", { tone: "error" }));
                 }}
               >
                 <Copy className="size-3.5" />
               </Button>
             </div>
+            {desktop && needsEditor && editorError && (
+              <p role="alert" className="file-message">
+                编辑器设置读取失败。{editorError}
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => setEditorRetry((value) => value + 1)}
+                >
+                  重试
+                </Button>
+              </p>
+            )}
             <div className="file-actions">
               <Button
                 variant="ghost"
@@ -1234,6 +1433,7 @@ function FilePanelContent({
                 <Button
                   variant="ghost"
                   size="sm"
+                  disabled={needsEditor && editorPath === undefined}
                   onClick={() =>
                     void desktop
                       .open(
@@ -1251,11 +1451,14 @@ function FilePanelContent({
                       )
                   }
                 >
-                  外部打开
+                  {needsEditor && editorPath === undefined && !editorError
+                    ? "正在读取设置…"
+                    : "外部打开"}
                 </Button>
               )}
             </div>
             <FileBody
+              active={visibleConsumer}
               key={tab.info.path}
               tab={tab}
               sessionId={sessionId}
@@ -1361,38 +1564,84 @@ function connectSession(context: PluginContext) {
 }
 let viewGeneration = Date.now();
 export function FileDelivery({ delivery, deliveries = [delivery], context }: PluginDeliveryProps) {
-  const files = new Map<string, { record: typeof delivery; path: string; name: string }>();
+  const windows = /^[a-z]:[/\\]/i.test(context.cwd);
+  const normalize = (path: string) => {
+    const value = windows ? path.replaceAll("\\", "/") : path;
+    const absolute = value.startsWith("/") || (windows && /^[a-z]:\//i.test(value));
+    const parts = (
+      absolute ? value : (windows ? context.cwd.replaceAll("\\", "/") : context.cwd) + "/" + value
+    ).split("/");
+    const result: string[] = [];
+    for (const part of parts) {
+      if (!part || part === ".") continue;
+      if (part === "..") {
+        if (result.length > (windows ? 1 : 0)) result.pop();
+      } else result.push(part);
+    }
+    return (windows ? "" : "/") + result.join("/");
+  };
+  const keyOf = (path: string) => (windows ? path.toLowerCase() : path);
+  const files = new Map<
+    string,
+    { records: (typeof delivery)[]; path: string; original: string; name: string }
+  >();
   for (const record of deliveries) {
     const value = JSON.parse(record.payload) as { path: string; name?: string };
     if (typeof value.path !== "string") throw new Error("交付文件路径无效。");
-    files.set(`${record.kind}:${value.path}`, {
-      record,
-      path: value.path,
+    const path = normalize(value.path);
+    const key = keyOf(path);
+    const group = files.get(key);
+    if (group) {
+      group.records.push(record);
+      continue;
+    }
+    files.set(key, {
+      records: [record],
+      original: value.path,
+      path: windows ? path.replaceAll("/", "\\") : path,
       name: value.name || nameOf(value.path),
     });
   }
+  const counts = new Map<string, number>();
+  for (const { name } of files.values()) counts.set(name, (counts.get(name) ?? 0) + 1);
+  const root = normalize(context.cwd).replace(/\/$/, "");
+  const changes = delivery.kind === "file-change";
+  const action = changes ? "查看变更" : "打开文件";
   return (
     <section className="file-result-card">
-      <strong>{delivery.kind === "file-change" ? "变更文件" : "交付文件"}</strong>
-      {[...files.values()].map(({ record, path, name }) => (
-        <div key={path} className="flex flex-wrap items-center justify-between gap-2">
-          <span title={path}>{name}</span>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() =>
-              context.openTab(
-                record.kind === "file-change" ? "changes" : "preview",
-                record.kind === "file-change"
-                  ? { changes: true, occurrenceId: record.originId }
-                  : { path },
-              )
-            }
-          >
-            {record.kind === "file-change" ? "查看变更" : "打开文件"}
-          </Button>
-        </div>
-      ))}
+      <strong>{changes ? "变更文件" : "交付文件"}</strong>
+      {[...files.values()].map(({ records, path, name, original }) => {
+        const inWorkspace = keyOf(normalize(path)).startsWith(keyOf(root) + "/");
+        const label =
+          counts.get(name) === 1 ? name : inWorkspace ? path.slice(root.length + 1) : path;
+        const multiple = changes && records.length > 1;
+        return (
+          <div key={path} className="flex flex-wrap items-center gap-2">
+            <span className="min-w-0 flex-1" title={path}>
+              {label}
+              {multiple && " · " + records.length + " 次修改"}
+            </span>
+            {(changes ? records : records.slice(0, 1)).map((record, index) => (
+              <Button
+                key={index}
+                variant="outline"
+                size="sm"
+                aria-label={[action, label, multiple ? "第" + (index + 1) + "次" : ""]
+                  .join(" ")
+                  .trim()}
+                onClick={() =>
+                  context.openTab(
+                    changes ? "changes" : "preview",
+                    changes ? { changes: true, occurrenceId: record.originId } : { path: original },
+                  )
+                }
+              >
+                {multiple ? "第" + (index + 1) + "次" : action}
+              </Button>
+            ))}
+          </div>
+        );
+      })}
     </section>
   );
 }

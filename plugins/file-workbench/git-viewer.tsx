@@ -16,7 +16,7 @@ export type GitStatus = {
 };
 export type GitReadService = {
   status: (sessionId: string, signal: AbortSignal) => Promise<GitStatus>;
-  diff: (sessionId: string, entry: GitEntry, signal: AbortSignal) => Promise<string>;
+  diff: (sessionId: string, entry: GitEntry, signal: AbortSignal, root?: string) => Promise<string>;
 };
 function observeVisible(read: (signal: AbortSignal) => Promise<void>) {
   let active = true;
@@ -47,6 +47,7 @@ function observeVisible(read: (signal: AbortSignal) => Promise<void>) {
   };
 }
 export function GitViewer({
+  active = true,
   sessionId,
   onOpen,
   service: providedService,
@@ -54,33 +55,53 @@ export function GitViewer({
   sessionId: string;
   onOpen: (path: string) => Promise<void>;
   service?: GitReadService;
+  active?: boolean;
 }) {
   const files = useFileWorkbenchService();
   const service = useMemo<GitReadService>(
     () =>
       providedService || {
         status: (sessionId, signal) => files.call("git", {}, sessionId, signal),
-        diff: async (sessionId, entry, signal) =>
-          (
-            await files.call<{ patch: string }>(
-              "gitDiff",
-              { path: entry.path, stage: entry.stage },
-              sessionId,
-              signal,
-            )
-          ).patch,
+        diff: async (sessionId, entry, signal, root) => {
+          const value = await files.call<{
+            patch: string;
+            root: string;
+            path: string;
+            stage: string;
+          }>("gitDiff", { path: entry.path, stage: entry.stage }, sessionId, signal);
+          if (value.root !== root || value.path !== entry.path || value.stage !== entry.stage)
+            throw new Error("仓库或变更项已变化，请刷新。");
+          return value.patch;
+        },
       },
     [providedService, files],
   );
   const [revision, setRevision] = useState(0);
   const [status, setStatus] = useState<GitStatus>();
   const [selected, setSelected] = useState<GitEntry>();
-  const [patch, setPatch] = useState<string>();
+  const [result, setPatch] = useState<{
+    entry: GitEntry;
+    patch: string;
+    sessionId: string;
+    root?: string;
+  }>();
+  const patch =
+    active &&
+    result &&
+    result.entry === selected &&
+    result.sessionId === sessionId &&
+    result.root === status?.root
+      ? result.patch
+      : undefined;
   const [statusError, setStatusError] = useState("");
   const [patchError, setPatchError] = useState("");
   const [actionError, setActionError] = useState("");
   const error = [statusError, patchError, actionError].filter(Boolean).join(" ");
   useEffect(() => {
+    if (!active) {
+      setPatch(undefined);
+      return;
+    }
     return observeVisible(async (signal) => {
       try {
         const value = await service.status(sessionId, signal);
@@ -88,38 +109,42 @@ export function GitViewer({
         setStatus((previous) =>
           JSON.stringify(previous) === JSON.stringify(value) ? previous : value,
         );
+        setPatch(undefined);
+        setPatchError("");
         setSelected((previous) => {
-          if (
-            previous &&
-            value.entries?.some(
-              (entry) => entry.path === previous.path && entry.stage === previous.stage,
-            )
-          ) {
-            return previous;
-          }
-          return value.entries?.[0];
+          const entry =
+            value.entries?.find(
+              (item) => item.path === previous?.path && item.stage === previous?.stage,
+            ) ?? value.entries?.[0];
+          return entry && { ...entry };
         });
         setStatusError("");
       } catch (failure) {
-        if (!signal.aborted)
+        if (!signal.aborted) {
+          setSelected(undefined);
+          setStatus(undefined);
           setStatusError(failure instanceof Error ? failure.message : "仓库状态未能读取。");
+        }
       }
     });
-  }, [sessionId, revision, service]);
+  }, [active, sessionId, revision, service]);
   useEffect(() => {
-    if (!selected) return;
-    return observeVisible(async (signal) => {
-      try {
-        const value = await service.diff(sessionId, selected, signal);
-        if (signal.aborted) return;
-        setPatch(value);
-        setPatchError("");
-      } catch (failure) {
+    if (!active || !selected) return;
+    setPatchError("");
+    const controller = new AbortController();
+    const { signal } = controller;
+    void service
+      .diff(sessionId, selected, signal, status?.root)
+      .then((value) => {
+        if (!signal.aborted)
+          setPatch({ entry: selected, patch: value, sessionId, root: status?.root });
+      })
+      .catch((failure) => {
         if (!signal.aborted)
           setPatchError(failure instanceof Error ? failure.message : "所选差异未能读取。");
-      }
-    });
-  }, [selected, sessionId, revision, service]);
+      });
+    return () => controller.abort();
+  }, [active, selected, sessionId, status?.root, service]);
   return (
     <section className="file-git">
       <div className="file-body-toolbar">

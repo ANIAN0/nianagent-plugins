@@ -356,8 +356,8 @@ importers:
         specifier: 6.43.14
         version: 6.43.14
       '@moon/plugin-sdk':
-        specifier: file:../../vendor/moon-plugin-sdk-1.3.1.tgz
-        version: file:vendor/moon-plugin-sdk-1.3.1.tgz(react-dom@19.3.0(react@19.3.0))(react@19.3.0)(vite@8.3.1(@types/node@20.19.43)(jiti@2.7.0))
+        specifier: file:../../vendor/moon-plugin-sdk-1.4.0.tgz
+        version: file:vendor/moon-plugin-sdk-1.4.0.tgz(react-dom@19.3.0(react@19.3.0))(react@19.3.0)(vite@8.3.1(@types/node@20.19.43)(jiti@2.7.0))
       '@tailwindcss/vite':
         specifier: 4.3.3
         version: 4.3.3(vite@8.3.1(@types/node@20.19.43)(jiti@2.7.0))
@@ -1164,6 +1164,14 @@ packages:
   '@moon/plugin-sdk@file:vendor/moon-plugin-sdk-1.3.1.tgz':
     resolution: {integrity: sha512-dJYULUAYUPlDVc5hK13DGft3V8NW2dLAlONj9oxhNbj/I/ZHMXeOSWhDuRLv4u/vq4s7OsNiV3IciuXYRz6Rjw==, tarball: file:vendor/moon-plugin-sdk-1.3.1.tgz}
     version: 1.3.1
+    peerDependencies:
+      react: ^19.2.0
+      react-dom: ^19.2.0
+      vite: ^8.0.0
+
+  '@moon/plugin-sdk@file:vendor/moon-plugin-sdk-1.4.0.tgz':
+    resolution: {integrity: sha512-8WG3NnsQ7kqDLxiY2oQavsK6K0rxOEZcGwj6QwjPunkWkuOGvWKe1CuQkOtmCwg8GjIzJgmfWsSOdWTYXoDtJA==, tarball: file:vendor/moon-plugin-sdk-1.4.0.tgz}
+    version: 1.4.0
     peerDependencies:
       react: ^19.2.0
       react-dom: ^19.2.0
@@ -4729,6 +4737,12 @@ snapshots:
       '@chevrotain/types': 11.1.2
 
   '@moon/plugin-sdk@file:vendor/moon-plugin-sdk-1.3.1.tgz(react-dom@19.3.0(react@19.3.0))(react@19.3.0)(vite@8.3.1(@types/node@20.19.43)(jiti@2.7.0))':
+    dependencies:
+      react: 19.3.0
+      react-dom: 19.3.0(react@19.3.0)
+      vite: 8.3.1(@types/node@20.19.43)(jiti@2.7.0)
+
+  '@moon/plugin-sdk@file:vendor/moon-plugin-sdk-1.4.0.tgz(react-dom@19.3.0(react@19.3.0))(react@19.3.0)(vite@8.3.1(@types/node@20.19.43)(jiti@2.7.0))':
     dependencies:
       react: 19.3.0
       react-dom: 19.3.0(react@19.3.0)

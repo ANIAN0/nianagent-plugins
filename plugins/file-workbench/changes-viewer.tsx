@@ -7,10 +7,12 @@ import { ReadOnlyPatch } from "./sdk-bridge";
 import { GitViewer } from "./git-viewer";
 
 export function ChangesViewer({
+  active,
   sessionId,
   requested,
   onOpen,
 }: {
+  active: boolean;
   sessionId: string;
   requested?: string;
   onOpen: (path: string) => Promise<void>;
@@ -23,11 +25,14 @@ export function ChangesViewer({
   const [error, setError] = useState("");
   const [pending, setPending] = useState(true);
   useEffect(() => {
+    if (!active || source !== "session") return;
+    setPending(true);
     const controller = new AbortController();
     void service
       .tools(sessionId, controller.signal)
       .then((tools) => {
         if (controller.signal.aborted) return;
+        setError("");
         setTools(tools);
         setSelected((prev) => prev || tools[0]?.occurrenceId || tools[0]?.id || "");
       })
@@ -38,10 +43,10 @@ export function ChangesViewer({
         if (!controller.signal.aborted) setPending(false);
       });
     return () => controller.abort();
-  }, [sessionId, revision, service]);
-  const current = tools.find(
-    (tool) => (tool.occurrenceId || tool.id) === selected || tool.id === selected,
-  );
+  }, [active, source, sessionId, revision, service]);
+  const current =
+    tools.find((tool) => tool.occurrenceId === selected) ??
+    tools.find((tool) => (tool.occurrenceId || tool.id) === selected || tool.id === selected);
   return (
     <section className="file-changes">
       <div className="border-b px-2 pt-1">
@@ -53,7 +58,7 @@ export function ChangesViewer({
         </Tabs>
       </div>
       {source === "git" ? (
-        <GitViewer sessionId={sessionId} onOpen={onOpen} />
+        <GitViewer active={active} sessionId={sessionId} onOpen={onOpen} />
       ) : (
         <>
           <div className="file-body-toolbar">
@@ -103,6 +108,9 @@ export function ChangesViewer({
               </p>
             )}
           </div>
+          {selected && !current && !pending && !error && (
+            <p role="status">未找到对应操作，可刷新或选择其他记录。</p>
+          )}
           {current && (
             <>
               <div className="file-body-toolbar" role="tablist">

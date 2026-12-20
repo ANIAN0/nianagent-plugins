@@ -6,6 +6,20 @@ export async function activate(host) {
   const documents = new Documents(host);
   const views = new Map();
   const events = new Map();
+  const sweep = () => {
+    const now = Date.now();
+    for (const [id, view] of views) {
+      if (view.expires <= now) {
+        views.delete(id);
+        events.delete(id);
+      }
+    }
+    for (const [id, queue] of events) {
+      const valid = queue.filter((item) => item.until > now);
+      if (!valid.length) events.delete(id);
+      else if (valid.length !== queue.length) events.set(id, valid);
+    }
+  };
   const operation = (name, execute) => ({
     ...fileOperations[name],
     execute: async (...args) => ({ value: await execute(...args) }),
@@ -21,10 +35,22 @@ export async function activate(host) {
       bytes: operation("bytes", documents.bytes.bind(documents)),
       state: operation("state", documents.state.bind(documents)),
       reference: operation("reference", documents.reference.bind(documents)),
-      selection: operation("selection", async (input, context, signal) => ({
-        material: await host.materials.selection(context, input, signal),
-      })),
+      selection: operation("selection", async ({ expected, stale, ...input }, context, signal) => {
+        if (!stale) {
+          const current = await documents.state(input, context);
+          if (current.version !== expected)
+            throw new Error("来源已变化，请重新选择或明确引用旧选区。");
+        }
+        return {
+          material: await host.materials.selection(
+            context,
+            { ...input, ...(stale && { stale: true }) },
+            signal,
+          ),
+        };
+      }),
       view: operation("view", async (input, context) => {
+        sweep();
         const previous = views.get(context.clientId);
         if (!input.active) {
           if (
@@ -44,9 +70,16 @@ export async function activate(host) {
               (input.token !== previous.token || previous.until === 0)))
         )
           return { requests: [] };
-        if (previous?.sessionId !== context.sessionId || previous.token !== input.token)
+        if (
+          previous?.sessionId !== context.sessionId ||
+          previous.token !== input.token ||
+          previous.until <= Date.now()
+        )
           events.delete(context.clientId);
+        if (!previous && views.size >= 512)
+          throw new Error("同时查看文件的客户端过多，请稍后重试。");
         views.set(context.clientId, {
+          expires: Date.now() + 30000,
           sessionId: context.sessionId,
           token: input.token,
           generation: input.generation,
@@ -60,12 +93,14 @@ export async function activate(host) {
       }),
     },
     captureTarget(context, sessionId) {
+      sweep();
       const view = views.get(context.clientId);
       return view && view.sessionId === sessionId && view.until > Date.now()
         ? { token: view.token, generation: view.generation }
         : null;
     },
     async requestOpen(input, context, signal) {
+      sweep();
       const target = await documents.info(input, context, signal);
       signal?.throwIfAborted();
       const view = views.get(context.clientId);
@@ -80,7 +115,7 @@ export async function activate(host) {
         const queue = events.get(context.clientId) || [];
         queue.push({
           path: target.requested,
-          until: Date.now() + 5000,
+          until: Date.now() + 14000,
           token: view.token,
         });
         events.set(context.clientId, queue.slice(-8));

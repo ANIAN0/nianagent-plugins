@@ -10,27 +10,18 @@ import {
 import worker from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 import "pdfjs-dist/web/pdf_viewer.css";
 import { Button } from "./sdk-bridge";
-import type { PluginContext } from "@moon/plugin-sdk";
-import { useFileWorkbenchService } from "./file-service";
-import type { MaterialReference } from "@moon/plugin-sdk";
-
 GlobalWorkerOptions.workerSrc = worker;
 export function PdfViewer({
   data,
-  path,
-  sessionId,
-  onMaterial,
+  onSelect,
   position,
   onPosition,
 }: {
   data: Uint8Array;
-  path: string;
-  sessionId: string;
-  onMaterial: PluginContext["reference"];
+  onSelect: (value?: object) => void;
   position?: MediaPosition;
   onPosition: (position: MediaPosition) => void;
 }) {
-  const { call } = useFileWorkbenchService();
   const [document, setDocument] = useState<PDFDocumentProxy>();
   const [page, setPage] = useState(position?.page || 1);
   const [zoom, setZoom] = useState(position?.zoom || 0);
@@ -40,18 +31,11 @@ export function PdfViewer({
     latestPosition.current = position;
   }, [position]);
   const [width, setWidth] = useState(400);
-  const [selected, setSelected] = useState("");
+
   const [error, setError] = useState("");
   const viewport = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const text = useRef<HTMLDivElement>(null);
-  const quoteRequest = useRef<AbortController | null>(null);
-  useEffect(
-    () => () => {
-      quoteRequest.current?.abort();
-    },
-    [page, data],
-  );
   useEffect(() => {
     const resources = `${import.meta.env.BASE_URL}pdfjs/`;
     const task = getDocument({
@@ -95,7 +79,7 @@ export function PdfViewer({
     let layer: TextLayer | undefined;
     const element = canvas.current,
       textElement = text.current;
-    setSelected("");
+    onSelect(undefined);
     setError("");
     void (async () => {
       const current = await document.getPage(page);
@@ -154,42 +138,15 @@ export function PdfViewer({
   };
   const selection = () => {
     const value = window.getSelection();
-    setSelected(
+    onSelect(
       value?.anchorNode &&
         value.focusNode &&
         text.current?.contains(value.anchorNode) &&
-        text.current.contains(value.focusNode)
-        ? value.toString()
-        : "",
+        text.current.contains(value.focusNode) &&
+        value.toString()
+        ? { text: value.toString(), selectionKind: "pdf", pageStart: page, pageEnd: page }
+        : undefined,
     );
-  };
-  const quote = async () => {
-    const request = new AbortController();
-    quoteRequest.current?.abort();
-    quoteRequest.current = request;
-    try {
-      const result = await call<{ material: MaterialReference }>(
-        "selection",
-        {
-          path,
-          text: selected,
-          selectionKind: "pdf",
-          pageStart: page,
-          pageEnd: page,
-        },
-        sessionId,
-        request.signal,
-      );
-      if (!request.signal.aborted) {
-        onMaterial(result.material);
-        setSelected("");
-      }
-    } catch (error) {
-      if (!request.signal.aborted)
-        setError(error instanceof Error ? error.message : "PDF选区引用失败。");
-    } finally {
-      if (quoteRequest.current === request) quoteRequest.current = null;
-    }
   };
   return (
     <div className="file-body">
@@ -224,9 +181,6 @@ export function PdfViewer({
           onClick={() => change(page, Math.min(4, (zoom || 1) + 0.25))}
         >
           放大
-        </Button>
-        <Button size="sm" variant="outline" disabled={!selected} onClick={() => void quote()}>
-          引用选区
         </Button>
       </div>
       {error && (

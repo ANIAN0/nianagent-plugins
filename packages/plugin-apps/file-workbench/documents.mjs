@@ -57,6 +57,8 @@ export class Documents {
     try {
       if (expected && target.version !== expected)
         throw new Error("文件已更新，请重新读取当前文件。");
+      const limit = 32 * 1024 * 1024;
+      const end = Math.min(target.value.size, limit);
       if (atLine !== undefined) {
         if (!Number.isSafeInteger(atLine) || atLine < 1) throw new Error("文本行位置无效。");
         line = 1;
@@ -64,12 +66,12 @@ export class Documents {
         const scan = Buffer.alloc(65536);
         let position = 0;
         let previousCR = false;
-        while (line < atLine && position < target.value.size) {
+        while (line < atLine && position < end) {
           signal?.throwIfAborted();
           const { bytesRead } = await target.file.read(
             scan,
             0,
-            Math.min(scan.length, target.value.size - position),
+            Math.min(scan.length, end - position),
             position,
           );
           if (!bytesRead) break;
@@ -85,7 +87,7 @@ export class Documents {
               line++;
               offset = position + index + 1;
               if (line === atLine) {
-                if (byte === 13 && offset < target.value.size) {
+                if (byte === 13 && offset < end) {
                   const next = Buffer.alloc(1);
                   await target.file.read(next, 0, 1, offset);
                   if (next[0] === 10) offset++;
@@ -95,10 +97,13 @@ export class Documents {
             }
           }
           position += bytesRead;
-          // 与图片/PDF 预览同哲学：文本分页只覆盖文件前部，防止逐页拖走超大文件。
-          if (position > 32 * 1024 * 1024)
-            throw new Error("文本预览覆盖前32MiB，更靠后的行请使用外部编辑器打开。");
         }
+        if (line < atLine)
+          throw new Error(
+            end < target.value.size
+              ? "目标行超出前32MiB，请使用外部编辑器。"
+              : "目标行超出文件实际行数，请重新输入。",
+          );
       }
       if (
         !Number.isSafeInteger(offset) ||
@@ -108,9 +113,9 @@ export class Documents {
         line < 1
       )
         throw new Error("文本读取位置无效。");
-      if (offset > 32 * 1024 * 1024)
+      if (offset > end || (offset === end && end < target.value.size))
         throw new Error("文本预览覆盖前32MiB，之后的内容请使用外部编辑器打开。");
-      const buffer = Buffer.alloc(Math.min(2 * 1024 * 1024, target.value.size - offset));
+      const buffer = Buffer.alloc(Math.min(2 * 1024 * 1024, end - offset));
       let count = 0;
       while (count < buffer.length) {
         const next = await target.file.read(buffer, count, buffer.length - count, offset + count);
@@ -127,6 +132,7 @@ export class Documents {
           if (bytes[index] === 13) {
             if (bytes[index + 1] === 10) index++;
             else if (index + 1 === bytes.length && !eof) {
+              if (offset + count >= end) break;
               const next = Buffer.alloc(1);
               await target.file.read(next, 0, 1, offset + count);
               // A CRLF pair belongs to one page; never split its two bytes.
@@ -137,6 +143,9 @@ export class Documents {
           if (newlineOffsets.length === 5000) break;
         }
       }
+      const atLimit = !eof && offset + count === end;
+      if (atLimit && !newlineOffsets.length)
+        throw new Error("余下内容超出文本预览上限，请使用外部编辑器。");
       if (newlineOffsets.length === 5000) bytes = bytes.subarray(0, newlineOffsets.at(-1));
       else if (!eof) {
         if (!newlineOffsets.length)
@@ -151,13 +160,16 @@ export class Documents {
       }
       await unchanged(target, context, path);
       const next = offset + bytes.length;
+      const nextLine = line + (content.match(/\r\n|\r|\n/g)?.length || 0);
       return {
         path: target.path,
         content,
+        limited: atLimit && (newlineOffsets.length < 5000 || next === end),
+        endLine: Math.max(line, nextLine - (/[\r\n]$/.test(content) ? 1 : 0)),
         offset,
         next,
         line,
-        nextLine: line + (content.match(/\r\n|\r|\n/g)?.length || 0),
+        nextLine,
         complete: next === target.value.size,
         version: target.version,
       };
