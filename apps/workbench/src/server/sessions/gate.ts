@@ -1,4 +1,12 @@
-import { readFile, writeFile, mkdir, realpath, rename } from "node:fs/promises"
+import { randomUUID } from "node:crypto"
+import {
+  rm,
+  readFile,
+  writeFile,
+  mkdir,
+  realpath,
+  rename,
+} from "node:fs/promises"
 import { basename, dirname, isAbsolute, join, resolve } from "node:path"
 import {
   SessionPolicySnapshot,
@@ -78,18 +86,32 @@ export async function isSafeRealPathUnder(
 export class SessionPolicyGate {
   private readonly configFile: string
   private moduleEnabled: boolean
-  private config: SessionWorkbenchConfig = structuredClone(DEFAULT_SESSION_CONFIG)
+  private config: SessionWorkbenchConfig = structuredClone(
+    DEFAULT_SESSION_CONFIG
+  )
   private policyVersion = 1
   private loaded = false
   private policyChange = new AbortController()
   private pendingSave = Promise.resolve()
 
-  get policyChangeSignal(): AbortSignal { return this.policyChange.signal }
+  get policyChangeSignal(): AbortSignal {
+    return this.policyChange.signal
+  }
 
-  async waitForPolicyChange(version: number, signal: AbortSignal): Promise<boolean> {
+  async waitForPolicyChange(
+    version: number,
+    signal: AbortSignal
+  ): Promise<boolean> {
     if (version === this.policyVersion) {
-      const wake = AbortSignal.any([this.policyChange.signal, signal, AbortSignal.timeout(20_000)])
-      if (!wake.aborted) await new Promise<void>(resolve => wake.addEventListener("abort", () => resolve(), { once: true }))
+      const wake = AbortSignal.any([
+        this.policyChange.signal,
+        signal,
+        AbortSignal.timeout(20_000),
+      ])
+      if (!wake.aborted)
+        await new Promise<void>((resolve) =>
+          wake.addEventListener("abort", () => resolve(), { once: true })
+        )
     }
     return version !== this.policyVersion
   }
@@ -127,7 +149,10 @@ export class SessionPolicyGate {
     if (!raw || typeof raw !== "object" || Array.isArray(raw))
       throw new Error("会话策略格式错误。")
     const obj = raw as Record<string, unknown>
-    function booleanGroup<T extends Record<string, boolean>>(rawGroup: unknown, defaults: T): T {
+    function booleanGroup<T extends Record<string, boolean>>(
+      rawGroup: unknown,
+      defaults: T
+    ): T {
       const result = { ...defaults }
       if (rawGroup === undefined) return result
       if (!rawGroup || typeof rawGroup !== "object" || Array.isArray(rawGroup))
@@ -135,21 +160,30 @@ export class SessionPolicyGate {
       const group = rawGroup as Record<string, unknown>
       for (const key of Object.keys(defaults)) {
         if (!Object.hasOwn(group, key)) continue
-        if (typeof group[key] !== "boolean") throw new Error("会话策略开关格式错误。")
+        if (typeof group[key] !== "boolean")
+          throw new Error("会话策略开关格式错误。")
         Object.assign(result, { [key]: group[key] })
       }
       return result
     }
 
     const paths = obj.excludePaths === undefined ? [] : obj.excludePaths
-    if (!Array.isArray(paths) || paths.length > 64 ||
-        !paths.every((path): path is string => typeof path === "string" && path.trim().length > 0))
+    if (
+      !Array.isArray(paths) ||
+      paths.length > 64 ||
+      !paths.every(
+        (path): path is string =>
+          typeof path === "string" && path.trim().length > 0
+      )
+    )
       throw new Error("会话排除路径格式错误。")
 
     return {
       sources: booleanGroup(obj.sources, DEFAULT_SESSION_CONFIG.sources),
-      l3Visibility: booleanGroup(obj.l3Visibility, { ...DEFAULT_SESSION_CONFIG.l3Visibility }),
-      excludePaths: [...new Set(paths.map(path => resolve(path.trim())))],
+      l3Visibility: booleanGroup(obj.l3Visibility, {
+        ...DEFAULT_SESSION_CONFIG.l3Visibility,
+      }),
+      excludePaths: [...new Set(paths.map((path) => resolve(path.trim())))],
       overlayCopyMode: obj.overlayCopyMode === "prompt" ? "prompt" : "id",
     }
   }
@@ -173,9 +207,24 @@ export class SessionPolicyGate {
     }
   }
 
-  updateConfig(patch: Partial<SessionWorkbenchConfig>): Promise<SessionWorkbenchConfig> {
-    const save = this.pendingSave.then(() => this.persistConfig(patch))
-    this.pendingSave = save.then(() => {}, () => {})
+  updateConfig(
+    patch: Partial<SessionWorkbenchConfig>,
+    expected?: number
+  ): Promise<SessionWorkbenchConfig> {
+    const save = this.pendingSave.then(async () => {
+      await this.load()
+      if (expected !== undefined && expected !== this.policyVersion)
+        throw new SessionServiceError(
+          "source_changed",
+          "设置已在其他窗口更新，请重新读取后再修改。",
+          409
+        )
+      return this.persistConfig(patch)
+    })
+    this.pendingSave = save.then(
+      () => {},
+      () => {}
+    )
     return save
   }
 
@@ -196,14 +245,17 @@ export class SessionPolicyGate {
         ...this.config.l3Visibility,
         ...(patch.l3Visibility ?? {}),
       },
-      overlayCopyMode:
-        patch.overlayCopyMode ?? this.config.overlayCopyMode,
+      overlayCopyMode: patch.overlayCopyMode ?? this.config.overlayCopyMode,
     }
     const config = this.sanitizeConfig(merged)
     await mkdir(dirname(this.configFile), { recursive: true })
-    const tmp = `${this.configFile}.${process.pid}.tmp`
-    await writeFile(tmp, JSON.stringify(config, null, 2), "utf8")
-    await rename(tmp, this.configFile)
+    const tmp = `${this.configFile}.${randomUUID()}.tmp`
+    try {
+      await writeFile(tmp, JSON.stringify(config, null, 2), "utf8")
+      await rename(tmp, this.configFile)
+    } finally {
+      await rm(tmp, { force: true }).catch(() => {})
+    }
     this.config = config
     this.notifyPolicyChange()
     return structuredClone(this.config)
@@ -231,7 +283,9 @@ export class SessionPolicyGate {
     return false
   }
 
-  assertSessionAccessible(session: Pick<SessionRecord, "source" | "cwd" | "sourcePath">): void {
+  assertSessionAccessible(
+    session: Pick<SessionRecord, "source" | "cwd" | "sourcePath">
+  ): void {
     this.assertModuleEnabled()
     if (!this.isSourceEnabled(session.source)) {
       throw new SessionServiceError(
@@ -252,9 +306,14 @@ export class SessionPolicyGate {
     }
   }
 
-  assertL3TargetAllowed(targetType: "tool_call" | "artifact" | "thinking"): void {
+  assertL3TargetAllowed(
+    targetType: "tool_call" | "artifact" | "thinking"
+  ): void {
     this.assertModuleEnabled()
-    if (targetType === "tool_call" && !this.config.l3Visibility.allowToolDetail) {
+    if (
+      targetType === "tool_call" &&
+      !this.config.l3Visibility.allowToolDetail
+    ) {
       throw new SessionServiceError(
         "detail_disabled_by_policy",
         "策略已关闭工具完整详情（allowToolDetail=false）。",

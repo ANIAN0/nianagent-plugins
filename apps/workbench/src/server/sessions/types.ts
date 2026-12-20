@@ -87,7 +87,7 @@ export interface SessionEventSummary {
 
 export type SessionRealtimeEvent =
   | {
-      type: "session.created"
+      type: "session.created" | "session.updated"
       seq: number
       timestamp: number
       session: SessionEventSummary

@@ -1,5 +1,8 @@
 import { NextResponse } from "next/server"
-import { getSessionsRuntime, sessionErrorResponse } from "@/server/sessions-runtime"
+import {
+  getSessionsRuntime,
+  sessionErrorResponse,
+} from "@/server/sessions-runtime"
 
 export const dynamic = "force-dynamic"
 
@@ -18,7 +21,7 @@ export async function GET(
     const ordinalParam = url.searchParams.get("ordinal")
     const maxCharsParam = url.searchParams.get("max_chars")
     const result = await runtime.reader.getSessionDetail({
-      session_id: decodeURIComponent(id),
+      session_id: id,
       target_type: targetType,
       call_id: url.searchParams.get("call_id") || undefined,
       artifact_id: url.searchParams.get("artifact_id") || undefined,

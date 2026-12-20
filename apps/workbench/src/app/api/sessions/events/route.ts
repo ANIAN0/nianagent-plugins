@@ -1,4 +1,8 @@
-import { getSessionsRuntime, sessionErrorResponse } from "@/server/sessions-runtime"
+import { sessionPath } from "@/sessions/session-path"
+import {
+  getSessionsRuntime,
+  sessionErrorResponse,
+} from "@/server/sessions-runtime"
 import type { SessionRealtimeEvent } from "@/server/sessions/types"
 
 export const dynamic = "force-dynamic"
@@ -18,7 +22,9 @@ export async function GET(request: Request) {
           if (closed) return
           try {
             controller.enqueue(
-              encoder.encode(`event: ${eventName}\ndata: ${JSON.stringify(payload)}\n\n`)
+              encoder.encode(
+                `event: ${eventName}\ndata: ${JSON.stringify(payload)}\n\n`
+              )
             )
           } catch {
             closed = true
@@ -26,13 +32,20 @@ export async function GET(request: Request) {
           }
         }
 
-        const lifetime = AbortSignal.any([request.signal, runtime.gate.policyChangeSignal])
+        const lifetime = AbortSignal.any([
+          request.signal,
+          runtime.gate.policyChangeSignal,
+        ])
         const policy = runtime.gate.getSnapshot()
         const running = runtime.store.getRunningSessions(policy)
-        const recent = (["moon","codex","antigravity"] as const)
-          .flatMap(source => runtime.store.getRecentSessions(8, source, policy))
-          .sort((a,b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt))
+        const recent = (["moon", "codex", "antigravity"] as const)
+          .flatMap((source) =>
+            runtime.store.getRecentSessions(8, source, policy)
+          )
+          .sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt))
         send("snapshot", {
+          generation: runtime.indexer.generation,
+          indexing: runtime.indexer.scanning,
           policyVersion: policy.policyVersion,
           eventSeq: runtime.indexer.getEventSeq(),
           copyMode: policy.config.overlayCopyMode,
@@ -59,14 +72,27 @@ export async function GET(request: Request) {
             last_assistant_preview: s.lastAssistantPreview ?? "",
             last_assistant_at: s.lastAssistantAt ?? "",
             updated_at: s.updatedAt,
-            web_url: `http://127.0.0.1:${runtime.port}/sessions/${encodeURIComponent(s.id)}`,
+            web_url: `http://127.0.0.1:${runtime.port}${sessionPath(s.id)}`,
           })),
         })
 
-        const unsubscribe = runtime.indexer.subscribe((event: SessionRealtimeEvent) => {
-          send(event.type, event)
-        })
+        const unsubscribe = runtime.indexer.subscribe(
+          (event: SessionRealtimeEvent) => {
+            send(event.type, event)
+          }
+        )
 
+        let lastStatus = ""
+        const statusTimer = setInterval(() => {
+          const state = {
+            policyVersion: runtime.gate.getSnapshot().policyVersion,
+            generation: runtime.indexer.generation,
+            indexing: runtime.indexer.scanning,
+          }
+          const key = JSON.stringify(state)
+          if (lastStatus !== key) send("index.status", state)
+          lastStatus = key
+        }, 1500)
         const heartbeat = setInterval(() => {
           if (closed) return
           try {
@@ -78,8 +104,14 @@ export async function GET(request: Request) {
         }, 15_000)
 
         function closeStream() {
+          if (
+            !closed &&
+            runtime.gate.getSnapshot().policyVersion !== policy.policyVersion
+          )
+            send("policy.changed", {})
           closed = true
           lifetime.removeEventListener("abort", closeStream)
+          clearInterval(statusTimer)
           clearInterval(heartbeat)
           unsubscribe()
           try {

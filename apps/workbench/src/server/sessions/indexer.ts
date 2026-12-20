@@ -82,8 +82,14 @@ export class SessionIndexer {
   private watchers: FSWatcher[] = []
   private pollTimer: ReturnType<typeof setInterval> | null = null
   private debounceTimer: ReturnType<typeof setTimeout> | null = null
-  private readonly fileDebounceTimers = new Map<string, ReturnType<typeof setTimeout>>()
-  private readonly settleTimers = new Map<string, ReturnType<typeof setTimeout>>()
+  private readonly fileDebounceTimers = new Map<
+    string,
+    ReturnType<typeof setTimeout>
+  >()
+  private readonly settleTimers = new Map<
+    string,
+    ReturnType<typeof setTimeout>
+  >()
   private readonly authoritativeSignals = new Map<
     string,
     {
@@ -105,7 +111,9 @@ export class SessionIndexer {
     this.moonConversationsDir = options.moonConversationsDir
   }
 
-  get scanning() { return this.fullScanPromise !== null }
+  get scanning() {
+    return this.fullScanPromise !== null
+  }
 
   getEventSeq(): number {
     return this.eventSeq
@@ -158,6 +166,13 @@ export class SessionIndexer {
     allowReplyNotify: boolean
   ): void {
     const summary = this.toEventSummary(next)
+    if (prev && prev.sourceVersion !== next.sourceVersion)
+      this.broadcast({
+        type: "session.updated",
+        seq: ++this.eventSeq,
+        timestamp: Date.now(),
+        session: summary,
+      })
     const now = Date.now()
     if (!prev) {
       this.broadcast({
@@ -253,25 +268,47 @@ export class SessionIndexer {
     ]
     for (const { source, dir } of watchTargets) {
       try {
-        const watcher = watch(dir, { recursive: true }, (_eventType, filename) => {
-          if (!this.gate.isModuleEnabled() || !this.gate.isSourceEnabled(source)) return
-          if (!filename) return
-          const rel = String(filename)
-          if (source === "codex" && !rel.endsWith(".jsonl") && !rel.endsWith(".jsonl.zst")) return
-          if (source === "antigravity" && basename(rel) !== "transcript.jsonl") return
-          if (source === "moon" && !rel.endsWith(".jsonl") && basename(rel) !== "index.json") return
+        const watcher = watch(
+          dir,
+          { recursive: true },
+          (_eventType, filename) => {
+            if (
+              !this.gate.isModuleEnabled() ||
+              !this.gate.isSourceEnabled(source)
+            )
+              return
+            if (!filename) return
+            const rel = String(filename)
+            if (
+              source === "codex" &&
+              !rel.endsWith(".jsonl") &&
+              !rel.endsWith(".jsonl.zst")
+            )
+              return
+            if (
+              source === "antigravity" &&
+              basename(rel) !== "transcript.jsonl"
+            )
+              return
+            if (
+              source === "moon" &&
+              !rel.endsWith(".jsonl") &&
+              basename(rel) !== "index.json"
+            )
+              return
 
-          const fullPath = join(dir, rel)
-          const key = `${source}:${fullPath}`
-          const existingTimer = this.fileDebounceTimers.get(key)
-          if (existingTimer) clearTimeout(existingTimer)
-          const timer = setTimeout(() => {
-            this.fileDebounceTimers.delete(key)
-            void this.refreshChangedFile(source, fullPath).catch(() => {})
-          }, 300)
-          timer.unref?.()
-          this.fileDebounceTimers.set(key, timer)
-        })
+            const fullPath = join(dir, rel)
+            const key = `${source}:${fullPath}`
+            const existingTimer = this.fileDebounceTimers.get(key)
+            if (existingTimer) clearTimeout(existingTimer)
+            const timer = setTimeout(() => {
+              this.fileDebounceTimers.delete(key)
+              void this.refreshChangedFile(source, fullPath).catch(() => {})
+            }, 300)
+            timer.unref?.()
+            this.fileDebounceTimers.set(key, timer)
+          }
+        )
         watcher.on("error", () => {})
         this.watchers.push(watcher)
       } catch {
@@ -280,8 +317,12 @@ export class SessionIndexer {
     }
   }
 
-  private async refreshChangedFile(source: SessionSource, fullPath: string): Promise<void> {
-    if (!this.gate.isModuleEnabled() || !this.gate.isSourceEnabled(source)) return
+  private async refreshChangedFile(
+    source: SessionSource,
+    fullPath: string
+  ): Promise<void> {
+    if (!this.gate.isModuleEnabled() || !this.gate.isSourceEnabled(source))
+      return
     if (this.gate.isPathExcluded(fullPath)) return
 
     if (source === "moon") {
@@ -370,13 +411,25 @@ export class SessionIndexer {
     }
     const running = this.store.getRunningSessions(policy)
     if (running.length === 0) return
-    const hasExternalRunning = running.some((s) => s.source !== "moon" && s.sourcePath)
-    const processSnapshot = hasExternalRunning ? await this.processProbe.getSnapshot() : undefined
+    const hasExternalRunning = running.some(
+      (s) => s.source !== "moon" && s.sourcePath
+    )
+    const processSnapshot = hasExternalRunning
+      ? await this.processProbe.getSnapshot()
+      : undefined
     for (const session of running) {
       if (!session.sourcePath) {
-        if (!this.getActiveAuthoritativeSignal(session.id) && Date.now() - Date.parse(session.indexedAt) >= 60_000) {
-          const next = { ...session, status: "idle" as const, indexedAt: new Date().toISOString() }
-          if (this.store.upsertSessionL0(next)) this.emitSessionDiff(session, next, false)
+        if (
+          !this.getActiveAuthoritativeSignal(session.id) &&
+          Date.now() - Date.parse(session.indexedAt) >= 60_000
+        ) {
+          const next = {
+            ...session,
+            status: "idle" as const,
+            indexedAt: new Date().toISOString(),
+          }
+          if (this.store.upsertSessionL0(next))
+            this.emitSessionDiff(session, next, false)
         }
         continue
       }
@@ -401,7 +454,9 @@ export class SessionIndexer {
             id: session.id,
             nativeId: session.nativeId,
             sourcePath: session.sourcePath,
-            sourceVersion,
+            sourceVersion: session.sourceVersion.startsWith(sourceVersion + ":")
+              ? session.sourceVersion
+              : sourceVersion,
             isZst: session.sourcePath.endsWith(".jsonl.zst"),
             sizeBytes: st.size,
             titleHint: session.titleSafe ? session.title : undefined,
@@ -446,15 +501,26 @@ export class SessionIndexer {
     }
   }
 
+  private queuedPolicy = -1
+  private scanGeneration = 0
+  get generation() {
+    return this.scanGeneration
+  }
   triggerFullScan(options?: { force?: boolean }): Promise<void> {
     const force = Boolean(options?.force)
-    if (this.fullScanPromise && !force) return this.fullScanPromise
+    const version = this.gate.getSnapshot().policyVersion
+    if (this.fullScanPromise && !force && this.queuedPolicy === version)
+      return this.fullScanPromise
+    this.queuedPolicy = version
     const previous = this.fullScanPromise
     const task = (async () => {
       if (previous) await previous.catch(() => {})
       await this.runFullScan(force)
     })().finally(() => {
-      if (this.fullScanPromise === task) this.fullScanPromise = null
+      if (this.fullScanPromise === task) {
+        this.fullScanPromise = null
+        this.scanGeneration++
+      }
     })
     this.fullScanPromise = task
     return task
@@ -465,14 +531,20 @@ export class SessionIndexer {
     const policy = this.gate.getSnapshot()
     this.store.purgeByPolicy(policy)
 
-    if (policy.config.sources.moon) {
-      await this.scanSource("moon", policy.policyVersion, force)
-    }
-    if (policy.config.sources.codex) {
-      await this.scanSource("codex", policy.policyVersion, force)
-    }
-    if (policy.config.sources.antigravity) {
-      await this.scanSource("antigravity", policy.policyVersion, force)
+    for (const source of ["moon", "codex", "antigravity"] as const) {
+      if (this.gate.getSnapshot().policyVersion !== policy.policyVersion) return
+      if (!policy.config.sources[source]) continue
+      try {
+        await this.scanSource(source, policy.policyVersion, force)
+      } catch {
+        this.store.setSyncMeta({
+          source,
+          lastScanAt: new Date().toISOString(),
+          lastError: "扫描未完成，请检查来源后重试。",
+          sessionCount: 0,
+          policyVersion: policy.policyVersion,
+        })
+      }
     }
   }
 
@@ -527,7 +599,8 @@ export class SessionIndexer {
     let count = 0
 
     for (const entry of discovery.items) {
-      if (!this.gate.isModuleEnabled() || !this.gate.isSourceEnabled(source)) return
+      if (!this.gate.isModuleEnabled() || !this.gate.isSourceEnabled(source))
+        return
       const item = entry.item
       if (this.gate.isPathExcluded(item.sourcePath)) continue
       if (
@@ -546,6 +619,7 @@ export class SessionIndexer {
       await new Promise((r) => setImmediate(r))
     }
 
+    if (this.gate.getSnapshot().policyVersion !== policyVersion) return
     this.store.deleteMissingSessions(source, validIds)
     this.store.setSyncMeta({
       source,
@@ -563,12 +637,19 @@ export class SessionIndexer {
     processSnapshot?: ProcessProbeSnapshot
   ): Promise<void> {
     const id = entry.item.id
-    const key = `${id}:L${targetLevel}`
+    const key = JSON.stringify([id, targetLevel, entry.item.sourceVersion])
     const existing = this.inFlightById.get(key)
     if (existing) return existing
 
     const task = (async () => {
       const prev = this.store.getSessionById(id)
+      const superseded = () => {
+        const current = this.store.getSessionById(id)
+        return (
+          current?.sourceVersion !== prev?.sourceVersion &&
+          current?.sourceVersion !== entry.item.sourceVersion
+        )
+      }
       if (targetLevel === 0) {
         const session =
           entry.source === "moon"
@@ -578,6 +659,7 @@ export class SessionIndexer {
               : await parseAntigravityL0(entry.item)
         if (
           session &&
+          !superseded() &&
           this.gate.isModuleEnabled() &&
           this.gate.isSourceEnabled(session.source) &&
           !this.gate.isPathExcluded(session.cwd) &&
@@ -598,6 +680,7 @@ export class SessionIndexer {
           : entry.source === "codex"
             ? await parseCodexSession(entry.item)
             : await parseAntigravitySession(entry.item)
+      if (superseded()) return
       const { source, cwd, sourcePath } = bundle.session
       if (
         this.gate.isModuleEnabled() &&
@@ -605,7 +688,12 @@ export class SessionIndexer {
         !this.gate.isPathExcluded(cwd) &&
         !this.gate.isPathExcluded(sourcePath)
       ) {
-        this.applySettlingAndSignals(entry, prev, bundle.session, processSnapshot)
+        this.applySettlingAndSignals(
+          entry,
+          prev,
+          bundle.session,
+          processSnapshot
+        )
         const changed = this.store.upsertSessionBundle(bundle, targetLevel)
         if (changed) {
           this.emitSessionDiff(prev, bundle.session, allowReplyNotify)
@@ -622,7 +710,7 @@ export class SessionIndexer {
   async ensureRecentFresh(): Promise<void> {
     this.gate.assertModuleEnabled()
     const now = Date.now()
-    if (now - this.lastRecentCheckMs < 2000) return
+    if (this.scanning || now - this.lastRecentCheckMs < 2000) return
     this.lastRecentCheckMs = now
 
     const policy = this.gate.getSnapshot()
@@ -650,6 +738,7 @@ export class SessionIndexer {
           }
         }
       }
+      if (this.gate.getSnapshot().policyVersion !== policy.policyVersion) return
       if (!hasMorePending) {
         this.store.deleteMissingSessions(source, validIds)
       }
@@ -661,10 +750,11 @@ export class SessionIndexer {
 
   async resolveAndRefreshSession(
     idOrPrefix: string,
-    options?: { minLevel?: SyncLevel }
+    options?: { minLevel?: SyncLevel; requireFresh?: boolean }
   ): Promise<{
     session: SessionRecord
     staleRefreshing: boolean
+    stale?: boolean
   }> {
     this.gate.assertModuleEnabled()
     const minLevel: SyncLevel = options?.minLevel ?? 2
@@ -712,14 +802,15 @@ export class SessionIndexer {
     this.gate.assertSessionAccessible(session)
 
     let staleRefreshing = false
+    let unavailable = false
     try {
       const st = await stat(session.sourcePath)
       const currentVersionPrefix = `p${PARSER_VERSION}:${Math.floor(st.mtimeMs)}:${st.size}`
-      const versionMatches = session.sourceVersion.startsWith(currentVersionPrefix)
+      const versionMatches =
+        session.sourceVersion === currentVersionPrefix ||
+        session.sourceVersion.startsWith(currentVersionPrefix + ":")
       const currentLevel = session.syncedLevel ?? 0
-      const effectiveTargetLevel: SyncLevel = versionMatches
-        ? (Math.max(currentLevel, minLevel) as SyncLevel)
-        : (Math.max(currentLevel, minLevel) as SyncLevel)
+      const effectiveTargetLevel = Math.max(currentLevel, minLevel) as SyncLevel
 
       if (!versionMatches || currentLevel < minLevel) {
         const resolveTarget = async (): Promise<AnyDiscoveredItem | null> => {
@@ -730,30 +821,59 @@ export class SessionIndexer {
           const disc = await this.discoverSource(session.source)
           return disc.items.find((e) => e.item.id === session.id) ?? null
         }
-        if (st.size <= SYNC_REFRESH_MAX_BYTES || currentLevel < minLevel) {
+        if (
+          options?.requireFresh ||
+          st.size <= SYNC_REFRESH_MAX_BYTES ||
+          currentLevel < minLevel
+        ) {
           const match = await resolveTarget()
           if (match) {
             await this.refreshSingleItem(match, effectiveTargetLevel)
             const updated = this.store.getSessionById(session.id)
-            if (updated) {
+            if (
+              updated &&
+              updated.sourceVersion === match.item.sourceVersion &&
+              (updated.syncedLevel ?? 0) >= minLevel
+            ) {
               this.gate.assertSessionAccessible(updated)
               return { session: updated, staleRefreshing: false }
             }
           }
+          unavailable = true
         } else {
           staleRefreshing = true
           void resolveTarget()
             .then((match) => {
-              if (match) return this.refreshSingleItem(match, effectiveTargetLevel)
+              if (match)
+                return this.refreshSingleItem(match, effectiveTargetLevel)
             })
             .catch(() => {})
         }
       }
-    } catch {
-      // Return cached session on transient stat error
+    } catch (error) {
+      if (error instanceof SessionServiceError && error.status === 403)
+        throw error
+      unavailable = true
     }
-
-    return { session, staleRefreshing }
+    this.gate.assertSessionAccessible(session)
+    const actual = this.store.getSessionById(session.id)
+    if (!actual)
+      throw new SessionServiceError("session_not_found", "会话已移除。", 404)
+    this.gate.assertSessionAccessible(actual)
+    if (
+      (actual.syncedLevel ?? 0) < minLevel ||
+      (unavailable && options?.requireFresh)
+    )
+      throw new SessionServiceError(
+        "workbench_unavailable",
+        "无法获取当前会话正文，请检查来源并重试。",
+        503
+      )
+    return {
+      session: actual,
+      staleRefreshing,
+      stale: unavailable || staleRefreshing,
+    }
   }
 
   async loadFullToolCallDetail(
@@ -772,7 +892,9 @@ export class SessionIndexer {
       return {
         inputFull: cached.inputFull,
         resultFull: cached.resultFull,
-        incomplete: Boolean(cached.detailTruncated || resultIncomplete || session.partialHistory),
+        incomplete: Boolean(
+          cached.detailTruncated || resultIncomplete || session.partialHistory
+        ),
       }
     }
     try {
@@ -807,6 +929,19 @@ export class SessionIndexer {
       }
       const resultIncomplete =
         found.resultBytes > Buffer.byteLength(found.resultFull, "utf8")
+      this.gate.assertSessionAccessible(bundle.session)
+      this.gate.assertL3TargetAllowed("tool_call")
+      if (
+        this.store.getSessionById(session.id)?.sourceVersion !==
+          session.sourceVersion ||
+        bundle.session.sourceVersion.split(":").slice(0, 3).join(":") !==
+          session.sourceVersion.split(":").slice(0, 3).join(":")
+      )
+        throw new SessionServiceError(
+          "source_changed",
+          "源会话已变化，请刷新后重试。",
+          409
+        )
       this.store.markToolCallDetailLoaded(
         session.id,
         callId,
@@ -817,16 +952,24 @@ export class SessionIndexer {
       return {
         inputFull: found.inputFull,
         resultFull: found.resultFull,
-        incomplete: Boolean(found.detailTruncated || resultIncomplete || bundle.session.partialHistory),
+        incomplete: Boolean(
+          found.detailTruncated ||
+          resultIncomplete ||
+          bundle.session.partialHistory
+        ),
         ...(found.detailTruncated
           ? { incompleteReason: "source_detail_truncated" }
           : resultIncomplete
-          ? { incompleteReason: "result_exceeded_2mib_detail_cap" }
-          : bundle.session.partialHistory
-            ? { incompleteReason: bundle.session.partialReason || "source_partial_history" }
-            : {}),
+            ? { incompleteReason: "result_exceeded_2mib_detail_cap" }
+            : bundle.session.partialHistory
+              ? {
+                  incompleteReason:
+                    bundle.session.partialReason || "source_partial_history",
+                }
+              : {}),
       }
-    } catch {
+    } catch (error) {
+      if (error instanceof SessionServiceError) throw error
       return {
         inputFull: "",
         resultFull: "",
@@ -884,14 +1027,18 @@ export class SessionIndexer {
     if (session.source === "moon") return
     const mtimeMs = Number(entry.item.sourceVersion.split(":")[1] || 0)
     const ageMs = mtimeMs > 0 ? Date.now() - mtimeMs : SETTLING_WINDOW_MS
-    const sourceState =
-      processSnapshot?.available
-        ? processSnapshot.sources[session.source]
-        : undefined
+    const sourceState = processSnapshot?.available
+      ? processSnapshot.sources[session.source]
+      : undefined
 
     // Calibration 1: if the external agent process is no longer alive, converge
     // stale running sessions immediately instead of waiting for the 120s timeout.
-    if (sourceState && !sourceState.processAlive && session.status === "running" && ageMs > 2000) {
+    if (
+      sourceState &&
+      !sourceState.processAlive &&
+      session.status === "running" &&
+      ageMs > 2000
+    ) {
       const existingTimer = this.settleTimers.get(session.id)
       if (existingTimer) {
         clearTimeout(existingTimer)
@@ -929,7 +1076,10 @@ export class SessionIndexer {
       ageMs < SETTLING_WINDOW_MS
     ) {
       session.status = "running"
-      this.scheduleSettleCheck(entry, Math.max(200, SETTLING_WINDOW_MS - ageMs + 50))
+      this.scheduleSettleCheck(
+        entry,
+        Math.max(200, SETTLING_WINDOW_MS - ageMs + 50)
+      )
     }
   }
 
@@ -940,18 +1090,30 @@ export class SessionIndexer {
   }> {
     this.gate.assertModuleEnabled()
     if (!this.gate.isSourceEnabled(input.source)) {
-      throw new SessionServiceError("source_disabled", `Source ${input.source} is disabled`, 403)
+      throw new SessionServiceError(
+        "source_disabled",
+        `Source ${input.source} is disabled`,
+        403
+      )
     }
     if (input.cwd && this.gate.isPathExcluded(input.cwd)) {
-      throw new SessionServiceError("path_excluded", "Session path is excluded by policy", 403)
+      throw new SessionServiceError(
+        "path_excluded",
+        "Session path is excluded by policy",
+        403
+      )
     }
     const nativeId = input.nativeId.trim()
     const sessionId = nativeId.startsWith(`${input.source}:`)
       ? nativeId
       : `${input.source}:${nativeId}`
     const time = input.timestamp ? Date.parse(input.timestamp) : Date.now()
-    if (!Number.isFinite(time) || time > Date.now()+60_000)
-      throw new SessionServiceError("invalid_argument", "Invalid lifecycle timestamp", 400)
+    if (!Number.isFinite(time) || time > Date.now() + 60_000)
+      throw new SessionServiceError(
+        "invalid_argument",
+        "Invalid lifecycle timestamp",
+        400
+      )
     const nowIso = new Date(time).toISOString()
     const status: SessionActivityStatus =
       input.event === "turn.started" ||
@@ -965,15 +1127,31 @@ export class SessionIndexer {
     const prev = this.store.getSessionById(sessionId)
     let next: SessionRecord
     if (prev) {
-      if (this.gate.isPathExcluded(prev.cwd) || this.gate.isPathExcluded(prev.sourcePath)) {
-        throw new SessionServiceError("path_excluded", "Session path is excluded by policy", 403)
+      if (
+        this.gate.isPathExcluded(prev.cwd) ||
+        this.gate.isPathExcluded(prev.sourcePath)
+      ) {
+        throw new SessionServiceError(
+          "path_excluded",
+          "Session path is excluded by policy",
+          403
+        )
       }
       const last = Date.parse(prev.updatedAt)
-      if (time < last || (input.timestamp && time === last && (prev.status === status || prev.status === "completed" || prev.status === "error"))) {
-        return {accepted:false,sessionId,status:prev.status ?? "idle"}
+      if (
+        time < last ||
+        (input.timestamp &&
+          time === last &&
+          (prev.status === status ||
+            prev.status === "completed" ||
+            prev.status === "error"))
+      ) {
+        return { accepted: false, sessionId, status: prev.status ?? "idle" }
       }
     }
-    const cleanedPreview = input.preview ? extractReplyPreview(input.preview,220) : ""
+    const cleanedPreview = input.preview
+      ? extractReplyPreview(input.preview, 220)
+      : ""
     if (prev) {
       next = {
         ...prev,
@@ -987,7 +1165,9 @@ export class SessionIndexer {
             : {}),
       }
     } else {
-      const { title, titleSafe } = sanitizeTitle(input.title || nativeId.slice(0, 8))
+      const { title, titleSafe } = sanitizeTitle(
+        input.title || nativeId.slice(0, 8)
+      )
       const cwd = input.cwd || ""
       next = {
         id: sessionId,
@@ -1079,17 +1259,21 @@ export class SessionIndexer {
       const hitReloadCap = found.thinkingText.length >= MAX_RELOAD_DETAIL_CHARS
       return {
         thinkingText: found.thinkingText,
-        incomplete: Boolean(found.thinkingTruncated || hitReloadCap || bundle.session.partialHistory),
+        incomplete: Boolean(
+          found.thinkingTruncated ||
+          hitReloadCap ||
+          bundle.session.partialHistory
+        ),
         ...(found.thinkingTruncated
           ? { incompleteReason: "source_thinking_truncated" }
           : hitReloadCap
-          ? { incompleteReason: "thinking_exceeded_2mib_detail_cap" }
-          : bundle.session.partialHistory
-            ? {
-                incompleteReason:
-                  bundle.session.partialReason || "source_partial_history",
-              }
-            : {}),
+            ? { incompleteReason: "thinking_exceeded_2mib_detail_cap" }
+            : bundle.session.partialHistory
+              ? {
+                  incompleteReason:
+                    bundle.session.partialReason || "source_partial_history",
+                }
+              : {}),
       }
     } catch {
       return {

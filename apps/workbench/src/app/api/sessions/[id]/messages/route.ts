@@ -1,5 +1,8 @@
 import { NextResponse } from "next/server"
-import { getSessionsRuntime, sessionErrorResponse } from "@/server/sessions-runtime"
+import {
+  getSessionsRuntime,
+  sessionErrorResponse,
+} from "@/server/sessions-runtime"
 
 export const dynamic = "force-dynamic"
 
@@ -17,7 +20,7 @@ export async function GET(
     }
     const dir = url.searchParams.get("direction")
     const result = await runtime.reader.getSessionMessages({
-      session_id: decodeURIComponent(id),
+      session_id: id,
       from_ordinal: num("from_ordinal"),
       turn_from: num("turn_from"),
       turn_to: num("turn_to"),

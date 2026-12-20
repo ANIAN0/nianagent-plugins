@@ -29,7 +29,10 @@ export interface OutlinePage {
   session: SessionRecord
   turns: TurnRecord[]
   artifacts: ArtifactRecord[]
-  editedFiles: Array<{ path: string; status: "confirmed" | "attempted" | "failed" }>
+  editedFiles: Array<{
+    path: string
+    status: "confirmed" | "attempted" | "failed"
+  }>
   totalTurns: number
   hasMore: boolean
 }
@@ -50,6 +53,7 @@ export interface ToolCallsPage {
 export interface SyncMetaRecord {
   source: SessionSource
   lastScanAt: string
+  lastSuccessAt?: string
   lastError: string
   sessionCount: number
   policyVersion: number

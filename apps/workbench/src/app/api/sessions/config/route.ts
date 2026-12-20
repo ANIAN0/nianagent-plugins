@@ -1,5 +1,8 @@
 import { NextResponse } from "next/server"
-import { getSessionsRuntime, sessionErrorResponse } from "@/server/sessions-runtime"
+import {
+  getSessionsRuntime,
+  sessionErrorResponse,
+} from "@/server/sessions-runtime"
 
 export const dynamic = "force-dynamic"
 
@@ -25,7 +28,10 @@ export async function POST(request: Request) {
     const runtime = await getSessionsRuntime(request)
     runtime.gate.assertModuleEnabled()
     const body = (await request.json()) as Record<string, unknown>
-    const updated = await runtime.gate.updateConfig(body)
+    const updated = await runtime.gate.updateConfig(
+      body,
+      body.policyVersion as number | undefined
+    )
     const snapshot = runtime.gate.getSnapshot()
     const purged = runtime.store.purgeByPolicy(snapshot)
     void runtime.indexer.triggerFullScan().catch(() => {})

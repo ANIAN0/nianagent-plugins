@@ -10,6 +10,7 @@ export interface LibraryItem {
   starred: number
   hidden: number
   preview: string
+  revision?: string
   hit: number | null
   partial: number
 }
@@ -25,6 +26,10 @@ export interface TranscriptMessage {
   activity: number
 }
 export interface TranscriptPage {
+  stale?: boolean
+  staleRefreshing?: boolean
+  relocated?: number
+  missingHit?: boolean
   session: LibraryItem
   messages: TranscriptMessage[]
   next: number | null
@@ -37,4 +42,4 @@ export interface TranscriptPage {
 export type LibraryEdit =
   | { field: "alias"; value: string }
   | { field: "starred" | "hidden"; value: boolean }
-  | { field: "pin"; ordinal: number; value: boolean; revision?: string }
+  | { field: "pin"; ordinal: number; value: boolean; revision: string }

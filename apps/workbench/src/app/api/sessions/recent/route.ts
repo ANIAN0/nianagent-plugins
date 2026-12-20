@@ -1,5 +1,9 @@
+import { sessionPath } from "@/sessions/session-path"
 import { NextResponse } from "next/server"
-import { getSessionsRuntime, sessionErrorResponse } from "@/server/sessions-runtime"
+import {
+  getSessionsRuntime,
+  sessionErrorResponse,
+} from "@/server/sessions-runtime"
 import { SessionSource } from "@/server/sessions/types"
 
 export const dynamic = "force-dynamic"
@@ -10,7 +14,10 @@ export async function GET(request: Request) {
     const url = new URL(request.url)
     const after = url.searchParams.get("afterPolicyVersion")
     if (after !== null) {
-      const changed = await runtime.gate.waitForPolicyChange(Number(after), request.signal)
+      const changed = await runtime.gate.waitForPolicyChange(
+        Number(after),
+        request.signal
+      )
       return NextResponse.json({ changed })
     }
     // The indexer already watches each source and polls for missed events.
@@ -47,7 +54,7 @@ export async function GET(request: Request) {
         last_assistant_preview: s.lastAssistantPreview ?? "",
         last_assistant_at: s.lastAssistantAt ?? "",
         updated_at: s.updatedAt,
-        web_url: `http://127.0.0.1:${runtime.port}/sessions/${encodeURIComponent(s.id)}`,
+        web_url: `http://127.0.0.1:${runtime.port}${sessionPath(s.id)}`,
       })),
     })
   } catch (error) {

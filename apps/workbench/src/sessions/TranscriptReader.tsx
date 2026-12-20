@@ -9,10 +9,7 @@ import {
   useState,
 } from "react"
 import { Button } from "@/ui/button"
-import {
-  WorkbenchSegmented,
-  WorkbenchStatusDot,
-} from "@/ui/workbench-shell"
+import { WorkbenchSegmented, WorkbenchStatusDot } from "@/ui/workbench-shell"
 import {
   MoreHorizontal,
   ChevronRight,
@@ -31,8 +28,9 @@ import {
 import { Input } from "@/ui/input"
 import { WorkbenchLoading } from "@/ui/workbench-shell"
 import { renderTranscriptMarkdown } from "@/workbench/markdown-renderer"
-import type { LibraryEdit, TranscriptPage } from "./library-types"
+import type { LibraryEdit, TranscriptPage, LibraryItem } from "./library-types"
 import {
+  sessionPath,
   requestParts,
   displayTime,
   localUrl,
@@ -146,7 +144,17 @@ export function TranscriptReader({
   id,
   anchor,
   onEdit,
+  hit,
+  query,
+  allowTools,
+  changeSeq,
+  onSettings,
 }: {
+  hit?: LibraryItem
+  query: string
+  allowTools: boolean
+  changeSeq: number
+  onSettings: () => void
   id: string
   anchor: number
   onBack?: () => void
@@ -158,8 +166,22 @@ export function TranscriptReader({
   useEffect(() => {
     titleRef.current?.focus({ preventScroll: true })
   }, [id])
-  const [find, setFind] = useState("")
-  const [search, setSearch] = useState("")
+  const [initialHit] = useState(() =>
+    hit?.hit ? { revision: hit.revision, query } : undefined
+  )
+  const [find, setFind] = useState(initialHit?.query ?? "")
+  const [seen, setSeen] = useState(changeSeq)
+  const [fresh, force] = useState(false)
+  const [expected, expect] = useState("")
+  function reload() {
+    expect("")
+    setNotice("")
+    setSelectedCallId("")
+    setLayer("L1")
+    force(true)
+    refresh((n) => n + 1)
+  }
+  const [search, setSearch] = useState(initialHit?.query ?? "")
   const [rev, refresh] = useState(0)
   const [loadingMore, setLoadingMore] = useState(false)
   const [completion, setCompletion] = useState({ key: "", error: "" })
@@ -172,19 +194,42 @@ export function TranscriptReader({
   const req = useRef<AbortController | null>(null)
   const scroll = useRef<HTMLDivElement>(null)
   const end = useRef(false)
+  const latestSeq = useRef(changeSeq)
+  useEffect(() => {
+    latestSeq.current = changeSeq
+  }, [changeSeq])
   const requestKey = JSON.stringify([id, start, anchor, search, rev])
   const busy = completion.key !== requestKey || loadingMore
   const error = completion.key === requestKey ? completion.error : ""
   const path = "/api/sessions/library"
-  function exportUrl(format: string) {
-    return localUrl(
-      path,
-      new URLSearchParams({
-        id,
-        export: format,
-        mode: "focus",
-      })
-    )
+  const [downloading, setDownloading] = useState(false)
+  async function download(format: "md" | "html") {
+    if (!page || downloading) return
+    setDownloading(true)
+    try {
+      const url = localUrl(
+        path,
+        new URLSearchParams({
+          id,
+          export: format,
+          mode: "focus",
+          revision: page.revision,
+        })
+      )
+      const response = await fetch(url, { cache: "no-store" })
+      if (!response.ok)
+        throw new Error((await response.json()).error || "导出失败")
+      const href = URL.createObjectURL(await response.blob())
+      const link = document.createElement("a")
+      link.href = href
+      link.download = id.replace(/[^\w.-]/g, "-") + "." + format
+      link.click()
+      setTimeout(() => URL.revokeObjectURL(href), 30000)
+    } catch (e) {
+      setNotice(String(e))
+    } finally {
+      setDownloading(false)
+    }
   }
   useEffect(() => () => req.current?.abort(), [])
   useEffect(() => {
@@ -201,18 +246,60 @@ export function TranscriptReader({
       find: search,
       mode: "focus",
     })
+    const seq = latestSeq.current
+    if (fresh) params.set("refresh", "1")
+    if (expected) params.set("revision", expected)
+    if (initialHit && anchor === start && search === initialHit.query) {
+      params.set("hitQuery", search)
+      params.set("hitRevision", initialHit.revision ?? "")
+    }
     if (end.current) params.set("latest", "1")
     void readJson<TranscriptPage>(localUrl(path, params), { signal: c.signal })
-      .then((p) => {
+      .then(async (p) => {
         if (c.signal.aborted) return
+        if (p.missingHit)
+          setNotice("原搜索位置已变化，未找到相同正文，已从头打开。")
+        const target = p.relocated ?? start
+        if (p.relocated && p.relocated !== start) {
+          const url = new URL(location.href)
+          url.searchParams.set("message", String(target))
+          history.replaceState(history.state, "", url)
+          expect(p.revision)
+          setStart(target)
+          return
+        }
+        const match = p.messages.find((m) => p.matches.includes(m.ordinal))
+        if (match?.clipped) {
+          const data = await readJson<{ text: string }>(
+            localUrl(
+              path,
+              new URLSearchParams({
+                id,
+                body: String(match.ordinal),
+                revision: p.revision,
+              })
+            ),
+            { signal: c.signal }
+          )
+          if (c.signal.aborted) return
+          match.text = data.text
+          match.clipped = 0
+        }
         setPage(p)
+        setSeen(seq)
         setLoadingMore(false)
         setCompletion({ key: requestKey, error: "" })
         requestAnimationFrame(() => {
-          if (!c.signal.aborted && scroll.current)
-            scroll.current.scrollTop = end.current
-              ? scroll.current.scrollHeight
-              : 0
+          if (c.signal.aborted || !scroll.current) return
+          const node = scroll.current
+          node.scrollTop = end.current ? node.scrollHeight : 0
+          if (match)
+            requestAnimationFrame(() => {
+              if (!c.signal.aborted)
+                node
+                  .querySelector('[data-message="' + match.ordinal + '"] mark')
+                  ?.scrollIntoView({ block: "center" })
+            })
         })
       })
       .catch((e) => {
@@ -225,8 +312,9 @@ export function TranscriptReader({
       c.abort()
       req.current?.abort()
     }
-  }, [id, path, start, search, requestKey])
+  }, [id, path, start, search, requestKey, expected, initialHit, anchor, fresh])
   function jump(n: number) {
+    expect(page?.revision ?? "")
     const url = new URL(location.href)
     url.searchParams.set("message", String(n))
     history.replaceState(history.state, "", url)
@@ -255,9 +343,18 @@ export function TranscriptReader({
         { signal: c.signal }
       )
       if (!c.signal.aborted)
-        setPage({ ...p, messages: [...page.messages, ...p.messages] })
+        setPage((current) =>
+          current?.revision === p.revision
+            ? {
+                ...p,
+                pins: current.pins,
+                messages: [...current.messages, ...p.messages],
+              }
+            : current
+        )
     } catch (e) {
-      if (!c.signal.aborted) setCompletion({ key: requestKey, error: String(e) })
+      if (!c.signal.aborted)
+        setCompletion({ key: requestKey, error: String(e) })
     } finally {
       if (!c.signal.aborted) setLoadingMore(false)
     }
@@ -339,6 +436,7 @@ export function TranscriptReader({
     return (
       <article
         key={m.ordinal}
+        data-message={m.ordinal}
         data-role={m.role}
         className={
           "mb-4 rounded-lg px-4 py-3 " +
@@ -437,7 +535,7 @@ export function TranscriptReader({
   const s = page?.session
   return (
     <section className="session-reader flex min-h-0 min-w-0 flex-1 flex-col bg-card">
-      <header className="session-masthead border-b bg-card px-5 py-4 sm:px-7">
+      <header className="session-masthead shrink-0 border-b bg-card px-3 py-2 sm:px-7 sm:py-4">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-2.5">
@@ -472,11 +570,18 @@ export function TranscriptReader({
             </div>
           </div>
 
-          <div className="flex shrink-0 flex-wrap items-center gap-2">
+          <div className="grid w-full min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-2 sm:flex sm:w-auto sm:max-w-full sm:flex-wrap">
             <WorkbenchSegmented
+              className={
+                (layer === "L1" ? "max-sm:col-span-full " : "") +
+                "min-w-0 max-sm:justify-between max-sm:overflow-x-auto max-sm:[&>button]:flex-1 max-sm:[&>button]:px-1"
+              }
               ariaLabel="会话层级切换"
               value={layer}
-              onChange={(v) => setLayer(v as "L1" | "L2" | "L3")}
+              onChange={(v) => {
+                if (v !== "L3") setSelectedCallId("")
+                setLayer(v as "L1" | "L2" | "L3")
+              }}
               options={[
                 { value: "L1", label: "L1 对话" },
                 { value: "L2", label: "L2 执行记录" },
@@ -484,7 +589,7 @@ export function TranscriptReader({
               ]}
             />
             {layer === "L1" && (
-              <div className="relative w-44 sm:w-52">
+              <div className="relative min-w-0 sm:w-52">
                 <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
                 <Input
                   className="h-8 pr-7 pl-8 text-xs"
@@ -513,6 +618,7 @@ export function TranscriptReader({
                       type="button"
                       size="icon"
                       variant="outline"
+                      className="max-sm:col-start-2"
                       aria-label="更多会话操作"
                       title="更多会话操作"
                     />
@@ -545,21 +651,19 @@ export function TranscriptReader({
                   </DropdownMenuItem>
                   <DropdownMenuSeparator />
                   <DropdownMenuItem
-                    render={<a download href={exportUrl("md")} />}
+                    disabled={downloading}
+                    onClick={() => void download("md")}
                   >
                     导出 Markdown
                   </DropdownMenuItem>
                   <DropdownMenuItem
-                    render={<a download href={exportUrl("html")} />}
+                    disabled={downloading}
+                    onClick={() => void download("html")}
                   >
                     导出离线 HTML
                   </DropdownMenuItem>
                   <DropdownMenuItem
-                    onClick={() =>
-                      void copy(
-                        location.origin + "/sessions/" + encodeURIComponent(id)
-                      )
-                    }
+                    onClick={() => void copy(location.origin + sessionPath(id))}
                   >
                     复制会话链接
                   </DropdownMenuItem>
@@ -621,6 +725,31 @@ export function TranscriptReader({
           </form>
         )}
       </header>
+      {(page?.stale ||
+        changeSeq !== seen ||
+        layer !== "L1" ||
+        notice.includes("刷新")) && (
+        <div
+          role="status"
+          className="flex flex-wrap items-center gap-2 border-b px-4 py-1 text-xs"
+        >
+          {page?.stale
+            ? page.staleRefreshing
+              ? "正在刷新，当前显示缓存"
+              : "来源读取失败，当前显示缓存"
+            : changeSeq !== seen
+              ? "会话有更新"
+              : ""}
+          <Button size="xs" variant="outline" disabled={busy} onClick={reload}>
+            刷新对话
+          </Button>
+        </div>
+      )}
+      {downloading && (
+        <div className="px-4 py-1 text-xs" role="status">
+          正在准备导出…
+        </div>
+      )}
       {notice && (
         <div className="flex items-center justify-between gap-2 bg-muted px-4 py-1 text-sm">
           <span role="status" className="wrap-anywhere">
@@ -631,7 +760,7 @@ export function TranscriptReader({
           </Button>
         </div>
       )}
-      {layer !== "L1" ? (
+      {layer !== "L1" && page ? (
         <Suspense
           fallback={
             <div className="p-6 sm:p-8">
@@ -641,7 +770,11 @@ export function TranscriptReader({
         >
           <Activity
             selectedId={id}
+            key={page.revision}
+            revision={page.revision}
             mode={layer}
+            allowTools={allowTools}
+            onSettings={onSettings}
             initialCallId={selectedCallId}
             onSelectCall={(callId) => {
               setSelectedCallId(callId)
@@ -655,6 +788,27 @@ export function TranscriptReader({
         </Suspense>
       ) : (
         <>
+          {!!page?.pins.length && (
+            <div className="flex shrink-0 items-center gap-2 overflow-x-auto border-b px-4 py-1 text-xs whitespace-nowrap">
+              <Pin className="size-3 shrink-0" />
+              已固定
+              {page.pins.map((n) => (
+                <Button
+                  key={n}
+                  variant="ghost"
+                  size="xs"
+                  disabled={busy}
+                  onClick={() => {
+                    setFind("")
+                    setSearch("")
+                    jump(n)
+                  }}
+                >
+                  消息 {n}
+                </Button>
+              ))}
+            </div>
+          )}
           {search && page && (
             <div className="flex items-center gap-2 border-b bg-muted/25 px-5 py-1.5 text-xs text-muted-foreground sm:px-7">
               <span>{page.matches.length} 条匹配消息</span>
@@ -692,11 +846,7 @@ export function TranscriptReader({
           {error && (
             <div role="alert" className="p-3 text-sm">
               {error}{" "}
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={() => refresh((v) => v + 1)}
-              >
+              <Button size="sm" variant="outline" onClick={reload}>
                 重新读取
               </Button>
             </div>

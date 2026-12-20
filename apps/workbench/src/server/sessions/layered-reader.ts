@@ -1,3 +1,4 @@
+import { sessionPath } from "@/sessions/session-path"
 import { readFile } from "node:fs/promises"
 import { dirname, join } from "node:path"
 import { SessionPolicyGate, isSafeRealPathUnder } from "./gate"
@@ -12,6 +13,16 @@ const MAX_RESPONSE_BYTES = 16384 // 16 KiB hard budget
 const CURSOR_PLACEHOLDER = "x".repeat(320)
 const CONTENT_ORIGIN = "read_only_local_transcript" as const
 
+function readState(
+  source_revision: string,
+  stale: boolean | undefined,
+  stale_refreshing: boolean
+) {
+  return {
+    source_revision,
+    ...(stale ? { stale: true, stale_refreshing, retryable: true } : {}),
+  }
+}
 interface ListCursorPayload {
   v: 1
   kind: "list" | "outline" | "messages" | "tools"
@@ -47,11 +58,18 @@ function decodeCursor<T extends { v?: number }>(raw: string): T {
     }
     return parsed
   } catch {
-    throw new SessionServiceError("invalid_cursor", "分页游标无效或已损坏。", 400)
+    throw new SessionServiceError(
+      "invalid_cursor",
+      "分页游标无效或已损坏。",
+      400
+    )
   }
 }
 
-function clipUtf8Safe(text: string, maxChars: number): {
+function clipUtf8Safe(
+  text: string,
+  maxChars: number
+): {
   slice: string
   nextOffset: number
   truncated: boolean
@@ -96,7 +114,7 @@ export class LayeredSessionReader {
   }
 
   private webUrl(sessionId: string): string {
-    return `http://127.0.0.1:${this.port}/sessions/${encodeURIComponent(sessionId)}`
+    return `http://127.0.0.1:${this.port}${sessionPath(sessionId)}`
   }
 
   async listSessions(input: {
@@ -190,7 +208,10 @@ export class LayeredSessionReader {
         ...(nextCursor ? { next_cursor: nextCursor } : {}),
       }
     }
-    while (kept.length > 1 && byteLen(buildListResponse()) > MAX_RESPONSE_BYTES) {
+    while (
+      kept.length > 1 &&
+      byteLen(buildListResponse()) > MAX_RESPONSE_BYTES
+    ) {
       kept.pop()
       omitted += 1
     }
@@ -204,8 +225,10 @@ export class LayeredSessionReader {
     limit?: number
     cursor?: string
   }) {
-    const { session, staleRefreshing } =
-      await this.indexer.resolveAndRefreshSession(input.session_id, { minLevel: 2 })
+    const { session, stale, staleRefreshing } =
+      await this.indexer.resolveAndRefreshSession(input.session_id, {
+        minLevel: 2,
+      })
     const limit = Math.max(1, Math.min(100, input.limit ?? 40))
     let turnFrom = Math.max(1, input.turn_from ?? 1)
     let fileOffset = 0
@@ -251,7 +274,11 @@ export class LayeredSessionReader {
       snapshotMaxTurn
     )
     if (!outline) {
-      throw new SessionServiceError("session_not_found", "未找到会话大纲。", 404)
+      throw new SessionServiceError(
+        "session_not_found",
+        "未找到会话大纲。",
+        404
+      )
     }
 
     const allTurns = outline.turns.map((t) => ({
@@ -278,6 +305,7 @@ export class LayeredSessionReader {
     const baseMeta = {
       content_origin: CONTENT_ORIGIN,
       session_id: session.id,
+      ...readState(session.sourceVersion, stale, staleRefreshing),
       source: session.source,
       title: session.titleSafe ? session.title : "未命名会话",
       project: session.projectName,
@@ -288,8 +316,10 @@ export class LayeredSessionReader {
       total_artifacts: allArtifacts.length,
       total_edited_files: allEditedFiles.length,
       partial_history: session.partialHistory,
-      ...(session.partialReason ? { partial_reason: session.partialReason } : {}),
-      ...(staleRefreshing ? { stale_refreshing: true } : {}),
+      ...(session.partialReason
+        ? { partial_reason: session.partialReason }
+        : {}),
+
       web_url: this.webUrl(session.id),
     }
 
@@ -317,7 +347,8 @@ export class LayeredSessionReader {
 
     // Strictly fit within 16 KiB: trim turns -> artifacts -> edited_files while keeping >= 1 item overall
     while (byteLen(buildProbe(true)) > MAX_RESPONSE_BYTES) {
-      const totalKept = keptTurns.length + keptArtifacts.length + keptFiles.length
+      const totalKept =
+        keptTurns.length + keptArtifacts.length + keptFiles.length
       if (totalKept <= 1) break
       if (keptTurns.length > 0) {
         keptTurns.pop()
@@ -391,16 +422,20 @@ export class LayeredSessionReader {
     cursor?: string
     body_cursor?: string
   }) {
-    const { session } = await this.indexer.resolveAndRefreshSession(
-      input.session_id,
-      { minLevel: 1 }
-    )
+    const { session, stale, staleRefreshing } =
+      await this.indexer.resolveAndRefreshSession(input.session_id, {
+        minLevel: 1,
+      })
 
     // Mode A: single oversized message continuation via body_cursor
     if (input.body_cursor) {
       const bc = decodeCursor<BodyCursorPayload>(input.body_cursor)
       if (bc.targetType !== "message" || bc.sessionId !== session.id) {
-        throw new SessionServiceError("invalid_cursor", "正文续读游标无效。", 400)
+        throw new SessionServiceError(
+          "invalid_cursor",
+          "正文续读游标无效。",
+          400
+        )
       }
       const msg = this.store.getMessageByOrdinal(
         session.id,
@@ -434,6 +469,7 @@ export class LayeredSessionReader {
         return {
           content_origin: CONTENT_ORIGIN,
           session_id: session.id,
+          ...readState(session.sourceVersion, stale, staleRefreshing),
           content_revision: session.contentRevision,
           messages: [
             {
@@ -448,7 +484,10 @@ export class LayeredSessionReader {
           ],
         }
       }
-      while (stepChars > 64 && byteLen(buildBodyResponse()) > MAX_RESPONSE_BYTES) {
+      while (
+        stepChars > 64 &&
+        byteLen(buildBodyResponse()) > MAX_RESPONSE_BYTES
+      ) {
         stepChars = Math.max(64, Math.floor(stepChars * 0.85))
         clipped = clipUtf8Safe(remaining, stepChars)
       }
@@ -485,7 +524,11 @@ export class LayeredSessionReader {
         c.sessionId !== session.id ||
         c.filtersHash !== filtersHash
       ) {
-        throw new SessionServiceError("invalid_cursor", "消息分页游标无效。", 400)
+        throw new SessionServiceError(
+          "invalid_cursor",
+          "消息分页游标无效。",
+          400
+        )
       }
       snapshotMaxOrdinal = Number(c.snapshotMaxKey)
       const currentDigest = this.store.computePrefixDigest(
@@ -554,6 +597,7 @@ export class LayeredSessionReader {
       const probe = {
         content_origin: CONTENT_ORIGIN,
         session_id: session.id,
+        ...readState(session.sourceVersion, stale, staleRefreshing),
         content_revision: session.contentRevision,
         messages: kept,
         omitted,
@@ -572,6 +616,7 @@ export class LayeredSessionReader {
         const probe = {
           content_origin: CONTENT_ORIGIN,
           session_id: session.id,
+          ...readState(session.sourceVersion, stale, staleRefreshing),
           content_revision: session.contentRevision,
           messages: kept,
           next_cursor: CURSOR_PLACEHOLDER,
@@ -617,6 +662,7 @@ export class LayeredSessionReader {
     return {
       content_origin: CONTENT_ORIGIN,
       session_id: session.id,
+      ...readState(session.sourceVersion, stale, staleRefreshing),
       content_revision: session.contentRevision,
       messages: kept,
       ...(omitted > 0 ? { omitted } : {}),
@@ -634,10 +680,10 @@ export class LayeredSessionReader {
     limit?: number
     cursor?: string
   }) {
-    const { session } = await this.indexer.resolveAndRefreshSession(
-      input.session_id,
-      { minLevel: 2 }
-    )
+    const { session, stale, staleRefreshing } =
+      await this.indexer.resolveAndRefreshSession(input.session_id, {
+        minLevel: 2,
+      })
     const limit = Math.max(1, Math.min(100, input.limit ?? 30))
     let afterCallIndex: number | undefined
     let snapshotMaxCallIndex: number
@@ -661,7 +707,11 @@ export class LayeredSessionReader {
         c.sessionId !== session.id ||
         c.filtersHash !== filtersHash
       ) {
-        throw new SessionServiceError("invalid_cursor", "工具列表游标无效。", 400)
+        throw new SessionServiceError(
+          "invalid_cursor",
+          "工具列表游标无效。",
+          400
+        )
       }
       snapshotMaxCallIndex = Number(c.snapshotMaxKey)
       const currentDigest = this.store.computePrefixDigest(
@@ -719,6 +769,7 @@ export class LayeredSessionReader {
       const probe = {
         content_origin: CONTENT_ORIGIN,
         session_id: session.id,
+        ...readState(session.sourceVersion, stale, staleRefreshing),
         total: page.total,
         tool_calls: kept,
         omitted,
@@ -747,6 +798,7 @@ export class LayeredSessionReader {
     return {
       content_origin: CONTENT_ORIGIN,
       session_id: session.id,
+      ...readState(session.sourceVersion, stale, staleRefreshing),
       total: page.total,
       tool_calls: kept,
       ...(omitted > 0 ? { omitted } : {}),
@@ -763,26 +815,32 @@ export class LayeredSessionReader {
     detail_cursor?: string
     max_chars?: number
   }) {
-    const { session } = await this.indexer.resolveAndRefreshSession(
-      input.session_id,
-      { minLevel: 2 }
-    )
+    const { session, stale, staleRefreshing } =
+      await this.indexer.resolveAndRefreshSession(input.session_id, {
+        minLevel: 2,
+      })
+    if (!["tool_call", "thinking", "artifact"].includes(input.target_type))
+      throw new SessionServiceError("invalid_argument", "无效的详情类型。")
     this.gate.assertL3TargetAllowed(input.target_type)
 
     let charOffset = 0
     const targetType = input.target_type
     let targetKey: string | number =
       targetType === "tool_call"
-        ? input.call_id ?? ""
+        ? (input.call_id ?? "")
         : targetType === "artifact"
-          ? input.artifact_id ?? ""
-          : input.ordinal ?? 0
+          ? (input.artifact_id ?? "")
+          : (input.ordinal ?? 0)
     let expectedDigest: string | undefined
 
     if (input.detail_cursor) {
       const dc = decodeCursor<BodyCursorPayload>(input.detail_cursor)
       if (dc.sessionId !== session.id || dc.targetType !== targetType) {
-        throw new SessionServiceError("invalid_cursor", "详情续读游标无效。", 400)
+        throw new SessionServiceError(
+          "invalid_cursor",
+          "详情续读游标无效。",
+          400
+        )
       }
       targetKey = dc.targetKey
       charOffset = dc.charOffset
@@ -832,7 +890,8 @@ export class LayeredSessionReader {
         } else {
           incomplete = true
           incompleteReason =
-            reloaded.incompleteReason || "cached_detail_truncated_source_unavailable"
+            reloaded.incompleteReason ||
+            "cached_detail_truncated_source_unavailable"
         }
       }
       fullText = `[INPUT]\n${inputFull}\n\n[RESULT]\n${resultFull}`
@@ -849,16 +908,25 @@ export class LayeredSessionReader {
     } else if (targetType === "thinking") {
       const ord = Number(targetKey)
       if (!Number.isInteger(ord) || ord < 1) {
-        throw new SessionServiceError("invalid_argument", "缺少有效的 ordinal。", 400)
+        throw new SessionServiceError(
+          "invalid_argument",
+          "缺少有效的 ordinal。",
+          400
+        )
       }
       const msg = this.store.getMessageByOrdinal(session.id, ord)
       if (!msg) {
-        throw new SessionServiceError("session_not_found", `未找到消息 ordinal=${ord}`, 404)
+        throw new SessionServiceError(
+          "session_not_found",
+          `未找到消息 ordinal=${ord}`,
+          404
+        )
       }
       if (!msg.thinkingText && !msg.thinkingTruncated) {
         return {
           content_origin: CONTENT_ORIGIN,
           session_id: session.id,
+          ...readState(session.sourceVersion, stale, staleRefreshing),
           target_type: "thinking",
           availability: "unavailable_for_source",
           content: "",
@@ -892,13 +960,18 @@ export class LayeredSessionReader {
       }
     } else {
       if (!targetKey || typeof targetKey !== "string") {
-        throw new SessionServiceError("invalid_argument", "缺少 artifact_id。", 400)
+        throw new SessionServiceError(
+          "invalid_argument",
+          "缺少 artifact_id。",
+          400
+        )
       }
       const art = this.store.getArtifactById(session.id, targetKey)
       if (!art) {
         return {
           content_origin: CONTENT_ORIGIN,
           session_id: session.id,
+          ...readState(session.sourceVersion, stale, staleRefreshing),
           target_type: "artifact",
           availability: "unavailable_for_source",
           content: "",
@@ -913,7 +986,11 @@ export class LayeredSessionReader {
           : dirname(session.sourcePath)
       const safe = await isSafeRealPathUnder(art.sourcePath, [allowedRoot])
       if (!safe) {
-        throw new SessionServiceError("path_excluded", "产物路径超出白名单。", 403)
+        throw new SessionServiceError(
+          "path_excluded",
+          "产物路径超出白名单。",
+          403
+        )
       }
       const rawContent = await readFile(art.sourcePath, "utf8")
       fullText = redactText(rawContent)
@@ -933,6 +1010,17 @@ export class LayeredSessionReader {
       )
     }
 
+    this.gate.assertSessionAccessible(session)
+    this.gate.assertL3TargetAllowed(input.target_type)
+    if (
+      this.store.getSessionById(session.id)?.sourceVersion !==
+      session.sourceVersion
+    )
+      throw new SessionServiceError(
+        "source_changed",
+        "会话已变化，请刷新后重试。",
+        409
+      )
     const maxChars = Math.max(200, Math.min(12000, input.max_chars ?? 4000))
     const remaining = fullText.slice(charOffset)
     let stepChars = Math.min(maxChars, remaining.length)
@@ -951,6 +1039,7 @@ export class LayeredSessionReader {
       return {
         content_origin: CONTENT_ORIGIN,
         session_id: session.id,
+        ...readState(session.sourceVersion, stale, staleRefreshing),
         target_type: targetType,
         availability: "ok",
         ...meta,

@@ -1,5 +1,8 @@
 import { NextResponse } from "next/server"
-import { getSessionsRuntime, sessionErrorResponse } from "@/server/sessions-runtime"
+import {
+  getSessionsRuntime,
+  sessionErrorResponse,
+} from "@/server/sessions-runtime"
 
 export const dynamic = "force-dynamic"
 
@@ -14,7 +17,7 @@ export async function GET(
     const turnFrom = url.searchParams.get("turn_from")
     const limit = url.searchParams.get("limit")
     const result = await runtime.reader.getSessionOutline({
-      session_id: decodeURIComponent(id),
+      session_id: id,
       turn_from: turnFrom ? Number(turnFrom) : undefined,
       limit: limit ? Number(limit) : undefined,
       cursor: url.searchParams.get("cursor") || undefined,

@@ -16,7 +16,12 @@ export function IndexSettings({
   onSaved,
   onScan,
 }: {
-  sync: { source: string; lastScanAt: string; lastError: string }[]
+  sync: {
+    source: string
+    lastScanAt: string
+    lastSuccessAt?: string
+    lastError: string
+  }[]
   indexing: boolean
   onClose: () => void
   onSaved: () => void
@@ -28,16 +33,18 @@ export function IndexSettings({
   const [pending, setPending] = useState<"save" | "scan" | "">("")
   const [error, setError] = useState("")
   const [notice, setNotice] = useState("")
+  const [policyVersion, setPolicyVersion] = useState(0)
   const [rev, retry] = useState(0)
 
   useEffect(() => {
     const c = new AbortController()
-    void readJson<{ config: SessionWorkbenchConfig }>(
+    void readJson<{ config: SessionWorkbenchConfig; policyVersion: number }>(
       localUrl("/api/sessions/config"),
       { signal: c.signal }
     )
-      .then(({ config }) => {
+      .then(({ config, policyVersion }) => {
         if (c.signal.aborted) return
+        setPolicyVersion(policyVersion)
         setOriginal(config)
         setDraft(config)
         setPaths(config.excludePaths.join("\n"))
@@ -89,13 +96,13 @@ export function IndexSettings({
       if (which === "scan") {
         await readJson(localUrl("/api/sessions/reindex"), { method: "POST" })
         onScan()
-        setNotice("已开始重建索引")
+        setNotice("已提交重建请求，请查看下方同步结果。")
       } else {
         if (changed) {
           await readJson(localUrl("/api/sessions/config"), {
             method: "POST",
             headers: { "content-type": "application/json" },
-            body: JSON.stringify(patch),
+            body: JSON.stringify({ ...patch, policyVersion }),
           })
           onSaved()
         }
@@ -117,7 +124,17 @@ export function IndexSettings({
           </h1>
           <WorkbenchStatusDot
             tone={indexing ? "info" : "neutral"}
-            label={indexing ? "索引同步中" : "已就绪"}
+            label={
+              indexing
+                ? "索引同步中"
+                : !sync.length
+                  ? "暂无同步记录"
+                  : sync.every((item) => item.lastError)
+                    ? "同步失败"
+                    : sync.some((item) => item.lastError)
+                      ? "部分来源失败"
+                      : "已就绪"
+            }
           />
         </div>
 
@@ -127,7 +144,7 @@ export function IndexSettings({
             className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-destructive/30 bg-destructive/5 px-4 py-3 text-sm wrap-anywhere text-destructive"
           >
             <span>{error}</span>
-            {!draft && (
+            {(!draft || error.includes("重新读取")) && (
               <Button
                 type="button"
                 variant="outline"
@@ -257,7 +274,7 @@ export function IndexSettings({
             <div className="flex flex-wrap items-center justify-end gap-2">
               <Button
                 type="button"
-                disabled={!!pending || changed}
+                disabled={!!pending || changed || indexing}
                 variant="outline"
                 className="h-8 px-3 text-xs"
                 onClick={() => void submit("scan")}
@@ -290,8 +307,13 @@ export function IndexSettings({
                   <strong className="font-medium text-foreground">
                     {sourceLabels[s.source]}
                   </strong>
-                  <span className="text-muted-foreground tabular-nums wrap-anywhere">
-                    {s.lastError || displayTime(s.lastScanAt)}
+                  <span className="wrap-anywhere text-muted-foreground tabular-nums">
+                    {s.lastError
+                      ? s.lastError +
+                        (s.lastSuccessAt
+                          ? " · 上次成功 " + displayTime(s.lastSuccessAt)
+                          : "")
+                      : "同步成功 · " + displayTime(s.lastScanAt)}
                   </span>
                 </div>
               ))}

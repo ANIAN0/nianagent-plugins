@@ -1,3 +1,4 @@
+import { messageSearch, metadataMatch } from "./search"
 import { join } from "node:path"
 import { getSharedCore } from "../core"
 import { DatabaseSync } from "node:sqlite"
@@ -13,13 +14,12 @@ import { SessionServiceError } from "./types"
 
 const prompt =
   "m.role='user' AND trim(m.text)<>'' AND m.text NOT LIKE '# AGENTS.md instructions%' AND m.text NOT LIKE '<environment_context>%' AND m.text NOT LIKE '<task-notification>%'"
-const activity =
-  "m.role='assistant' AND trim(m.text)=''"
-const columns = `s.id,s.title,s.title_safe,s.source,s.project_name AS project,s.updated_at AS updated,
+const activity = "m.role='assistant' AND trim(m.text)=''"
+const columns = `s.id,s.source_version AS revision,s.title,s.title_safe,s.source,s.project_name AS project,s.updated_at AS updated,
   s.turn_count AS turns,s.partial_history AS partial,s.cwd,s.source_path,
   coalesce(a.alias,'') AS alias,coalesce(a.starred,0) AS starred,coalesce(a.hidden,0) AS hidden`
 const tables = "sessions s LEFT JOIN library_sessions a ON a.id=s.id"
-const preview = `coalesce(nullif(s.recent_preview,''),(SELECT substr(m.text,1,180) FROM messages m WHERE m.session_id=s.id AND ${prompt} ORDER BY m.ordinal LIMIT 1),'') AS preview`
+const preview = `coalesce(nullif(s.recent_preview,''),CASE WHEN s.synced_level>=1 THEN (SELECT substr(m.text,1,180) FROM messages m WHERE m.session_id=s.id AND ${prompt} ORDER BY m.ordinal LIMIT 1) END,'') AS preview`
 type Row = LibraryItem & {
   cwd: string
   source_path: string
@@ -47,6 +47,7 @@ function present(row: Row): LibraryItem {
     hidden: row.hidden,
     partial: row.partial,
     preview: row.preview,
+    revision: row.revision,
     hit: row.hit ?? null,
   }
 }
@@ -59,17 +60,25 @@ export class SessionLibrary {
     ).map((c) => c.name)
     if (sessionCols.length > 0) {
       if (!sessionCols.includes("synced_level")) {
-        db.exec("ALTER TABLE sessions ADD COLUMN synced_level INTEGER NOT NULL DEFAULT 0")
+        db.exec(
+          "ALTER TABLE sessions ADD COLUMN synced_level INTEGER NOT NULL DEFAULT 0"
+        )
       }
       if (!sessionCols.includes("recent_preview")) {
-        db.exec("ALTER TABLE sessions ADD COLUMN recent_preview TEXT NOT NULL DEFAULT ''")
+        db.exec(
+          "ALTER TABLE sessions ADD COLUMN recent_preview TEXT NOT NULL DEFAULT ''"
+        )
       }
     }
     const callCols = (
-      db.prepare("PRAGMA table_info(tool_calls)").all() as Array<{ name: string }>
+      db.prepare("PRAGMA table_info(tool_calls)").all() as Array<{
+        name: string
+      }>
     ).map((c) => c.name)
     if (callCols.length > 0 && !callCols.includes("detail_loaded")) {
-      db.exec("ALTER TABLE tool_calls ADD COLUMN detail_loaded INTEGER NOT NULL DEFAULT 0")
+      db.exec(
+        "ALTER TABLE tool_calls ADD COLUMN detail_loaded INTEGER NOT NULL DEFAULT 0"
+      )
     }
   }
 
@@ -102,19 +111,17 @@ export class SessionLibrary {
       values.push(project, project)
     }
     const q = params.get("q")?.trim()
-    let hit = "NULL"
-    const prefix: (string | number)[] = []
+    const {
+      cte,
+      join: searchJoin,
+      hit,
+      params: prefix,
+    } = messageSearch(q ?? "")
     if (q) {
-      if (q.length >= 3) {
-        hit = "f.ordinal"
-        prefix.push('content : "' + q.replaceAll('"', '""') + '"')
-      } else {
-        hit =
-          "(SELECT m.ordinal FROM messages m WHERE m.session_id=s.id AND instr(lower(m.text),lower(?)) ORDER BY m.ordinal LIMIT 1)"
-        prefix.push(q)
-      }
       clauses.push(
-        "(hit IS NOT NULL OR instr(lower(CASE WHEN s.title_safe THEN s.title ELSE '' END),lower(?)) OR instr(lower(a.alias),lower(?)) OR instr(lower(s.recent_preview),lower(?)) OR instr(lower(s.project_name),lower(?)))"
+        "(hit IS NOT NULL OR " +
+          metadataMatch +
+          " OR instr(lower(a.alias),lower(?)))"
       )
       values.push(q, q, q, q)
     }
@@ -133,13 +140,9 @@ export class SessionLibrary {
       clauses.push("(s.updated_at<? OR (s.updated_at=? AND s.id>?))")
       values.push(pair[0], pair[0], pair[1])
     }
-    const cte =
-      q && q.length >= 3
-        ? "WITH matches AS MATERIALIZED (SELECT session_id,min(ordinal) AS ordinal FROM messages_fts WHERE messages_fts MATCH ? GROUP BY session_id) "
-        : ""
     const sql =
       cte +
-      `SELECT ${columns},${hit} AS hit,${preview} FROM ${tables} ${cte ? "LEFT JOIN matches f ON f.session_id=s.id" : ""} WHERE ${clauses.join(" AND ")} ORDER BY s.updated_at DESC,s.id ASC`
+      `SELECT ${columns},${hit} AS hit,${preview} FROM ${tables} ${searchJoin} WHERE ${clauses.join(" AND ")} ORDER BY s.updated_at DESC,s.id ASC`
     const excerpt = q
       ? this.db.prepare(
           "SELECT substr(text,max(1,instr(lower(text),lower(?))-32),160) AS excerpt FROM messages WHERE session_id=? AND ordinal=?"
@@ -180,10 +183,11 @@ export class SessionLibrary {
     gate.assertModuleEnabled()
     const row = this.db
       .prepare(
-        `SELECT ${columns},${preview},s.source_version AS revision,s.partial_reason AS reason FROM ${tables} WHERE s.id=?`
+        `SELECT ${columns},${preview},s.partial_reason AS reason FROM ${tables} WHERE s.id=?`
       )
       .get(id) as unknown as
-      (Row & { revision: string; reason: string }) | undefined
+      | (Row & { revision: string; reason: string })
+      | undefined
     if (!row)
       throw new SessionServiceError("session_not_found", "未找到会话。", 404)
     gate.assertSessionAccessible({
@@ -251,6 +255,18 @@ export class SessionLibrary {
         .all(id)
       start = Number(last.at(-1)?.ordinal ?? 1)
     }
+    let relocated: number | undefined
+    let missingHit = false
+    const query = params.get("hitQuery")?.trim()
+    if (query && params.get("hitRevision") !== row.revision) {
+      const hit = this.db
+        .prepare(
+          "SELECT ordinal FROM messages WHERE session_id=? AND role IN ('user','assistant') AND instr(lower(text),lower(?)) ORDER BY ordinal LIMIT 1"
+        )
+        .get(id, query)
+      missingHit = !hit
+      start = relocated = Number(hit?.ordinal ?? 1)
+    }
     const messages = this.messages(id, start, full, 41)
     const next = messages.length > 40 ? messages.pop()!.ordinal : null
     if (full) this.attachToolNames(id, messages)
@@ -279,6 +295,8 @@ export class SessionLibrary {
       messages,
       next,
       prompts,
+      relocated,
+      missingHit,
       pins,
       matches,
       revision: row.revision,
@@ -312,6 +330,12 @@ export class SessionLibrary {
   export(id: string, gate: SessionPolicyGate, full = false) {
     const row = this.session(id, gate)
     const messages = this.messages(id, 1, full, -1)
+    if (!messages.some((m) => m.text.trim() || (full && m.activity)))
+      throw new SessionServiceError(
+        "workbench_unavailable",
+        "没有可导出的对话正文，请检查来源。",
+        422
+      )
     if (full) this.attachToolNames(id, messages)
     return {
       session: present(row),
@@ -331,8 +355,12 @@ export class SessionLibrary {
           typeof value === "boolean" &&
           Number.isSafeInteger(change.ordinal)
         ) {
-          if (change.revision && change.revision !== session.revision)
-            throw new SessionServiceError("source_changed", "会话已更新，请刷新后固定消息。", 409)
+          if (!change.revision || change.revision !== session.revision)
+            throw new SessionServiceError(
+              "source_changed",
+              "会话已更新，请刷新后固定消息。",
+              409
+            )
           const m = this.db
             .prepare(
               "SELECT content_digest FROM messages WHERE session_id=? AND ordinal=?"

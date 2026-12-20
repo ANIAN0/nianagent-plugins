@@ -1,7 +1,8 @@
 "use client"
 
 import "./session-workbench.css"
-import { useEffect, useRef, useState } from "react"
+import { useSessionEvents } from "./use-session-events"
+import { useCallback, useEffect, useRef, useState } from "react"
 import {
   ArrowLeft,
   Check,
@@ -16,6 +17,7 @@ import {
 } from "lucide-react"
 import { Alert, AlertDescription } from "@/ui/alert"
 import { Button } from "@/ui/button"
+import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/ui/empty"
 import { Input } from "@/ui/input"
 import {
   Select,
@@ -34,6 +36,8 @@ import {
 import { cn } from "cn"
 import type { LibraryEdit, LibraryItem, LibraryView } from "./library-types"
 import {
+  downloadSessions,
+  sessionPath,
   archiveDay,
   displayTime,
   localUrl,
@@ -44,6 +48,37 @@ import {
 import { IndexSettings } from "./IndexSettings"
 import { TranscriptReader } from "./TranscriptReader"
 
+export function ExpiredSession({ id }: { id: string }) {
+  const [message, setMessage] = useState("")
+  return (
+    <Empty>
+      <EmptyHeader>
+        <EmptyTitle>工作台已切换，原链接已失效</EmptyTitle>
+        <EmptyDescription>
+          可从 Moon 重新打开会话工作台，或在桌面浮窗的「最近会话」中查找。
+        </EmptyDescription>
+      </EmptyHeader>
+      <code className="max-w-full break-all select-all">{id}</code>
+      <div className="flex flex-wrap justify-center gap-2">
+        <Button onClick={() => location.assign("/sessions")}>返回会话库</Button>
+        <Button
+          variant="outline"
+          onClick={async () => {
+            try {
+              await navigator.clipboard.writeText(id)
+              setMessage("已复制会话 ID")
+            } catch {
+              setMessage("请手动复制上方 ID")
+            }
+          }}
+        >
+          复制会话 ID
+        </Button>
+      </div>
+      <span role="status">{message}</span>
+    </Empty>
+  )
+}
 const defaults = {
   q: "",
   source: "",
@@ -55,8 +90,16 @@ type Filters = typeof defaults
 type Result = {
   items: LibraryItem[]
   next: string | null
+  generation: number
+  policyVersion: number
+  allowToolDetail: boolean
   indexing: boolean
-  sync: { source: string; lastScanAt: string; lastError: string }[]
+  sync: {
+    source: string
+    lastScanAt: string
+    lastSuccessAt?: string
+    lastError: string
+  }[]
 }
 
 const navGroups: WorkbenchNavGroup[] = [
@@ -127,6 +170,11 @@ export function SessionWorkbench({
   const request = useRef<AbortController | null>(null)
   const selection = useRef(initialSessionId)
 
+  const pages = useRef(1)
+  const returnId = useRef("")
+  const [policyEpoch, resetPolicy] = useState(0)
+  const [exportProgress, progress] = useState("")
+  const exporting = useRef<AbortController | null>(null)
   const scroll = useRef<HTMLDivElement>(null)
   const restoreScroll = useRef(0)
   const lastRow = useRef<HTMLButtonElement | null>(null)
@@ -138,31 +186,85 @@ export function SessionWorkbench({
     activeFilters.current = filters
   }, [filters])
 
+  const invalidate = useCallback((reason?: string) => {
+    exporting.current?.abort()
+    request.current?.abort()
+    setResult(undefined)
+    check([])
+    resetPolicy((n) => n + 1)
+    if (reason) setError(reason)
+    else refresh((n) => n + 1)
+  }, [])
+  const reloadList = useCallback(() => refresh((n) => n + 1), [])
+  const { status, streamError, changeSeq } = useSessionEvents(
+    selection,
+    invalidate,
+    reloadList
+  )
+  useEffect(() => () => exporting.current?.abort(), [])
+  useEffect(() => {
+    if (!result || !status) return
+    if (
+      status.policyVersion !== undefined &&
+      status.policyVersion > result.policyVersion
+    ) {
+      invalidate()
+    } else if (status.generation > result.generation) {
+      refresh((n) => n + 1)
+    }
+  }, [status, result?.generation, result?.policyVersion, invalidate])
+  useEffect(() => {
+    if (selected || settings || !result || !scroll.current) return
+    const node = scroll.current
+    if (restoreScroll.current) {
+      node.scrollTop = restoreScroll.current
+      restoreScroll.current = 0
+    }
+    if (returnId.current) {
+      const row = Array.from(
+        node.querySelectorAll<HTMLButtonElement>("button[data-session]")
+      ).find((button) => button.dataset.session === returnId.current)
+      if (row) {
+        row.focus({ preventScroll: true })
+        row.scrollIntoView({ block: "nearest" })
+      }
+      returnId.current = ""
+    }
+  }, [selected, settings, result])
   function focusList() {
     requestAnimationFrame(() => {
       const row = lastRow.current
+      if (scroll.current?.querySelector("button[data-session]:focus")) return
       if (row?.isConnected) row.focus({ preventScroll: true })
       else listHeading.current?.focus({ preventScroll: true })
     })
   }
 
   function navigate(id: string, n: number, f: Filters, replace = false) {
+    if (id && scroll.current) {
+      restoreScroll.current = scroll.current.scrollTop
+      returnId.current = id
+    }
     const params = filterParams(f)
     if (n > 1) params.set("message", String(n))
-    const dest = localUrl(
-      "/sessions" + (id ? "/" + encodeURIComponent(id) : ""),
-      params
-    )
+    const dest = localUrl(id ? sessionPath(id) : "/sessions", params)
     if (dest !== location.pathname + location.search) {
       if (!replace)
         history.replaceState(
-          { ...history.state, libraryScroll: scroll.current?.scrollTop ?? 0 },
+          {
+            ...history.state,
+            libraryScroll: scroll.current?.scrollTop ?? restoreScroll.current,
+            libraryPages: pages.current,
+          },
           ""
         )
       if (replace) history.replaceState(history.state, "", dest)
       else
         history.pushState(
-          { libraryScroll: scroll.current?.scrollTop ?? 0 },
+          {
+            libraryScroll: scroll.current?.scrollTop ?? restoreScroll.current,
+            libraryPages: pages.current,
+          },
           "",
           dest
         )
@@ -174,7 +276,14 @@ export function SessionWorkbench({
 
   useEffect(() => {
     const restore = () => {
-      const id = decodeURIComponent(location.pathname.split("/")[2] || "")
+      if (selection.current) returnId.current = selection.current
+      let id = ""
+      try {
+        id = decodeURIComponent(location.pathname.split("/")[2] || "")
+      } catch {
+        setError("会话链接格式错误。")
+        return
+      }
       setSettings(false)
       selection.current = id
       select(id)
@@ -195,6 +304,7 @@ export function SessionWorkbench({
       }
       if (!id && lastRow.current) focusList()
       restoreScroll.current = history.state?.libraryScroll || 0
+      pages.current = history.state?.libraryPages || 1
       check([])
       setReady(true)
     }
@@ -208,6 +318,8 @@ export function SessionWorkbench({
     setLoading(true)
     setError("")
     const f = { ...filters, ...patch }
+    pages.current = 1
+    returnId.current = ""
     restoreScroll.current = 0
     navigate("", 1, f, true)
     setBulkError("")
@@ -231,14 +343,20 @@ export function SessionWorkbench({
           { signal: c.signal }
         )
         if (c.signal.aborted) return
-        setResult(data)
-        if (restoreScroll.current && scroll.current) {
-          const pos = restoreScroll.current
-          restoreScroll.current = 0
-          requestAnimationFrame(() => {
-            if (scroll.current) scroll.current.scrollTop = pos
-          })
+        for (let i = 1; i < pages.current && data.next; i++) {
+          params.set("cursor", data.next)
+          const part = await readJson<Result>(
+            localUrl("/api/sessions/library", params),
+            { signal: c.signal }
+          )
+          if (c.signal.aborted) return
+          data.items.push(...part.items)
+          data.next = part.next
         }
+        setResult(data)
+        check((current) =>
+          current.filter((id) => data.items.some((item) => item.id === id))
+        )
       } catch (e) {
         if (!c.signal.aborted) setError(String(e))
       } finally {
@@ -267,8 +385,10 @@ export function SessionWorkbench({
         localUrl("/api/sessions/library", params),
         { signal }
       )
-      if (!signal?.aborted)
+      if (!signal?.aborted) {
+        pages.current++
         setResult({ ...data, items: [...result.items, ...data.items] })
+      }
     } catch (e) {
       if (!signal?.aborted) setError(String(e))
     } finally {
@@ -284,6 +404,26 @@ export function SessionWorkbench({
       body: JSON.stringify({ ids, change }),
     })
     if (change.field === "pin") return
+    if (listRequest === request.current)
+      setResult(
+        (old) =>
+          old && {
+            ...old,
+            items: old.items.flatMap((item) => {
+              if (!ids.includes(item.id)) return [item]
+              if (change.field === "alias") return [item]
+              if (
+                (change.field === "hidden" &&
+                  change.value !== (filters.view === "hidden")) ||
+                (change.field === "starred" &&
+                  filters.view === "starred" &&
+                  !change.value)
+              )
+                return []
+              return [{ ...item, [change.field]: Number(change.value) }]
+            }),
+          }
+      )
     if (
       (change.field === "hidden" ||
         (change.field === "starred" && filters.view === "starred")) &&
@@ -302,24 +442,9 @@ export function SessionWorkbench({
     setSaving(true)
     try {
       if (action === "md") {
-        const r = await fetch(
-          localUrl(
-            "/api/sessions/library",
-            new URLSearchParams({ export: "md" })
-          ),
-          {
-            method: "POST",
-            headers: { "content-type": "application/json" },
-            body: JSON.stringify({ ids: checked }),
-          }
-        )
-        if (!r.ok) throw new Error((await r.json()).error)
-        const url = URL.createObjectURL(await r.blob())
-        const a = document.createElement("a")
-        a.href = url
-        a.download = "会话选集.md"
-        a.click()
-        setTimeout(() => URL.revokeObjectURL(url), 30000)
+        const controller = new AbortController()
+        exporting.current = controller
+        await downloadSessions(checked, controller.signal, progress)
       } else
         await update(checked, {
           field: action,
@@ -330,8 +455,14 @@ export function SessionWorkbench({
         })
       check([])
     } catch (e) {
-      setBulkError(String(e))
+      setBulkError(
+        e instanceof DOMException && e.name === "AbortError"
+          ? "导出已取消"
+          : String(e)
+      )
     } finally {
+      exporting.current = null
+      progress("")
       setSaving(false)
     }
   }
@@ -428,6 +559,23 @@ export function SessionWorkbench({
         ) : null
       }
     >
+      {streamError && (
+        <p role="status" className="px-4 py-1 text-xs">
+          {streamError}
+        </p>
+      )}
+      {exportProgress && (
+        <div role="status" className="flex items-center gap-2 px-4 text-xs">
+          {exportProgress}
+          <Button
+            size="xs"
+            variant="outline"
+            onClick={() => exporting.current?.abort()}
+          >
+            取消导出
+          </Button>
+        </div>
+      )}
       {/* 会话列表 */}
       {!selected && !settings && (
         <main ref={scroll} className="wb-main overflow-y-auto">
@@ -455,12 +603,12 @@ export function SessionWorkbench({
 
           {/* 搜索与扩展筛选栏 */}
           <div className="mb-4 flex flex-wrap items-center gap-2">
-            <div className="relative min-w-[200px] flex-1 max-w-md">
+            <div className="relative max-w-md min-w-[200px] flex-1">
               <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
               <Input
                 ref={searchBox}
                 className="h-8 pr-8 pl-8 text-xs"
-                placeholder="搜索标题、项目或近期对话…"
+                placeholder="搜索标题、项目、预览或已索引对话…"
                 aria-label="搜索全部会话"
                 value={filters.q}
                 onChange={(e) => filter({ q: e.target.value })}
@@ -584,6 +732,23 @@ export function SessionWorkbench({
             </div>
           )}
 
+          {filters.q && (
+            <p className="mb-2 text-xs text-muted-foreground">
+              检索标题、项目、近期预览和已索引正文。未读取的历史会话可能只有预览。
+            </p>
+          )}
+          {result?.indexing && !!result.items.length && (
+            <p role="status" className="mb-2 text-xs">
+              正在同步会话索引…
+            </p>
+          )}
+          {result &&
+            !result.indexing &&
+            result.sync.some((s) => s.lastError) && (
+              <p role="alert" className="mb-2 text-xs text-destructive">
+                部分来源未同步，请在索引设置中查看并重试。
+              </p>
+            )}
           {/* 批量操作条 */}
           {batch && (
             <div className="mb-4 flex flex-wrap items-center gap-2 rounded-xl border border-primary/25 bg-primary/5 px-3.5 py-2 text-xs">
@@ -704,7 +869,7 @@ export function SessionWorkbench({
                   <h2 className="mb-2 px-1 text-xs font-medium text-muted-foreground tabular-nums">
                     {day}
                   </h2>
-                  <div className="overflow-hidden rounded-xl border border-border bg-card divide-y divide-border/70">
+                  <div className="divide-y divide-border/70 overflow-hidden rounded-xl border border-border bg-card">
                     {items.map((s) => {
                       const excerpt = requestParts(s.preview).request
                       const showExcerpt =
@@ -715,6 +880,7 @@ export function SessionWorkbench({
                       const isActive = !batch && s.id === selected
                       return (
                         <button
+                          data-session={s.id}
                           key={s.id}
                           type="button"
                           disabled={
@@ -737,9 +903,7 @@ export function SessionWorkbench({
                           }}
                           className={cn(
                             "flex w-full cursor-pointer flex-col gap-1.5 px-4 py-3 text-left transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset sm:flex-row sm:items-center sm:justify-between sm:gap-5",
-                            isChecked
-                              ? "bg-primary/5"
-                              : "hover:bg-muted/40"
+                            isChecked ? "bg-primary/5" : "hover:bg-muted/40"
                           )}
                         >
                           <span className="flex min-w-0 flex-1 flex-col gap-0.5 overflow-hidden">
@@ -763,7 +927,9 @@ export function SessionWorkbench({
                               {s.starred ? (
                                 <Star className="size-3.5 shrink-0 fill-status-warning text-status-warning" />
                               ) : null}
-                              <span className="min-w-0 truncate">{s.title}</span>
+                              <span className="min-w-0 truncate">
+                                {s.title}
+                              </span>
                             </span>
                             {showExcerpt && (
                               <span className="min-w-0 truncate text-xs text-muted-foreground">
@@ -785,7 +951,9 @@ export function SessionWorkbench({
                             )}
                             <time
                               dateTime={s.updated}
-                              title={new Date(s.updated).toLocaleString("zh-CN")}
+                              title={new Date(s.updated).toLocaleString(
+                                "zh-CN"
+                              )}
                               className="w-11 shrink-0 text-right"
                             >
                               {displayTime(s.updated).split(" ").at(-1)}
@@ -816,11 +984,29 @@ export function SessionWorkbench({
         </main>
       )}
 
+      {selected &&
+        !settings &&
+        !result &&
+        (error ? (
+          <div role="alert" className="p-4">
+            {error}
+            <Button onClick={() => refresh((n) => n + 1)}>重新读取</Button>
+          </div>
+        ) : (
+          <WorkbenchLoading label="正在读取会话…" rows={4} />
+        ))}
       {/* 会话详情阅读器 */}
-      {selected && !settings && (
+      {selected && !settings && result && (
         <div className="flex min-h-0 flex-1 flex-col">
           <TranscriptReader
-            key={selected + ":" + anchor}
+            key={selected + ":" + anchor + ":" + policyEpoch}
+            changeSeq={changeSeq}
+            allowTools={result.allowToolDetail}
+            hit={result.items.find(
+              (item) => item.id === selected && item.hit === anchor
+            )}
+            query={filters.q}
+            onSettings={() => setSettings(true)}
             id={selected}
             anchor={anchor}
             onBack={() => {
@@ -836,7 +1022,7 @@ export function SessionWorkbench({
       {settings && (
         <IndexSettings
           sync={result?.sync ?? []}
-          indexing={!!result?.indexing}
+          indexing={Boolean(result?.indexing || status?.indexing)}
           onClose={() => setSettings(false)}
           onScan={() => refresh((v) => v + 1)}
           onSaved={() => filter({})}

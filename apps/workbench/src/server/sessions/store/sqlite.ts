@@ -1,3 +1,4 @@
+import { messageSearch, metadataMatch } from "../search"
 import { mkdirSync } from "node:fs"
 import { dirname } from "node:path"
 import { DatabaseSync } from "node:sqlite"
@@ -32,7 +33,9 @@ import {
 const SCHEMA_VERSION = 4
 const SESSION_ID_RE = /^[a-zA-Z0-9:_-]{8,160}$/
 
-function parseCursorPair(cursor?: string): { updatedAt: string; id: string } | null {
+function parseCursorPair(
+  cursor?: string
+): { updatedAt: string; id: string } | null {
   if (!cursor) return null
   try {
     const raw = JSON.parse(Buffer.from(cursor, "base64url").toString("utf8"))
@@ -222,6 +225,16 @@ export class SqliteSessionStore implements SessionIndexStore {
         policy_version INTEGER NOT NULL
       );
     `)
+    if (
+      !this.db
+        .prepare("PRAGMA table_info(sync_meta)")
+        .all()
+        .some((r) => r.name === "last_success_at")
+    ) {
+      this.db.exec(
+        "ALTER TABLE sync_meta ADD COLUMN last_success_at TEXT NOT NULL DEFAULT ''; UPDATE sync_meta SET last_success_at=last_scan_at WHERE last_error=''"
+      )
+    }
   }
 
   close(): void {
@@ -250,9 +263,9 @@ export class SqliteSessionStore implements SessionIndexStore {
       sourcePath: String(row.source_path),
       sourceVersion: String(row.source_version),
       indexedAt: String(row.indexed_at),
-      syncedLevel: (Number(row.synced_level ?? 0) as SyncLevel),
+      syncedLevel: Number(row.synced_level ?? 0) as SyncLevel,
       recentPreview: String(row.recent_preview ?? ""),
-      status: (String(row.status || "idle") as SessionActivityStatus),
+      status: String(row.status || "idle") as SessionActivityStatus,
       lastAssistantPreview: String(row.last_assistant_preview ?? ""),
       lastAssistantAt: String(row.last_assistant_at ?? ""),
     }
@@ -284,7 +297,9 @@ export class SqliteSessionStore implements SessionIndexStore {
 
   getSessionBySourcePath(sourcePath: string): SessionRecord | null {
     const row = this.db
-      .prepare("SELECT * FROM sessions WHERE source_path = ? ORDER BY updated_at DESC LIMIT 1")
+      .prepare(
+        "SELECT * FROM sessions WHERE source_path = ? ORDER BY updated_at DESC LIMIT 1"
+      )
       .get(sourcePath) as Record<string, unknown> | undefined
     return row ? this.mapSessionRow(row) : null
   }
@@ -292,7 +307,9 @@ export class SqliteSessionStore implements SessionIndexStore {
   getRunningSessions(policy: SessionPolicySnapshot): SessionRecord[] {
     if (!policy.moduleEnabled) return []
     const rows = this.db
-      .prepare("SELECT * FROM sessions WHERE status = 'running' ORDER BY updated_at DESC LIMIT 32")
+      .prepare(
+        "SELECT * FROM sessions WHERE status = 'running' ORDER BY updated_at DESC LIMIT 32"
+      )
       .all() as Array<Record<string, unknown>>
     const results: SessionRecord[] = []
     for (const row of rows) {
@@ -331,7 +348,9 @@ export class SqliteSessionStore implements SessionIndexStore {
 
     // 2. Exact native ID
     const nativeRows = this.db
-      .prepare("SELECT * FROM sessions WHERE native_id = ? ORDER BY updated_at DESC")
+      .prepare(
+        "SELECT * FROM sessions WHERE native_id = ? ORDER BY updated_at DESC"
+      )
       .all(trimmed) as Array<Record<string, unknown>>
     if (nativeRows.length === 1) {
       return { kind: "found", session: this.mapSessionRow(nativeRows[0]) }
@@ -394,21 +413,34 @@ export class SqliteSessionStore implements SessionIndexStore {
     this.db.exec("BEGIN IMMEDIATE")
     try {
       const existing = this.db
-        .prepare("SELECT source_version, synced_level FROM sessions WHERE id = ?")
+        .prepare(
+          "SELECT source_version, synced_level FROM sessions WHERE id = ?"
+        )
         .get(session.id) as
         | { source_version: string; synced_level: number }
         | undefined
       if (existing && existing.source_version === session.sourceVersion) {
         // Lifecycle changes do not invalidate the parsed transcript or its FTS index.
-        const result = this.db.prepare(`UPDATE sessions SET status=?, updated_at=?, indexed_at=?,
+        const result = this.db
+          .prepare(`UPDATE sessions SET status=?, updated_at=?, indexed_at=?,
           last_assistant_preview=COALESCE(NULLIF(?, ''),last_assistant_preview),
           last_assistant_at=COALESCE(NULLIF(?, ''),last_assistant_at)
           WHERE id=? AND (status IS NOT ? OR updated_at IS NOT ? OR
             (? != '' AND last_assistant_preview IS NOT ?) OR (? != '' AND last_assistant_at IS NOT ?))`)
-          .run(session.status ?? "idle", session.updatedAt, session.indexedAt,
-            session.lastAssistantPreview ?? "",session.lastAssistantAt ?? "",session.id,
-            session.status ?? "idle", session.updatedAt,session.lastAssistantPreview ?? "",
-            session.lastAssistantPreview ?? "",session.lastAssistantAt ?? "",session.lastAssistantAt ?? "")
+          .run(
+            session.status ?? "idle",
+            session.updatedAt,
+            session.indexedAt,
+            session.lastAssistantPreview ?? "",
+            session.lastAssistantAt ?? "",
+            session.id,
+            session.status ?? "idle",
+            session.updatedAt,
+            session.lastAssistantPreview ?? "",
+            session.lastAssistantPreview ?? "",
+            session.lastAssistantAt ?? "",
+            session.lastAssistantAt ?? ""
+          )
         this.db.exec("COMMIT")
         return Number(result.changes) > 0
       }
@@ -440,7 +472,7 @@ export class SqliteSessionStore implements SessionIndexStore {
             source_version = excluded.source_version,
             indexed_at = excluded.indexed_at,
             synced_level = 0,
-            recent_preview = CASE WHEN excluded.recent_preview != '' THEN excluded.recent_preview ELSE sessions.recent_preview END,
+            recent_preview = excluded.recent_preview,
             status = excluded.status,
             last_assistant_preview = CASE WHEN excluded.last_assistant_preview != '' THEN excluded.last_assistant_preview ELSE sessions.last_assistant_preview END,
             last_assistant_at = CASE WHEN excluded.last_assistant_at != '' THEN excluded.last_assistant_at ELSE sessions.last_assistant_at END`
@@ -486,7 +518,9 @@ export class SqliteSessionStore implements SessionIndexStore {
     this.db.exec("BEGIN IMMEDIATE")
     try {
       const existing = this.db
-        .prepare("SELECT source_version, indexed_at, synced_level FROM sessions WHERE id = ?")
+        .prepare(
+          "SELECT source_version, indexed_at, synced_level FROM sessions WHERE id = ?"
+        )
         .get(session.id) as
         | { source_version: string; indexed_at: string; synced_level: number }
         | undefined
@@ -539,9 +573,15 @@ export class SqliteSessionStore implements SessionIndexStore {
         )
 
       this.db.prepare("DELETE FROM turns WHERE session_id = ?").run(session.id)
-      this.db.prepare("DELETE FROM messages WHERE session_id = ?").run(session.id)
-      this.db.prepare("DELETE FROM tool_calls WHERE session_id = ?").run(session.id)
-      this.db.prepare("DELETE FROM artifacts WHERE session_id = ?").run(session.id)
+      this.db
+        .prepare("DELETE FROM messages WHERE session_id = ?")
+        .run(session.id)
+      this.db
+        .prepare("DELETE FROM tool_calls WHERE session_id = ?")
+        .run(session.id)
+      this.db
+        .prepare("DELETE FROM artifacts WHERE session_id = ?")
+        .run(session.id)
       this.db
         .prepare("DELETE FROM messages_fts WHERE session_id = ?")
         .run(session.id)
@@ -661,7 +701,10 @@ export class SqliteSessionStore implements SessionIndexStore {
     }
   }
 
-  deleteMissingSessions(source: SessionSource, existingIds: Set<string>): number {
+  deleteMissingSessions(
+    source: SessionSource,
+    existingIds: Set<string>
+  ): number {
     const rows = this.db
       .prepare("SELECT id FROM sessions WHERE source = ?")
       .all(source) as Array<{ id: string }>
@@ -670,7 +713,9 @@ export class SqliteSessionStore implements SessionIndexStore {
     this.db.exec("BEGIN IMMEDIATE")
     try {
       const delSession = this.db.prepare("DELETE FROM sessions WHERE id = ?")
-      const delFts = this.db.prepare("DELETE FROM messages_fts WHERE session_id = ?")
+      const delFts = this.db.prepare(
+        "DELETE FROM messages_fts WHERE session_id = ?"
+      )
       for (const id of toDelete) {
         delSession.run(id)
         delFts.run(id)
@@ -707,7 +752,9 @@ export class SqliteSessionStore implements SessionIndexStore {
     this.db.exec("BEGIN IMMEDIATE")
     try {
       const delSession = this.db.prepare("DELETE FROM sessions WHERE id = ?")
-      const delFts = this.db.prepare("DELETE FROM messages_fts WHERE session_id = ?")
+      const delFts = this.db.prepare(
+        "DELETE FROM messages_fts WHERE session_id = ?"
+      )
       for (const id of toDelete) {
         delSession.run(id)
         delFts.run(id)
@@ -771,7 +818,8 @@ export class SqliteSessionStore implements SessionIndexStore {
     }
     const query = filter.query?.trim() ?? ""
     const cursorPair = parseCursorPair(filter.cursor)
-    const snapshotUpdatedAt = cursorPair?.updatedAt ?? new Date(8640000000000000).toISOString()
+    const snapshotUpdatedAt =
+      cursorPair?.updatedAt ?? new Date(8640000000000000).toISOString()
     const limit = Math.max(1, Math.min(50, filter.limit))
 
     const matchesFilter = (s: SessionRecord): boolean => {
@@ -789,16 +837,17 @@ export class SqliteSessionStore implements SessionIndexStore {
       if (filter.since && s.updatedAt < filter.since) return false
       if (
         filter.currentSessionId &&
-        (s.id === filter.currentSessionId || s.nativeId === filter.currentSessionId)
+        (s.id === filter.currentSessionId ||
+          s.nativeId === filter.currentSessionId)
       ) {
         return false
       }
       return true
     }
 
-    const enabledSources = (["moon", "codex", "antigravity"] as SessionSource[]).filter(
-      (src) => policy.config.sources[src] === true
-    )
+    const enabledSources = (
+      ["moon", "codex", "antigravity"] as SessionSource[]
+    ).filter((src) => policy.config.sources[src] === true)
     if (enabledSources.length === 0) {
       return { items: [], hasMore: false, snapshotUpdatedAt }
     }
@@ -871,127 +920,58 @@ export class SqliteSessionStore implements SessionIndexStore {
       return {
         items: pageItems,
         hasMore,
-        snapshotUpdatedAt:
-          pageItems[0]?.session.updatedAt ?? snapshotUpdatedAt,
-      }
-    }
-
-    // Search path (>= 3 chars: FTS5 trigram with SQL-level filtering & cursor pagination)
-    if (query.length >= 3) {
-      const ftsQuery = `"${query.replace(/"/g, '""')}"`
-      const seen = new Set<string>()
-      let scanCursor = cursorPair
-      const batchSize = 200
-      for (let round = 0; round < 50 && items.length <= limit; round++) {
-        const where = buildBaseWhere("s", scanCursor)
-        const rows = this.db
-          .prepare(
-            `SELECT s.*, f.ordinal AS match_ordinal, snippet(messages_fts, 3, '', '', '…', 24) AS snippet_text
-             FROM messages_fts f
-             JOIN sessions s ON s.id = f.session_id
-             WHERE messages_fts MATCH ? AND ${where.sql}
-             ORDER BY s.updated_at DESC, s.id ASC, f.ordinal ASC
-             LIMIT ?`
-          )
-          .all(ftsQuery, ...where.params, batchSize) as Array<
-          Record<string, unknown>
-        >
-        if (rows.length === 0) break
-        let lastSessionKey: { updatedAt: string; id: string } | null = null
-        for (const row of rows) {
-          const s = this.mapSessionRow(row)
-          lastSessionKey = { updatedAt: s.updatedAt, id: s.id }
-          if (seen.has(s.id)) continue
-          seen.add(s.id)
-          if (!matchesFilter(s)) continue
-          items.push({
-            session: s,
-            snippet: String(row.snippet_text ?? ""),
-            matchOrdinal: Number(row.match_ordinal ?? 1),
-          })
-          if (items.length > limit) break
-        }
-        if (rows.length < batchSize || !lastSessionKey) break
-        scanCursor = lastSessionKey
-      }
-      const hasMore = items.length > limit
-      const pageItems = hasMore ? items.slice(0, limit) : items
-      return {
-        items: pageItems,
-        hasMore,
         snapshotUpdatedAt: pageItems[0]?.session.updatedAt ?? snapshotUpdatedAt,
       }
     }
 
-    // Short-word fallback (1-2 chars): SQL-filtered bounded scan via instr()
-    const lowerQ = query.toLowerCase()
-    const findTurnStmt = this.db.prepare(
-      "SELECT turn_index, start_ordinal, user_summary, assistant_summary FROM turns WHERE session_id = ? AND (instr(lower(user_summary), ?) > 0 OR instr(lower(assistant_summary), ?) > 0) ORDER BY turn_index DESC LIMIT 1"
+    const where = buildBaseWhere("s", cursorPair)
+    const search = messageSearch(query)
+    const sql =
+      search.cte +
+      "SELECT s.*," +
+      search.hit +
+      " AS hit FROM sessions s " +
+      search.join +
+      " WHERE " +
+      where.sql +
+      " AND (hit IS NOT NULL OR " +
+      metadataMatch +
+      ") ORDER BY s.updated_at DESC,s.id ASC"
+    const text = this.db.prepare(
+      "SELECT text FROM messages WHERE session_id=? AND ordinal=?"
     )
-    const findMsgStmt = this.db.prepare(
-      "SELECT ordinal, text FROM messages WHERE session_id = ? AND role IN ('user', 'assistant') AND instr(lower(text), ?) > 0 ORDER BY ordinal DESC LIMIT 1"
-    )
-
-    let scanCursor = cursorPair
-    let scannedSessions = 0
-    const batchSize = 100
-    while (items.length <= limit && scannedSessions < 1000) {
-      const where = buildBaseWhere("s", scanCursor)
-      const candidateRows = this.db
-        .prepare(
-          `SELECT s.* FROM sessions s WHERE ${where.sql} ORDER BY s.updated_at DESC, s.id ASC LIMIT ?`
-        )
-        .all(...where.params, batchSize) as Array<Record<string, unknown>>
-      if (candidateRows.length === 0) break
-      for (const row of candidateRows) {
-        const s = this.mapSessionRow(row)
-        scanCursor = { updatedAt: s.updatedAt, id: s.id }
-        scannedSessions += 1
-        if (!matchesFilter(s)) continue
-
-        if (s.title.toLowerCase().includes(lowerQ)) {
-          items.push({ session: s, snippet: s.title, matchOrdinal: 1 })
-        } else {
-          const turnHit = findTurnStmt.get(s.id, lowerQ, lowerQ) as
-            | {
-                start_ordinal: number
-                user_summary: string
-                assistant_summary: string
-              }
-            | undefined
-          if (turnHit) {
-            const text = turnHit.user_summary.toLowerCase().includes(lowerQ)
-              ? turnHit.user_summary
-              : turnHit.assistant_summary
-            items.push({
-              session: s,
-              snippet: makeSnippet(text, query),
-              matchOrdinal: turnHit.start_ordinal,
-            })
-          } else {
-            const msgHit = findMsgStmt.get(s.id, lowerQ) as
-              | { ordinal: number; text: string }
-              | undefined
-            if (msgHit) {
-              items.push({
-                session: s,
-                snippet: makeSnippet(msgHit.text, query),
-                matchOrdinal: msgHit.ordinal,
-              })
-            }
-          }
-        }
-        if (items.length > limit) break
+    for (const row of this.db
+      .prepare(sql)
+      .iterate(...search.params, ...where.params, query, query, query)) {
+      const session = this.mapSessionRow(row)
+      if (!matchesFilter(session)) continue
+      if (row.hit != null) {
+        const ordinal = Number(row.hit)
+        items.push({
+          session,
+          matchOrdinal: ordinal,
+          snippet: makeSnippet(
+            String(text.get(session.id, ordinal)?.text ?? ""),
+            query
+          ),
+        })
+      } else {
+        const value = [
+          session.titleSafe ? session.title : "",
+          session.projectName,
+          session.recentPreview ?? "",
+        ].find((s) => s.toLowerCase().includes(query.toLowerCase()))
+        items.push({
+          session,
+          snippet: value ? makeSnippet(value, query) : undefined,
+        })
       }
-      if (candidateRows.length < batchSize) break
+      if (items.length > limit) break
     }
-
-    const hasMore = items.length > limit
-    const pageItems = hasMore ? items.slice(0, limit) : items
     return {
-      items: pageItems,
-      hasMore,
-      snapshotUpdatedAt: pageItems[0]?.session.updatedAt ?? snapshotUpdatedAt,
+      items: items.slice(0, limit),
+      hasMore: items.length > limit,
+      snapshotUpdatedAt: items[0]?.session.updatedAt ?? snapshotUpdatedAt,
     }
   }
 
@@ -1031,7 +1011,9 @@ export class SqliteSessionStore implements SessionIndexStore {
     }))
 
     const allTurnFiles = this.db
-      .prepare("SELECT edited_files_json FROM turns WHERE session_id = ? AND turn_index <= ? ORDER BY turn_index ASC")
+      .prepare(
+        "SELECT edited_files_json FROM turns WHERE session_id = ? AND turn_index <= ? ORDER BY turn_index ASC"
+      )
       .all(sessionId, maxTurn) as Array<{ edited_files_json: string }>
     const fileMap = new Map<string, EditedFileEntry["status"]>()
     const rank = { confirmed: 3, failed: 2, attempted: 1 }
@@ -1050,7 +1032,9 @@ export class SqliteSessionStore implements SessionIndexStore {
     }))
     const artifacts = this.getArtifacts(sessionId)
     const countRow = this.db
-      .prepare("SELECT COUNT(*) AS cnt FROM turns WHERE session_id = ? AND turn_index <= ?")
+      .prepare(
+        "SELECT COUNT(*) AS cnt FROM turns WHERE session_id = ? AND turn_index <= ?"
+      )
       .get(sessionId, maxTurn) as { cnt: number }
     return {
       session,
@@ -1094,7 +1078,9 @@ export class SqliteSessionStore implements SessionIndexStore {
       params.push(options.turnTo)
     }
     if (options.fromOrdinal !== undefined) {
-      clauses.push(options.direction === "asc" ? "ordinal >= ?" : "ordinal <= ?")
+      clauses.push(
+        options.direction === "asc" ? "ordinal >= ?" : "ordinal <= ?"
+      )
       params.push(options.fromOrdinal)
     }
 
@@ -1169,7 +1155,9 @@ export class SqliteSessionStore implements SessionIndexStore {
       params.push(options.snapshotMaxCallIndex)
     }
     const countRow = this.db
-      .prepare(`SELECT COUNT(*) AS cnt FROM tool_calls WHERE ${clauses.join(" AND ")}`)
+      .prepare(
+        `SELECT COUNT(*) AS cnt FROM tool_calls WHERE ${clauses.join(" AND ")}`
+      )
       .get(...params) as { cnt: number }
 
     if (options.afterCallIndex !== undefined) {
@@ -1261,7 +1249,9 @@ export class SqliteSessionStore implements SessionIndexStore {
         .get(sessionId)
       if (!pending) {
         this.db
-          .prepare("UPDATE sessions SET synced_level = MAX(synced_level, 3) WHERE id = ?")
+          .prepare(
+            "UPDATE sessions SET synced_level = MAX(synced_level, 3) WHERE id = ?"
+          )
           .run(sessionId)
       }
       this.db.exec("COMMIT")
@@ -1273,11 +1263,16 @@ export class SqliteSessionStore implements SessionIndexStore {
 
   markSessionLevel(sessionId: string, level: SyncLevel): void {
     this.db
-      .prepare("UPDATE sessions SET synced_level = MAX(synced_level, ?) WHERE id = ?")
+      .prepare(
+        "UPDATE sessions SET synced_level = MAX(synced_level, ?) WHERE id = ?"
+      )
       .run(level, sessionId)
   }
 
-  getMessageByOrdinal(sessionId: string, ordinal: number): MessageRecord | null {
+  getMessageByOrdinal(
+    sessionId: string,
+    ordinal: number
+  ): MessageRecord | null {
     const r = this.db
       .prepare("SELECT * FROM messages WHERE session_id = ? AND ordinal = ?")
       .get(sessionId, ordinal) as Record<string, unknown> | undefined
@@ -1299,9 +1294,14 @@ export class SqliteSessionStore implements SessionIndexStore {
     }
   }
 
-  getArtifactById(sessionId: string, artifactId: string): ArtifactRecord | null {
+  getArtifactById(
+    sessionId: string,
+    artifactId: string
+  ): ArtifactRecord | null {
     const r = this.db
-      .prepare("SELECT * FROM artifacts WHERE session_id = ? AND artifact_id = ?")
+      .prepare(
+        "SELECT * FROM artifacts WHERE session_id = ? AND artifact_id = ?"
+      )
       .get(sessionId, artifactId) as Record<string, unknown> | undefined
     if (!r) return null
     return {
@@ -1339,6 +1339,7 @@ export class SqliteSessionStore implements SessionIndexStore {
     return rows.map((r) => ({
       source: r.source as SessionSource,
       lastScanAt: String(r.last_scan_at),
+      lastSuccessAt: String(r.last_success_at),
       lastError: String(r.last_error),
       sessionCount: Number(r.session_count),
       policyVersion: Number(r.policy_version),
@@ -1348,13 +1349,16 @@ export class SqliteSessionStore implements SessionIndexStore {
   setSyncMeta(meta: SyncMetaRecord): void {
     this.db
       .prepare(
-        `INSERT OR REPLACE INTO sync_meta (
-          source, last_scan_at, last_error, session_count, policy_version
-        ) VALUES (?, ?, ?, ?, ?)`
+        `INSERT INTO sync_meta (
+          source, last_scan_at, last_success_at,last_error, session_count, policy_version
+        ) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(source) DO UPDATE SET
+        last_scan_at=excluded.last_scan_at,last_success_at=coalesce(nullif(excluded.last_success_at,''),sync_meta.last_success_at),
+        last_error=excluded.last_error,session_count=excluded.session_count,policy_version=excluded.policy_version`
       )
       .run(
         meta.source,
         meta.lastScanAt,
+        meta.lastError ? "" : meta.lastScanAt,
         meta.lastError,
         meta.sessionCount,
         meta.policyVersion
@@ -1393,7 +1397,9 @@ export class SqliteSessionStore implements SessionIndexStore {
         detail_digest: string
       }>
       const sig = rows
-        .map((r) => `${r.call_index}:${r.call_id}:${r.status}:${r.detail_digest}`)
+        .map(
+          (r) => `${r.call_index}:${r.call_id}:${r.status}:${r.detail_digest}`
+        )
         .join("|")
       return sha256Short(`tool:${maxKey}:${sig}`, 16)
     }

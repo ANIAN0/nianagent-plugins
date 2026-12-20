@@ -20,6 +20,52 @@ import { WorkbenchEmptyState, WorkbenchLoading } from "@/ui/workbench-shell"
 import { cn } from "cn"
 import { localUrl, readJson } from "./library-client"
 
+interface PageMeta {
+  source_revision: string
+  next_cursor?: string
+  stale?: boolean
+}
+async function activityPage<T>(
+  id: string,
+  revision: string,
+  kind: "outline" | "tools" | "detail",
+  params: URLSearchParams,
+  signal?: AbortSignal
+) {
+  const data = await readJson<T & PageMeta>(
+    localUrl("/api/sessions/" + encodeURIComponent(id) + "/" + kind, params),
+    { signal }
+  )
+  if (data.source_revision !== revision)
+    throw new Error("会话已更新，请刷新对话后再查看。")
+  return data
+}
+async function readCalls(
+  id: string,
+  revision: string,
+  signal?: AbortSignal,
+  turn?: number
+) {
+  const params = new URLSearchParams({ limit: "100" })
+  if (turn !== undefined) params.set("turn_index", String(turn))
+  const calls: SessionToolCall[] = []
+  const seen = new Set<string>()
+  while (true) {
+    const page = await activityPage<{ tool_calls: SessionToolCall[] }>(
+      id,
+      revision,
+      "tools",
+      params,
+      signal
+    )
+    calls.push(...page.tool_calls)
+    if (!page.next_cursor) return calls
+    if (seen.has(page.next_cursor))
+      throw new Error("工具分页未前进，请重新读取。")
+    seen.add(page.next_cursor)
+    params.set("cursor", page.next_cursor)
+  }
+}
 interface OutlineTurn {
   turn_index: number
   start_ordinal: number
@@ -31,6 +77,7 @@ interface OutlineTurn {
 }
 
 interface SessionOutline {
+  stale?: boolean
   session_id: string
   total_turns: number
   partial_history: boolean
@@ -62,6 +109,7 @@ interface SessionToolCall {
 }
 
 interface ToolDetailState {
+  stale?: boolean
   loading: boolean
   content: string
   truncated: boolean
@@ -85,13 +133,19 @@ function formatBytes(bytes: number): string {
 
 export function SessionActivity({
   selectedId,
+  revision,
   mode,
+  allowTools,
+  onSettings,
   initialCallId = "",
   onSelectCall,
   onRead,
 }: {
   selectedId: string
+  revision: string
   mode: "L2" | "L3"
+  allowTools: boolean
+  onSettings: () => void
   initialCallId?: string
   onSelectCall?: (callId: string) => void
   onRead?: (ordinal: number) => void
@@ -100,83 +154,132 @@ export function SessionActivity({
     return (
       <L2ExecutionView
         selectedId={selectedId}
+        revision={revision}
         onSelectCall={onSelectCall}
         onRead={onRead}
       />
     )
   }
   return (
-    <L3ToolDetailView selectedId={selectedId} initialCallId={initialCallId} />
+    <L3ToolDetailView
+      allowTools={allowTools}
+      onSettings={onSettings}
+      selectedId={selectedId}
+      revision={revision}
+      initialCallId={initialCallId}
+    />
   )
 }
 
 function L2ExecutionView({
   selectedId,
+  revision,
   onSelectCall,
   onRead,
 }: {
   selectedId: string
+  revision: string
   onSelectCall?: (callId: string) => void
   onRead?: (ordinal: number) => void
 }) {
   const [outline, setOutline] = useState<SessionOutline | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState("")
-  const [expandedTurns, setExpandedTurns] = useState<Record<number, boolean>>({})
+  const [expandedTurns, setExpandedTurns] = useState<Record<number, boolean>>(
+    {}
+  )
   const [turnCalls, setTurnCalls] = useState<
-    Record<number, { loading: boolean; calls: SessionToolCall[]; error?: string }>
+    Record<
+      number,
+      { loading: boolean; calls: SessionToolCall[]; error?: string }
+    >
   >({})
   const reqRef = useRef<AbortController | null>(null)
+  const turnRequests = useRef(new Map<number, AbortController>())
 
-  const loadOutline = useCallback(async () => {
-    reqRef.current?.abort()
-    const ctrl = new AbortController()
-    reqRef.current = ctrl
-    setLoading(true)
-    setError("")
-    try {
-      const data = await readJson<SessionOutline>(
-        localUrl(`/api/sessions/${encodeURIComponent(selectedId)}/outline`),
-        { signal: ctrl.signal }
-      )
-      if (!ctrl.signal.aborted) {
-        setOutline(data)
+  const loadOutline = useCallback(
+    async (previous?: SessionOutline) => {
+      reqRef.current?.abort()
+      const ctrl = new AbortController()
+      reqRef.current = ctrl
+      setLoading(true)
+      setError("")
+      try {
+        const params = new URLSearchParams()
+        if (previous?.next_cursor) params.set("cursor", previous.next_cursor)
+        const data = await activityPage<SessionOutline>(
+          selectedId,
+          revision,
+          "outline",
+          params,
+          ctrl.signal
+        )
+        if (!ctrl.signal.aborted) {
+          if (data.next_cursor && data.next_cursor === previous?.next_cursor)
+            throw new Error("大纲分页未前进，请重新读取。")
+          setOutline(
+            previous
+              ? {
+                  ...data,
+                  turns: [...previous.turns, ...data.turns],
+                  edited_files: [
+                    ...previous.edited_files,
+                    ...data.edited_files,
+                  ],
+                  artifacts: [...previous.artifacts, ...data.artifacts],
+                }
+              : data
+          )
+        }
+      } catch (e) {
+        if (!ctrl.signal.aborted) {
+          setError(e instanceof Error ? e.message : String(e))
+        }
+      } finally {
+        if (!ctrl.signal.aborted) setLoading(false)
       }
-    } catch (e) {
-      if (!ctrl.signal.aborted) {
-        setError(e instanceof Error ? e.message : String(e))
-      }
-    } finally {
-      if (!ctrl.signal.aborted) setLoading(false)
-    }
-  }, [selectedId])
+    },
+    [selectedId, revision]
+  )
 
   useEffect(() => {
     setExpandedTurns({})
     setTurnCalls({})
     void loadOutline()
-    return () => reqRef.current?.abort()
+    const turns = turnRequests.current
+    return () => {
+      reqRef.current?.abort()
+      for (const ctrl of turns.values()) ctrl.abort()
+      turns.clear()
+    }
   }, [loadOutline])
 
   async function toggleTurn(turnIndex: number) {
     const nextOpen = !expandedTurns[turnIndex]
     setExpandedTurns((prev) => ({ ...prev, [turnIndex]: nextOpen }))
-    if (!nextOpen || turnCalls[turnIndex]?.calls.length) return
+    if (
+      !nextOpen ||
+      turnCalls[turnIndex]?.calls.length ||
+      turnRequests.current.has(turnIndex)
+    )
+      return
+    const ctrl = new AbortController()
+    turnRequests.current.set(turnIndex, ctrl)
 
     setTurnCalls((prev) => ({
       ...prev,
       [turnIndex]: { loading: true, calls: [] },
     }))
     try {
-      const data = await readJson<{ tool_calls: SessionToolCall[] }>(
-        localUrl(
-          `/api/sessions/${encodeURIComponent(selectedId)}/tools`,
-          new URLSearchParams({ turn_index: String(turnIndex), limit: "100" })
-        )
+      const calls = await readCalls(
+        selectedId,
+        revision,
+        ctrl.signal,
+        turnIndex
       )
       setTurnCalls((prev) => ({
         ...prev,
-        [turnIndex]: { loading: false, calls: data.tool_calls || [] },
+        [turnIndex]: { loading: false, calls },
       }))
     } catch (e) {
       setTurnCalls((prev) => ({
@@ -187,6 +290,8 @@ function L2ExecutionView({
           error: e instanceof Error ? e.message : String(e),
         },
       }))
+    } finally {
+      turnRequests.current.delete(turnIndex)
     }
   }
 
@@ -198,7 +303,7 @@ function L2ExecutionView({
     )
   }
 
-  if (error) {
+  if (error && !outline) {
     return (
       <div className="p-6 sm:p-8">
         <Alert className="border-destructive/30 bg-destructive/5 text-destructive">
@@ -219,7 +324,12 @@ function L2ExecutionView({
     )
   }
 
-  if (!outline || (!outline.turns.length && !outline.edited_files.length && !outline.artifacts.length)) {
+  if (
+    !outline ||
+    (!outline.turns.length &&
+      !outline.edited_files.length &&
+      !outline.artifacts.length)
+  ) {
     return (
       <div className="p-6 sm:p-8">
         <WorkbenchEmptyState
@@ -233,6 +343,29 @@ function L2ExecutionView({
   return (
     <div className="min-h-0 flex-1 overflow-auto px-5 py-6 sm:px-8">
       <div className="mx-auto max-w-[54rem] space-y-6">
+        {outline.stale && (
+          <p role="status" className="text-xs">
+            来源不可用或正在刷新，当前显示缓存。
+          </p>
+        )}
+        {outline.next_cursor && (
+          <div
+            className="flex flex-wrap items-center gap-2 text-xs"
+            role="status"
+          >
+            已加载 {outline.turns.length} / {outline.total_turns}{" "}
+            轮，还有执行记录、文件或产物。
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={loading}
+              onClick={() => void loadOutline(outline)}
+            >
+              {loading ? "读取中…" : error ? "重试" : "加载更多"}
+            </Button>
+            {error}
+          </div>
+        )}
         {/* 概览指标 */}
         <div className="grid grid-cols-3 gap-3">
           <div className="rounded-xl border bg-background/60 px-4 py-3">
@@ -461,9 +594,15 @@ function L2ExecutionView({
 
 function L3ToolDetailView({
   selectedId,
+  revision,
+  allowTools,
+  onSettings,
   initialCallId = "",
 }: {
   selectedId: string
+  revision: string
+  allowTools: boolean
+  onSettings: () => void
   initialCallId?: string
 }) {
   const [calls, setCalls] = useState<SessionToolCall[]>([])
@@ -472,97 +611,35 @@ function L3ToolDetailView({
   const [query, setQuery] = useState("")
   const [onlyErrors, setOnlyErrors] = useState(false)
   const [selectedCallId, setSelectedCallId] = useState(initialCallId)
-  const [details, setDetails] = useState<Record<string, ToolDetailState>>({})
+  const [detail, setDetail] = useState<ToolDetailState & { id: string }>()
+  const [attempt, retry] = useState(0)
+  const [copyIssue, setCopyIssue] = useState("")
+  const callsRequest = useRef<AbortController | null>(null)
   const [copiedKey, setCopiedKey] = useState("")
 
   const loadCalls = useCallback(async () => {
+    callsRequest.current?.abort()
+    const ctrl = new AbortController()
+    callsRequest.current = ctrl
     setLoading(true)
     setError("")
     try {
-      const data = await readJson<{ tool_calls: SessionToolCall[] }>(
-        localUrl(
-          `/api/sessions/${encodeURIComponent(selectedId)}/tools`,
-          new URLSearchParams({ limit: "100" })
-        )
-      )
-      const list = data.tool_calls || []
+      const list = await readCalls(selectedId, revision, ctrl.signal)
+      if (ctrl.signal.aborted) return
       setCalls(list)
-      if (initialCallId && list.some((c) => c.call_id === initialCallId)) {
-        setSelectedCallId(initialCallId)
-      } else if (list.length > 0) {
-        setSelectedCallId((prev) =>
-          prev && list.some((c) => c.call_id === prev) ? prev : list[0].call_id
-        )
-      }
+      if (initialCallId && !list.some((item) => item.call_id === initialCallId))
+        throw new Error("原工具调用已不可用，请刷新会话。")
+      setSelectedCallId(initialCallId || list[0]?.call_id || "")
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e))
+      if (!ctrl.signal.aborted) setError(String(e))
     } finally {
-      setLoading(false)
+      if (!ctrl.signal.aborted) setLoading(false)
     }
-  }, [selectedId, initialCallId])
-
+  }, [selectedId, initialCallId, revision])
   useEffect(() => {
     void loadCalls()
+    return () => callsRequest.current?.abort()
   }, [loadCalls])
-
-  const loadCallDetail = useCallback(
-    async (callId: string) => {
-      if (!callId) return
-      setDetails((prev) => {
-        if (prev[callId]?.content || prev[callId]?.loading) return prev
-        return {
-          ...prev,
-          [callId]: { loading: true, content: "", truncated: false },
-        }
-      })
-      try {
-        const res = await readJson<{
-          content?: string
-          truncated?: boolean
-          incomplete?: boolean
-          incomplete_reason?: string
-          detail_cursor?: string
-        }>(
-          localUrl(
-            `/api/sessions/${encodeURIComponent(selectedId)}/detail`,
-            new URLSearchParams({
-              target_type: "tool_call",
-              call_id: callId,
-              max_chars: "12000",
-            })
-          )
-        )
-        setDetails((prev) => ({
-          ...prev,
-          [callId]: {
-            loading: false,
-            content: res.content || "",
-            truncated: Boolean(res.truncated),
-            incomplete: res.incomplete,
-            incompleteReason: res.incomplete_reason,
-            detailCursor: res.detail_cursor,
-          },
-        }))
-      } catch (e) {
-        setDetails((prev) => ({
-          ...prev,
-          [callId]: {
-            loading: false,
-            content: "",
-            truncated: false,
-            error: e instanceof Error ? e.message : String(e),
-          },
-        }))
-      }
-    },
-    [selectedId]
-  )
-
-  useEffect(() => {
-    if (selectedCallId) {
-      void loadCallDetail(selectedCallId)
-    }
-  }, [selectedCallId, loadCallDetail])
 
   const filteredCalls = useMemo(() => {
     const q = query.trim().toLowerCase()
@@ -578,17 +655,87 @@ function L3ToolDetailView({
   }, [calls, query, onlyErrors])
 
   const activeCall =
-    filteredCalls.find((c) => c.call_id === selectedCallId) ??
-    calls.find((c) => c.call_id === selectedCallId)
-  const activeDetail = activeCall ? details[activeCall.call_id] : undefined
+    filteredCalls.find((c) => c.call_id === selectedCallId) ?? filteredCalls[0]
+  const callId = error || !allowTools ? undefined : activeCall?.call_id
+  const activeDetail = detail?.id === callId ? detail : undefined
+  useEffect(() => {
+    if (!callId) {
+      setDetail(undefined)
+      return
+    }
+    const id = callId
+    const ctrl = new AbortController()
+    setCopyIssue("")
+    const initial = { id, loading: true, content: "", truncated: false }
+    setDetail(initial)
+    void (async () => {
+      const params = new URLSearchParams({
+        target_type: "tool_call",
+        call_id: id,
+        max_chars: "12000",
+      })
+      const seen = new Set<string>()
+      let content = ""
+      while (true) {
+        const page = await activityPage<{
+          content?: string
+          total_chars?: number
+          truncated?: boolean
+          detail_cursor?: string
+          incomplete?: boolean
+          incomplete_reason?: string
+        }>(selectedId, revision, "detail", params, ctrl.signal)
+        if (ctrl.signal.aborted) return
+        content += page.content ?? ""
+        if (!page.truncated) {
+          if (
+            page.total_chars !== undefined &&
+            content.length !== page.total_chars
+          )
+            throw new Error("详情不完整，请重新读取。")
+          setDetail({
+            id,
+            content,
+            loading: false,
+            truncated: false,
+            stale: page.stale,
+            incomplete: page.incomplete,
+            incompleteReason: page.incomplete_reason,
+          })
+          return
+        }
+        if (
+          !page.detail_cursor ||
+          seen.has(page.detail_cursor) ||
+          !page.content
+        )
+          throw new Error("工具详情续读失败，请重试。")
+        seen.add(page.detail_cursor)
+        params.set("detail_cursor", page.detail_cursor)
+        setDetail({
+          ...initial,
+          content:
+            String(content.length) +
+            " / " +
+            (page.total_chars ?? "未知") +
+            " 字符",
+        })
+      }
+    })().catch((e) => {
+      if (!ctrl.signal.aborted)
+        setDetail({ ...initial, loading: false, error: String(e) })
+    })
+    return () => ctrl.abort()
+  }, [callId, attempt, selectedId, revision])
 
   async function copyText(key: string, text: string) {
     try {
+      setCopyIssue("")
       await navigator.clipboard.writeText(text)
       setCopiedKey(key)
       setTimeout(() => setCopiedKey(""), 1500)
     } catch {
-      // ignore
+      setCopyIssue("复制失败，请检查剪贴板权限。")
     }
   }
 
@@ -607,7 +754,11 @@ function L3ToolDetailView({
           <AlertTitle>无法读取 L3 工具详情</AlertTitle>
           <AlertDescription className="mt-1 flex items-center justify-between gap-2">
             <span>{error}</span>
-            <Button size="sm" variant="outline" onClick={() => void loadCalls()}>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => void loadCalls()}
+            >
               重试
             </Button>
           </AlertDescription>
@@ -628,7 +779,7 @@ function L3ToolDetailView({
   }
 
   return (
-    <div className="grid min-h-0 flex-1 grid-cols-1 md:grid-cols-[300px_minmax(0,1fr)]">
+    <div className="grid min-h-0 flex-1 grid-cols-1 max-md:grid-rows-[minmax(7rem,34%)_minmax(0,1fr)] md:grid-cols-[300px_minmax(0,1fr)]">
       {/* 左侧调用列表 */}
       <aside className="flex min-h-0 flex-col border-b bg-muted/15 md:border-r md:border-b-0">
         <div className="flex items-center gap-2 border-b p-3">
@@ -660,7 +811,7 @@ function L3ToolDetailView({
           ) : (
             <ul className="space-y-1">
               {filteredCalls.map((call) => {
-                const active = call.call_id === selectedCallId
+                const active = call.call_id === activeCall?.call_id
                 return (
                   <li key={call.call_id}>
                     <button
@@ -670,7 +821,7 @@ function L3ToolDetailView({
                         "flex w-full cursor-pointer flex-col gap-0.5 rounded-lg px-2.5 py-2 text-left transition-colors",
                         active
                           ? "bg-primary/10 text-foreground"
-                          : "hover:bg-muted/60 text-foreground/85"
+                          : "text-foreground/85 hover:bg-muted/60"
                       )}
                     >
                       <div className="flex items-center justify-between gap-2">
@@ -706,7 +857,10 @@ function L3ToolDetailView({
         {!activeCall ? (
           <WorkbenchEmptyState title="请选择一次工具调用" />
         ) : (
-          <div className="mx-auto max-w-[48rem] space-y-4">
+          <div
+            key={activeCall.call_id}
+            className="mx-auto max-w-[48rem] space-y-4"
+          >
             <div className="flex flex-wrap items-center justify-between gap-2 border-b pb-3">
               <div className="flex min-w-0 items-center gap-2">
                 <Wrench className="size-4 shrink-0 text-muted-foreground" />
@@ -722,26 +876,51 @@ function L3ToolDetailView({
                   }
                   className="text-[11px]"
                 >
-                  {activeCall.status === "error" ? "失败" : "成功"}
+                  {activeCall.status === "error"
+                    ? "失败"
+                    : activeCall.status === "ok"
+                      ? "成功"
+                      : "已调用"}
                 </Badge>
               </div>
               <span className="text-xs text-muted-foreground tabular-nums">
-                第 {activeCall.turn_index} 轮 · {formatBytes(activeCall.result_bytes)}
+                第 {activeCall.turn_index} 轮 ·{" "}
+                {formatBytes(activeCall.result_bytes)}
               </span>
             </div>
 
-            {activeDetail?.loading ? (
-              <WorkbenchLoading label="正在读取完整调用参数与结果…" rows={3} />
+            {activeDetail?.stale && (
+              <p role="status" className="text-xs">
+                来源不可用或正在刷新，当前显示缓存。
+              </p>
+            )}
+            {!allowTools ? (
+              <div className="flex flex-wrap items-center gap-2 text-sm">
+                工具详情读取已关闭。
+                <Button variant="outline" size="sm" onClick={onSettings}>
+                  索引设置
+                </Button>
+              </div>
+            ) : activeDetail?.loading ? (
+              <WorkbenchLoading
+                label={"正在读取完整调用参数与结果… " + activeDetail.content}
+                rows={3}
+              />
             ) : activeDetail?.error ? (
               <Alert className="border-destructive/30 bg-destructive/5 text-destructive">
                 <AlertCircle className="size-4" />
-                <AlertDescription>{activeDetail.error}</AlertDescription>
+                <AlertDescription>
+                  {activeDetail.error}
+                  <Button size="sm" onClick={() => retry((v) => v + 1)}>
+                    重试
+                  </Button>
+                </AlertDescription>
               </Alert>
             ) : (
               <div className="space-y-3">
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-medium text-muted-foreground">
-                    完整入参及返回内容（已持久化至本地缓存）
+                    调用参数与结果 {copyIssue}
                   </span>
                   {activeDetail?.content && (
                     <Button
@@ -760,18 +939,21 @@ function L3ToolDetailView({
                       ) : (
                         <>
                           <Copy className="mr-1 size-3" />
-                          复制全部
+                          {activeDetail.incomplete
+                            ? "复制可用内容"
+                            : "复制全部"}
                         </>
                       )}
                     </Button>
                   )}
                 </div>
-                <pre className="max-h-[65vh] overflow-auto rounded-xl border bg-muted/30 p-4 font-mono text-xs leading-relaxed whitespace-pre-wrap wrap-anywhere text-foreground">
+                <pre className="overflow-auto rounded-xl border bg-muted/30 p-4 font-mono text-xs leading-relaxed wrap-anywhere whitespace-pre-wrap text-foreground">
                   {activeDetail?.content || "（无内容）"}
                 </pre>
                 {activeDetail?.incomplete && (
                   <p className="text-xs text-muted-foreground">
-                    注：内容已按安全上限截断（{activeDetail.incompleteReason || "partial"}）。
+                    来源记录不完整，只能复制已取得的内容（
+                    {activeDetail.incompleteReason || "partial"}）。
                   </p>
                 )}
               </div>
