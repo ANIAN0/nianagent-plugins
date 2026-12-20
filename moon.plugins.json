@@ -27,6 +27,7 @@
     "packages/plugin-apps/image-workbench",
     "packages/plugin-apps/session-workbench",
     "packages/plugin-apps/social",
+    "packages/plugin-apps/eagle",
     "packages/plugin-apps/selection-translate",
     "packages/plugin-apps/screen-pin",
     "packages/plugin-apps/resource-monitor",
