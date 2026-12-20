@@ -24,6 +24,7 @@ import {
   Problem,
   check,
   publicRef,
+  mediaVersion,
   type Settings,
   type Asset,
   type Ref,
@@ -89,7 +90,13 @@ function hidden(db: DatabaseSync) {
       ])
   )
 }
-type Previews = Map<string, { ref: Ref; expires: number }>
+type PreviewRef = Ref & { selectedMediaId?: string }
+class SelectionError extends Problem {
+  constructor(public invalidIds: string[]) {
+    super("部分原件已失效或发生变化，请核对标记项", 409)
+  }
+}
+type Previews = Map<string, { ref: PreviewRef; expires: number }>
 const runtime = globalThis as typeof globalThis & {
   moonImagePreviews?: Previews
 }
@@ -107,7 +114,7 @@ function temp(id: string, proof?: string) {
     if (payload && payload.length < 16000) {
       const value = JSON.parse(
         Buffer.from(payload, "base64url").toString()
-      ) as Ref
+      ) as PreviewRef
       if (
         (value.version || value.sha256 || value.fileRef) &&
         ticket(id, value) === signature
@@ -287,9 +294,7 @@ async function operation(
     case "migrate":
       return migrate(db, s, input.paths)
     case "mediaStatus": {
-      const { capabilities = [] } = await cli<{ capabilities: string[] }>(s, [
-        "version",
-      ])
+      const { capabilities } = await mediaVersion(s, signal)
       return {
         capabilities,
         defaultLibrary: s.library,
@@ -305,7 +310,6 @@ async function operation(
         !/^lib_[a-z0-9]+$/.test(libraryId) ||
         typeof query !== "string" ||
         query.length > 256 ||
-        query.startsWith("-") ||
         typeof cursor !== "string" ||
         cursor.length > 4096
       )
@@ -315,13 +319,15 @@ async function operation(
       let next = cursor
       for (let i = 0; i < 6; i++) {
         const data = await cli<{
-          items: { primaryFile: Asset }[]
+          items: { primaryFile: Asset; mediaId?: string }[]
           nextCursor?: string
         }>(
           s,
           [
             "search",
-            query,
+            ...((await mediaVersion(s, signal)).capabilities.includes("summary")
+              ? ["--summary"]
+              : []),
             "--library",
             libraryId,
             "--type",
@@ -329,11 +335,13 @@ async function operation(
             "--limit",
             "36",
             ...(next ? ["--cursor", next] : []),
+            "--",
+            query,
           ],
           undefined,
           signal
         )
-        for (const { primaryFile: f } of data.items || []) {
+        for (const { primaryFile: f, mediaId } of data.items || []) {
           if (
             !f ||
             blocked.has(libraryId + "/" + f.relPath) ||
@@ -346,7 +354,7 @@ async function operation(
           if (previews.size >= 4096)
             previews.delete(previews.keys().next().value!)
           previews.set(id, {
-            ref: { ...publicRef(f), libraryId },
+            ref: { ...publicRef(f), libraryId, selectedMediaId: mediaId },
             expires: Date.now() + 1800000,
           })
           const ref = previews.get(id)!.ref
@@ -367,34 +375,54 @@ async function operation(
     }
     case "pickAssets":
     case "selectAssets": {
-      const rows =
-        name === "selectAssets"
-          ? await batch(
-              s,
-              "resolve",
-              validIds(input.ids).map((id, i) => {
-                const r = temp(id, input.tickets?.[i])
-                if (r.libraryId !== libraryId)
-                  throw new Problem("素材库已切换，请重新选择")
-                return r
-              })
-            )
-          : (
-              await cli<{ items: Asset[] }>(
-                s,
-                [
-                  "pick",
-                  "--multiple",
-                  "--type",
-                  "image",
-                  ...(libraryId && /^lib_[a-z0-9]+$/.test(libraryId)
-                    ? ["--library", libraryId]
-                    : []),
-                ],
-                undefined,
-                signal
-              )
-            ).items
+      let rows: Asset[]
+      if (name === "selectAssets") {
+        const ids = validIds(input.ids)
+        const invalid: string[] = []
+        const bindings: (string | undefined)[] = []
+        const refs = ids.map((id, index) => {
+          try {
+            const { selectedMediaId, ...r } = temp(id, input.tickets?.[index])
+            if (r.libraryId !== libraryId) throw new Problem("素材库已切换")
+            bindings[index] = selectedMediaId
+            return r
+          } catch {
+            invalid.push(id)
+            return null
+          }
+        })
+        if (invalid.length) throw new SelectionError(invalid)
+        rows = await batch(
+          s,
+          "resolve",
+          refs.filter((ref): ref is Ref => ref !== null)
+        )
+        rows.forEach((row, index) => {
+          if (row.status === "offline" || row.status === "error") check(row)
+          if (
+            !usable(row) ||
+            (bindings[index] && bindings[index] !== row.mediaId)
+          )
+            invalid.push(ids[index])
+        })
+        if (invalid.length) throw new SelectionError(invalid)
+      } else
+        rows = (
+          await cli<{ items: Asset[] }>(
+            s,
+            [
+              "pick",
+              "--multiple",
+              "--type",
+              "image",
+              ...(libraryId && /^lib_[a-z0-9]+$/.test(libraryId)
+                ? ["--library", libraryId]
+                : []),
+            ],
+            undefined,
+            signal
+          )
+        ).items
       const blocked = hidden(db)
       for (const a of rows) {
         check(a)
@@ -510,7 +538,7 @@ async function binary(
   const a = id.includes("-") ? null : asset(db, id)
   if (!a || (small && a.libraryId && s.exe)) {
     try {
-      const result = await thumbnail(s, a ? publicRef(a) : temp(id))
+      const result = await thumbnail(s, a ? publicRef(a) : publicRef(temp(id)))
       if (usable(result)) return image(await readFile(result.path), result.mime)
     } catch (e) {
       if (!a) throw e
@@ -606,6 +634,7 @@ async function dispatch(request: Request, name?: string) {
     if (status === 500) console.error("image-workbench", e)
     return Response.json(
       {
+        ...(e instanceof SelectionError ? { invalidIds: e.invalidIds } : {}),
         error:
           (e instanceof Error && status < 500) || e instanceof Problem
             ? (e as Error).message

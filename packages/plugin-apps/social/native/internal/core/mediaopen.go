@@ -9,36 +9,93 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 )
 
-// Development builds live under social/.moon-builds/<buildId> in the shared workspace.
+// Re-read Moon's active launcher for each operation. A configured CLI is independent.
 func ResolveMediaExe(configured string) string {
 	if configured != "" {
 		return configured
 	}
-	self, _ := os.Executable()
-	builds := filepath.Dir(filepath.Dir(self))
-	if filepath.Base(builds) == ".moon-builds" {
-		dir := filepath.Join(builds, "../../../../../media-library")
-		if _, err := os.Stat(filepath.Join(dir, "go.mod")); err == nil {
-			if p, err := exec.LookPath(filepath.Join(dir, "bin", "media.exe")); err == nil {
-				return p
+	if registry := os.Getenv("MOON_NATIVE_APPLICATIONS"); registry != "" {
+		var snapshot struct {
+			SchemaVersion int
+			Applications  map[string]struct {
+				Executable string
+				BuildID    string
 			}
 		}
+		raw, err := os.ReadFile(registry)
+		if err != nil || json.Unmarshal(raw, &snapshot) != nil || snapshot.SchemaVersion != 1 {
+			return ""
+		}
+		app := snapshot.Applications["media-library"]
+		if app.BuildID == "" || !filepath.IsAbs(app.Executable) || len(filepath.VolumeName(app.Executable)) != 2 || !strings.EqualFold(filepath.Ext(app.Executable), ".exe") {
+			return ""
+		}
+		return app.Executable
 	}
-	p, err := exec.LookPath("media")
-	if err != nil {
-		return ""
-	}
+	p, _ := exec.LookPath("media")
 	return p
+}
+
+var versionCache struct {
+	sync.Mutex
+	path         string
+	file         os.FileInfo
+	capabilities []string
+}
+
+func mediaCapabilities(ctx context.Context, exe string) ([]string, error) {
+	file, err := os.Stat(exe)
+	if err != nil || !file.Mode().IsRegular() {
+		return nil, NewError(ErrCodeDesktopMissing, 503, true, "media_library", "configure_media_exe", "媒体库未启用或程序不可用", nil)
+	}
+	versionCache.Lock()
+	defer versionCache.Unlock()
+	old := versionCache.file
+	if versionCache.path == exe && old != nil && os.SameFile(old, file) && old.Size() == file.Size() && old.ModTime().Equal(file.ModTime()) {
+		return versionCache.capabilities, nil
+	}
+	var v struct {
+		ProtocolVersion int
+		Capabilities    []string
+	}
+	if err = mediaCall(ctx, exe, nil, &v, "version"); err != nil {
+		return nil, err
+	}
+	if v.ProtocolVersion != 1 {
+		return nil, NewError(ErrCodeUnsupported, 503, false, "media_library", "update", "媒体库协议不兼容，请检查程序版本", nil)
+	}
+	versionCache.file = file
+	versionCache.path = exe
+	versionCache.capabilities = v.Capabilities
+	return v.Capabilities, nil
 }
 
 func mediaCall(ctx context.Context, exe string, input, result any, args ...string) error {
 	if exe == "" {
 		return NewError(ErrCodeDesktopMissing, 503, true, "media_library", "configure_media_exe", "尚未配置媒体库程序", nil)
 	}
-	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	if args[0] != "version" {
+		caps, err := mediaCapabilities(ctx, exe)
+		if err != nil {
+			return err
+		}
+		required := args[0]
+		if required != "status" && required != "library" && !slices.Contains(caps, required) || slices.Contains(args, "--post-id") && !slices.Contains(caps, "postLookup") {
+			return NewError(ErrCodeUnsupported, 503, false, "media_library", "update", "媒体库版本不支持该操作，请更新媒体库", nil)
+		}
+	}
+	deadline := 30 * time.Second
+	if args[0] == "index" {
+		deadline = 5 * time.Minute
+	}
+	if args[0] == "version" {
+		deadline = 5 * time.Second
+	}
+	ctx, cancel := context.WithTimeout(ctx, deadline)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, exe, append(args, "--json")...)
 	if input != nil {
@@ -50,11 +107,17 @@ func mediaCall(ctx context.Context, exe string, input, result any, args ...strin
 	}
 	out, err := cmd.Output()
 	var env struct {
-		OK    bool
-		Data  json.RawMessage
-		Error *Error
+		SchemaVersion int
+		Command       string
+		OK            bool
+		Data          json.RawMessage
+		Error         *Error
 	}
-	if json.Unmarshal(out, &env) == nil {
+	command := args[0]
+	if command == "library" {
+		command += " " + args[1]
+	}
+	if json.Unmarshal(out, &env) == nil && env.SchemaVersion == 1 && env.Command == command {
 		if !env.OK && env.Error != nil {
 			env.Error.Status = 502
 			return env.Error
@@ -70,15 +133,6 @@ func mediaCall(ctx context.Context, exe string, input, result any, args ...strin
 }
 
 func MediaLibraries(ctx context.Context, exe string) ([]Root, error) {
-	var v struct{ Capabilities []string }
-	if err := mediaCall(ctx, exe, nil, &v, "version"); err != nil {
-		return nil, err
-	}
-	for _, cap := range []string{"index", "postLookup", "thumbnail"} {
-		if !slices.Contains(v.Capabilities, cap) {
-			return nil, NewError(ErrCodeUnsupported, 503, false, "media_library", "update", "请更新媒体库程序", nil)
-		}
-	}
 	var list struct {
 		Libraries []struct{ ID, Name, RootPath string }
 	}

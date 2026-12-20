@@ -34,7 +34,7 @@
         "mediaExePath": {
           "type": "string",
           "title": "media.exe 路径",
-          "description": "独立媒体库 CLI 路径，用于查询可选图库、索引图库内的下载结果、读取缩略图及主动打开原件。"
+          "description": "留空自动使用 Moon 已启用的媒体库。可手动指定独立媒体库 CLI 路径，用于查询可选图库、索引图库内的下载结果、读取缩略图及主动打开原件。"
         }
       },
       "required": [],

@@ -70,7 +70,6 @@ func runServe(ctx context.Context, args []string) {
 	_ = fs.Parse(args)
 
 	dir := defaultDataDir(*dataDir)
-	*mediaExe = core.ResolveMediaExe(*mediaExe)
 	resolvedGallery := platforms.ResolveGalleryDLPath(*galleryDL)
 
 	tok := *token

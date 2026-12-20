@@ -19,7 +19,10 @@ export async function operation<T>(
     signal,
   })
   const data = await res.json().catch(() => null)
-  if (!res.ok || !data) throw new Error(data?.error || "无法访问影像工作台")
+  if (!res.ok || !data)
+    throw Object.assign(new Error(data?.error || "无法访问影像工作台"), {
+      invalidIds: data?.invalidIds,
+    })
   return data.value
 }
 export async function request(

@@ -30,6 +30,20 @@ jobs:
           ref: refs/tags/${{ env.RELEASE_TAG }}
           fetch-depth: 0
           persist-credentials: false
+      - name: 读取标签对应的媒体库提交
+        id: media
+        shell: pwsh
+        run: |
+          $commit = (Get-Content -Raw packages/plugin-apps/media-library/source.commit).Trim()
+          if ($commit -cnotmatch '^[0-9a-f]{40}$') { throw "无效的媒体库提交" }
+          "commit=$commit" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+      - name: 获取指定提交的媒体库源码
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          repository: ANIAN0/media-library
+          ref: ${{ steps.media.outputs.commit }}
+          path: .dev/media-library
+          persist-credentials: false
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
         with:
           node-version: "24.16.0"
@@ -42,6 +56,7 @@ jobs:
           go-version: "1.27.3"
           cache-dependency-path: |
             packages/plugin-apps/social/native/go.sum
+            .dev/media-library/go.sum
       - run: pnpm install --frozen-lockfile
       - name: 从选定标签构建插件集
         shell: pwsh

@@ -13,6 +13,16 @@ pnpm --filter moon-board dev:web
 
 本地需要验证完整安装包时，运行 `pnpm release:artifact board` 或 `pnpm release:artifact agents-md backend`。命令从当前源码构建单个包，输出归档路径；解压后可从 Moon 插件页安装。
 
+## 独立媒体库
+
+影像工作台和 Social 优先使用显式指定的程序，未配置时使用 Moon 当前登记的媒体库。Social 独立启动时可以通过 PATH 查找程序。插件提供 media_help、media_read、media_manage，分别用于按需查看说明、读取和预览、执行删除合并及重关联。批量整理先核对库、离线状态、修改数量和版本，写入结果不明先按 requestId 查状态。
+
+[媒体库插件](packages/plugin-apps/media-library/package.json) 是 Windows x64 独立后台包，无工作台依赖。开发环境在 Moon 的开发者页关联本仓库中的「媒体库」并启用。插件列表和详情页可打开原生窗口。Agent 工具支持列库、检索、查看详情、打开、组合查询、批量整理标签与评分、管理智能集合，默认不向外部 MCP 共享。业务方见[独立应用发现](apps/workbench/README.md#发现独立应用)和[媒体库 CLI](https://github.com/ANIAN0/media-library#cli-契约)。
+
+开发构建从同级 `media-library` 源码目录生成 `media.exe` 和 `media-desktop.exe`，可通过 `MOON_MEDIA_LIBRARY_SOURCE` 指定其他可信源码目录。外部源码不属于插件仓库的构建指纹，只改 Go 源码时在开发者页选择「重新构建」。本地打包命令为 `pnpm release:artifact media-library backend`。
+
+发布前将独立仓库完整的 Git 提交号写入包内 `source.commit`，同步更新 `source.sha256` 并确保该提交已推送。CI 按标签中的提交号检出并校验内容。开发构建会输出不匹配的当前摘要。官方插件集拉取独立仓库并校验 Go 模块和源码资源摘要，不符时中止该次构建。更新锁文件会触发插件集重建媒体库。卸载插件保留独立媒体库的目录登记、索引、缓存和原件。
+
 ## 发布官方插件集
 
 工作台模块与共享服务一起构建。以模块 `bookmarks` 为例：

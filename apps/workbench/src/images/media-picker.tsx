@@ -57,7 +57,9 @@ function Picker({ role, add, close }: Props & { close: () => void }) {
   const [page, setPage] = useState<Page>({ items: [], cursor: "" })
   const [chosen, setChosen] = useState<Hit[]>([])
   const [review, setReview] = useState(false)
+  const [invalid, mark] = useState<string[]>([])
   function select(items: Hit[]) {
+    mark((old) => old.filter((id) => items.some((item) => item.id === id)))
     setChosen(items)
     if (!items.length) setReview(false)
   }
@@ -78,11 +80,7 @@ function Picker({ role, add, close }: Props & { close: () => void }) {
     operation<MediaStatus>("mediaStatus", {}, c.signal)
       .then((s) => {
         if (c.signal.aborted) return
-        if (
-          !["search", "resolve", "thumbnail"].every((cap) =>
-            s.capabilities.includes(cap)
-          )
-        )
+        if (!["search", "resolve"].every((cap) => s.capabilities.includes(cap)))
           throw new Error("请更新媒体库程序，或使用本机上传")
         if (!s.libraries.length) throw new Error("请先在媒体库中登记素材目录")
         setStatus(s)
@@ -133,6 +131,15 @@ function Picker({ role, add, close }: Props & { close: () => void }) {
     try {
       await fn()
     } catch (e) {
+      if (
+        kind === "verify" &&
+        e instanceof Error &&
+        "invalidIds" in e &&
+        Array.isArray(e.invalidIds)
+      ) {
+        mark(e.invalidIds)
+        setReview(true)
+      }
       fail({ message: message(e), action: kind })
     } finally {
       setPending(null)
@@ -230,9 +237,9 @@ function Picker({ role, add, close }: Props & { close: () => void }) {
         <div role="alert" className="flex items-start gap-2 text-xs">
           <div className="min-w-0 flex-1 wrap-anywhere">
             <p className="text-destructive">{error.message}</p>
-            {error.action === "verify" && chosen.length > 0 && (
+            {error.action === "verify" && invalid.length > 0 && (
               <p className="mt-1 text-muted-foreground">
-                刷新仅更新搜索结果。已过期的图片需清空后重选。
+                移除标记项后可重新选择，其余图片和顺序会保留。
               </p>
             )}
           </div>
@@ -272,6 +279,9 @@ function Picker({ role, add, close }: Props & { close: () => void }) {
               >
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img loading="lazy" alt="" src={url(h.id) + "&size=thumb"} />
+                {invalid.includes(h.id) && (
+                  <span className="block text-destructive">需重新选择</span>
+                )}
                 {review ? (
                   <span className="block p-1.5 wrap-anywhere">{h.relPath}</span>
                 ) : (

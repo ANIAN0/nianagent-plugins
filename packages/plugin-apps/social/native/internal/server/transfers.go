@@ -757,7 +757,7 @@ func (s *Server) publish(ctx context.Context, dir string, fresh core.Post) error
 	if err := s.store.UpdatePostManifest(context.Background(), fresh.ID, "partial", rev, digest); err != nil {
 		return err
 	}
-	if err := core.IndexPost(ctx, s.mediaExePath, fresh); err != nil {
+	if err := core.IndexPost(ctx, core.ResolveMediaExe(s.mediaExePath), fresh); err != nil {
 		return err
 	}
 	return s.store.UpdatePostManifest(context.Background(), fresh.ID, state, rev, digest)

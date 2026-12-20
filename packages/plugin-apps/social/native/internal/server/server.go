@@ -42,6 +42,7 @@ type Server struct {
 	waitingFavorites int
 	libraryMu        sync.Mutex
 	libraryTime      time.Time
+	libraryExe       string
 	libraries        []core.Root
 	libraryErr       error
 	activityMu       sync.Mutex
@@ -288,13 +289,12 @@ func (s *Server) handleHealth(w http.ResponseWriter, _ *http.Request) {
 func (s *Server) handleOverview(w http.ResponseWriter, r *http.Request) {
 	acc, subs, posts, blocked, running := s.store.CountOverview(r.Context())
 	gAvail := fileExists(s.galleryDLPath)
-	mAvail := fileExists(s.mediaExePath)
+	mAvail := fileExists(core.ResolveMediaExe(s.mediaExePath))
 	writeJSON(w, 200, core.Overview{
 		Version:            core.AppVersion,
 		ProtocolVersion:    core.ProtocolVersion,
 		GalleryDLPath:      s.galleryDLPath,
 		GalleryDLAvailable: gAvail,
-		MediaExePath:       s.mediaExePath,
 		MediaExeAvailable:  mAvail,
 
 		AccountsCount:    acc,
@@ -524,7 +524,7 @@ func (s *Server) handleSetAccountState(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) resolveRoot(ctx context.Context, id string) (core.Root, error) {
 	if strings.HasPrefix(id, "lib_") {
-		return core.MediaRoot(ctx, s.mediaExePath, id)
+		return core.MediaRoot(ctx, core.ResolveMediaExe(s.mediaExePath), id)
 	}
 	return s.store.GetRoot(ctx, id)
 }
@@ -536,11 +536,12 @@ func (s *Server) handleListRoots(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	warning := ""
-	if s.mediaExePath != "" {
+	if exe := core.ResolveMediaExe(s.mediaExePath); exe != "" {
 		s.libraryMu.Lock()
-		if time.Since(s.libraryTime) > 15*time.Second {
+		if s.libraryExe != exe || time.Since(s.libraryTime) > 15*time.Second {
+			s.libraryExe = exe
 			ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
-			s.libraries, s.libraryErr = core.MediaLibraries(ctx, s.mediaExePath)
+			s.libraries, s.libraryErr = core.MediaLibraries(ctx, exe)
 			cancel()
 			s.libraryTime = time.Now()
 		}
@@ -980,7 +981,7 @@ func (s *Server) handleThumbnail(w http.ResponseWriter, r *http.Request) {
 			if a.ID != r.PathValue("asset") || a.State != "done" {
 				continue
 			}
-			thumb, err := core.Thumbnail(r.Context(), s.mediaExePath, p, a)
+			thumb, err := core.Thumbnail(r.Context(), core.ResolveMediaExe(s.mediaExePath), p, a)
 			if err != nil {
 				writeErr(w, err)
 				return
@@ -1022,7 +1023,7 @@ func (s *Server) handleOpenMedia(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if err := core.OpenInMediaLibrary(r.Context(), s.mediaExePath, root, post, key); err != nil {
+	if err := core.OpenInMediaLibrary(r.Context(), core.ResolveMediaExe(s.mediaExePath), root, post, key); err != nil {
 		if issue := s.checkArchive(r.Context(), post.ID, false); issue != nil {
 			writeErr(w, issue)
 			return

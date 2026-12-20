@@ -39,7 +39,14 @@ export async function activate(host) {
     const proc = await host.processes.supervise({
       name: "social",
       binary: exePath,
-      env: { MOON_SOCIAL_SCOPED: "1" },
+      env: {
+        MOON_SOCIAL_SCOPED: "1",
+        MOON_NATIVE_APPLICATIONS: join(
+          dataDir,
+          "..",
+          "native-applications.json"
+        ),
+      },
       args,
       onQuiesce: "stop",
       onUpdate: "stop",
