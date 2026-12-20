@@ -406,7 +406,11 @@ async function operation(
             invalid.push(ids[index])
         })
         if (invalid.length) throw new SelectionError(invalid)
-      } else
+      } else {
+        const filters = (await mediaVersion(s, signal)).capabilities.includes(
+          "pickFilters"
+        )
+        const initialLibrary = s.library || libraryId
         rows = (
           await cli<{ items: Asset[] }>(
             s,
@@ -415,14 +419,17 @@ async function operation(
               "--multiple",
               "--type",
               "image",
-              ...(libraryId && /^lib_[a-z0-9]+$/.test(libraryId)
-                ? ["--library", libraryId]
+              ...(filters ? ["--formats=jpeg,png,webp"] : []),
+              ...(filters && s.library ? ["--only-library"] : []),
+              ...(initialLibrary && /^lib_[a-z0-9]+$/.test(initialLibrary)
+                ? ["--library", initialLibrary]
                 : []),
             ],
             undefined,
             signal
           )
         ).items
+      }
       const blocked = hidden(db)
       for (const a of rows) {
         check(a)

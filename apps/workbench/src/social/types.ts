@@ -39,10 +39,18 @@ export type Account = {
 }
 
 export type Root = {
+  indexReady?: boolean
   id: string
   path: string
   name: string
   state: string
+}
+
+export function rootStatus(root: Root) {
+  if (root.state === "online")
+    return root.indexReady === false ? "可用，待索引" : "可用"
+  if (root.state === "timeout") return "查询超时"
+  return root.state === "offline" ? "离线" : "状态未知"
 }
 
 export type Subscription = {

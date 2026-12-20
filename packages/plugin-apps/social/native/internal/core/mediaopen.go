@@ -139,25 +139,59 @@ func MediaLibraries(ctx context.Context, exe string) ([]Root, error) {
 	if err := mediaCall(ctx, exe, nil, &list, "library", "list"); err != nil {
 		return nil, err
 	}
-	var roots []Root
-	for _, lib := range list.Libraries {
-		r, err := MediaRoot(ctx, exe, lib.ID)
-		if err != nil {
-			r = Root{ID: lib.ID, Path: lib.RootPath, State: "offline"}
-		}
-		r.Name = lib.Name
-		roots = append(roots, r)
+	roots := make([]Root, len(list.Libraries))
+	// Each probe gets its own deadline. Keep output in registration order.
+	jobs := make(chan int, len(roots))
+	for i := range roots {
+		jobs <- i
 	}
-	return roots, nil
+	close(jobs)
+	var workers sync.WaitGroup
+	for range min(4, len(roots)) {
+		workers.Add(1)
+		go func() {
+			defer workers.Done()
+			for i := range jobs {
+				if ctx.Err() != nil {
+					return
+				}
+				lib := list.Libraries[i]
+				probe, cancel := context.WithTimeout(ctx, 5*time.Second)
+				r, err := MediaRoot(probe, exe, lib.ID)
+				if err != nil {
+					state := "unknown"
+					if probe.Err() == context.DeadlineExceeded {
+						state = "timeout"
+					} else if AsError(err).Code == ErrCodeRootOffline {
+						state = "offline"
+					}
+					r = Root{ID: lib.ID, Path: lib.RootPath, State: state}
+				}
+				cancel()
+				r.Name = lib.Name
+				roots[i] = r
+			}
+		}()
+	}
+	workers.Wait()
+	return roots, ctx.Err()
 }
 
 func MediaRoot(ctx context.Context, exe, id string) (Root, error) {
-	var data struct{ LibraryID, RootPath, RootState string }
-	err := mediaCall(ctx, exe, nil, &data, "status", "--library", id)
-	if err != nil || data.RootState != "online" || data.LibraryID != id || !filepath.IsAbs(data.RootPath) {
-		return Root{}, NewError(ErrCodeRootOffline, 409, true, "media_library", "check_root", "媒体库离线或不可用，请检查库和程序路径", err)
+	var data struct {
+		LibraryID, RootPath, RootState string
+		IndexReady                     *bool
 	}
-	return Root{ID: id, Path: data.RootPath, Name: filepath.Base(data.RootPath), State: "online"}, nil
+	if err := mediaCall(ctx, exe, nil, &data, "status", "--library", id); err != nil {
+		return Root{}, err
+	}
+	if data.LibraryID != id || !filepath.IsAbs(data.RootPath) || (data.RootState != "online" && data.RootState != "offline") {
+		return Root{}, NewError(ErrCodeDependencyMissing, 502, true, "media_library", "check_media_exe", "无法确认媒体库目录状态", nil)
+	}
+	if data.RootState != "online" {
+		return Root{}, NewError(ErrCodeRootOffline, 409, true, "media_library", "check_root", "媒体库离线，请检查磁盘", nil)
+	}
+	return Root{ID: id, Path: data.RootPath, Name: filepath.Base(data.RootPath), State: "online", IndexReady: data.IndexReady}, nil
 }
 
 func IndexPost(ctx context.Context, exe string, p Post) error {

@@ -84,11 +84,12 @@ type Source struct {
 
 // Root represents an authorized local archive root directory.
 type Root struct {
-	ID        string `json:"id"`
-	Path      string `json:"path"`
-	Name      string `json:"name"`
-	State     string `json:"state"` // online, offline
-	CreatedAt string `json:"createdAt"`
+	IndexReady *bool  `json:"indexReady,omitempty"`
+	ID         string `json:"id"`
+	Path       string `json:"path"`
+	Name       string `json:"name"`
+	State      string `json:"state"` // online, offline, timeout, unknown
+	CreatedAt  string `json:"createdAt"`
 }
 
 // Subscription binds a Source, Account, schedule, scope, media filter, and archive Root.

@@ -44,7 +44,6 @@ type Server struct {
 	libraryTime      time.Time
 	libraryExe       string
 	libraries        []core.Root
-	libraryErr       error
 	activityMu       sync.Mutex
 	cancelByJob      map[string]context.CancelFunc
 	activeSubJobs    map[string]string // subID -> jobID
@@ -538,17 +537,24 @@ func (s *Server) handleListRoots(w http.ResponseWriter, r *http.Request) {
 	warning := ""
 	if exe := core.ResolveMediaExe(s.mediaExePath); exe != "" {
 		s.libraryMu.Lock()
+		libs := s.libraries
+		var lookupErr error
 		if s.libraryExe != exe || time.Since(s.libraryTime) > 15*time.Second {
-			s.libraryExe = exe
-			ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
-			s.libraries, s.libraryErr = core.MediaLibraries(ctx, exe)
-			cancel()
-			s.libraryTime = time.Now()
+			libs, lookupErr = core.MediaLibraries(r.Context(), exe)
+			complete := lookupErr == nil && r.Context().Err() == nil
+			for _, lib := range libs {
+				if lib.State == "timeout" || lib.State == "unknown" {
+					complete = false
+					break
+				}
+			}
+			if complete {
+				s.libraryExe, s.libraries, s.libraryTime = exe, libs, time.Now()
+			}
 		}
-		libs, err := s.libraries, s.libraryErr
 		s.libraryMu.Unlock()
-		if err != nil {
-			warning = core.AsError(err).Message
+		if lookupErr != nil {
+			warning = core.AsError(lookupErr).Message
 		} else {
 			list = append(libs, list...)
 		}

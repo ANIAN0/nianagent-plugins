@@ -54,6 +54,7 @@ import {
   type PlatformCaps,
   type Post,
   type Root,
+  rootStatus,
   type Subscription,
 } from "./types"
 
@@ -442,7 +443,8 @@ export function SubscriptionDialog({
                     disabled={r.state !== "online"}
                   >
                     {r.path}
-                    {r.state !== "online" && "（离线）"}
+                    {(r.state !== "online" || r.indexReady === false) &&
+                      "（" + rootStatus(r) + "）"}
                   </option>
                 ))}
               </select>
@@ -569,7 +571,7 @@ export function RootsDialog({
                   <Badge
                     variant={r.state === "online" ? "secondary" : "destructive"}
                   >
-                    {r.state === "online" ? "可用" : "离线"}
+                    {rootStatus(r)}
                   </Badge>
                 </div>
               ))

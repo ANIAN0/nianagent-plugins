@@ -1,17 +1,16 @@
 import { execFile } from "node:child_process"
-import { createHash } from "node:crypto"
+import { createHash, randomUUID } from "node:crypto"
 import {
   readFile,
   mkdir,
   writeFile,
   realpath,
-  mkdtemp,
-  rm,
+  rmdir,
   lstat,
   unlink,
 } from "node:fs/promises"
 import { join, resolve, relative, isAbsolute, sep } from "node:path"
-import type { DatabaseSync } from "node:sqlite"
+import { DatabaseSync } from "node:sqlite"
 import { resolveApplication } from "../applications"
 import { businessSettings } from "../workbench-modules"
 
@@ -34,6 +33,7 @@ export type Settings = {
   managedScope: string
 }
 export type Ref = {
+  size?: number
   libraryId: string
   relPath: string
   version?: string
@@ -284,6 +284,91 @@ export function ref(a: Stored): Ref {
     sha256: a.sha256,
   }
 }
+// The CLI fingerprints the full input, including source paths. Keep the
+// original missing set and staging directory across partial retries. The
+// SQLite write lock is process-safe and never locks the workbench database.
+async function stageImport(
+  base: string,
+  s: Settings,
+  pending: Map<string, FileData>,
+  found: Map<string, Asset>
+) {
+  const key = digest(
+    Buffer.from(
+      JSON.stringify([
+        s.library,
+        s.managedScope,
+        [...pending.keys()]
+          .sort()
+          .map((hash) => [
+            hash,
+            pending.get(hash)!.folder,
+            pending.get(hash)!.mime,
+          ]),
+      ])
+    )
+  )
+  const db = new DatabaseSync(join(base, "imports.sqlite"))
+  try {
+    db.exec(
+      "PRAGMA busy_timeout=3000; CREATE TABLE IF NOT EXISTS pending(key TEXT PRIMARY KEY, id TEXT NOT NULL, missing TEXT NOT NULL)"
+    )
+    const missing = [...pending.keys()]
+      .filter((hash) => !found.has(hash))
+      .sort()
+    if (!missing.length) {
+      db.prepare("DELETE FROM pending WHERE key=?").run(key)
+      db.close()
+      return
+    }
+    db.prepare("INSERT OR IGNORE INTO pending VALUES(?,?,?)").run(
+      key,
+      randomUUID(),
+      JSON.stringify(missing)
+    )
+    db.exec("BEGIN IMMEDIATE")
+    const row = db
+      .prepare("SELECT id,missing FROM pending WHERE key=?")
+      .get(key)
+    if (!row) throw new Problem("同一批素材已处理，请刷新后重试", 409)
+    const id = String(row.id)
+    const hashes: string[] = JSON.parse(String(row.missing))
+    if (
+      !/^[0-9a-f-]{36}$/.test(id) ||
+      !Array.isArray(hashes) ||
+      hashes.some((h) => !pending.has(h))
+    )
+      throw new Problem("导入记录异常，请检查暂存目录", 409)
+    if (missing.some((h) => !hashes.includes(h))) {
+      // A previously reused original disappeared. Never silently widen a replay.
+      db.prepare("DELETE FROM pending WHERE key=?").run(key)
+      db.exec("COMMIT")
+      throw new Problem("已有素材发生变化，请核对原件后重试", 409)
+    }
+    const dir = join(base, "upload-" + id)
+    await mkdir(dir, { recursive: true })
+    if ((await realpath(dir)) !== dir)
+      throw new Problem("暂存目录路径异常", 409)
+    return {
+      dir,
+      hashes,
+      finish(success: boolean) {
+        try {
+          if (success) db.prepare("DELETE FROM pending WHERE key=?").run(key)
+          db.exec("COMMIT")
+        } finally {
+          db.close()
+        }
+      },
+    }
+  } catch (error) {
+    db.close()
+    if ((error as { errcode?: number }).errcode === 5)
+      throw new Problem("正在导入其他素材，请稍后重试", 409)
+    throw error
+  }
+}
+
 type FileData = { bytes: Buffer; mime: string; folder?: string }
 export async function uploadMany(s: Settings, pending: Map<string, FileData>) {
   const out = new Map<string, Asset>()
@@ -292,10 +377,16 @@ export async function uploadMany(s: Settings, pending: Map<string, FileData>) {
   if (managed) {
     // Resolve content across the whole library before staging anything for import.
     const hashes = [...pending.keys()]
+    const sized = (await mediaVersion(s)).capabilities.includes("locateSize")
     const matches = await batch(
       s,
       "locate",
-      hashes.map((sha256) => ({ libraryId: s.library, relPath: "", sha256 }))
+      hashes.map((sha256) => ({
+        libraryId: s.library,
+        relPath: "",
+        sha256,
+        ...(sized ? { size: pending.get(sha256)!.bytes.length } : {}),
+      }))
     )
     for (const [i, match] of matches.entries()) {
       if (match.status === "missing") continue
@@ -308,20 +399,35 @@ export async function uploadMany(s: Settings, pending: Map<string, FileData>) {
         throw new Problem("媒体库摘要不匹配", 409)
       out.set(hashes[i], match)
     }
-    if (out.size === pending.size) return out
   }
   const base = join(s.directory, managed ? "staging" : "files")
   await mkdir(base, { recursive: true })
-  const dir = managed ? await mkdtemp(join(base, "upload-")) : base
+  const stage = managed ? await stageImport(base, s, pending, out) : undefined
+  if (managed && !stage) return out
+  const dir = stage?.dir ?? base
+  const staged: string[] = []
+  let complete = false
   const sources: Asset[] = []
   try {
-    for (const [sha256, { bytes, mime }] of pending) {
-      if (out.has(sha256)) continue
+    for (const sha256 of stage?.hashes ?? pending.keys()) {
+      const { bytes, mime } = pending.get(sha256)!
+      if (!/^[a-f0-9]{64}$/.test(sha256)) throw new Problem("无效的素材摘要")
       const name =
         sha256 +
         "." +
         ({ "image/jpeg": "jpg", "image/webp": "webp" }[mime] || "png")
       const path = join(dir, name)
+      if (stage) {
+        const previous = await lstat(path).catch((e) => {
+          if (e.code !== "ENOENT") throw e
+        })
+        if (previous) {
+          if (!previous.isFile() || previous.nlink !== 1)
+            throw new Problem("暂存文件异常", 409)
+          await unlink(path)
+        }
+        staged.push(path)
+      }
       await writeFile(path, bytes, { flag: "wx" })
         .then(() => {
           if (!managed) s.created?.add(path)
@@ -372,8 +478,16 @@ export async function uploadMany(s: Settings, pending: Map<string, FileData>) {
         }
       }
     }
+    complete = true
   } finally {
-    if (managed) await rm(dir, { recursive: true, force: true })
+    if (stage) {
+      try {
+        for (const path of staged) await unlink(path).catch(() => {})
+        await rmdir(dir).catch(() => {})
+      } finally {
+        stage.finish(complete)
+      }
+    }
   }
   return out
 }

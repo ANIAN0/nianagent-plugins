@@ -36,6 +36,7 @@ import {
   type Job,
   type Post,
   type Root,
+  rootStatus,
 } from "./types"
 
 type Props = {
@@ -451,7 +452,8 @@ function AccountFavorites({
             {roots.map((r) => (
               <option key={r.id} value={r.id} disabled={r.state !== "online"}>
                 {r.path}
-                {r.state !== "online" && "（离线）"}
+                {(r.state !== "online" || r.indexReady === false) &&
+                  "（" + rootStatus(r) + "）"}
               </option>
             ))}
           </select>
