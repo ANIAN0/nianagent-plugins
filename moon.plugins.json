@@ -31,6 +31,7 @@
     "packages/plugin-apps/eagle",
     "packages/plugin-apps/selection-translate",
     "packages/plugin-apps/screen-pin",
+    "packages/plugin-apps/task-scripts",
     "packages/plugin-apps/resource-monitor",
     "packages/plugin-apps/board",
     "packages/plugin-apps/filebrowser",

@@ -270,6 +270,8 @@ importers:
         specifier: workspace:*
         version: link:../../plugin-app-kit
 
+  packages/plugin-apps/task-scripts: {}
+
   packages/workbench-shared:
     dependencies:
       proper-lockfile:

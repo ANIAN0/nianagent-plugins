@@ -1,0 +1,111 @@
+{
+  "name": "@moon/task-scripts-app",
+  "displayName": "任务脚本",
+  "version": "0.1.0",
+  "private": true,
+  "description": "从任务中心运行已确认的本机脚本，返回标准输出。",
+  "type": "module",
+  "scripts": {
+    "build:app": "node ../../../scripts/build-plugin-app.mjs task-scripts"
+  },
+  "moon": {
+    "id": "task-scripts",
+    "apiVersion": 1,
+    "hostRange": "^1",
+    "minHostVersion": "0.3.20",
+    "app": "app.mjs",
+    "appRuntime": "on-demand-process",
+    "defaultConfiguration": {},
+    "configurationSchema": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "contributions": {},
+    "effects": [
+      "以当前用户权限运行已确认的脚本，可按排期无人值守执行。脚本参数以明文保存在本机。"
+    ],
+    "operations": {
+      "runFile": {
+        "title": "运行脚本",
+        "scope": "global",
+        "remote": false,
+        "actionOnly": true,
+        "action": {
+          "major": 1,
+          "title": "运行脚本",
+          "resource": "process",
+          "effect": "execute",
+          "unattended": true,
+          "preflight": true,
+          "pinnedFile": "file"
+        },
+        "input": {
+          "type": "object",
+          "properties": {
+            "file": {
+              "type": "string",
+              "title": "脚本绝对路径",
+              "description": "脚本最多 8 MiB，最长运行 5 分钟。标准输出最多 1 MiB，错误输出最多 32 KiB。",
+              "minLength": 1,
+              "picker": "file"
+            },
+            "cwd": {
+              "type": "string",
+              "title": "工作目录",
+              "minLength": 1,
+              "picker": "folder"
+            },
+            "args": {
+              "type": "array",
+              "title": "参数",
+              "description": "最多 64 个参数。批处理不接受参数。参数会保存在本机，请勿填写密码或令牌。",
+              "maxItems": 64,
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "required": [
+            "file"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "stdout": {
+              "type": "string"
+            },
+            "exitCode": {
+              "type": "integer"
+            }
+          },
+          "required": [
+            "stdout",
+            "exitCode"
+          ],
+          "additionalProperties": false
+        },
+        "timeoutMs": 310000
+      }
+    },
+    "schemaVersion": 2,
+    "name": "任务脚本",
+    "version": "0.1.0",
+    "ui": {
+      "summary": "从任务中心运行已确认的本机脚本，返回标准输出。",
+      "category": "automation",
+      "icon": "terminal"
+    },
+    "capabilities": {
+      "backend": [
+        "processes"
+      ]
+    },
+    "dependencies": [],
+    "compatibility": {
+      "webSdk": "^2.0.0"
+    }
+  }
+}
