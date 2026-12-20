@@ -1,0 +1,44 @@
+{
+  "name": "creator-workbench",
+  "displayName": "创作工作台",
+  "version": "0.1.0",
+  "private": true,
+  "description": "按本地目录管理账号、系列和创作规范，预览文稿、HTML 与发布图片。",
+  "type": "module",
+  "moon": {
+    "id": "creator-workbench",
+    "apiVersion": 1,
+    "hostRange": "^1",
+    "frontendOnly": true,
+    "contributions": {
+      "pages": [
+        {
+          "id": "workbench",
+          "title": "创作工作台",
+          "version": 1,
+          "remote": false,
+          "host": "workbench",
+          "path": "/creator"
+        }
+      ]
+    },
+    "schemaVersion": 2,
+    "minHostVersion": "0.3.7",
+    "name": "创作工作台",
+    "version": "0.1.0",
+    "ui": {
+      "summary": "按本地目录管理账号、系列和创作规范，预览文稿、HTML 与发布图片。",
+      "icon": "folder-open",
+      "category": "workspace",
+      "repository": "https://github.com/ANIAN0/nianagent-plugins/tree/main/plugins/creator-workbench"
+    },
+    "capabilities": {},
+    "dependencies": [
+      "moon-workbench"
+    ],
+    "compatibility": {
+      "webSdk": "^2.0.0",
+      "backend": "^0.1.0"
+    }
+  }
+}

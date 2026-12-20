@@ -81,6 +81,9 @@ importers:
       parse-entities:
         specifier: 4.0.2
         version: 4.0.2
+      playwright-core:
+        specifier: 1.66.1
+        version: 1.66.1
       proper-lockfile:
         specifier: 4.1.2
         version: 4.1.2
@@ -151,6 +154,12 @@ importers:
       '@vercel/board':
         specifier: 0.87.1
         version: 0.87.1
+
+  packages/plugin-apps/creator-workbench:
+    devDependencies:
+      '@moon/plugin-app-kit':
+        specifier: workspace:*
+        version: link:../../plugin-app-kit
 
   packages/plugin-apps/desktop-control:
     devDependencies:
@@ -275,6 +284,8 @@ importers:
         version: 8.3.1(@types/node@20.19.43)(jiti@2.7.0)
 
   plugins/board: {}
+
+  plugins/creator-workbench: {}
 
   plugins/desktop-control:
     devDependencies:
@@ -3411,6 +3422,11 @@ packages:
   picomatch@4.0.7:
     resolution: {integrity: sha512-qcJu88Q2IWqJsDD529JKMdwGm/dvInW4HvQnRwiH9JtihJvzGOscDtHE3x1pBKeUOTysQ8kVmLnJ2kJu7yhcGA==}
     engines: {node: '>=12'}
+
+  playwright-core@1.66.1:
+    resolution: {integrity: sha512-lP5efAl+gYWinAxY57w9Nmrx84KG5xTxwNkMp+wygEFVXHLLjSIoVqRqW0DgJlLcTdr4qOKjyiyMb3tLHxJBAg==}
+    engines: {node: '>=20'}
+    hasBin: true
 
   points-on-curve@0.2.0:
     resolution: {integrity: sha512-0mYKnYYe9ZcqMCWhUjItv/oHjvgEsfKvnUTg8sAtnHr3GVy7rGkXCb6d5cSyqrWqL4k81b9CPg3urd+T7aop3A==}
@@ -7223,6 +7239,8 @@ snapshots:
   picomatch@2.3.2: {}
 
   picomatch@4.0.7: {}
+
+  playwright-core@1.66.1: {}
 
   points-on-curve@0.2.0: {}
 

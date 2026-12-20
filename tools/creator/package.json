@@ -1,0 +1,8 @@
+{
+  "name": "@moon/creator-cli",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "bin": { "creator": "./creator.mjs" },
+  "dependencies": { "playwright-core": "^1.58.0" }
+}

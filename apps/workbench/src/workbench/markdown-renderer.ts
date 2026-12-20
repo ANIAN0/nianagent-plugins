@@ -24,7 +24,10 @@ export function safeCommentUrl(url: string | null | undefined, image = false) {
   return raw
 }
 
-const renderer = (images: boolean) =>
+const renderer = (
+  images: boolean,
+  localImage?: (path: string) => string | null
+) =>
   new Marked({
     gfm: true,
     breaks: true,
@@ -34,7 +37,7 @@ const renderer = (images: boolean) =>
       },
       link(token) {
         const text = this.parser.parseInline(token.tokens ?? [])
-        const local = images && localLinkAttributes(token.href)
+        const local = images && !localImage && localLinkAttributes(token.href)
         if (local) return `<a ${local}>${text}</a>`
         const href = safeCommentUrl(token.href)
         if (href === null) return `<a>${text}</a>`
@@ -45,7 +48,9 @@ const renderer = (images: boolean) =>
       },
       image(token) {
         const alt = escapeHtml(token.text ?? "")
-        const src = safeCommentUrl(token.href, true)
+        const src = localImage
+          ? localImage(token.href)
+          : safeCommentUrl(token.href, true)
         if (!images || src === null) return alt
         return `<img src="${escapeHtml(src)}" alt="${alt}">`
       },
@@ -59,4 +64,11 @@ export const renderTranscriptMarkdown = (text: string) =>
 
 export function renderCommentMarkdown(markdown: string): string {
   return String(commentMarked.parse(String(markdown ?? "")))
+}
+
+export function renderLocalMarkdown(
+  text: string,
+  resolveImage: (path: string) => string | null
+) {
+  return String(renderer(true, resolveImage).parse(text))
 }

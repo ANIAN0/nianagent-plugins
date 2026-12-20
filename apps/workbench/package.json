@@ -33,6 +33,7 @@
     "mermaid": "^11.17.2",
     "next": "16.4.6",
     "parse-entities": "4.0.2",
+    "playwright-core": "1.66.1",
     "proper-lockfile": "4.1.2",
     "react": "^19.2.8",
     "react-dom": "^19.2.8",
