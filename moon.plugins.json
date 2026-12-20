@@ -6,6 +6,7 @@
     "plugins/creator-workbench",
     "plugins/image-workbench",
     "plugins/session-workbench",
+    "plugins/social",
     "plugins/agents-md",
     "plugins/board",
     "plugins/filebrowser",
@@ -25,6 +26,7 @@
     "packages/plugin-apps/creator-workbench",
     "packages/plugin-apps/image-workbench",
     "packages/plugin-apps/session-workbench",
+    "packages/plugin-apps/social",
     "packages/plugin-apps/selection-translate",
     "packages/plugin-apps/screen-pin",
     "packages/plugin-apps/resource-monitor",
@@ -66,6 +68,9 @@
       "moon-workbench"
     ],
     "session-workbench": [
+      "moon-workbench"
+    ],
+    "social": [
       "moon-workbench"
     ]
   }

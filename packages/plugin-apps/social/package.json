@@ -1,0 +1,142 @@
+{
+  "name": "@moon/social-app",
+  "displayName": "社交媒体管理",
+  "version": "0.1.0",
+  "private": true,
+  "description": "独立 Go 单二进制引擎驱动的社交媒体订阅与本地归档工具，界面复用 Moon 工作台。",
+  "type": "module",
+  "scripts": {
+    "build:app": "node ../../../scripts/build-plugin-app.mjs social"
+  },
+  "devDependencies": {
+    "@moon/plugin-app-kit": "workspace:*"
+  },
+  "moon": {
+    "id": "social",
+    "apiVersion": 1,
+    "hostRange": "^1",
+    "minHostVersion": "0.3.7",
+    "app": "app.mjs",
+    "appRuntime": "on-demand-process",
+    "appPolicy": "startup",
+    "defaultConfiguration": {
+      "galleryDlPath": "",
+      "mediaExePath": ""
+    },
+    "configurationSchema": {
+      "type": "object",
+      "properties": {
+        "galleryDlPath": {
+          "type": "string",
+          "title": "gallery-dl 可执行文件路径",
+          "description": "微博/X 提取所用的本地 gallery-dl.exe 路径，留空时自动探测 PATH 或仅浏览已记录数据。"
+        },
+        "mediaExePath": {
+          "type": "string",
+          "title": "media.exe 路径",
+          "description": "独立媒体库 CLI 路径，用于查询可选图库、索引图库内的下载结果、读取缩略图及主动打开原件。"
+        }
+      },
+      "required": [],
+      "additionalProperties": false
+    },
+    "contributions": {
+      "pages": [
+        {
+          "id": "social",
+          "title": "社交媒体管理",
+          "version": 1,
+          "remote": false,
+          "host": "workbench",
+          "path": "/social"
+        }
+      ]
+    },
+    "effects": [
+      "随 Moon 恢复本地发布计划，按用户确认的目标执行 SAU 投递和只读结果核对，并向 Moon 发送待办提醒。",
+      "按需下载固定版本的 SAU、Python 依赖及浏览器。SAU 登录文件单独保存在插件私有目录，请勿分享。",
+      "仅在用户绑定或更新账号时通过本机 OpenCLI 读取所选平台登录态，核验后加密保存。",
+      "在插件私有目录运行独立的 social.exe 本机 loopback 服务并维护 social.sqlite 与 DPAPI 加密会话凭据。",
+      "按用户订阅配置下载作品附件及原子写入 post.json 到授权本地目录；配置媒体库后查询图库、读取预览并更新对应图库索引，仅主动点击时打开媒体库。"
+    ],
+    "operations": {
+      "status": {
+        "title": "读取社交媒体管理服务状态",
+        "input": {
+          "type": "object",
+          "properties": {},
+          "required": [],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "properties": {
+                "running": { "type": "boolean", "description": "工作台是否运行" },
+                "url": { "type": "string", "description": "仅 loopback 的工作台地址" },
+                "port": { "type": "integer", "description": "配置端口", "minimum": 1024, "maximum": 65535 },
+                "revision": { "type": "integer", "description": "配置版本", "minimum": 0 },
+                "issue": { "type": "string", "description": "监听错误" },
+                "logIssue": { "type": "string", "description": "日志写入故障" }
+              },
+              "required": ["running", "url", "port", "revision", "issue", "logIssue"],
+              "additionalProperties": false
+            }
+          },
+          "required": ["value"],
+          "additionalProperties": false
+        },
+        "documentationOutput": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "properties": {
+                "running": { "type": "boolean", "description": "工作台是否运行" },
+                "url": { "type": "string", "description": "仅 loopback 的工作台地址" },
+                "port": { "type": "integer", "description": "配置端口", "minimum": 1024, "maximum": 65535 },
+                "revision": { "type": "integer", "description": "配置版本", "minimum": 0 },
+                "issue": { "type": "string", "description": "监听错误" },
+                "logIssue": { "type": "string", "description": "日志写入故障" }
+              },
+              "required": ["running", "url", "port", "revision", "issue", "logIssue"],
+              "additionalProperties": false
+            }
+          },
+          "required": ["value"],
+          "additionalProperties": false
+        },
+        "module": "Moon 社交媒体管理",
+        "remote": false,
+        "effect": "读取端口与运行状态。",
+        "example": {},
+        "condition": "社交媒体管理插件已启用。",
+        "errors": "服务未运行或存储故障。"
+      }
+    },
+    "piTools": [],
+    "schemaVersion": 2,
+    "name": "社交媒体管理",
+    "version": "0.1.0",
+    "ui": {
+      "summary": "独立 Go 单二进制引擎驱动的社交媒体订阅与本地归档工具，界面复用 Moon 工作台。",
+      "icon": "rss",
+      "category": "workspace",
+      "repository": "https://github.com/ANIAN0/nianagent-plugins/tree/main/packages/plugin-apps/social"
+    },
+    "capabilities": {
+      "backend": [
+        "processes",
+        "workbench.host"
+      ]
+    },
+    "dependencies": [
+      "moon-workbench"
+    ],
+    "compatibility": {
+      "webSdk": "^2.0.0"
+    }
+  }
+}

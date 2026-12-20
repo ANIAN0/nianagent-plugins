@@ -1,0 +1,5 @@
+*.exe
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+runtime.json
