@@ -346,13 +346,21 @@ export async function activate(host) {
       }
     },
   }
+  const lifetime = new AbortController()
   const operation = (name) => ({
     ...projectManagerOperations[name],
-    execute: async (input, _context, signal) => ({
-      value: await methods[name](input, signal),
-    }),
+    async execute(input, _context, signal) {
+      const active = signal
+        ? AbortSignal.any([signal, lifetime.signal])
+        : lifetime.signal
+      active.throwIfAborted()
+      return { value: await methods[name](input, active) }
+    },
   })
   return {
+    close() {
+      lifetime.abort()
+    },
     operations: Object.fromEntries(
       Object.keys(projectManagerOperations).map((name) => [
         name,

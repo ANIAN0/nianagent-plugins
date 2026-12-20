@@ -58,6 +58,7 @@ jobs:
             packages/plugin-apps/social/native/go.sum
             .dev/media-library/go.sum
       - run: pnpm install --frozen-lockfile
+      - run: pnpm check:activation
       - name: 从选定标签构建插件集
         shell: pwsh
         run: |

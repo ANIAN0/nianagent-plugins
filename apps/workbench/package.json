@@ -56,7 +56,7 @@
     "id": "moon-workbench",
     "hostRange": "^1",
     "schemaVersion": 2,
-    "minHostVersion": "0.3.7",
+    "minHostVersion": "0.3.21",
     "name": "Next.js 工作台",
     "version": "0.3.2",
     "ui": {

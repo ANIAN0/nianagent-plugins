@@ -2512,6 +2512,7 @@
     },
     "capabilities": {
       "backend": [
+        "processes",
         "storage",
         "projects.read",
         "projects.write",

@@ -13,6 +13,7 @@
   },
   "moon": {
     "id": "social",
+    "artifactPlatform": "win32-x64",
     "apiVersion": 1,
     "hostRange": "^1",
     "minHostVersion": "0.3.7",
