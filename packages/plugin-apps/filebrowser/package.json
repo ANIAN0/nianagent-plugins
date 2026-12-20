@@ -1,7 +1,7 @@
 {
   "name": "@moon/filebrowser-app",
   "displayName": "FileBrowser",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "private": true,
   "description": "连接已有的 filebrowser/filebrowser 实例，用于浏览、搜索、传输和分享文件。上游已归档并停止缺陷与安全修复，仅供既有实例兼容使用。",
   "type": "module",
@@ -90,6 +90,9 @@
         "moon_ext__filebrowser__help",
         "moon_ext__filebrowser__read",
         "moon_ext__filebrowser__run",
+        "moon_ext__filebrowser__list_shares",
+        "moon_ext__filebrowser__upload_file",
+        "moon_ext__filebrowser__download_file",
         "moon_ext__filebrowser__delete_path",
         "moon_ext__filebrowser__create_share",
         "moon_ext__filebrowser__delete_share"
@@ -132,6 +135,14 @@
                   "type": "string",
                   "description": "已保存的密码（仅本机管理页可见）"
                 },
+                "credentialRevision": {
+                  "type": "string",
+                  "description": "凭据修订标识"
+                },
+                "bound": {
+                  "type": "boolean",
+                  "description": "凭据已绑定当前服务"
+                },
                 "credentialSummary": {
                   "type": "string",
                   "description": "脱敏后的账号摘要"
@@ -243,6 +254,8 @@
                 "hasCredentials",
                 "username",
                 "password",
+                "credentialRevision",
+                "bound",
                 "credentialSummary",
                 "instanceUrl",
                 "rootPrefix",
@@ -280,6 +293,14 @@
                   "type": "string",
                   "description": "已保存的密码（仅本机管理页可见）"
                 },
+                "credentialRevision": {
+                  "type": "string",
+                  "description": "凭据修订标识"
+                },
+                "bound": {
+                  "type": "boolean",
+                  "description": "凭据已绑定当前服务"
+                },
                 "credentialSummary": {
                   "type": "string",
                   "description": "脱敏后的账号摘要"
@@ -391,6 +412,8 @@
                 "hasCredentials",
                 "username",
                 "password",
+                "credentialRevision",
+                "bound",
                 "credentialSummary",
                 "instanceUrl",
                 "rootPrefix",
@@ -418,6 +441,14 @@
         "input": {
           "type": "object",
           "properties": {
+            "instanceUrl": {
+              "type": "string",
+              "description": "预期实例地址"
+            },
+            "credentialRevision": {
+              "type": "string",
+              "description": "加载时的凭据修订标识"
+            },
             "username": {
               "type": "string",
               "description": "FileBrowser 用户名",
@@ -432,6 +463,8 @@
             }
           },
           "required": [
+            "instanceUrl",
+            "credentialRevision",
             "username",
             "password"
           ],
@@ -459,6 +492,14 @@
                   "type": "string",
                   "description": "已保存的密码（仅本机管理页可见）"
                 },
+                "credentialRevision": {
+                  "type": "string",
+                  "description": "凭据修订标识"
+                },
+                "bound": {
+                  "type": "boolean",
+                  "description": "凭据已绑定当前服务"
+                },
                 "credentialSummary": {
                   "type": "string",
                   "description": "脱敏后的账号摘要"
@@ -570,6 +611,8 @@
                 "hasCredentials",
                 "username",
                 "password",
+                "credentialRevision",
+                "bound",
                 "credentialSummary",
                 "instanceUrl",
                 "rootPrefix",
@@ -607,6 +650,14 @@
                   "type": "string",
                   "description": "已保存的密码（仅本机管理页可见）"
                 },
+                "credentialRevision": {
+                  "type": "string",
+                  "description": "凭据修订标识"
+                },
+                "bound": {
+                  "type": "boolean",
+                  "description": "凭据已绑定当前服务"
+                },
                 "credentialSummary": {
                   "type": "string",
                   "description": "脱敏后的账号摘要"
@@ -718,6 +769,8 @@
                 "hasCredentials",
                 "username",
                 "password",
+                "credentialRevision",
+                "bound",
                 "credentialSummary",
                 "instanceUrl",
                 "rootPrefix",
@@ -735,8 +788,10 @@
         },
         "module": "FileBrowser 插件",
         "remote": false,
-        "effect": "将账号密码原子写入插件私有目录并重置内存 JWT，不回显密码明文。",
+        "effect": "将账号密码与实例绑定并重置登录状态，仅本机管理页可查看密码。",
         "example": {
+          "instanceUrl": "https://files.example.com",
+          "credentialRevision": "从 status 获取",
           "username": "admin",
           "password": "example-password"
         },
@@ -747,8 +802,20 @@
         "title": "清除 FileBrowser 登录凭据",
         "input": {
           "type": "object",
-          "properties": {},
-          "required": [],
+          "properties": {
+            "instanceUrl": {
+              "type": "string",
+              "description": "预期实例地址"
+            },
+            "credentialRevision": {
+              "type": "string",
+              "description": "加载时的凭据修订标识"
+            }
+          },
+          "required": [
+            "instanceUrl",
+            "credentialRevision"
+          ],
           "additionalProperties": false
         },
         "output": {
@@ -773,6 +840,14 @@
                   "type": "string",
                   "description": "已保存的密码（仅本机管理页可见）"
                 },
+                "credentialRevision": {
+                  "type": "string",
+                  "description": "凭据修订标识"
+                },
+                "bound": {
+                  "type": "boolean",
+                  "description": "凭据已绑定当前服务"
+                },
                 "credentialSummary": {
                   "type": "string",
                   "description": "脱敏后的账号摘要"
@@ -884,6 +959,8 @@
                 "hasCredentials",
                 "username",
                 "password",
+                "credentialRevision",
+                "bound",
                 "credentialSummary",
                 "instanceUrl",
                 "rootPrefix",
@@ -921,6 +998,14 @@
                   "type": "string",
                   "description": "已保存的密码（仅本机管理页可见）"
                 },
+                "credentialRevision": {
+                  "type": "string",
+                  "description": "凭据修订标识"
+                },
+                "bound": {
+                  "type": "boolean",
+                  "description": "凭据已绑定当前服务"
+                },
                 "credentialSummary": {
                   "type": "string",
                   "description": "脱敏后的账号摘要"
@@ -1032,6 +1117,8 @@
                 "hasCredentials",
                 "username",
                 "password",
+                "credentialRevision",
+                "bound",
                 "credentialSummary",
                 "instanceUrl",
                 "rootPrefix",
@@ -1050,11 +1137,15 @@
         "module": "FileBrowser 插件",
         "remote": false,
         "effect": "删除插件私有目录中的凭据文件并清空内存 JWT。",
-        "example": {},
+        "example": {
+          "instanceUrl": "https://files.example.com",
+          "credentialRevision": "从 status 获取"
+        },
         "condition": "FileBrowser 插件已启用，仅本机插件详情页可管理凭据与连通性。",
         "errors": "实例地址无效、账号密码缺失或错误、服务不可达、超时或存储失败。"
       },
       "testConnection": {
+        "timeoutMs": 310000,
         "title": "测试 FileBrowser 服务连接与登录",
         "input": {
           "type": "object",
@@ -1154,7 +1245,7 @@
         },
         "module": "FileBrowser 插件",
         "remote": false,
-        "effect": "使用已保存凭据登录 FileBrowser 并更新插件业务状态。测试结果不识别实例版本或文件权限。",
+        "effect": "登录并检查配置根目录的可读性，更新连接状态。",
         "example": {},
         "condition": "FileBrowser 插件已启用，仅本机插件详情页可管理凭据与连通性。",
         "errors": "实例地址无效、账号密码缺失或错误、服务不可达、超时或存储失败。"
@@ -1246,7 +1337,8 @@
           "additionalProperties": false
         },
         "readOnly": true,
-        "toolOnly": true
+        "toolOnly": true,
+        "timeoutMs": 310000
       },
       "tool_run": {
         "input": {
@@ -1294,7 +1386,165 @@
           "additionalProperties": false
         },
         "readOnly": false,
-        "toolOnly": true
+        "toolOnly": true,
+        "timeoutMs": 310000
+      },
+      "tool_list_shares": {
+        "input": {
+          "type": "object",
+          "properties": {
+            "offset": {
+              "type": "integer",
+              "description": "使用上次返回的 nextOffset 继续，默认从头开始",
+              "minimum": 0
+            },
+            "limit": {
+              "type": "integer",
+              "description": "每页上限，默认 200",
+              "minimum": 1,
+              "maximum": 1000
+            },
+            "path": {
+              "type": "string",
+              "description": "可选：按远程路径过滤分享"
+            }
+          },
+          "required": [],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "content": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            },
+            "details": {
+              "type": "object"
+            },
+            "structuredContent": {
+              "type": "object"
+            },
+            "isError": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "content"
+          ],
+          "additionalProperties": false
+        },
+        "readOnly": true,
+        "toolOnly": true,
+        "timeoutMs": 310000
+      },
+      "tool_upload_file": {
+        "input": {
+          "type": "object",
+          "properties": {
+            "localPath": {
+              "type": "string",
+              "description": "本机源文件路径（会话内可相对工作区，外部调用需绝对路径）",
+              "minLength": 1
+            },
+            "remotePath": {
+              "type": "string",
+              "description": "目标远程文件路径",
+              "minLength": 1
+            },
+            "override": {
+              "type": "boolean",
+              "description": "目标已存在时是否覆盖，默认 false"
+            }
+          },
+          "required": [
+            "localPath",
+            "remotePath"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "content": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            },
+            "details": {
+              "type": "object"
+            },
+            "structuredContent": {
+              "type": "object"
+            },
+            "isError": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "content"
+          ],
+          "additionalProperties": false
+        },
+        "readOnly": false,
+        "toolOnly": true,
+        "timeoutMs": 310000
+      },
+      "tool_download_file": {
+        "input": {
+          "type": "object",
+          "properties": {
+            "override": {
+              "type": "boolean",
+              "description": "明确允许覆盖本机已有文件，默认 false"
+            },
+            "remotePath": {
+              "type": "string",
+              "description": "远程源文件路径",
+              "minLength": 1
+            },
+            "localPath": {
+              "type": "string",
+              "description": "本机保存路径（会话内可相对工作区，外部调用需绝对路径）",
+              "minLength": 1
+            }
+          },
+          "required": [
+            "remotePath",
+            "localPath"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "content": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            },
+            "details": {
+              "type": "object"
+            },
+            "structuredContent": {
+              "type": "object"
+            },
+            "isError": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "content"
+          ],
+          "additionalProperties": false
+        },
+        "readOnly": false,
+        "toolOnly": true,
+        "timeoutMs": 310000
       },
       "tool_delete_path": {
         "input": {
@@ -1336,7 +1586,8 @@
           "additionalProperties": false
         },
         "readOnly": false,
-        "toolOnly": true
+        "toolOnly": true,
+        "timeoutMs": 310000
       },
       "tool_create_share": {
         "input": {
@@ -1398,7 +1649,8 @@
           "additionalProperties": false
         },
         "readOnly": false,
-        "toolOnly": true
+        "toolOnly": true,
+        "timeoutMs": 310000
       },
       "tool_delete_share": {
         "input": {
@@ -1440,7 +1692,8 @@
           "additionalProperties": false
         },
         "readOnly": false,
-        "toolOnly": true
+        "toolOnly": true,
+        "timeoutMs": 310000
       }
     },
     "piTools": [
@@ -1463,7 +1716,7 @@
         "name": "moon_ext__filebrowser__read",
         "label": "FileBrowser · read",
         "operation": "tool_read",
-        "description": "查找远程文件、读取文本与元数据、列出目录树和分享。只读。用同插件 help 查询操作名和参数。",
+        "description": "查找远程文件、读取文本与元数据、列出目录树。只读。用同插件 help 查询操作名和参数。",
         "resource": "file",
         "effect": "read",
         "shareable": true,
@@ -1482,9 +1735,20 @@
             "inputSchema": {
               "type": "object",
               "properties": {
+                "offset": {
+                  "type": "integer",
+                  "description": "使用上次返回的 nextOffset 继续，默认从头开始",
+                  "minimum": 0
+                },
+                "limit": {
+                  "type": "integer",
+                  "description": "每页上限，默认 200",
+                  "minimum": 1,
+                  "maximum": 1000
+                },
                 "path": {
                   "type": "string",
-                  "description": "远程目录路径，默认 /"
+                  "description": "默认 / 映射到允许的根目录，后续使用返回的完整远程路径"
                 }
               },
               "required": [],
@@ -1540,11 +1804,16 @@
           },
           {
             "name": "read_text_file",
-            "description": "直接读取 FileBrowser 上不超过 256 KiB 的远程纯文本文件内容，免去先下载到本地。",
+            "description": "直接读取 FileBrowser 上不超过 256 KiB 的远程纯文本文件内容，按 nextOffset 续读。",
             "effect": "read",
             "inputSchema": {
               "type": "object",
               "properties": {
+                "offset": {
+                  "type": "integer",
+                  "description": "使用上次返回的 nextOffset 继续，默认从头开始",
+                  "minimum": 0
+                },
                 "path": {
                   "type": "string",
                   "description": "远程文本文件路径",
@@ -1564,6 +1833,11 @@
             "inputSchema": {
               "type": "object",
               "properties": {
+                "offset": {
+                  "type": "integer",
+                  "description": "使用上次返回的 nextOffset 继续，默认从头开始",
+                  "minimum": 0
+                },
                 "query": {
                   "type": "string",
                   "description": "搜索关键词",
@@ -1586,22 +1860,6 @@
               ],
               "additionalProperties": false
             }
-          },
-          {
-            "name": "list_shares",
-            "description": "列出 FileBrowser 当前所有分享链接，或指定路径的分享记录。",
-            "effect": "read",
-            "inputSchema": {
-              "type": "object",
-              "properties": {
-                "path": {
-                  "type": "string",
-                  "description": "可选：按远程路径过滤分享"
-                }
-              },
-              "required": [],
-              "additionalProperties": false
-            }
           }
         ]
       },
@@ -1609,14 +1867,14 @@
         "name": "moon_ext__filebrowser__run",
         "label": "FileBrowser · run",
         "operation": "tool_run",
-        "description": "在远程目录新建文件夹、移动或复制文件、上传及下载到本机，可能覆盖文件。可修改数据。用同插件 help 查询操作名和参数。",
+        "description": "新建远程目录、移动或复制，移动会改变原路径。可修改数据。用同插件 help 查询操作名和参数。",
         "resource": "file",
         "effect": "write",
         "shareable": true,
         "sharedName": "run",
         "annotations": {
           "readOnlyHint": false,
-          "destructiveHint": false,
+          "destructiveHint": true,
           "idempotentHint": false,
           "openWorldHint": true
         },
@@ -1641,66 +1899,8 @@
             }
           },
           {
-            "name": "upload_file",
-            "description": "将本机文件上传到 FileBrowser 指定远程路径。",
-            "effect": "write",
-            "inputSchema": {
-              "type": "object",
-              "properties": {
-                "localPath": {
-                  "type": "string",
-                  "description": "本机源文件路径（会话内可相对工作区，外部调用需绝对路径）",
-                  "minLength": 1
-                },
-                "remotePath": {
-                  "type": "string",
-                  "description": "目标远程文件路径",
-                  "minLength": 1
-                },
-                "override": {
-                  "type": "boolean",
-                  "description": "目标已存在时是否覆盖，默认 false"
-                }
-              },
-              "required": [
-                "localPath",
-                "remotePath"
-              ],
-              "additionalProperties": false
-            }
-          },
-          {
-            "name": "download_file",
-            "description": "将 FileBrowser 远程文件下载到本机指定路径，默认不覆盖，明确允许后才替换可写的常规文件。",
-            "effect": "write",
-            "inputSchema": {
-              "type": "object",
-              "properties": {
-                "override": {
-                  "type": "boolean",
-                  "description": "明确允许覆盖本机已有文件，默认 false"
-                },
-                "remotePath": {
-                  "type": "string",
-                  "description": "远程源文件路径",
-                  "minLength": 1
-                },
-                "localPath": {
-                  "type": "string",
-                  "description": "本机保存路径（会话内可相对工作区，外部调用需绝对路径）",
-                  "minLength": 1
-                }
-              },
-              "required": [
-                "remotePath",
-                "localPath"
-              ],
-              "additionalProperties": false
-            }
-          },
-          {
             "name": "move_path",
-            "description": "移动或重命名 FileBrowser 远程文件/目录。",
+            "description": "移动或重命名远程文件或目录，原路径将不再可用。",
             "effect": "write",
             "inputSchema": {
               "type": "object",
@@ -1752,6 +1952,56 @@
         "disabledWhenReadOnly": true
       },
       {
+        "name": "moon_ext__filebrowser__list_shares",
+        "label": "FileBrowser · list_shares",
+        "operation": "tool_list_shares",
+        "description": "列出 FileBrowser 允许范围内的分享链接，或指定路径的分享记录。",
+        "resource": "file",
+        "effect": "read",
+        "shareable": true,
+        "sharedName": "list_shares",
+        "annotations": {
+          "readOnlyHint": true,
+          "destructiveHint": false,
+          "idempotentHint": true,
+          "openWorldHint": true
+        }
+      },
+      {
+        "name": "moon_ext__filebrowser__upload_file",
+        "label": "FileBrowser · upload_file",
+        "operation": "tool_upload_file",
+        "description": "读取 Moon 本机文件并上传到远程路径，覆盖需明确允许。",
+        "resource": "file",
+        "effect": "write",
+        "shareable": true,
+        "sharedName": "upload_file",
+        "annotations": {
+          "readOnlyHint": false,
+          "destructiveHint": true,
+          "idempotentHint": false,
+          "openWorldHint": true
+        },
+        "disabledWhenReadOnly": true
+      },
+      {
+        "name": "moon_ext__filebrowser__download_file",
+        "label": "FileBrowser · download_file",
+        "operation": "tool_download_file",
+        "description": "将 FileBrowser 远程文件下载到本机指定路径，默认不覆盖，明确允许后才替换可写的常规文件。",
+        "resource": "file",
+        "effect": "write",
+        "shareable": true,
+        "sharedName": "download_file",
+        "annotations": {
+          "readOnlyHint": false,
+          "destructiveHint": true,
+          "idempotentHint": false,
+          "openWorldHint": true
+        },
+        "disabledWhenReadOnly": true
+      },
+      {
         "name": "moon_ext__filebrowser__delete_path",
         "label": "FileBrowser · delete_path",
         "operation": "tool_delete_path",
@@ -1772,14 +2022,14 @@
         "name": "moon_ext__filebrowser__create_share",
         "label": "FileBrowser · create_share",
         "operation": "tool_create_share",
-        "description": "为 FileBrowser 远程文件或目录创建外链分享。",
+        "description": "创建可供外部访问的文件或目录分享，须确认范围和有效期。",
         "resource": "file",
         "effect": "write",
         "shareable": true,
         "sharedName": "create_share",
         "annotations": {
           "readOnlyHint": false,
-          "destructiveHint": false,
+          "destructiveHint": true,
           "idempotentHint": false,
           "openWorldHint": true
         },
@@ -1804,9 +2054,9 @@
       }
     ],
     "schemaVersion": 2,
-    "minHostVersion": "0.3.7",
+    "minHostVersion": "0.3.20",
     "name": "FileBrowser",
-    "version": "0.1.1",
+    "version": "0.2.0",
     "ui": {
       "summary": "连接已有的 filebrowser/filebrowser 实例，用于浏览、搜索、传输和分享文件。上游已归档并停止缺陷与安全修复，仅供既有实例兼容使用。",
       "icon": "folder",

@@ -8,16 +8,26 @@ export const READ_ONLY_TOOLS = new Set([
   "search_files",
   "list_shares",
 ]);
-export const DESTRUCTIVE_TOOLS = new Set(["delete_path", "delete_share"]);
+export const DESTRUCTIVE_TOOLS = new Set([
+  "delete_path",
+  "delete_share",
+  "move_path",
+  "upload_file",
+  "download_file",
+  "create_share",
+]);
 import { declareApplicationTools } from "@moon/plugin-app-kit/tool-bridge.mjs";
 
+const offset = int("使用上次返回的 nextOffset 继续，默认从头开始", 0);
+const page = { offset, limit: int("每页上限，默认 200", 1, 1000) };
 export const toolSpecifications = [
   {
     shareable: true,
     name: "list_dir",
     description: "列出 FileBrowser 远程目录中的文件与子目录。",
     inputSchema: object({
-      path: str("远程目录路径，默认 /"),
+      ...page,
+      path: str("默认 / 映射到允许的根目录，后续使用返回的完整远程路径"),
     }),
   },
   {
@@ -44,9 +54,10 @@ export const toolSpecifications = [
   {
     shareable: true,
     name: "read_text_file",
-    description: "直接读取 FileBrowser 上不超过 256 KiB 的远程纯文本文件内容，免去先下载到本地。",
+    description: "直接读取 FileBrowser 上不超过 256 KiB 的远程纯文本文件内容，按 nextOffset 续读。",
     inputSchema: object(
       {
+        offset,
         path: str("远程文本文件路径", { minLength: 1 }),
       },
       ["path"],
@@ -58,6 +69,7 @@ export const toolSpecifications = [
     description: "在指定远程目录下按关键词搜索文件与目录。",
     inputSchema: object(
       {
+        offset,
         query: str("搜索关键词", { minLength: 1, maxLength: 500 }),
         path: str("起始搜索目录，默认 /"),
         limit: int("最多返回结果数（1-200，默认 50）", 1, 200),
@@ -68,8 +80,9 @@ export const toolSpecifications = [
   {
     shareable: true,
     name: "list_shares",
-    description: "列出 FileBrowser 当前所有分享链接，或指定路径的分享记录。",
+    description: "列出 FileBrowser 允许范围内的分享链接，或指定路径的分享记录。",
     inputSchema: object({
+      ...page,
       path: str("可选：按远程路径过滤分享"),
     }),
   },
@@ -87,7 +100,7 @@ export const toolSpecifications = [
   {
     shareable: true,
     name: "upload_file",
-    description: "将本机文件上传到 FileBrowser 指定远程路径。",
+    description: "读取 Moon 本机文件并上传到远程路径，覆盖需明确允许。",
     inputSchema: object(
       {
         localPath: str("本机源文件路径（会话内可相对工作区，外部调用需绝对路径）", {
@@ -102,7 +115,8 @@ export const toolSpecifications = [
   {
     shareable: true,
     name: "download_file",
-    description: "将 FileBrowser 远程文件下载到本机指定路径，默认不覆盖，明确允许后才替换可写的常规文件。",
+    description:
+      "将 FileBrowser 远程文件下载到本机指定路径，默认不覆盖，明确允许后才替换可写的常规文件。",
     inputSchema: object(
       {
         override: bool("明确允许覆盖本机已有文件，默认 false"),
@@ -117,7 +131,7 @@ export const toolSpecifications = [
   {
     shareable: true,
     name: "move_path",
-    description: "移动或重命名 FileBrowser 远程文件/目录。",
+    description: "移动或重命名远程文件或目录，原路径将不再可用。",
     inputSchema: object(
       {
         src: str("源远程路径", { minLength: 1 }),
@@ -152,7 +166,7 @@ export const toolSpecifications = [
   {
     shareable: true,
     name: "create_share",
-    description: "为 FileBrowser 远程文件或目录创建外链分享。",
+    description: "创建可供外部访问的文件或目录分享，须确认范围和有效期。",
     inputSchema: object(
       {
         path: str("要分享的远程路径", { minLength: 1 }),

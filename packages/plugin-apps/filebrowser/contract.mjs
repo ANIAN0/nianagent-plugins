@@ -41,6 +41,8 @@ export const filebrowserStatus = object({
   hasCredentials: bool("是否已保存账号密码"),
   username: str("已保存的用户名（仅本机管理页可见）"),
   password: str("已保存的密码（仅本机管理页可见）"),
+  credentialRevision: str("凭据修订标识"),
+  bound: bool("凭据已绑定当前服务"),
   credentialSummary: str("脱敏后的账号摘要"),
   instanceUrl: str("已配置的 FileBrowser 实例地址"),
   rootPrefix: str("远程根路径沙箱前缀"),
@@ -70,7 +72,7 @@ const operation = (title, input, value, effect, example = {}) => ({
 });
 
 export const filebrowserModule = {
-  source: "backend/plugins/filebrowser/host.mjs",
+  source: "packages/plugin-apps/filebrowser/host.mjs",
   storage: "plugins/filebrowser/.secrets.json（仅本机私有目录）",
   responsibility:
     "兼容已归档的 filebrowser/filebrowser 既有实例，使用账号密码登录和文件 HTTP API 提供读写分离的工具及 MCP 共享。",
@@ -86,23 +88,34 @@ export const filebrowserOperations = {
   setCredentials: operation(
     "保存 FileBrowser 登录凭据",
     object({
+      instanceUrl: str("预期实例地址"),
+      credentialRevision: str("加载时的凭据修订标识"),
       username: str("FileBrowser 用户名", { minLength: 1, maxLength: 256 }),
       password: str("FileBrowser 密码", { minLength: 1, maxLength: 4096 }),
     }),
     filebrowserStatus,
-    "将账号密码原子写入插件私有目录并重置内存 JWT，不回显密码明文。",
-    { username: "admin", password: "example-password" },
+    "将账号密码与实例绑定并重置登录状态，仅本机管理页可查看密码。",
+    {
+      instanceUrl: "https://files.example.com",
+      credentialRevision: "从 status 获取",
+      username: "admin",
+      password: "example-password",
+    },
   ),
   clearCredentials: operation(
     "清除 FileBrowser 登录凭据",
-    object(),
+    object({ instanceUrl: str("预期实例地址"), credentialRevision: str("加载时的凭据修订标识") }),
     filebrowserStatus,
     "删除插件私有目录中的凭据文件并清空内存 JWT。",
+    { instanceUrl: "https://files.example.com", credentialRevision: "从 status 获取" },
   ),
-  testConnection: operation(
-    "测试 FileBrowser 服务连接与登录",
-    object(),
-    testResult,
-    "使用已保存凭据登录 FileBrowser 并更新插件业务状态。测试结果不识别实例版本或文件权限。",
-  ),
+  testConnection: {
+    timeoutMs: 310000,
+    ...operation(
+      "测试 FileBrowser 服务连接与登录",
+      object(),
+      testResult,
+      "登录并检查配置根目录的可读性，更新连接状态。",
+    ),
+  },
 };

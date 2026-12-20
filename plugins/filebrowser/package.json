@@ -1,7 +1,7 @@
 {
   "name": "filebrowser",
   "displayName": "FileBrowser",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "description": "连接已有的 filebrowser/filebrowser 实例，用于浏览、搜索、传输和分享文件。上游已归档并停止缺陷与安全修复，仅供既有实例兼容使用。",
   "type": "module",
@@ -37,9 +37,9 @@
       ]
     },
     "schemaVersion": 2,
-    "minHostVersion": "0.3.7",
+    "minHostVersion": "0.3.20",
     "name": "FileBrowser",
-    "version": "0.1.0",
+    "version": "0.2.0",
     "ui": {
       "summary": "连接已有的 filebrowser/filebrowser 实例，用于浏览、搜索、传输和分享文件。上游已归档并停止缺陷与安全修复，仅供既有实例兼容使用。",
       "icon": "folder",
@@ -50,7 +50,7 @@
     "dependencies": [],
     "compatibility": {
       "webSdk": "^2.0.0",
-      "backend": "^0.1.1"
+      "backend": "^0.2.0"
     }
   }
 }
