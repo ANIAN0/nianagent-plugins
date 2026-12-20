@@ -8,6 +8,9 @@ export type RootItem = {
   path: string;
   maxDepth: number;
   addedAt: string;
+  total: number;
+  removable: number;
+  stamp: string;
   repoCount: number;
 };
 
@@ -21,7 +24,7 @@ export type RepoItem = {
   tags: string[];
   note: string;
   source: "scan" | "manual";
-  rootId: string | null;
+  rootIds: string[];
   available: boolean;
   lastScannedAt: string;
   updatedAt: string;
@@ -45,6 +48,8 @@ export type RepoTask = {
   kind: "clone" | "check" | "pull";
   path: string;
   repoId: string;
+  cancellable: boolean;
+  upstream: string;
   running: boolean;
   message: string;
   checkedAt: string;
@@ -58,6 +63,8 @@ export type RepoTask = {
 };
 
 export type GitReposStatus = {
+  managed: boolean;
+  revision: number;
   tasks: RepoTask[];
   defaultScanDepth: number;
   readOnly: boolean;
@@ -84,6 +91,7 @@ export type ScanSummary = {
 };
 
 export type AddRootResult = {
+  errors: ScanSummary["errors"];
   root: RootItem;
   existed: boolean;
   added: number;
@@ -175,4 +183,10 @@ export function previewTargetPath(parentDir: string, folderName: string): string
   if (!base || !folder) return "";
   const sep = base.includes("\\") ? "\\" : "/";
   return `${base}${sep}${folder}`;
+}
+
+export function tagError(tags: string[]) {
+  if (tags.length > 32) return "每个仓库最多 32 个标签。";
+  if (tags.some((tag) => tag.length > 48)) return "每个标签最多 48 个字符。";
+  return "";
 }

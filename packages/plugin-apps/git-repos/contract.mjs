@@ -24,6 +24,9 @@ const rootItem = object({
   path: str("扫描根目录绝对路径"),
   maxDepth: int("最大向下扫描深度", 1, 6),
   addedAt: str("添加时间 ISO 8601"),
+  total: int("关联总数"),
+  removable: int("独占扫描记录数"),
+  stamp: str("关联快照"),
   repoCount: int("该根目录下当前可用的仓库数量", 0),
 });
 
@@ -41,7 +44,7 @@ const repoItem = object({
   },
   note: str("仓库备注说明"),
   source: str("来源类型", { enum: ["scan", "manual"] }),
-  rootId: nullable(str("所属扫描根目录 ID；手动登记为 null")),
+  rootIds: { type: "array", items: str("关联扫描根目录 ID") },
   available: bool("本机路径当前是否可访问且包含 .git"),
   lastScannedAt: str("最近扫描或核验时间 ISO 8601"),
   updatedAt: str("最近标签或备注更新时间 ISO 8601"),
@@ -62,7 +65,7 @@ const toolItem = object({
 
 const cloneInput = object(
   {
-    repo: str("GitHub 仓库（owner/repo、HTTPS 或 SSH 地址，原样交给 gh repo clone）", {
+    repo: str("GitHub owner/repo 或任意 Git 服务的 HTTPS、SSH 地址", {
       minLength: 1,
     }),
     parentDir: str("存放克隆仓库的本机父目录绝对路径", { minLength: 1 }),
@@ -84,6 +87,9 @@ const task = object({
   behind: int("落后提交数"),
   ahead: int("领先提交数"),
   canPull: bool("可快进"),
+  tip: str("上游提交"),
+  head: str("本地提交"),
+  cancellable: bool("可安全取消"),
   checkedAt: str("最近成功检查时间"),
   recover: bool("允许补登记已下载目录"),
   tags: { type: "array", items: str("标签") },
@@ -93,7 +99,7 @@ const task = object({
 export const gitReposStatus = object({
   tasks: { type: "array", items: task },
   defaultScanDepth: int("默认扫描深度", 1, 6),
-  readOnly: bool("是否处于只读模式"),
+  readOnly: bool("Agent 工具是否处于只读模式"),
   ghAvailable: bool("本机是否已安装 GitHub CLI（gh）"),
   ghAuthenticated: bool("本机 GitHub CLI 是否已登录"),
   ghVersion: str("本机 gh 版本说明；未安装时为空"),
@@ -118,12 +124,12 @@ const scanSummary = object({
       rootPath: str("扫描失败的根目录路径"),
       error: str("失败原因"),
     }),
-    maxItems: 200,
   },
   scannedAt: str("扫描完成时间 ISO 8601"),
 });
 
 const addRootResult = object({
+  errors: scanSummary.properties.errors,
   root: rootItem,
   existed: bool("该根目录是否此前已配置"),
   added: int("新增发现的仓库数量", 0),
@@ -163,7 +169,7 @@ const cloneRepoResult = object({
   outcome: str("克隆与登记结果状态", {
     enum: ["cloned", "exists", "cloned_but_register_failed"],
   }),
-  repoSpec: str("传递给 gh repo clone 的仓库标识"),
+  repoSpec: str("克隆来源"),
   targetPath: str("最终落盘绝对路径"),
   isGitRepo: bool("当目标路径已存在时，该目录本身是否为 Git 仓库"),
   alreadyIndexed: bool("当目标路径已存在时，该目录是否已在索引中"),
@@ -223,6 +229,7 @@ export const gitReposOperations = {
     object(
       {
         id: str("扫描根目录 ID", { minLength: 1 }),
+        stamp: str("确认时的关联快照"),
         removeRepos: bool("是否同时将该根目录下扫描到的仓库移出索引"),
       },
       ["id"],
@@ -268,6 +275,7 @@ export const gitReposOperations = {
     object(
       {
         id: str("仓库 ID", { minLength: 1 }),
+        expected: str("编辑时的更新时间"),
         tags: { type: "array", items: str("仓库标签"), maxItems: 32 },
         note: str("仓库备注说明", { maxLength: 500 }),
       },
@@ -303,10 +311,10 @@ export const gitReposOperations = {
     "取消指定任务。",
   ),
   cloneRepo: operation(
-    "通过 gh 克隆 GitHub 仓库并登记",
+    "克隆 Git 仓库并登记",
     cloneInput,
     cloneRepoResult,
-    "委托本机 gh repo clone 将仓库拉取到指定本地父目录并自动登记；若目标目录已存在则保留原内容并提示本地登记。",
+    "使用本机 Git 或 GitHub CLI 将仓库拉取到指定本地父目录并自动登记；若目标目录已存在则保留原内容并提示本地登记。",
     {
       repo: "owner/repo",
       parentDir: "D:\\projects",

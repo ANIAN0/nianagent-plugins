@@ -20,7 +20,7 @@ const loaders = new Map([
   ["board", () => import("./board.mjs")],
   [
     "git-repos",
-    () => import("../../../../packages/plugin-apps/git-repos/host.mjs"),
+    () => import("./git-repos.mjs"),
   ],
   [
     "agents-md",

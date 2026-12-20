@@ -31,8 +31,8 @@
         },
         "readOnly": {
           "type": "boolean",
-          "title": "只读模式",
-          "description": "开启后禁止 Agent 工具添加目录、触发扫描或修改标签备注，仅允许查询仓库与标签。"
+          "title": "Agent 只读模式",
+          "description": "仅允许 Agent 查询仓库、扫描目录与标签，禁止克隆、登记、扫描和修改。"
         }
       },
       "required": [
@@ -52,7 +52,8 @@
           "title": "本地 Git 仓库",
           "version": 1,
           "remote": false,
-          "host": "app"
+          "host": "workbench",
+          "path": "/git-repos"
         }
       ],
       "piTools": [
@@ -64,8 +65,8 @@
     },
     "effects": [
       "检查更新时获取当前分支的上游提交；用户选择拉取后可快进当前分支和工作区",
-      "按用户配置的根目录或单个路径只读扫描本机 Git 仓库（仅读取 .git/HEAD 与 .git/config，不修改仓库内容）",
-      "委托本机 GitHub CLI（gh repo clone）拉取用户指定的仓库到本地目录（不覆盖已有目录）",
+      "只读检查本地仓库的 Git 元数据，不修改仓库内容",
+      "使用本机 Git 或 GitHub CLI 克隆远程 HTTPS、SSH 仓库，不覆盖已有目录",
       "将扫描根目录、仓库路径索引、标签与备注保存在插件私有目录 catalog.json",
       "为 Pi 会话提供按标签、关键词查询本地仓库路径及管理标签的工具",
       "通过 Moon 对外 MCP 网关按用户授权共享仓库查询与标签管理工具"
@@ -141,6 +142,18 @@
                         "type": "boolean",
                         "description": "可快进"
                       },
+                      "tip": {
+                        "type": "string",
+                        "description": "上游提交"
+                      },
+                      "head": {
+                        "type": "string",
+                        "description": "本地提交"
+                      },
+                      "cancellable": {
+                        "type": "boolean",
+                        "description": "可安全取消"
+                      },
                       "checkedAt": {
                         "type": "string",
                         "description": "最近成功检查时间"
@@ -173,6 +186,9 @@
                       "behind",
                       "ahead",
                       "canPull",
+                      "tip",
+                      "head",
+                      "cancellable",
                       "checkedAt",
                       "recover",
                       "tags",
@@ -189,7 +205,7 @@
                 },
                 "readOnly": {
                   "type": "boolean",
-                  "description": "是否处于只读模式"
+                  "description": "Agent 工具是否处于只读模式"
                 },
                 "ghAvailable": {
                   "type": "boolean",
@@ -237,6 +253,20 @@
                         "type": "string",
                         "description": "添加时间 ISO 8601"
                       },
+                      "total": {
+                        "type": "integer",
+                        "description": "关联总数",
+                        "minimum": 0
+                      },
+                      "removable": {
+                        "type": "integer",
+                        "description": "独占扫描记录数",
+                        "minimum": 0
+                      },
+                      "stamp": {
+                        "type": "string",
+                        "description": "关联快照"
+                      },
                       "repoCount": {
                         "type": "integer",
                         "description": "该根目录下当前可用的仓库数量",
@@ -248,6 +278,9 @@
                       "path",
                       "maxDepth",
                       "addedAt",
+                      "total",
+                      "removable",
+                      "stamp",
                       "repoCount"
                     ],
                     "additionalProperties": false
@@ -303,16 +336,12 @@
                           "manual"
                         ]
                       },
-                      "rootId": {
-                        "anyOf": [
-                          {
-                            "type": "string",
-                            "description": "所属扫描根目录 ID；手动登记为 null"
-                          },
-                          {
-                            "type": "null"
-                          }
-                        ]
+                      "rootIds": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "description": "关联扫描根目录 ID"
+                        }
                       },
                       "available": {
                         "type": "boolean",
@@ -337,7 +366,7 @@
                       "tags",
                       "note",
                       "source",
-                      "rootId",
+                      "rootIds",
                       "available",
                       "lastScannedAt",
                       "updatedAt"
@@ -494,6 +523,18 @@
                         "type": "boolean",
                         "description": "可快进"
                       },
+                      "tip": {
+                        "type": "string",
+                        "description": "上游提交"
+                      },
+                      "head": {
+                        "type": "string",
+                        "description": "本地提交"
+                      },
+                      "cancellable": {
+                        "type": "boolean",
+                        "description": "可安全取消"
+                      },
                       "checkedAt": {
                         "type": "string",
                         "description": "最近成功检查时间"
@@ -526,6 +567,9 @@
                       "behind",
                       "ahead",
                       "canPull",
+                      "tip",
+                      "head",
+                      "cancellable",
                       "checkedAt",
                       "recover",
                       "tags",
@@ -542,7 +586,7 @@
                 },
                 "readOnly": {
                   "type": "boolean",
-                  "description": "是否处于只读模式"
+                  "description": "Agent 工具是否处于只读模式"
                 },
                 "ghAvailable": {
                   "type": "boolean",
@@ -590,6 +634,20 @@
                         "type": "string",
                         "description": "添加时间 ISO 8601"
                       },
+                      "total": {
+                        "type": "integer",
+                        "description": "关联总数",
+                        "minimum": 0
+                      },
+                      "removable": {
+                        "type": "integer",
+                        "description": "独占扫描记录数",
+                        "minimum": 0
+                      },
+                      "stamp": {
+                        "type": "string",
+                        "description": "关联快照"
+                      },
                       "repoCount": {
                         "type": "integer",
                         "description": "该根目录下当前可用的仓库数量",
@@ -601,6 +659,9 @@
                       "path",
                       "maxDepth",
                       "addedAt",
+                      "total",
+                      "removable",
+                      "stamp",
                       "repoCount"
                     ],
                     "additionalProperties": false
@@ -656,16 +717,12 @@
                           "manual"
                         ]
                       },
-                      "rootId": {
-                        "anyOf": [
-                          {
-                            "type": "string",
-                            "description": "所属扫描根目录 ID；手动登记为 null"
-                          },
-                          {
-                            "type": "null"
-                          }
-                        ]
+                      "rootIds": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "description": "关联扫描根目录 ID"
+                        }
                       },
                       "available": {
                         "type": "boolean",
@@ -690,7 +747,7 @@
                       "tags",
                       "note",
                       "source",
-                      "rootId",
+                      "rootIds",
                       "available",
                       "lastScannedAt",
                       "updatedAt"
@@ -897,6 +954,27 @@
             "value": {
               "type": "object",
               "properties": {
+                "errors": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "rootPath": {
+                        "type": "string",
+                        "description": "扫描失败的根目录路径"
+                      },
+                      "error": {
+                        "type": "string",
+                        "description": "失败原因"
+                      }
+                    },
+                    "required": [
+                      "rootPath",
+                      "error"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
                 "root": {
                   "type": "object",
                   "properties": {
@@ -918,6 +996,20 @@
                       "type": "string",
                       "description": "添加时间 ISO 8601"
                     },
+                    "total": {
+                      "type": "integer",
+                      "description": "关联总数",
+                      "minimum": 0
+                    },
+                    "removable": {
+                      "type": "integer",
+                      "description": "独占扫描记录数",
+                      "minimum": 0
+                    },
+                    "stamp": {
+                      "type": "string",
+                      "description": "关联快照"
+                    },
                     "repoCount": {
                       "type": "integer",
                       "description": "该根目录下当前可用的仓库数量",
@@ -929,6 +1021,9 @@
                     "path",
                     "maxDepth",
                     "addedAt",
+                    "total",
+                    "removable",
+                    "stamp",
                     "repoCount"
                   ],
                   "additionalProperties": false
@@ -958,6 +1053,7 @@
                 }
               },
               "required": [
+                "errors",
                 "root",
                 "existed",
                 "added",
@@ -979,6 +1075,27 @@
             "value": {
               "type": "object",
               "properties": {
+                "errors": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "rootPath": {
+                        "type": "string",
+                        "description": "扫描失败的根目录路径"
+                      },
+                      "error": {
+                        "type": "string",
+                        "description": "失败原因"
+                      }
+                    },
+                    "required": [
+                      "rootPath",
+                      "error"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
                 "root": {
                   "type": "object",
                   "properties": {
@@ -1000,6 +1117,20 @@
                       "type": "string",
                       "description": "添加时间 ISO 8601"
                     },
+                    "total": {
+                      "type": "integer",
+                      "description": "关联总数",
+                      "minimum": 0
+                    },
+                    "removable": {
+                      "type": "integer",
+                      "description": "独占扫描记录数",
+                      "minimum": 0
+                    },
+                    "stamp": {
+                      "type": "string",
+                      "description": "关联快照"
+                    },
                     "repoCount": {
                       "type": "integer",
                       "description": "该根目录下当前可用的仓库数量",
@@ -1011,6 +1142,9 @@
                     "path",
                     "maxDepth",
                     "addedAt",
+                    "total",
+                    "removable",
+                    "stamp",
                     "repoCount"
                   ],
                   "additionalProperties": false
@@ -1040,6 +1174,7 @@
                 }
               },
               "required": [
+                "errors",
                 "root",
                 "existed",
                 "added",
@@ -1075,6 +1210,10 @@
               "type": "string",
               "description": "扫描根目录 ID",
               "minLength": 1
+            },
+            "stamp": {
+              "type": "string",
+              "description": "确认时的关联快照"
             },
             "removeRepos": {
               "type": "boolean",
@@ -1276,8 +1415,7 @@
                       "error"
                     ],
                     "additionalProperties": false
-                  },
-                  "maxItems": 200
+                  }
                 },
                 "scannedAt": {
                   "type": "string",
@@ -1362,8 +1500,7 @@
                       "error"
                     ],
                     "additionalProperties": false
-                  },
-                  "maxItems": 200
+                  }
                 },
                 "scannedAt": {
                   "type": "string",
@@ -1478,16 +1615,12 @@
                         "manual"
                       ]
                     },
-                    "rootId": {
-                      "anyOf": [
-                        {
-                          "type": "string",
-                          "description": "所属扫描根目录 ID；手动登记为 null"
-                        },
-                        {
-                          "type": "null"
-                        }
-                      ]
+                    "rootIds": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "description": "关联扫描根目录 ID"
+                      }
                     },
                     "available": {
                       "type": "boolean",
@@ -1512,7 +1645,7 @@
                     "tags",
                     "note",
                     "source",
-                    "rootId",
+                    "rootIds",
                     "available",
                     "lastScannedAt",
                     "updatedAt"
@@ -1589,16 +1722,12 @@
                         "manual"
                       ]
                     },
-                    "rootId": {
-                      "anyOf": [
-                        {
-                          "type": "string",
-                          "description": "所属扫描根目录 ID；手动登记为 null"
-                        },
-                        {
-                          "type": "null"
-                        }
-                      ]
+                    "rootIds": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "description": "关联扫描根目录 ID"
+                      }
                     },
                     "available": {
                       "type": "boolean",
@@ -1623,7 +1752,7 @@
                     "tags",
                     "note",
                     "source",
-                    "rootId",
+                    "rootIds",
                     "available",
                     "lastScannedAt",
                     "updatedAt"
@@ -1729,16 +1858,12 @@
                         "manual"
                       ]
                     },
-                    "rootId": {
-                      "anyOf": [
-                        {
-                          "type": "string",
-                          "description": "所属扫描根目录 ID；手动登记为 null"
-                        },
-                        {
-                          "type": "null"
-                        }
-                      ]
+                    "rootIds": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "description": "关联扫描根目录 ID"
+                      }
                     },
                     "available": {
                       "type": "boolean",
@@ -1763,7 +1888,7 @@
                     "tags",
                     "note",
                     "source",
-                    "rootId",
+                    "rootIds",
                     "available",
                     "lastScannedAt",
                     "updatedAt"
@@ -1835,16 +1960,12 @@
                         "manual"
                       ]
                     },
-                    "rootId": {
-                      "anyOf": [
-                        {
-                          "type": "string",
-                          "description": "所属扫描根目录 ID；手动登记为 null"
-                        },
-                        {
-                          "type": "null"
-                        }
-                      ]
+                    "rootIds": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "description": "关联扫描根目录 ID"
+                      }
                     },
                     "available": {
                       "type": "boolean",
@@ -1869,7 +1990,7 @@
                     "tags",
                     "note",
                     "source",
-                    "rootId",
+                    "rootIds",
                     "available",
                     "lastScannedAt",
                     "updatedAt"
@@ -1906,6 +2027,10 @@
               "type": "string",
               "description": "仓库 ID",
               "minLength": 1
+            },
+            "expected": {
+              "type": "string",
+              "description": "编辑时的更新时间"
             },
             "tags": {
               "type": "array",
@@ -1979,16 +2104,12 @@
                         "manual"
                       ]
                     },
-                    "rootId": {
-                      "anyOf": [
-                        {
-                          "type": "string",
-                          "description": "所属扫描根目录 ID；手动登记为 null"
-                        },
-                        {
-                          "type": "null"
-                        }
-                      ]
+                    "rootIds": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "description": "关联扫描根目录 ID"
+                      }
                     },
                     "available": {
                       "type": "boolean",
@@ -2013,7 +2134,7 @@
                     "tags",
                     "note",
                     "source",
-                    "rootId",
+                    "rootIds",
                     "available",
                     "lastScannedAt",
                     "updatedAt"
@@ -2085,16 +2206,12 @@
                         "manual"
                       ]
                     },
-                    "rootId": {
-                      "anyOf": [
-                        {
-                          "type": "string",
-                          "description": "所属扫描根目录 ID；手动登记为 null"
-                        },
-                        {
-                          "type": "null"
-                        }
-                      ]
+                    "rootIds": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "description": "关联扫描根目录 ID"
+                      }
                     },
                     "available": {
                       "type": "boolean",
@@ -2119,7 +2236,7 @@
                     "tags",
                     "note",
                     "source",
-                    "rootId",
+                    "rootIds",
                     "available",
                     "lastScannedAt",
                     "updatedAt"
@@ -2159,7 +2276,7 @@
           "properties": {
             "repo": {
               "type": "string",
-              "description": "GitHub 仓库（owner/repo、HTTPS 或 SSH 地址，原样交给 gh repo clone）",
+              "description": "GitHub owner/repo 或任意 Git 服务的 HTTPS、SSH 地址",
               "minLength": 1
             },
             "parentDir": {
@@ -2248,6 +2365,18 @@
                   "type": "boolean",
                   "description": "可快进"
                 },
+                "tip": {
+                  "type": "string",
+                  "description": "上游提交"
+                },
+                "head": {
+                  "type": "string",
+                  "description": "本地提交"
+                },
+                "cancellable": {
+                  "type": "boolean",
+                  "description": "可安全取消"
+                },
                 "checkedAt": {
                   "type": "string",
                   "description": "最近成功检查时间"
@@ -2280,6 +2409,9 @@
                 "behind",
                 "ahead",
                 "canPull",
+                "tip",
+                "head",
+                "cancellable",
                 "checkedAt",
                 "recover",
                 "tags",
@@ -2350,6 +2482,18 @@
                   "type": "boolean",
                   "description": "可快进"
                 },
+                "tip": {
+                  "type": "string",
+                  "description": "上游提交"
+                },
+                "head": {
+                  "type": "string",
+                  "description": "本地提交"
+                },
+                "cancellable": {
+                  "type": "boolean",
+                  "description": "可安全取消"
+                },
                 "checkedAt": {
                   "type": "string",
                   "description": "最近成功检查时间"
@@ -2382,6 +2526,9 @@
                 "behind",
                 "ahead",
                 "canPull",
+                "tip",
+                "head",
+                "cancellable",
                 "checkedAt",
                 "recover",
                 "tags",
@@ -2535,6 +2682,18 @@
                   "type": "boolean",
                   "description": "可快进"
                 },
+                "tip": {
+                  "type": "string",
+                  "description": "上游提交"
+                },
+                "head": {
+                  "type": "string",
+                  "description": "本地提交"
+                },
+                "cancellable": {
+                  "type": "boolean",
+                  "description": "可安全取消"
+                },
                 "checkedAt": {
                   "type": "string",
                   "description": "最近成功检查时间"
@@ -2567,6 +2726,9 @@
                 "behind",
                 "ahead",
                 "canPull",
+                "tip",
+                "head",
+                "cancellable",
                 "checkedAt",
                 "recover",
                 "tags",
@@ -2637,6 +2799,18 @@
                   "type": "boolean",
                   "description": "可快进"
                 },
+                "tip": {
+                  "type": "string",
+                  "description": "上游提交"
+                },
+                "head": {
+                  "type": "string",
+                  "description": "本地提交"
+                },
+                "cancellable": {
+                  "type": "boolean",
+                  "description": "可安全取消"
+                },
                 "checkedAt": {
                   "type": "string",
                   "description": "最近成功检查时间"
@@ -2669,6 +2843,9 @@
                 "behind",
                 "ahead",
                 "canPull",
+                "tip",
+                "head",
+                "cancellable",
                 "checkedAt",
                 "recover",
                 "tags",
@@ -2766,6 +2943,18 @@
                   "type": "boolean",
                   "description": "可快进"
                 },
+                "tip": {
+                  "type": "string",
+                  "description": "上游提交"
+                },
+                "head": {
+                  "type": "string",
+                  "description": "本地提交"
+                },
+                "cancellable": {
+                  "type": "boolean",
+                  "description": "可安全取消"
+                },
                 "checkedAt": {
                   "type": "string",
                   "description": "最近成功检查时间"
@@ -2798,6 +2987,9 @@
                 "behind",
                 "ahead",
                 "canPull",
+                "tip",
+                "head",
+                "cancellable",
                 "checkedAt",
                 "recover",
                 "tags",
@@ -2868,6 +3060,18 @@
                   "type": "boolean",
                   "description": "可快进"
                 },
+                "tip": {
+                  "type": "string",
+                  "description": "上游提交"
+                },
+                "head": {
+                  "type": "string",
+                  "description": "本地提交"
+                },
+                "cancellable": {
+                  "type": "boolean",
+                  "description": "可安全取消"
+                },
                 "checkedAt": {
                   "type": "string",
                   "description": "最近成功检查时间"
@@ -2900,6 +3104,9 @@
                 "behind",
                 "ahead",
                 "canPull",
+                "tip",
+                "head",
+                "cancellable",
                 "checkedAt",
                 "recover",
                 "tags",
@@ -2987,13 +3194,13 @@
         "errors": "目录不存在、不是有效 Git 仓库、索引锁定失败或系统目录选择器不可用。"
       },
       "cloneRepo": {
-        "title": "通过 gh 克隆 GitHub 仓库并登记",
+        "title": "克隆 Git 仓库并登记",
         "input": {
           "type": "object",
           "properties": {
             "repo": {
               "type": "string",
-              "description": "GitHub 仓库（owner/repo、HTTPS 或 SSH 地址，原样交给 gh repo clone）",
+              "description": "GitHub owner/repo 或任意 Git 服务的 HTTPS、SSH 地址",
               "minLength": 1
             },
             "parentDir": {
@@ -3042,7 +3249,7 @@
                 },
                 "repoSpec": {
                   "type": "string",
-                  "description": "传递给 gh repo clone 的仓库标识"
+                  "description": "克隆来源"
                 },
                 "targetPath": {
                   "type": "string",
@@ -3105,16 +3312,12 @@
                             "manual"
                           ]
                         },
-                        "rootId": {
-                          "anyOf": [
-                            {
-                              "type": "string",
-                              "description": "所属扫描根目录 ID；手动登记为 null"
-                            },
-                            {
-                              "type": "null"
-                            }
-                          ]
+                        "rootIds": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "description": "关联扫描根目录 ID"
+                          }
                         },
                         "available": {
                           "type": "boolean",
@@ -3139,7 +3342,7 @@
                         "tags",
                         "note",
                         "source",
-                        "rootId",
+                        "rootIds",
                         "available",
                         "lastScannedAt",
                         "updatedAt"
@@ -3190,7 +3393,7 @@
                 },
                 "repoSpec": {
                   "type": "string",
-                  "description": "传递给 gh repo clone 的仓库标识"
+                  "description": "克隆来源"
                 },
                 "targetPath": {
                   "type": "string",
@@ -3253,16 +3456,12 @@
                             "manual"
                           ]
                         },
-                        "rootId": {
-                          "anyOf": [
-                            {
-                              "type": "string",
-                              "description": "所属扫描根目录 ID；手动登记为 null"
-                            },
-                            {
-                              "type": "null"
-                            }
-                          ]
+                        "rootIds": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "description": "关联扫描根目录 ID"
+                          }
                         },
                         "available": {
                           "type": "boolean",
@@ -3287,7 +3486,7 @@
                         "tags",
                         "note",
                         "source",
-                        "rootId",
+                        "rootIds",
                         "available",
                         "lastScannedAt",
                         "updatedAt"
@@ -3323,7 +3522,7 @@
         },
         "module": "本地 Git 仓库插件",
         "remote": false,
-        "effect": "委托本机 gh repo clone 将仓库拉取到指定本地父目录并自动登记；若目标目录已存在则保留原内容并提示本地登记。",
+        "effect": "使用本机 Git 或 GitHub CLI 将仓库拉取到指定本地父目录并自动登记；若目标目录已存在则保留原内容并提示本地登记。",
         "example": {
           "repo": "owner/repo",
           "parentDir": "D:\\projects",
@@ -3478,7 +3677,7 @@
           "properties": {
             "repo": {
               "type": "string",
-              "description": "GitHub 仓库（owner/repo、HTTPS 或 SSH 地址，原样传给 gh repo clone）",
+              "description": "GitHub owner/repo 或任意 Git 服务的 HTTPS、SSH 地址",
               "minLength": 1
             },
             "parentDir": {
@@ -3573,7 +3772,7 @@
         "commands": [
           {
             "name": "list_repos",
-            "description": "列出本机已索引的 Git 仓库及其绝对路径、GitHub owner/repo、当前分支、标签与备注。支持按标签（tag/tags）或关键词（query）过滤，便于直接获取本地参考代码的目录路径。",
+            "description": "列出本机已索引的 Git 仓库及其绝对路径、远程 owner/repo、当前分支、标签与备注。支持按标签（tag/tags）或关键词（query）过滤，便于直接获取本地参考代码的目录路径。",
             "effect": "read",
             "inputSchema": {
               "type": "object",
@@ -3651,7 +3850,7 @@
                 },
                 "ownerRepo": {
                   "type": "string",
-                  "description": "GitHub owner/repo 名称"
+                  "description": "远程 owner/repo 名称"
                 },
                 "path": {
                   "type": "string",
@@ -3728,7 +3927,7 @@
                 },
                 "ownerRepo": {
                   "type": "string",
-                  "description": "GitHub owner/repo 名称"
+                  "description": "远程 owner/repo 名称"
                 },
                 "path": {
                   "type": "string",
@@ -3827,7 +4026,7 @@
         "name": "moon_ext__git-repos__clone_repo",
         "label": "本地仓库 · clone_repo",
         "operation": "tool_clone_repo",
-        "description": "委托本机 GitHub CLI（gh repo clone）将仓库克隆到指定本地父目录并自动登记到索引（不覆盖已存在目录）。",
+        "description": "使用本机 Git 或 GitHub CLI 将仓库克隆到指定本地父目录并自动登记到索引（不覆盖已存在目录）。",
         "resource": "record",
         "effect": "write",
         "shareable": true,
@@ -3858,9 +4057,12 @@
         "storage"
       ]
     },
-    "dependencies": [],
+    "dependencies": [
+      "moon-workbench"
+    ],
     "compatibility": {
       "webSdk": "^2.0.0"
-    }
+    },
+    "workbenchConfiguration": true
   }
 }

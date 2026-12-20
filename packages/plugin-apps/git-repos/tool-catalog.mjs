@@ -10,7 +10,7 @@ export const toolSpecifications = [
     shareable: true,
     name: "list_repos",
     description:
-      "列出本机已索引的 Git 仓库及其绝对路径、GitHub owner/repo、当前分支、标签与备注。支持按标签（tag/tags）或关键词（query）过滤，便于直接获取本地参考代码的目录路径。",
+      "列出本机已索引的 Git 仓库及其绝对路径、远程 owner/repo、当前分支、标签与备注。支持按标签（tag/tags）或关键词（query）过滤，便于直接获取本地参考代码的目录路径。",
     inputSchema: object({
       tag: str("按单个标签精确过滤（不区分大小写）"),
       tags: {
@@ -43,7 +43,7 @@ export const toolSpecifications = [
     inputSchema: object({
       id: str("仓库唯一标识 ID"),
       name: str("仓库目录名称"),
-      ownerRepo: str("GitHub owner/repo 名称"),
+      ownerRepo: str("远程 owner/repo 名称"),
       path: str("仓库本机绝对路径"),
     }),
   },
@@ -70,7 +70,7 @@ export const toolSpecifications = [
     inputSchema: object({
       id: str("仓库 ID"),
       name: str("仓库目录名称"),
-      ownerRepo: str("GitHub owner/repo 名称"),
+      ownerRepo: str("远程 owner/repo 名称"),
       path: str("仓库本机绝对路径"),
       tags: {
         type: "array",
@@ -118,10 +118,10 @@ export const toolSpecifications = [
     shareable: true,
     name: "clone_repo",
     description:
-      "委托本机 GitHub CLI（gh repo clone）将仓库克隆到指定本地父目录并自动登记到索引（不覆盖已存在目录）。",
+      "使用本机 Git 或 GitHub CLI 将仓库克隆到指定本地父目录并自动登记到索引（不覆盖已存在目录）。",
     inputSchema: object(
       {
-        repo: str("GitHub 仓库（owner/repo、HTTPS 或 SSH 地址，原样传给 gh repo clone）", {
+        repo: str("GitHub owner/repo 或任意 Git 服务的 HTTPS、SSH 地址", {
           minLength: 1,
         }),
         parentDir: str("本地存放父目录绝对路径", { minLength: 1 }),

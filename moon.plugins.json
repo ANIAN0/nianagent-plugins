@@ -46,6 +46,9 @@
     "project-manager": [
       "moon-workbench"
     ],
+    "git-repos": [
+      "moon-workbench"
+    ],
     "notes-workbench": [
       "moon-workbench"
     ],

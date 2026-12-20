@@ -1,6 +1,6 @@
 import { mkdir, readFile, realpath, stat } from "node:fs/promises";
 import { isAbsolute, join } from "node:path";
-import { randomUUID } from "node:crypto";
+import { randomUUID, createHash } from "node:crypto";
 import lockfile from "proper-lockfile";
 import { replaceJson, withAcquiredLock } from "@moon/workbench-shared/atomic-file.mjs";
 import {
@@ -15,7 +15,40 @@ import {
   scanRootDirectory,
 } from "./scanner.mjs";
 
-const CATALOG_VERSION = 1;
+const CATALOG_VERSION = 2;
+function rootSummary(doc, root) {
+  const linked = doc.repos.filter((repo) => repo.rootIds.includes(root.id));
+  const removable = linked.filter((repo) => repo.rootIds.length === 1 && repo.source === "scan");
+  return {
+    ...root,
+    repoCount: linked.filter((repo) => repo.available).length,
+    total: linked.length,
+    removable: removable.length,
+    stamp: createHash("sha256")
+      .update(
+        JSON.stringify(
+          linked.map((repo) => [
+            repo.id,
+            repo.updatedAt,
+            repo.available,
+            repo.source,
+            repo.rootIds,
+          ]),
+        ),
+      )
+      .digest("hex"),
+  };
+}
+function checkScan(doc, start) {
+  if (doc.change !== start.change)
+    throw new Error("扫描期间索引发生变化，已放弃过期结果，请重新扫描。");
+}
+function ambiguity(matches) {
+  throw new Error(
+    "匹配到多个仓库，请指定 ID 或完整路径：" +
+      matches.map((item) => item.path + " (" + item.id + ")").join("、"),
+  );
+}
 
 async function readOptionalJson(file) {
   try {
@@ -36,6 +69,8 @@ function emptyCatalog() {
 }
 
 function validateCatalog(doc) {
+  if (doc?.version !== undefined && doc.version !== CATALOG_VERSION)
+    throw new Error("仓库索引版本不受支持。请移走旧 catalog.json 后重新登记扫描目录。");
   if (
     !doc ||
     typeof doc !== "object" ||
@@ -90,6 +125,7 @@ export function createRepoStore(directory) {
       }
       validateCatalog(doc);
       return action(doc, async () => {
+        doc.change = randomUUID();
         await replaceJson(file, doc, { signal });
         committed();
       });
@@ -99,11 +135,9 @@ export function createRepoStore(directory) {
   async function readSnapshot(signal) {
     return locked((doc) => {
       const repos = sortRepos(doc.repos);
-      const roots = doc.roots.map((root) => {
-        const count = doc.repos.filter((repo) => repo.rootId === root.id && repo.available).length;
-        return { ...root, repoCount: count };
-      });
+      const roots = doc.roots.map((root) => rootSummary(doc, root));
       return {
+        change: doc.change,
         roots,
         repos,
         tags: buildTagSummary(repos, false),
@@ -129,7 +163,7 @@ export function createRepoStore(directory) {
         existing.ownerRepo = item.ownerRepo;
         existing.branch = item.branch;
         existing.available = true;
-        if (existing.source !== "manual") existing.rootId = root.id;
+        if (!existing.rootIds.includes(root.id)) existing.rootIds.push(root.id);
         existing.lastScannedAt = now;
         updated += 1;
       } else {
@@ -143,7 +177,7 @@ export function createRepoStore(directory) {
           tags: [],
           note: "",
           source: "scan",
-          rootId: root.id,
+          rootIds: [root.id],
           available: true,
           lastScannedAt: now,
           updatedAt: now,
@@ -154,10 +188,22 @@ export function createRepoStore(directory) {
       }
     }
 
-    if (scanResult.truncated) return { added, updated, missing: 0 };
     let missing = 0;
+    for (const key of scanResult.invalid) {
+      const repo = byKey.get(key);
+      if (repo) {
+        repo.available = false;
+        repo.lastScannedAt = now;
+        missing++;
+      }
+    }
+    if (scanResult.truncated || scanResult.errors.length) return { added, updated, missing };
     for (const repo of doc.repos) {
-      if (repo.rootId === root.id && !seenKeys.has(pathKey(repo.path))) {
+      if (repo.rootIds.includes(root.id) && !seenKeys.has(pathKey(repo.path))) {
+        if (repo.source === "manual" || repo.rootIds.length > 1) {
+          repo.rootIds = repo.rootIds.filter((id) => id !== root.id);
+          continue;
+        }
         repo.available = false;
         repo.lastScannedAt = now;
         missing += 1;
@@ -180,10 +226,12 @@ export function createRepoStore(directory) {
       throw new Error(`路径不是目录：${canonical}`);
     }
     const depth = clampDepth(maxDepth);
+    const start = await readSnapshot(signal);
     const scanResult = scanNow ? await scanRootDirectory(canonical, depth, signal) : null;
 
     return locked(async (doc, save) => {
       const now = new Date().toISOString();
+      checkScan(doc, start);
       const targetKey = pathKey(canonical);
       let root = doc.roots.find((item) => pathKey(item.path) === targetKey);
       let existed = false;
@@ -209,36 +257,33 @@ export function createRepoStore(directory) {
       }
       await save();
       return {
-        root: {
-          ...root,
-          repoCount: doc.repos.filter((repo) => repo.rootId === root.id && repo.available).length,
-        },
+        root: rootSummary(doc, root),
+        errors: scanResult?.errors ?? [],
         existed,
         ...summary,
       };
     }, signal);
   }
 
-  async function removeRoot({ id, removeRepos = false }, signal) {
+  async function removeRoot({ id, removeRepos = false, stamp }, signal) {
     const targetId = String(id || "").trim();
     if (!targetId) throw new Error("缺少扫描根目录 ID。");
     return locked(async (doc, save) => {
       const index = doc.roots.findIndex((item) => item.id === targetId);
       if (index < 0) throw new Error("未找到指定的扫描根目录。");
       const [removed] = doc.roots.splice(index, 1);
-      let removedRepos = 0;
-      if (removeRepos) {
-        const before = doc.repos.length;
-        doc.repos = doc.repos.filter((repo) => repo.rootId !== targetId);
-        removedRepos = before - doc.repos.length;
-      } else {
-        for (const repo of doc.repos) {
-          if (repo.rootId === targetId) {
-            repo.rootId = null;
-            repo.source = "manual";
-          }
-        }
-      }
+      if (removeRepos && stamp !== rootSummary(doc, removed).stamp)
+        throw new Error("关联仓库已变化，请重新打开确认窗口。");
+      const before = doc.repos.length;
+      doc.repos = doc.repos.filter((repo) => {
+        if (!repo.rootIds.includes(targetId)) return true;
+        repo.rootIds = repo.rootIds.filter((id) => id !== targetId);
+        if (repo.rootIds.length || repo.source === "manual") return true;
+        if (removeRepos) return false;
+        repo.source = "manual";
+        return true;
+      });
+      const removedRepos = before - doc.repos.length;
       await save();
       return {
         removedRoot: removed,
@@ -290,7 +335,12 @@ export function createRepoStore(directory) {
       } catch (error) {
         const code = error.cause?.code ?? error.code;
         if (code === "ENOENT" || code === "ENOTDIR") manualChecks.push({ id: repo.id, info: null });
-        else manualChecks.push({ id: repo.id, error: error.message });
+        else
+          manualChecks.push({
+            id: repo.id,
+            error: error.message,
+            invalid: code === "INVALID_REPO",
+          });
       }
     }
 
@@ -300,6 +350,7 @@ export function createRepoStore(directory) {
       let updated = 0;
       let missing = 0;
       let truncated = false;
+      checkScan(doc, snapshot);
       const errors = [];
 
       for (const item of results) {
@@ -307,6 +358,7 @@ export function createRepoStore(directory) {
           errors.push({ rootPath: item.root.path, error: item.error });
           continue;
         }
+        errors.push(...item.scanned.errors);
         const merged = mergeDiscovered(doc, item.root, item.scanned, now);
         added += merged.added;
         updated += merged.updated;
@@ -318,6 +370,11 @@ export function createRepoStore(directory) {
         const existing = doc.repos.find((repo) => repo.id === check.id);
         if (!existing) continue;
         if (check.error) {
+          if (check.invalid) {
+            existing.available = false;
+            existing.lastScannedAt = now;
+            missing++;
+          }
           errors.push({ rootPath: existing.path, error: check.error });
           continue;
         }
@@ -372,12 +429,17 @@ export function createRepoStore(directory) {
         existing.ownerRepo = info.ownerRepo;
         existing.branch = info.branch;
         existing.available = true;
+        existing.source = "manual";
         if (cleanTags.length > 0) {
           existing.tags = normalizeTags([...existing.tags, ...cleanTags]);
         }
+        if (cleanNote && existing.note && cleanNote !== existing.note)
+          throw new Error("仓库已登记且备注不同。请保留空白后登记，再通过编辑修改原备注。");
         if (cleanNote) existing.note = cleanNote;
         existing.lastScannedAt = now;
-        existing.updatedAt = now;
+        existing.updatedAt = new Date(
+          Math.max(Date.now(), Date.parse(existing.updatedAt) + 1),
+        ).toISOString();
         await save();
         return { repo: existing, created: false };
       }
@@ -392,7 +454,7 @@ export function createRepoStore(directory) {
         tags: cleanTags,
         note: cleanNote,
         source: "manual",
-        rootId: null,
+        rootIds: [],
         available: true,
         lastScannedAt: now,
         updatedAt: now,
@@ -415,24 +477,31 @@ export function createRepoStore(directory) {
     }, signal);
   }
 
+  async function resolveSelector(selector) {
+    const path = String(selector.path ?? "").trim();
+    if (selector.id || !path || !isAbsolute(path)) return selector;
+    return { ...selector, path: await realpath(path).catch(() => path) };
+  }
   function findRepoInDoc(doc, selector) {
     const id = String(selector?.id || "").trim();
     if (id) {
       const byId = doc.repos.find((item) => item.id === id);
-      if (byId) return byId;
+      return byId ?? null;
     }
     const rawPath = String(selector?.path || "").trim();
-    if (rawPath && isAbsolute(rawPath)) {
+    if (rawPath && !isAbsolute(rawPath)) throw new Error("请提供绝对路径。");
+    if (rawPath) {
       const key = pathKey(rawPath);
       const byPath = doc.repos.find((item) => pathKey(item.path) === key);
-      if (byPath) return byPath;
+      return byPath ?? null;
     }
     const ownerRepo = String(selector?.ownerRepo || "")
       .trim()
       .toLowerCase();
     if (ownerRepo) {
-      const byOwner = doc.repos.find((item) => item.ownerRepo.toLowerCase() === ownerRepo);
-      if (byOwner) return byOwner;
+      const byOwner = doc.repos.filter((item) => item.ownerRepo.toLowerCase() === ownerRepo);
+      if (byOwner.length > 1) ambiguity(byOwner);
+      return byOwner[0] ?? null;
     }
     const name = String(selector?.name || "")
       .trim()
@@ -442,23 +511,24 @@ export function createRepoStore(directory) {
         (item) => item.name.toLowerCase() === name || item.ownerRepo.toLowerCase() === name,
       );
       if (matches.length === 1) return matches[0];
-      if (matches.length > 1) {
-        throw new Error(
-          `存在多个名为 "${selector.name}" 的仓库，请改用 id、ownerRepo 或完整路径指定。`,
-        );
-      }
+      if (matches.length > 1) ambiguity(matches);
     }
     return null;
   }
 
   async function updateRepo(
-    { id, path: rawPath, name, ownerRepo, tags, tagMode = "replace", note },
+    { id, path: rawPath, name, ownerRepo, tags, tagMode = "replace", note, expected },
     signal,
   ) {
+    const selector = await resolveSelector({ id, path: rawPath, name, ownerRepo });
     return locked(async (doc, save) => {
-      const repo = findRepoInDoc(doc, { id, path: rawPath, name, ownerRepo });
+      const repo = findRepoInDoc(doc, selector);
       if (!repo) throw new Error("未找到匹配的本地 Git 仓库。");
 
+      if (expected !== undefined && expected !== repo.updatedAt)
+        throw Object.assign(new Error("标签或备注已变化，请对照最新内容合并后保存。"), {
+          status: 409,
+        });
       if (tags !== undefined) {
         const incoming = normalizeTags(tags);
         if (tagMode === "add") {
@@ -473,7 +543,7 @@ export function createRepoStore(directory) {
       if (note !== undefined) {
         repo.note = normalizeNote(note);
       }
-      repo.updatedAt = new Date().toISOString();
+      repo.updatedAt = new Date(Math.max(Date.now(), Date.parse(repo.updatedAt) + 1)).toISOString();
       await save();
       return { repo };
     }, signal);
@@ -534,7 +604,8 @@ export function createRepoStore(directory) {
   }
 
   async function getRepo(selector, signal) {
-    const found = await locked((doc) => findRepoInDoc(doc, selector), signal);
+    const resolved = await resolveSelector(selector);
+    const found = await locked((doc) => findRepoInDoc(doc, resolved), signal);
     if (!found) throw new Error("未找到匹配的本地 Git 仓库。");
     const available = await checkPathAvailable(found.path);
     return {
@@ -555,6 +626,15 @@ export function createRepoStore(directory) {
 
   return {
     readSnapshot,
+    async recordBranch(id, branch) {
+      return locked(async (doc, save) => {
+        const repo = doc.repos.find((item) => item.id === id);
+        if (repo && repo.branch !== branch) {
+          repo.branch = branch;
+          await save();
+        }
+      });
+    },
     addRoot,
     removeRoot,
     scan,

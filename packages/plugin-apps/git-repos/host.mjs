@@ -1,3 +1,7 @@
+import lockfile from "proper-lockfile";
+import { createHash } from "node:crypto";
+import { join } from "node:path";
+import { normalizeTags, normalizeNote } from "./scanner.mjs";
 import { agentTools } from "./agent-tools.mjs";
 import { toolSpecifications, READ_ONLY_TOOLS } from "./tool-catalog.mjs";
 import {
@@ -67,11 +71,16 @@ export async function activate(host) {
     host.emit?.("catalog-changed", { reason });
   };
 
-  const cloneOnce = async ({ repo, parentDir, folderName = "", tags = [], note = "" }, signal) => {
-    const target = await resolveCloneTarget({ repo, parentDir, folderName });
+  const cloneOnce = async ({ tags = [], note = "" }, signal, target) => {
     if (target.exists) {
       const snapshot = await store.readSnapshot(signal);
       const targetKey = pathKey(target.targetPath);
+      const identity = (url) =>
+        url
+          .replace(/^(https|ssh):\/\//i, "")
+          .replace(/\/+$/, "")
+          .replace(/\.git$/i, "");
+      const mismatch = target.isGitRepo && identity(target.requested) !== identity(target.actual);
       const existing = snapshot.repos.find((item) => pathKey(item.path) === targetKey) || null;
       return {
         outcome: "exists",
@@ -80,11 +89,18 @@ export async function activate(host) {
         isGitRepo: target.isGitRepo,
         alreadyIndexed: Boolean(existing),
         repo: existing,
-        message: existing
-          ? "目标目录已存在且已在仓库列表中，已保留原有内容。"
-          : target.isGitRepo
-            ? "目标目录已存在且本身是 Git 仓库，已保留原有内容；可直接将该目录登记到列表。"
-            : "目标目录已存在且不是 Git 仓库，已保留原有内容；请更换目录名或存放位置。",
+        message:
+          (mismatch ? "来源不一致或无法核实，请确认现有仓库后再登记。" : "") +
+          "请求来源 " +
+          target.requested +
+          "，现有仓库来源 " +
+          target.actual +
+          "。" +
+          (existing
+            ? "目标目录已存在且已在仓库列表中，已保留原有内容。"
+            : target.isGitRepo
+              ? "目标目录已存在且本身是 Git 仓库，已保留原有内容；可直接将该目录登记到列表。"
+              : "目标目录已存在且不是 Git 仓库，已保留原有内容；请更换目录名或存放位置。"),
       };
     }
 
@@ -117,28 +133,62 @@ export async function activate(host) {
   };
 
   const tasks = new Map();
-  const cloningPaths = new Set();
-  const executeCloneRepo = async (input, signal) => {
-    const target = await resolveCloneTarget(input);
-    const key = pathKey(target.targetPath);
-    if (cloningPaths.has(key)) throw new Error("该目录正在克隆。");
-    cloningPaths.add(key);
+  async function exclusive(path, signal, action) {
+    const file = join(
+      host.directory,
+      "git-" + createHash("sha256").update(pathKey(path)).digest("hex"),
+    );
+    const release = await lockfile.lock(file, { realpath: false }).catch((e) => {
+      if (e.code === "ELOCKED") throw new Error("该仓库正在执行其他任务，请稍后再试。");
+      throw e;
+    });
     try {
-      return await cloneOnce(input, signal);
+      signal.throwIfAborted();
+      return await action();
     } finally {
-      cloningPaths.delete(key);
+      await release();
     }
+  }
+  const executeCloneRepo = async (input, signal, resolved) => {
+    const target = resolved ?? (await resolveCloneTarget(input));
+    normalizeTags(input.tags);
+    normalizeNote(input.note);
+    return exclusive(target.targetPath, signal, async () => {
+      const current = await resolveCloneTarget(input);
+      if (pathKey(current.targetPath) !== pathKey(target.targetPath))
+        throw new Error("克隆目录已变化，请重新选择。");
+      return cloneOnce(input, signal, current);
+    });
   };
+  async function syncRepo(repo, expected, signal, view) {
+    return exclusive(repo.path, signal, async () => {
+      const current = await store.getRepo({ id: repo.id }, signal);
+      if (!current.available || pathKey(current.path) !== pathKey(repo.path))
+        throw new Error("仓库路径已变化，请重新检查。");
+      const result = await compareUpstream(host.processes.exec, repo, expected, signal, () => {
+        view.cancellable = false;
+        view.message = "正在快进，请等待完成";
+      });
+      await store.recordBranch(repo.id, result.branch);
+      return result;
+    });
+  }
 
   function startTask(kind, path, repoId, input, action, announce = true) {
     ensureAvailable();
     const key = pathKey(path);
+    if (tasks.get(key)?.view.running) throw new Error("该仓库已有任务。");
     const view = {
+      tip: "",
+      head: "",
+      cancellable: true,
       kind,
       path,
       repoId,
       running: true,
-      message: { clone: "正在克隆", check: "正在检查上游", pull: "正在拉取" }[kind],
+      message: !announce
+        ? "等待检查"
+        : { clone: "正在克隆", check: "正在检查上游", pull: "正在拉取" }[kind],
       branch: "",
       upstream: "",
       ahead: 0,
@@ -154,16 +204,23 @@ export async function activate(host) {
       kind,
       initialMessage: view.message,
       safeSummary: view.message,
-      execute: ({ signal }) => action(signal),
+      execute: ({ signal }) => action(signal, view),
     });
     view.id = handle.id;
     const entry = { view, handle };
     void handle.done.then((snapshot) => {
       view.running = false;
+      view.cancellable = false;
       if (snapshot.phase === "done") Object.assign(view, snapshot.result);
       else view.message = snapshot.phase === "cancelled" ? "任务已取消" : snapshot.error;
       for (const [previousKey, entry] of tasks) {
-        if (!host.tasks.get(entry.handle.id)) tasks.delete(previousKey);
+        if (
+          entry.view.kind === "clone" &&
+          !entry.view.running &&
+          !entry.view.recover &&
+          !host.tasks.get(entry.handle.id)
+        )
+          tasks.delete(previousKey);
       }
       host.emit?.("catalog-changed", { reason: "task-ended" });
     });
@@ -182,11 +239,10 @@ export async function activate(host) {
     ) {
       throw new Error("请先检查当前仓库的上游状态。");
     }
-    return startTask(kind, repo.path, repo.id, {}, (taskSignal) =>
-      compareUpstream(host.processes.exec, repo, kind === "pull" ? previous : null, taskSignal),
+    return startTask(kind, repo.path, repo.id, {}, (signal, view) =>
+      syncRepo(repo, kind === "pull" ? previous : null, signal, view),
     );
   }
-
   const runners = {
     list_repos: async (input, _ctx, signal) => {
       const result = await store.listRepos(input, signal);
@@ -265,7 +321,10 @@ export async function activate(host) {
       };
     },
   };
-  const toolSpecs = toolSpecifications.map((spec) => ({ ...spec, run: runners[spec.name] }));
+  const toolSpecs = toolSpecifications.map((spec) => ({
+    ...spec,
+    run: runners[spec.name],
+  }));
 
   const { tools, sharedTools } = createToolRegistry(
     toolSpecs.map((spec) => {
@@ -321,6 +380,16 @@ export async function activate(host) {
   }
   const buildStatus = async (signal) => {
     const [snapshot, gh] = await Promise.all([store.readSnapshot(signal), probeCli()]);
+    const indexed = new Map(snapshot.repos.map((repo) => [repo.id, repo]));
+    for (const [key, { view }] of tasks) {
+      const repo = indexed.get(view.repoId);
+      if (
+        !view.running &&
+        view.repoId &&
+        (!repo || (view.checkedAt && (!repo.available || repo.branch !== view.branch)))
+      )
+        tasks.delete(key);
+    }
     cachedSummary = {
       rootCount: snapshot.roots.length,
       repoCount: snapshot.repos.filter((repo) => repo.available).length,
@@ -383,8 +452,25 @@ export async function activate(host) {
         return res;
       }),
       removeRoot: operation("removeRoot", async (input, signal) => {
+        if (input.removeRepos) {
+          const { repos } = await store.readSnapshot(signal);
+          if (
+            repos.some(
+              (repo) =>
+                repo.source === "scan" &&
+                repo.rootIds.length === 1 &&
+                repo.rootIds[0] === input.id &&
+                tasks.get(pathKey(repo.path))?.view.running,
+            )
+          )
+            throw new Error("请等待关联仓库任务结束后再移除索引。");
+        }
         const res = await store.removeRoot(
-          { id: input.id, removeRepos: Boolean(input.removeRepos) },
+          {
+            id: input.id,
+            stamp: input.stamp,
+            removeRepos: Boolean(input.removeRepos),
+          },
           signal,
         );
         await notifyChanged("root-removed", signal);
@@ -408,11 +494,15 @@ export async function activate(host) {
         return res;
       }),
       removeRepo: operation("removeRepo", async (input, signal) => {
-        const res = await store.removeRepo({ id: input.id }, signal);
+        const repo = await store.getRepo(input, signal);
+        if (tasks.get(pathKey(repo.path))?.view.running)
+          throw new Error("请等待任务结束后再移出索引。");
+        const res = await exclusive(repo.path, signal, () =>
+          store.removeRepo({ id: input.id }, signal),
+        );
         const key = pathKey(res.removed.path);
         const task = tasks.get(key);
         if (task?.view.repoId === input.id) {
-          task.handle.cancel();
           tasks.delete(key);
         }
         await notifyChanged("repo-removed", signal);
@@ -423,6 +513,7 @@ export async function activate(host) {
           {
             id: input.id,
             tags: input.tags,
+            expected: input.expected,
             tagMode: "replace",
             note: input.note,
           },
@@ -433,8 +524,10 @@ export async function activate(host) {
       }),
       startClone: operation("startClone", async (input) => {
         const target = await resolveCloneTarget(input);
+        normalizeTags(input.tags);
+        normalizeNote(input.note);
         return startTask("clone", target.targetPath, "", input, async (signal) => {
-          const result = await executeCloneRepo(input, signal);
+          const result = await executeCloneRepo(input, signal, target);
           return {
             message: result.message,
             repoId: result.repo?.id || "",
@@ -455,14 +548,23 @@ export async function activate(host) {
             repo.path,
             repo.id,
             {},
-            async (taskSignal) => {
-              await previous;
+            async (taskSignal, view) => {
+              await new Promise((resolve, reject) => {
+                const stop = () => reject(taskSignal.reason);
+                taskSignal.throwIfAborted();
+                taskSignal.addEventListener("abort", stop, { once: true });
+                previous.then(() => {
+                  taskSignal.removeEventListener("abort", stop);
+                  resolve();
+                });
+              });
               taskSignal.throwIfAborted();
-              return compareUpstream(host.processes.exec, repo, null, taskSignal);
+              view.message = "正在检查上游";
+              return syncRepo(repo, null, taskSignal, view);
             },
             false,
           );
-          tail = tasks.get(key).handle.done;
+          tail = Promise.all([previous, tasks.get(key).handle.done]).then(() => undefined);
           accepted++;
         }
         if (accepted) host.emit?.("catalog-changed", { reason: "checks-started" });
@@ -472,8 +574,12 @@ export async function activate(host) {
       pullUpdates: operation("pullUpdates", (input, signal) => startSync("pull", input, signal)),
       cancelTask: operation("cancelTask", ({ id }) => {
         const entry = Array.from(tasks.values()).find((item) => item.view.id === id);
-        if (entry?.view.running) entry.handle.cancel();
-        return { accepted: Boolean(entry?.view.running) };
+        if (!entry?.view.running || !entry.view.cancellable)
+          throw new Error("任务已结束或已进入不可中断阶段，请刷新。");
+        entry.view.message = "正在取消";
+        entry.view.cancellable = false;
+        entry.handle.cancel();
+        return { accepted: true };
       }),
       cloneRepo: operation("cloneRepo", (input, signal) => executeCloneRepo(input, signal)),
     },
@@ -488,6 +594,8 @@ export async function activate(host) {
       closed = true;
       frozen = true;
       lifecycle.abort();
+      for (const { view, handle } of tasks.values())
+        if (view.running && view.cancellable) handle.cancel();
       await Promise.all(Array.from(tasks.values(), (entry) => entry.handle.done));
     },
   };

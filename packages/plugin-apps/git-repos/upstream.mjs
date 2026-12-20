@@ -3,7 +3,7 @@ import { resolve } from "node:path";
 import { pathKey } from "./scanner.mjs";
 import { runGitProgram } from "./git-process.mjs";
 
-export async function compareUpstream(exec, repo, expected, signal) {
+export async function compareUpstream(exec, repo, expected, signal, onMerge) {
   const git = (...args) => runGitProgram(exec, "git", args, { cwd: repo.path, signal });
   const top = await git("rev-parse", "--show-toplevel");
   if (pathKey(await realpath(top)) !== pathKey(repo.path))
@@ -39,11 +39,12 @@ export async function compareUpstream(exec, repo, expected, signal) {
     );
   }
   const counts = async () => {
+    const head = await git("rev-parse", "--verify", "HEAD");
     const tip = await git("rev-parse", "--verify", before.upstream + "^{commit}");
-    const [ahead, behind] = (await git("rev-list", "--left-right", "--count", "HEAD..." + tip))
+    const [ahead, behind] = (await git("rev-list", "--left-right", "--count", head + "..." + tip))
       .split(/\s+/)
       .map(Number);
-    return { tip, ahead, behind };
+    return { head, tip, ahead, behind };
   };
   const ensureSameBranch = async () => {
     const now = await tracking();
@@ -51,7 +52,7 @@ export async function compareUpstream(exec, repo, expected, signal) {
       throw new Error("检查期间切换了分支或上游，请重新检查。");
   };
   await ensureSameBranch();
-  let { tip, ahead, behind } = await counts();
+  let { head, tip, ahead, behind } = await counts();
   let canPull = behind > 0 && ahead === 0;
   let message =
     behind && ahead
@@ -93,10 +94,20 @@ export async function compareUpstream(exec, repo, expected, signal) {
       message += dirty ? "，请先处理本地修改" : "，请先完成当前 Git 操作";
     }
   }
+  if (expected && (expected.head !== head || expected.tip !== tip)) {
+    canPull = false;
+    message = "本地或上游提交已变化，请重新检查更新。";
+  }
   if (expected && canPull) {
     await ensureSameBranch();
     // Once Git starts updating the worktree, let its transaction finish.
+    if (
+      (await git("rev-parse", "--verify", "HEAD")) !== head ||
+      (await git("rev-parse", "--verify", before.upstream)) !== tip
+    )
+      throw new Error("提交发生变化，请重新检查。");
     signal.throwIfAborted();
+    onMerge();
     await runGitProgram(
       exec,
       "git",
@@ -111,11 +122,13 @@ export async function compareUpstream(exec, repo, expected, signal) {
       ],
       { cwd: repo.path, onQuiesce: "keep" },
     );
-    ({ ahead, behind } = await counts());
+    ({ head, tip, ahead, behind } = await counts());
     canPull = false;
     message = behind ? "已快进，请重新检查上游" : "已拉取最新代码";
   }
   return {
+    tip,
+    head,
     branch: before.branch,
     upstream: before.upstream,
     ahead,

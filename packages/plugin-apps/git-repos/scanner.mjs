@@ -38,7 +38,8 @@ export function normalizeTag(raw) {
     .trim()
     .replace(/\s+/g, " ");
   if (!value) return "";
-  return value.slice(0, MAX_TAG_LENGTH);
+  if (value.length > MAX_TAG_LENGTH) throw new Error("每个标签最多 48 个字符。");
+  return value;
 }
 
 export function normalizeTags(rawList) {
@@ -52,15 +53,15 @@ export function normalizeTags(rawList) {
     if (seen.has(lower)) continue;
     seen.add(lower);
     result.push(tag);
-    if (result.length >= MAX_TAGS_PER_REPO) break;
+    if (result.length > MAX_TAGS_PER_REPO) throw new Error("每个仓库最多 32 个标签。");
   }
   return result;
 }
 
 export function normalizeNote(raw) {
-  return String(raw || "")
-    .trim()
-    .slice(0, MAX_NOTE_LENGTH);
+  const value = String(raw || "").trim();
+  if (value.length > MAX_NOTE_LENGTH) throw new Error("备注最多 500 个字符。");
+  return value;
 }
 
 export function clampDepth(raw, fallback = DEFAULT_SCAN_DEPTH) {
@@ -72,6 +73,19 @@ export function clampDepth(raw, fallback = DEFAULT_SCAN_DEPTH) {
 /**
  * 从常见 Git 远程 URL 提取 owner/repo（支持 GitHub/GitLab/Gitee HTTPS 与 SSH 格式）。
  */
+export function publicRemote(input) {
+  const raw = input.trim().replace(/^"|"$/g, "").split(/[?#]/, 1)[0];
+  try {
+    const parsed = new URL(raw);
+    if (!["https:", "http:", "ssh:", "git:"].includes(parsed.protocol)) return "";
+    parsed.username = "";
+    parsed.password = "";
+    return parsed.href;
+  } catch {
+    const match = raw.match(/^(?:[^@\s]+@)?([\w.-]+):([^@\s]+)$/);
+    return match ? "ssh://" + match[1] + "/" + match[2].replace(/^\/+/, "") : "";
+  }
+}
 export function parseOwnerRepo(remoteUrl) {
   const raw = String(remoteUrl || "").trim();
   if (!raw) return "";
@@ -87,7 +101,7 @@ export function parseOwnerRepo(remoteUrl) {
       return "";
     }
   }
-  const cleaned = pathPart.replace(/\.git$/i, "").replace(/\/+$/, "");
+  const cleaned = pathPart.replace(/\/+$/, "").replace(/\.git$/i, "");
   const segments = cleaned.split("/").filter(Boolean);
   if (segments.length < 2) return "";
   return `${segments[segments.length - 2]}/${segments[segments.length - 1]}`;
@@ -133,6 +147,18 @@ function parseHeadBranch(headText) {
   return line.slice(0, 12);
 }
 
+function invalidRepo(message) {
+  return Object.assign(new Error(message), { code: "INVALID_REPO" });
+}
+async function readMetadata(path, required = false) {
+  try {
+    return await readFile(path, "utf8");
+  } catch (error) {
+    if (error.code !== "ENOENT") throw error;
+    if (required) throw invalidRepo("缺少 Git 元数据：" + path);
+    return "";
+  }
+}
 async function resolveGitDir(repoDir) {
   const dotGit = join(repoDir, ".git");
   let info;
@@ -147,7 +173,7 @@ async function resolveGitDir(repoDir) {
     try {
       const content = await readFile(dotGit, "utf8");
       const match = content.match(/^gitdir:\s*(.+)$/im);
-      if (!match) return null;
+      if (!match) throw invalidRepo("无效的 .git 指针文件。");
       const target = match[1].trim();
       return isAbsolute(target) ? resolve(target) : resolve(repoDir, target);
     } catch (error) {
@@ -180,21 +206,23 @@ export async function inspectGitRepo(rawDir) {
   if (!gitDir) return null;
 
   const [headText, configText] = await Promise.all([
-    readFile(join(gitDir, "HEAD"), "utf8").catch(() => ""),
-    readFile(join(gitDir, "config"), "utf8").catch(() => ""),
+    readMetadata(join(gitDir, "HEAD"), true),
+    readMetadata(join(gitDir, "config")),
   ]);
-
-  let effectiveConfig = configText;
-  if (!effectiveConfig) {
-    // Worktree 的 config 常位于 commondir 中
-    const commonDirRaw = await readFile(join(gitDir, "commondir"), "utf8").catch(() => "");
-    if (commonDirRaw.trim()) {
-      const commonDir = resolve(gitDir, commonDirRaw.trim());
-      effectiveConfig = await readFile(join(commonDir, "config"), "utf8").catch(() => "");
-    }
+  if (!/^(?:ref: refs\/[^\s]+|[a-f0-9]{40}|[a-f0-9]{64})$/i.test(headText.trim()))
+    throw invalidRepo("Git HEAD 已损坏。");
+  const commonDirRaw = (await readMetadata(join(gitDir, "commondir"))).trim();
+  const common = commonDirRaw ? resolve(gitDir, commonDirRaw) : gitDir;
+  const effectiveConfig =
+    configText || (commonDirRaw ? await readMetadata(join(common, "config")) : "");
+  for (const name of ["objects", "refs"]) {
+    const info = await stat(join(common, name)).catch((e) => {
+      if (e.code !== "ENOENT") throw e;
+      return null;
+    });
+    if (!info?.isDirectory()) throw invalidRepo("Git 元数据不完整，缺少 " + name);
   }
-
-  const remoteUrl = parseOriginRemoteUrl(effectiveConfig);
+  const remoteUrl = publicRemote(parseOriginRemoteUrl(effectiveConfig));
   const ownerRepo = parseOwnerRepo(remoteUrl);
   const branch = parseHeadBranch(headText);
   return {
@@ -226,6 +254,9 @@ export async function scanRootDirectory(rootPath, maxDepth, signal) {
   const discovered = [];
   const visited = new Set();
 
+  const invalid = [];
+  const errors = [];
+  let truncated = false;
   const walk = async (currentDir, depth) => {
     signal?.throwIfAborted();
     if (discovered.length >= MAX_REPOS_PER_SCAN) return;
@@ -233,7 +264,15 @@ export async function scanRootDirectory(rootPath, maxDepth, signal) {
     if (visited.has(key)) return;
     visited.add(key);
 
-    const repoInfo = await inspectGitRepo(currentDir);
+    let repoInfo;
+    try {
+      repoInfo = await inspectGitRepo(currentDir);
+    } catch (error) {
+      if (error.code !== "INVALID_REPO") throw error;
+      invalid.push(pathKey(currentDir));
+      errors.push({ rootPath: currentDir, error: error.message });
+      return;
+    }
     if (repoInfo) {
       discovered.push(repoInfo);
       return;
@@ -243,11 +282,20 @@ export async function scanRootDirectory(rootPath, maxDepth, signal) {
     const entries = await readdir(currentDir, { withFileTypes: true });
     for (const entry of entries) {
       signal?.throwIfAborted();
-      if (discovered.length >= MAX_REPOS_PER_SCAN) break;
+      if (discovered.length >= MAX_REPOS_PER_SCAN) {
+        truncated = true;
+        break;
+      }
       if (!entry.isDirectory()) continue;
       if (IGNORED_DIRS.has(entry.name)) continue;
       if (entry.name.startsWith(".") && entry.name !== ".github") continue;
-      await walk(join(currentDir, entry.name), depth + 1);
+      const child = join(currentDir, entry.name);
+      try {
+        await walk(child, depth + 1);
+      } catch (e) {
+        signal?.throwIfAborted();
+        errors.push({ rootPath: child, error: e.message });
+      }
     }
   };
 
@@ -255,16 +303,15 @@ export async function scanRootDirectory(rootPath, maxDepth, signal) {
   return {
     rootPath: canonicalRoot,
     repos: discovered,
-    truncated: discovered.length >= MAX_REPOS_PER_SCAN,
+    truncated,
+    errors,
+    invalid,
   };
 }
 
 export async function checkPathAvailable(rawPath) {
   try {
-    const dirStat = await stat(rawPath);
-    if (!dirStat.isDirectory()) return false;
-    const gitDir = await resolveGitDir(rawPath);
-    return Boolean(gitDir);
+    return Boolean(await inspectGitRepo(rawPath));
   } catch {
     return false;
   }

@@ -5,7 +5,7 @@ export async function runGitProgram(exec, binary, args, options) {
     managed: true,
     timeoutMs: 600000,
     ...options,
-    env: { GIT_TERMINAL_PROMPT: "0", GH_PROMPT_DISABLED: "1" },
+    env: { GIT_TERMINAL_PROMPT: "0", GH_PROMPT_DISABLED: "1", ...options.env },
     outputMode: "tail",
     maxStdoutBytes: 65536,
     maxStderrBytes: 8192,
