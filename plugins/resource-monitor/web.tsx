@@ -550,11 +550,11 @@ export default function createPlugin(sdk: PluginWebSDK): PluginWebModule {
           reader.onerror = () => reject(reader.error)
           reader.readAsDataURL(file)
         })
-        await sdk.call("characterUploadAsset", {
+        const result = await sdk.call<{warning?: string}>("characterUploadAsset", {
           id: pack.id, kind, ...details, data, extension: file.name.split(".").pop()?.toLowerCase(),
         })
         silence()
-        setMessage("素材已更新。")
+        setMessage(result.warning ?? "素材已更新。")
       } catch (error) {
         setMessage(errorText(error))
       } finally { setBusy(false) }
@@ -743,7 +743,12 @@ export default function createPlugin(sdk: PluginWebSDK): PluginWebModule {
     const [selected, setSelected] = useState<string>()
     const [form, setForm] = useState<"new" | "copy" | "edit">()
     const refresh = data.refresh
-    useEffect(() => sdk.onEvent?.("characters.updated", refresh), [refresh])
+    const [warning, setWarning] = useState("")
+    useEffect(() => sdk.onEvent?.("characters.updated", (payload) => {
+      setWarning(payload && typeof payload === "object" && "warning" in payload &&
+        typeof payload.warning === "string" ? payload.warning : "")
+      refresh()
+    }), [refresh])
     const [preferences, setPreferences] = useState<Preferences>()
     useEffect(() => sdk.onEvent?.("prefs.updated", (payload) => {
       if (payload && typeof payload === "object" && "overlay" in payload)
@@ -766,6 +771,7 @@ export default function createPlugin(sdk: PluginWebSDK): PluginWebModule {
 
     return (
       <div className="grid min-w-0 gap-5">
+        {warning && <Feedback>{warning}</Feedback>}
         {catalog.issues.length > 0 && <Feedback>{catalog.issues.map((item) => `${item.id}：${item.message}`).join("；")}</Feedback>}
 
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -816,7 +822,7 @@ export default function createPlugin(sdk: PluginWebSDK): PluginWebModule {
             key={pack.id}
             pack={pack}
             active={current.entryMode === "pet" && current.activeCharacterId === pack.id}
-            apply={async () => { setPreferences(await sdk.call<Preferences>("characterApply", { id: pack.id })) }}
+            apply={async () => { setPreferences(await sdk.call<Preferences>("characterApply", { id: pack.id })); setWarning("") }}
           />
         ) : (
           <p role="status" className="rounded-xl border border-dashed py-8 text-center text-sm text-muted-foreground">

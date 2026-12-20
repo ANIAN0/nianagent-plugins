@@ -211,6 +211,10 @@ export class SessionPolicyGate {
     patch: Partial<SessionWorkbenchConfig>,
     expected?: number
   ): Promise<SessionWorkbenchConfig> {
+    return this.saveConfig(patch, expected).then(({ config }) => config)
+  }
+
+  saveConfig(patch: Partial<SessionWorkbenchConfig>, expected?: number) {
     const save = this.pendingSave.then(async () => {
       await this.load()
       if (expected !== undefined && expected !== this.policyVersion)
@@ -219,7 +223,9 @@ export class SessionPolicyGate {
           "设置已在其他窗口更新，请重新读取后再修改。",
           409
         )
-      return this.persistConfig(patch)
+      const before = this.policyVersion
+      const config = await this.persistConfig(patch)
+      return { config, indexChanged: before !== this.policyVersion }
     })
     this.pendingSave = save.then(
       () => {},
@@ -256,8 +262,12 @@ export class SessionPolicyGate {
     } finally {
       await rm(tmp, { force: true }).catch(() => {})
     }
+    // The copy preference has no effect on indexed rows or access policy.
+    const changed = (["sources", "excludePaths", "l3Visibility"] as const).some(
+      (key) => JSON.stringify(this.config[key]) !== JSON.stringify(config[key])
+    )
     this.config = config
-    this.notifyPolicyChange()
+    if (changed) this.notifyPolicyChange()
     return structuredClone(this.config)
   }
 

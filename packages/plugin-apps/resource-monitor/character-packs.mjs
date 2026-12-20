@@ -373,7 +373,11 @@ export function createCharacterCatalog(builtinDirectory, userDirectory) {
     }
     await catalog.refresh()
     // A disconnected entry reads the committed character the next time it reconnects.
-    await apply?.().catch(() => {})
+    try {
+      await apply?.()
+    } catch {
+      return { pack: proposed.manifest, warning: "角色已保存，桌宠尚未确认更新，请重新应用角色。" }
+    }
     return { pack: proposed.manifest }
   }
   return catalog

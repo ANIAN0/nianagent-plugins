@@ -82,10 +82,16 @@ export async function GET(request: Request) {
           }
         )
 
+        let copyMode = policy.config.overlayCopyMode
         let lastStatus = ""
         const statusTimer = setInterval(() => {
+          const current = runtime.gate.getSnapshot()
+          if (copyMode !== current.config.overlayCopyMode) {
+            copyMode = current.config.overlayCopyMode
+            send("copy-mode", { copyMode })
+          }
           const state = {
-            policyVersion: runtime.gate.getSnapshot().policyVersion,
+            policyVersion: current.policyVersion,
             generation: runtime.indexer.generation,
             indexing: runtime.indexer.scanning,
           }

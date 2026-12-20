@@ -40,7 +40,11 @@ function requireText(text) {
 
 export async function createLocalSnippetProvider(host) {
   let data = await host.storage.readJson(file, { version: 1, snippets: [] })
-  if (data?.version !== 1 || !Array.isArray(data.snippets))
+  if (data?.version !== 1 || !Array.isArray(data.snippets) || data.snippets.length > maxRows ||
+      data.snippets.some(row => !row || typeof row.id !== "string" || !row.id ||
+        typeof row.title !== "string" || typeof row.text !== "string" || typeof row.group !== "string" ||
+        typeof row.updatedAt !== "string" || typeof row.pinned !== "boolean" ||
+        !Array.isArray(row.tags) || row.tags.some(tag => typeof tag !== "string")))
     throw new Error("浮窗本地文本数据格式无效。")
   let queue = Promise.resolve()
   function change(stream, update) {
@@ -69,9 +73,14 @@ export async function createLocalSnippetProvider(host) {
       return change("snippet.invalidated", (current) => {
         if (id && !current.snippets.some((item) => item.id === id)) throw new Error("常用文本已删除。")
         if (!id && current.snippets.length >= maxRows) throw new Error("常用文本已达 500 条。")
+        const previous = current.snippets.find(item => item.id === id)
         const result = {
-          id: id ?? randomUUID(), title: requireText(title.trim()), text: requireText(text),
-          group: group.trim(), tags: [...new Set(tags.map((tag) => tag.trim()).filter(Boolean))],
+          id: id ?? randomUUID(),
+          title: title === previous?.title ? title : requireText(title.trim()),
+          text: requireText(text),
+          group: group === previous?.group ? group : group.trim(),
+          tags: JSON.stringify(tags) === JSON.stringify(previous?.tags)
+            ? tags : [...new Set(tags.map(tag => tag.trim()).filter(Boolean))],
           pinned, updatedAt: new Date().toISOString(),
         }
         const snippets = [result, ...current.snippets.filter((item) => item.id !== id)]
@@ -95,6 +104,11 @@ export function createClipboardProvider(host, getLimit) {
     entries.length = Math.min(entries.length, getLimit())
   }
   return {
+    syncLimit() {
+      const previous = entries.length
+      trim()
+      if (entries.length !== previous) host.emit("clipboard.invalidated", null)
+    },
     capture(text) {
       if (typeof text !== "string" || !text.trim() || text.length > textLimit || text.includes("\0")) return
       if (entries[0]?.text === text) return

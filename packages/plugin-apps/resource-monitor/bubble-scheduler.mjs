@@ -261,6 +261,15 @@ export function createBubbleScheduler(host, gateway) {
       if (lastVisible) flush(true)
     },
     close() {
+      this.pause()
+    },
+    resume() {
+      closed = false
+      lastRenderedKey = ""
+      moonActiveSessions = gateway.activity()?.activeSessions ?? []
+      flush(true)
+    },
+    pause() {
       closed = true
       if (replyTimer) clearTimeout(replyTimer)
       if (typingTimer) clearTimeout(typingTimer)

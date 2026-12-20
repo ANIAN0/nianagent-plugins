@@ -71,8 +71,8 @@ export function createSnippetPage(sdk: PluginWebSDK) {
     }
 
     function addSnippet() {
-      const text = draft.trim();
-      if (!text || busy) return;
+      const text = draft;
+      if (!text.trim() || busy) return;
       void mutate(
         () =>
           sdk.call("snippetSave", {
@@ -82,7 +82,7 @@ export function createSnippetPage(sdk: PluginWebSDK) {
             tags: [],
             pinned: false,
           }),
-        () => setDraft(""),
+        () => setDraft((current) => current === text ? "" : current),
       );
     }
 
@@ -93,7 +93,7 @@ export function createSnippetPage(sdk: PluginWebSDK) {
       ) ?? [];
 
     return (
-      <div className="grid min-w-0 gap-4">
+      <div className="grid min-w-0 grid-cols-1 gap-4">
         <div className="flex items-end gap-2">
           <Textarea
             rows={2}
@@ -119,7 +119,7 @@ export function createSnippetPage(sdk: PluginWebSDK) {
           </Button>
         </div>
 
-        {(data?.items.length ?? 0) > 3 && (
+        {((data?.items.length ?? 0) > 3 || search.length > 0) && (
           <Input
             className="h-9"
             aria-label="搜索常用文本"
@@ -159,11 +159,12 @@ export function createSnippetPage(sdk: PluginWebSDK) {
               const isEditing = editing?.id === item.id;
               const isConfirming = confirmId === item.id;
               return (
-                <li key={item.id} className="grid gap-2.5 p-3">
+                <li key={item.id} className="grid grid-cols-1 gap-2.5 p-3">
                   {isEditing ? (
                     <div className="grid gap-2">
                       <Textarea
                         autoFocus
+                        aria-label="编辑常用文本"
                         rows={3}
                         maxLength={16_384}
                         value={editing.text}
@@ -187,18 +188,18 @@ export function createSnippetPage(sdk: PluginWebSDK) {
                           className="h-7 px-2.5 text-xs"
                           disabled={busy || !editing.text.trim()}
                           onClick={() => {
-                            const nextText = editing.text.trim();
+                            const nextText = editing.text;
                             void mutate(
                               () =>
                                 sdk.call("snippetSave", {
                                   id: item.id,
-                                  title: deriveTitle(nextText),
+                                  title: item.title,
                                   text: nextText,
-                                  group: "",
-                                  tags: [],
+                                  group: item.group,
+                                  tags: item.tags,
                                   pinned: editing.pinned,
                                 }),
-                              () => setEditing(undefined),
+                              () => setEditing((current) => current === editing ? undefined : current),
                             );
                           }}
                         >
@@ -207,8 +208,8 @@ export function createSnippetPage(sdk: PluginWebSDK) {
                       </div>
                     </div>
                   ) : (
-                    <div className="flex items-start justify-between gap-3">
-                      <p className="min-w-0 flex-1 whitespace-pre-wrap break-words text-sm leading-5">
+                    <div className="flex flex-wrap items-start gap-x-3 gap-y-2">
+                      <p className="min-w-0 flex-auto basis-56 whitespace-pre-wrap wrap-anywhere text-sm leading-5">
                         {item.pinned && (
                           <span className="mr-1.5 inline-block rounded bg-muted px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground">
                             置顶
@@ -216,7 +217,7 @@ export function createSnippetPage(sdk: PluginWebSDK) {
                         )}
                         {item.text}
                       </p>
-                      <div className="flex shrink-0 items-center gap-1">
+                      <div className="ml-auto flex flex-wrap items-center justify-end gap-1">
                         {isConfirming ? (
                           <>
                             <Button
@@ -272,10 +273,10 @@ export function createSnippetPage(sdk: PluginWebSDK) {
                                 void mutate(() =>
                                   sdk.call("snippetSave", {
                                     id: item.id,
-                                    title: deriveTitle(item.text),
+                                    title: item.title,
                                     text: item.text,
-                                    group: "",
-                                    tags: [],
+                                    group: item.group,
+                                    tags: item.tags,
                                     pinned: !item.pinned,
                                   }),
                                 )

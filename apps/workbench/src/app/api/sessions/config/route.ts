@@ -28,15 +28,15 @@ export async function POST(request: Request) {
     const runtime = await getSessionsRuntime(request)
     runtime.gate.assertModuleEnabled()
     const body = (await request.json()) as Record<string, unknown>
-    const updated = await runtime.gate.updateConfig(
+    const { config, indexChanged } = await runtime.gate.saveConfig(
       body,
       body.policyVersion as number | undefined
     )
     const snapshot = runtime.gate.getSnapshot()
-    const purged = runtime.store.purgeByPolicy(snapshot)
-    void runtime.indexer.triggerFullScan().catch(() => {})
+    const purged = indexChanged ? runtime.store.purgeByPolicy(snapshot) : 0
+    if (indexChanged) void runtime.indexer.triggerFullScan().catch(() => {})
     return NextResponse.json({
-      config: updated,
+      config,
       policyVersion: snapshot.policyVersion,
       purged,
     })

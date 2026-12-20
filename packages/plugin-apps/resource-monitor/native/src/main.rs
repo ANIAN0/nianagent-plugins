@@ -222,6 +222,32 @@ impl Entry {
             }
             return;
         }
+        if message["type"] == "request" && message["method"] == "character.apply" {
+            if let Some(id) = message["reqId"].as_str() {
+                let params = &message["params"];
+                let seq = params["seq"].as_u64().unwrap_or(0);
+                let ok = seq > self.character_seq
+                    && self
+                        .prepared
+                        .as_ref()
+                        .is_some_and(|(key, _)| params["prepared"] == key.as_str());
+                if ok {
+                    self.character_seq = seq;
+                    self.character = self.prepared.take().map(|(_, character)| character);
+                    self.effect = None;
+                    self.effect_started = Instant::now();
+                    self.fit_current_size();
+                    if self.started {
+                        self.rendered = None;
+                        self.tick(hwnd);
+                    }
+                }
+                let _ = self
+                    .tx
+                    .try_send(json!({ "type": "response", "reqId": id, "ok": ok }));
+            }
+            return;
+        }
         if message["type"] != "event" {
             return;
         }
@@ -265,19 +291,6 @@ impl Entry {
                         Some("failed") => self.effect("error"),
                         _ => {}
                     }
-                }
-            }
-            Some("character.apply") if seq > self.character_seq => {
-                if self
-                    .prepared
-                    .as_ref()
-                    .is_some_and(|(id, _)| data["prepared"] == id.as_str())
-                {
-                    self.character_seq = seq;
-                    self.character = self.prepared.take().map(|(_, character)| character);
-                    self.effect = None;
-                    self.effect_started = Instant::now();
-                    self.fit_current_size();
                 }
             }
             Some("hotkey") => match data["action"].as_str() {

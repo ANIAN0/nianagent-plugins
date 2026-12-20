@@ -1,4 +1,3 @@
-import { spawn } from "node:child_process"
 import { setTimeout as delay } from "node:timers/promises"
 import { createBubbleScheduler } from "./bubble-scheduler.mjs"
 import { monitorOperations } from "./contract.mjs"
@@ -15,6 +14,9 @@ export async function activate(host) {
   let activeSource = "all"
   let panelSessionsActive = false
   let eventsRequest
+  let paused = true
+  let sessionsEnabled = false
+  let workbenchRunning = false
   let sseState = {
     connected: false,
     reason: "正在连接工作台事件流…",
@@ -25,7 +27,16 @@ export async function activate(host) {
   let performanceActive = false
   let lastFrontendPerf = null
   let savingCopyMode = Promise.resolve()
-  const efficiency = await createLocalSnippetProvider(host)
+  let library
+  const efficiency = Object.fromEntries(["snippetList", "snippetSave", "snippetDelete"].map(name => [
+    name, async input => {
+      library ??= createLocalSnippetProvider(host).catch(() => {
+        library = undefined
+        throw new Error("常用文本库读取失败，请检查 efficiency-texts.json 后重试。原文件已保留。")
+      })
+      return (await library)[name](input)
+    },
+  ]))
   const gateway = await createOverlayGateway(host)
   const bubbles = createBubbleScheduler(host, gateway)
   const clipboard = createClipboardProvider(host, () => gateway.prefs().overlay.clipboardLimit)
@@ -33,7 +44,10 @@ export async function activate(host) {
   const stopBubbleHooks = [
     gateway.onActivity((value) => bubbles.setMoonActivity(value)),
     gateway.onRunFinished((event) => bubbles.onMoonRunFinished(event)),
-    gateway.onPrefs(() => bubbles.syncPrefs()),
+    gateway.onPrefs(() => {
+      clipboard.syncLimit()
+      bubbles.syncPrefs()
+    }),
     gateway.onAnchor(() => bubbles.syncAnchor()),
   ]
 
@@ -114,17 +128,24 @@ export async function activate(host) {
   const watchSessionEvents = async (signal) => {
     let backoffMs = 2500
     while (!signal.aborted && !closed) {
+      const connection = new AbortController()
+      let timer
+      function heartbeat() {
+        clearTimeout(timer)
+        timer = setTimeout(() => connection.abort(new Error("工作台会话连接超时。")), 45000)
+      }
       try {
-        const { url, headers } = await workbenchRequest("/api/sessions/events", signal)
+        heartbeat()
+        const lifetime = AbortSignal.any([signal, connection.signal])
+        const { url, headers } = await workbenchRequest("/api/sessions/events", lifetime)
         const res = await fetch(url, {
           headers: { ...headers, accept: "text/event-stream" },
-          signal,
+          signal: lifetime,
           redirect: "error",
         })
         if (!res.ok || !res.body) {
           throw new Error(`工作台事件流连接失败（HTTP ${res.status}）。`)
         }
-        backoffMs = 2500
         const reader = res.body.getReader()
         const decoder = new TextDecoder()
         let buffer = ""
@@ -141,7 +162,10 @@ export async function activate(host) {
           dataLines = []
           try {
             const payload = JSON.parse(raw)
-            if (eventName === "snapshot") {
+            if (eventName === "copy-mode" && ALLOWED_COPY_MODES.has(payload?.copyMode)) {
+              sseState.copyMode = payload.copyMode
+              emitRecentFromCache()
+            } else if (eventName === "snapshot") {
               sseState.connected = true
               sseState.reason = ""
               sseState.copyMode = payload?.copyMode === "prompt" ? "prompt" : "id"
@@ -180,7 +204,9 @@ export async function activate(host) {
         }
         while (!signal.aborted && !closed) {
           const { done, value } = await reader.read()
+          if (signal.aborted || closed) return
           if (done) break
+          heartbeat()
           buffer += decoder.decode(value, { stream: true })
           let idx
           while ((idx = buffer.indexOf("\n")) !== -1) {
@@ -189,7 +215,7 @@ export async function activate(host) {
             if (!line) {
               dispatchFrame()
             } else if (line.startsWith(":")) {
-              // heartbeat comment
+              backoffMs = 2500
             } else if (line.startsWith("event:")) {
               currentEvent = line.slice(6).trim() || "message"
             } else if (line.startsWith("data:")) {
@@ -197,24 +223,34 @@ export async function activate(host) {
             }
           }
         }
-        sseState.connected = false
-        sseState.reason = "工作台事件流已断开，正在重连…"
-        emitRecentFromCache(true)
-        bubbles.setExternalSnapshot([])
+        throw new Error("工作台事件流已断开，正在重连…")
       } catch (error) {
+        if (signal.aborted || closed) return
         sseState.connected = false
         sseState.reason = error?.message || "工作台服务未运行"
+        sseState.recentById.clear()
         emitRecentFromCache(true)
         bubbles.setExternalSnapshot([])
-        if (signal.aborted || closed) return
-        await delay(backoffMs, undefined, { signal }).catch(() => {})
-        backoffMs = Math.min(10_000, Math.round(backoffMs * 1.5))
+      } finally {
+        clearTimeout(timer)
+        connection.abort()
       }
+      if (!workbenchRunning) return
+      await delay(backoffMs, undefined, { signal }).catch(() => {})
+      backoffMs = Math.min(60000, backoffMs * 2)
     }
   }
 
-  const startEventsWatch = () => {
+  const startEventsWatch = (probe = false) => {
     eventsRequest?.abort()
+    eventsRequest = undefined
+    sseState.connected = false
+    sseState.recentById.clear()
+    bubbles.setExternalSnapshot([])
+    sseState.reason = !sessionsEnabled ? "请启用会话工作台。"
+      : workbenchRunning ? "正在连接工作台事件流…" : "工作台尚未运行，请打开会话工作台。"
+    emitRecentFromCache(true)
+    if (paused || closed || !sessionsEnabled || (!workbenchRunning && !probe)) return
     eventsRequest = new AbortController()
     void watchSessionEvents(eventsRequest.signal)
   }
@@ -243,35 +279,35 @@ export async function activate(host) {
     }
   }
 
-  const handleOpenSession = async (sessionId) => {
-    if (typeof sessionId !== "string" || !SESSION_ID_RE.test(sessionId)) return
+  const reportFailure = error => {
+    const message = error?.message || "浮窗操作失败，请重试。"
+    host.emit("action-error", { error: message })
+    if (!panelSessionsActive) host.emit("desktop.error", message)
+  }
+
+  const handleOpenSession = async (sessionId, bubbleId) => {
     try {
-      const targetUrl = await host.workbenchSessionUrl(
-        `/sessions/${encodeURIComponent(sessionId)}`
-      )
-      const opener =
-        process.platform === "win32"
-          ? spawn("cmd.exe", ["/c", "start", "", targetUrl.replaceAll("&", "^&")], {
-              detached: true,
-              stdio: "ignore",
-              windowsHide: true,
-            })
-          : spawn(
-              process.platform === "darwin" ? "open" : "xdg-open",
-              [targetUrl],
-              { detached: true, stdio: "ignore" }
-            )
-      opener.once("error", () =>
-        host.emit("action-error", { error: "无法打开会话，请检查默认浏览器。" })
-      )
-      opener.unref()
-    } catch {
-      host.emit("action-error", { error: "当前工作台不可用，无法打开会话。" })
+      if (typeof sessionId !== "string" || !SESSION_ID_RE.test(sessionId))
+        throw new Error("会话标识无效。")
+      await host.overlayPanel("session.open", { id: sessionId })
+      if (bubbleId) bubbles.dismiss(bubbleId)
+    } catch (error) {
+      reportFailure(error)
     }
   }
 
   const stopActions = host.onOverlayAction(async (msg) => {
     if (closed) return
+    if (msg.operation === "$workbenchModules") {
+      const enabled = Array.isArray(msg.modules) && msg.modules.includes("sessions")
+      if (enabled !== sessionsEnabled || workbenchRunning !== msg.running) {
+        sessionsEnabled = enabled
+        workbenchRunning = msg.running === true
+        if (!paused) startEventsWatch()
+      }
+      return
+    }
+    if (paused) return
     if (msg.operation === "$petOverlayClipboard") {
       clipboard.capture(msg.text)
       return
@@ -286,12 +322,11 @@ export async function activate(host) {
         route: "project",
         projectId: typeof msg.projectId === "string" ? msg.projectId : undefined,
         cwd: typeof msg.cwd === "string" ? msg.cwd : undefined,
-      }).catch(() => {})
+      }).catch(reportFailure)
       return
     }
     if (msg.action === "bubbleClickSession") {
-      if (typeof msg.id === "string") bubbles.dismiss(msg.id)
-      void handleOpenSession(msg.sessionId)
+      void handleOpenSession(msg.sessionId, msg.id)
       return
     }
     if (msg.action === "bubbleDismiss") {
@@ -299,7 +334,7 @@ export async function activate(host) {
       return
     }
     if (msg.action === "pet.panel" || msg.action === "pet.shape") {
-      gateway.hotkey(msg.action)
+      void gateway.hotkey(msg.action).catch(reportFailure)
       return
     }
     if (msg.action === "panelShown" || msg.action === "panelHidden") {
@@ -318,9 +353,10 @@ export async function activate(host) {
           ? msg.source
           : activeSource
       panelSessionsActive = true
-      emitRecentFromCache(true)
+      if (sessionsEnabled && !sseState.connected) startEventsWatch(true)
+      else emitRecentFromCache(true)
       // A newly attached overlay may have missed the last change-only event.
-      const currentActivity = await host.agentActivitySummary?.()
+      const currentActivity = await host.agentActivitySummary?.().catch(reportFailure)
       if (currentActivity)
         host.emit("agent-state", { ...currentActivity, snapshot: true })
     } else if (msg.action === "setCopyMode") {
@@ -339,6 +375,7 @@ export async function activate(host) {
   host.scope.onDispose(stopActions)
   try {
     await gateway.start()
+    paused = false
     bubbles.setMoonActivity(gateway.activity())
     startEventsWatch()
   } catch (error) {
@@ -349,7 +386,6 @@ export async function activate(host) {
     throw error
   }
 
-  const releaseKeepAlive = host.keepAlive?.()
   const operation = (execute) => ({ ...monitorOperations.frontend, execute })
   return {
     status: () => (closed ? "浮窗已关闭" : gateway.status()),
@@ -373,22 +409,24 @@ export async function activate(host) {
       }),
     },
     quiesce: async () => {
+      paused = true
       performanceActive = false
       lastFrontendPerf = null
       panelSessionsActive = false
       sseState.connected = false
       eventsRequest?.abort()
       eventsRequest = undefined
-      bubbles.close()
+      bubbles.pause()
       host.emit("sample-stop", null)
       await gateway.stop()
     },
     resume: async () => {
       await gateway.start()
+      paused = false
+      bubbles.resume()
       startEventsWatch()
     },
     close: async () => {
-      releaseKeepAlive?.()
       closed = true
       stopActions()
       for (const stop of stopBubbleHooks) stop?.()

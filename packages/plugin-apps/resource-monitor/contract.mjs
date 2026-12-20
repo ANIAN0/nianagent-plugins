@@ -36,7 +36,7 @@ const characterAsset = {
 const object = (properties, required = Object.keys(properties)) =>
   ({ type: "object", properties, required, additionalProperties: false })
 const string = (maxLength) => ({ type: "string", maxLength })
-const writtenPack = object({ pack: { type: "object", additionalProperties: true } })
+const writtenPack = object({ pack: { type: "object", additionalProperties: true }, warning: string(200) }, ["pack"])
 function characterWrite(title, input, example) {
   return {
     title, input, example, output: writtenPack, documentationOutput: writtenPack,

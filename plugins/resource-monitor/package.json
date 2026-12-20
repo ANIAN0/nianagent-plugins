@@ -54,11 +54,11 @@
       ]
     },
     "schemaVersion": 2,
-    "minHostVersion": "0.3.12",
+    "minHostVersion": "0.3.20",
     "name": "桌面浮窗",
     "version": "0.3.0",
     "ui": {
-      "summary": "为官方插件提供共享本机工作台服务。",
+      "summary": "在桌面常驻显示 Moon 按钮或桌宠，按需打开最近会话与实例性能面板。",
       "icon": "activity",
       "category": "desktop",
       "repository": "https://github.com/ANIAN0/nianagent-plugins/tree/main/plugins/resource-monitor"

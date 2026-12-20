@@ -100,14 +100,17 @@ export async function createOverlayGateway(host) {
 
   const syncTypingHook = () => {
     const want = Boolean(
-      running &&
+      running && connection?.initialized &&
         prefs.overlay.typingBubble &&
         !prefs.overlay.dnd &&
         !prefs.overlay.muteBubbles
     )
     if (want === typingHookActive) return
     typingHookActive = want
-    void host.overlayPanel(want ? "typing.enable" : "typing.disable").catch(() => {})
+    void host.overlayPanel(want ? "typing.enable" : "typing.disable").catch(() => {
+      if (typingHookActive === want) typingHookActive = !want
+      if (running) host.emit("desktop.error", "输入气泡监听更新失败，请重新切换设置。")
+    })
   }
 
   const updateStatus = (value) => {
@@ -151,7 +154,7 @@ export async function createOverlayGateway(host) {
     const reqId = randomUUID()
     const response = Promise.withResolvers()
     client.preparations.set(reqId, response)
-    const timer = setTimeout(() => response.reject(new Error("角色素材预加载超时。")), 3000)
+    const timer = setTimeout(() => response.reject(new Error("桌宠处理角色素材超时。")), 3000)
     try {
       await Promise.all([
         response.promise,
@@ -180,15 +183,16 @@ export async function createOverlayGateway(host) {
           return () => applyCharacter(client, pack, prepared)
         }
       })
-      host.emit("characters.updated", { id: result.pack.id })
+      if (!connection?.initialized && prefs.overlay.activeCharacterId === result.pack.id)
+        result.warning = "角色已保存，原生浮窗重新连接后将加载更新。"
+      host.emit("characters.updated", { id: result.pack.id, warning: result.warning })
       return result
     })
     saving = task.catch(() => {})
     return task
   }
   async function applyCharacter(client, pack, prepared) {
-    await post(client, { type: "event", stream: "character.apply", seq: ++client.characterSeq,
-      data: { prepared } })
+    await requestNative(client, "character.apply", { seq: ++client.characterSeq, prepared })
     client.characterId = pack.manifest.id
   }
   const save = (input, { migrate = false, client, explicit = false } = {}) => {
@@ -344,7 +348,7 @@ export async function createOverlayGateway(host) {
       } else if (packet.type === "response") {
         const preparation = client.preparations.get(packet.reqId)
         if (packet.ok === true) preparation?.resolve()
-        else preparation?.reject(new Error("原生入口无法解码角色的待机素材。"))
+        else preparation?.reject(new Error("原生入口未能载入角色素材。"))
       } else invalid()
     }, invalid)
     void process.done.then(() => {
@@ -353,6 +357,7 @@ export async function createOverlayGateway(host) {
         preparation.reject(new Error("原生入口已断开。"))
       if (client !== connection) return
       connection = undefined
+      typingHookActive = false
       client.pending.clear()
       if (running) {
         void host.overlayPanel("destroy").catch(() => {})
@@ -391,7 +396,9 @@ export async function createOverlayGateway(host) {
       })
       saving = startup.catch(() => {})
       await startup
+      if (client !== connection || !running) throw new Error("原生入口已断开。")
       client.initialized = true
+      for (const cb of hookListeners.activity) cb(activity)
       publishPrefs()
       await client.writes
       client.stable = setTimeout(() => { attempts = 0 }, 15000)
@@ -415,8 +422,9 @@ export async function createOverlayGateway(host) {
   }
   return {
     status: () => state,
-    hotkey(action) {
-      if (connection?.initialized) void post(connection, { type: "event", stream: "hotkey", data: { action } })
+    async hotkey(action) {
+      if (!connection?.initialized) throw new Error("浮窗正在重连，请稍后重试。")
+      await post(connection, { type: "event", stream: "hotkey", data: { action } })
     },
     panelVisibility(visible) {
       if (connection?.ready) void post(connection, { type: "event", stream: "panel.visibility", data: { visible } })
@@ -453,7 +461,6 @@ export async function createOverlayGateway(host) {
     async start() {
       running = true
       await launch()
-      await host.overlayPanel("hotkeys.enable")
       syncTypingHook()
     },
     async stop() {
@@ -467,7 +474,6 @@ export async function createOverlayGateway(host) {
       await Promise.all([
         client?.process.stop(),
         host.overlayPanel("destroy"),
-        host.overlayPanel("hotkeys.disable"),
         host.overlayPanel("typing.disable"),
         saving,
       ])
