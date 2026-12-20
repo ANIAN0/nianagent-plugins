@@ -438,6 +438,7 @@ export function createPublications({
           plan = input.edit
             ? {
                 proposedContent: input.edit.content,
+                warning: input.edit.warning,
                 composition: input.edit.composition,
                 actionLabel: snapshot ? "更新" : "新建",
               }

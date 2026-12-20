@@ -1,3 +1,4 @@
+import { checkSkillIdentity } from "./library-lock.mjs"
 import {
   cp,
   lstat,
@@ -30,7 +31,7 @@ const inside = (root, child) => {
   return !isAbsolute(path) && path !== ".." && !path.startsWith(".." + sep)
 }
 
-export function externalLibrary(directory) {
+export function externalLibrary(directory, authored) {
   const globalDirectory = join(directory, "library")
   const root = join(globalDirectory, "external")
   const entries = join(root, "entries")
@@ -299,6 +300,7 @@ export function externalLibrary(directory) {
           results.push(existing.id)
           continue
         }
+        checkSkillIdentity({ ...item, name: item.name || item.slug }, (await authored()).listSkills(), rows)
         const id = "external--" + randomUUID()
         const stage = await mkdtemp(join(entries, ".import-"))
         try {
@@ -318,6 +320,7 @@ export function externalLibrary(directory) {
           })
           signal?.throwIfAborted()
           await rename(stage, join(entries, id))
+          rows.push({ ...item, id })
           results.push(id)
         } finally {
           await rm(stage, { recursive: true, force: true })

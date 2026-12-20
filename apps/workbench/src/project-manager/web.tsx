@@ -1,9 +1,7 @@
-import { bindSdk, getSdk } from "./sdk-bridge";
-import type { PluginWebSDK } from "@moon/plugin-sdk";
-import "./scope.css";
-import { Component, useEffect, useRef, useState, type ReactNode } from "react";
-import ReactMarkdown from "react-markdown";
-import remarkGfm from "remark-gfm";
+"use client";
+
+import { openPlugin } from "@/workbench/plugin-client";
+import { Component, useRef, useState, type ReactNode } from "react";
 import {
   AlertTriangle,
   ArrowLeft,
@@ -24,10 +22,11 @@ import {
   RefreshCw,
   Search,
   Trash2,
+  X,
 } from "lucide-react";
-import { Alert, AlertDescription } from "./sdk-bridge";
-import { Button } from "./sdk-bridge";
-import { DialogFooter } from "./sdk-bridge";
+import { Alert, AlertDescription } from "@/ui/alert";
+import { Button } from "@/ui/button";
+import { DialogFooter } from "@/ui/dialog";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -35,20 +34,25 @@ import {
   DropdownMenuItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
-} from "./sdk-bridge";
-import { Empty, EmptyContent, EmptyHeader, EmptyTitle } from "./sdk-bridge";
-import { Input } from "./sdk-bridge";
-import { notifyToast } from "./sdk-bridge";
-import { Separator } from "./sdk-bridge";
-import { Skeleton } from "./sdk-bridge";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "./sdk-bridge";
-import { MarkdownEditor } from "./sdk-bridge";
-import type { PluginPageProps, PluginWebModule } from "@moon/plugin-sdk";
+} from "@/ui/dropdown-menu";
+import { Empty, EmptyContent, EmptyHeader, EmptyTitle } from "@/ui/empty";
+import { Input } from "@/ui/input";
+import { notifyToast } from "@/workbench/plugin-client";
+import { Separator } from "@/ui/separator";
+import { Skeleton } from "@/ui/skeleton";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/ui/tabs";
+import { MarkdownEditor, MarkdownPreview } from "@/workbench/plugin-markdown";
 import { AgentsComposeDialog, type AgentsComposeHandle } from "./agents-compose-dialog";
 import { McpPanel, type McpPanelHandle } from "./mcp-panel";
-import { ProjectDialog, ProjectLayout, useConfirmation } from "./panel-controls";
+import {
+  ProjectDialog,
+  ProjectLayout,
+  useConfirmation,
+  useDraftProtection,
+} from "./panel-controls";
 import { PreviewDialog } from "./preview-dialog";
-import { invoke, type AgentsBindingStatus, type Detail, type Project } from "./service";
+import { useProjectData } from "./use-project-data";
+import { invoke, type AgentsBindingStatus } from "./service";
 import { SkillsPanel, type SkillsPanelHandle } from "./skills-dialog";
 import { useProjectChange } from "./use-project-change";
 
@@ -97,40 +101,50 @@ function AgentsMarkdown({ content }: { content: string }) {
   }
   return (
     <MarkdownRenderBoundary content={text}>
-      <div className="min-w-0 space-y-2 p-4 text-sm leading-6 [overflow-wrap:anywhere] select-text [&_:is(h1,h2,h3,h4,h5,h6)]:font-semibold [&_:is(td,th)]:border [&_:is(td,th)]:px-2 [&_:is(ul,ol)]:pl-5 [&_a]:underline [&_blockquote]:border-l-2 [&_blockquote]:pl-3 [&_code]:rounded [&_code]:bg-muted/70 [&_code]:px-1 [&_code]:py-0.5 [&_code]:font-mono [&_code]:text-xs [&_h1]:text-base [&_h2]:pt-1 [&_h2]:text-sm [&_h3]:text-sm [&_li+li]:mt-1 [&_ol]:list-decimal [&_pre]:overflow-x-auto [&_pre]:rounded-md [&_pre]:bg-muted [&_pre]:p-3 [&_pre_code]:bg-transparent [&_pre_code]:p-0 [&_table]:block [&_table]:overflow-x-auto [&_ul]:list-disc">
-        <ReactMarkdown remarkPlugins={[remarkGfm]}>{text}</ReactMarkdown>
+      <div className="min-w-0 p-4 text-sm wrap-anywhere select-text [&_pre]:overflow-x-auto [&_table]:block [&_table]:overflow-x-auto">
+        <MarkdownPreview text={text} />
       </div>
     </MarkdownRenderBoundary>
   );
 }
 
-function Page({ openPlugin, navigationTarget }: PluginPageProps & { navigationTarget?: { id: string } }) {
-  const [projects, setProjects] = useState<Project[]>([]);
-  const [projectId, setProjectId] = useState(navigationTarget?.id ?? "");
-  const [handledTarget, setHandledTarget] = useState(navigationTarget);
+export default function Page({ desktop }: { desktop: boolean }) {
+  const {
+    projects,
+    projectId,
+    selected,
+    select,
+    registered,
+    loading,
+    inspecting,
+    detail,
+    detailError,
+    draft,
+    setDraft,
+    version,
+    setVersion,
+    setDetailError,
+    listError,
+  } = useProjectData();
   const [activeTab, setActiveTab] = useState<DetailTab>("skills");
   const [query, setQuery] = useState("");
-  const [version, setVersion] = useState(0);
-  const [detail, setDetail] = useState<Detail>();
-  const [detailError, setDetailError] = useState("");
-  const [draft, setDraft] = useState("");
   const [editing, setEditing] = useState(false);
   const [agentsView, setAgentsView] = useState<"preview" | "source">("preview");
-  const [listError, setListError] = useState("");
-  const [loading, setLoading] = useState(true);
   const [addDirOpen, setAddDirOpen] = useState(false);
   const [dirPathInput, setDirPathInput] = useState("");
   const skillsPanelRef = useRef<SkillsPanelHandle>(null);
   const mcpPanelRef = useRef<McpPanelHandle>(null);
   const agentsComposeRef = useRef<AgentsComposeHandle>(null);
 
-  const selected = projects.find((row) => row.id === projectId);
+  const stale = Boolean(listError || detailError || !selected?.available);
+  const projectListError = listError;
   const dirty = editing && draft !== detail?.agents.content;
+  useDraftProtection(dirty || (addDirOpen && !!dirPathInput));
   const { confirm, dialog } = useConfirmation();
 
   const {
     preview,
-    pending,
+    pending: changing,
     lastResult,
     setLastResult,
     hasReceipt,
@@ -140,6 +154,7 @@ function Page({ openPlugin, navigationTarget }: PluginPageProps & { navigationTa
     recover,
     apply,
     closePreview,
+    repreview,
     reset: resetChange,
   } = useProjectChange({
     projectId,
@@ -150,14 +165,13 @@ function Page({ openPlugin, navigationTarget }: PluginPageProps & { navigationTa
     },
   });
 
+  const pending = changing || inspecting || loading;
   async function discard() {
     return !dirty || (await confirm("放弃尚未保存的项目指令？"));
   }
 
   function selectProject(id: string) {
-    setProjectId(id);
-    setDetail(undefined);
-    setDetailError("");
+    select(id);
     setEditing(false);
     setAgentsView("preview");
     resetChange();
@@ -169,7 +183,7 @@ function Page({ openPlugin, navigationTarget }: PluginPageProps & { navigationTa
   }
 
   async function switchTab(next: string) {
-    if (next === activeTab) return;
+    if (next === activeTab || pending) return;
     if (activeTab === "agents" && !(await discard())) return;
     if (editing) {
       setEditing(false);
@@ -178,73 +192,33 @@ function Page({ openPlugin, navigationTarget }: PluginPageProps & { navigationTa
     setActiveTab(next as DetailTab);
   }
 
-  useEffect(() => {
-    if (navigationTarget === handledTarget) return;
-    setHandledTarget(navigationTarget);
-    if (navigationTarget && navigationTarget.id !== projectId) void navigate(navigationTarget.id);
-  });
-
-  useEffect(() => {
-    const controller = new AbortController();
-    invoke<Project[]>("listProjects", {}, controller.signal)
-      .then((rows) => {
-        if (!controller.signal.aborted) {
-          setProjects(rows);
-          setListError("");
-          setLoading(false);
-        }
-      })
-      .catch((e) => {
-        if (!controller.signal.aborted) {
-          setListError(message(e));
-          setLoading(false);
-        }
-      });
-    return () => controller.abort();
-  }, [version]);
-
-  useEffect(() => {
-    if (!projectId) return;
-    const controller = new AbortController();
-    invoke<Detail>("inspectProject", { projectId }, controller.signal)
-      .then((data) => {
-        if (!controller.signal.aborted) {
-          setDetail(data);
-          setDraft(data.agents.content);
-          setDetailError("");
-        }
-      })
-      .catch((e) => {
-        if (!controller.signal.aborted) setDetailError(message(e));
-      });
-    return () => controller.abort();
-  }, [projectId, version]);
-
-  async function registerPickedPath(registeredPath: string) {
-    const rows = await invoke<Project[]>("listProjects");
-    setProjects(rows);
-    selectProject(rows.find((p) => p.path === registeredPath)?.id ?? "");
-    setVersion((v) => v + 1);
+  async function registerPickedPath(path: string) {
+    selectProject(await registered(path));
     setQuery("");
   }
 
   async function add() {
     if (!(await discard())) return;
-    if (!getSdk().host.isDesktop) {
-      setDirPathInput("");
+    if (!desktop) {
       setAddDirOpen(true);
       return;
     }
     await run(async () => {
-      const picked = await invoke<{ cancelled: boolean; path: string }>("chooseDirectory");
-      if (picked.cancelled) return;
+      const picked = await invoke<{ cancelled: boolean; path: string }>("chooseDirectory").catch(
+        (error) => {
+          notifyToast(message(error), { tone: "error" });
+          setAddDirOpen(true);
+          return null;
+        },
+      );
+      if (!picked || picked.cancelled) return;
       await registerPickedPath(picked.path);
     });
   }
 
   async function submitManualPath() {
     const trimmed = dirPathInput.trim();
-    if (!trimmed) return;
+    if (!trimmed || pending) return;
     await run(async () => {
       const res = await invoke<{ path: string }>("addDirectory", {
         path: trimmed,
@@ -263,14 +237,16 @@ function Page({ openPlugin, navigationTarget }: PluginPageProps & { navigationTa
   }
 
   const visible = projects.filter((p) =>
-    (p.name + " " + p.path).toLowerCase().includes(query.toLowerCase()),
+    (p.name + " " + p.path).toLowerCase().includes(query.trim().toLowerCase()),
   );
   const binding = detail?.agents.binding;
   const bindingMeta = binding ? BINDING_STATUS_META[binding.status] : undefined;
-  const skillAttention = detail?.skills.items.some(
-    (item) =>
-      item.state === "broken" || item.state === "missingManifest" || item.state === "unreadable",
-  );
+  const skillAttention =
+    detail?.skills.error ||
+    detail?.skills.items.some(
+      (item) =>
+        item.state === "broken" || item.state === "missingManifest" || item.state === "unreadable",
+    );
   const agentsAttention =
     binding?.status === "outdated" ||
     binding?.status === "drifted" ||
@@ -286,16 +262,18 @@ function Page({ openPlugin, navigationTarget }: PluginPageProps & { navigationTa
         <div className="flex flex-col gap-3">
           {(projects.length > 0 || query) && (
             <div className="flex items-center justify-between gap-3">
-              <span className="text-xs font-medium text-muted-foreground">已登记目录</span>
-              <div className="flex items-center gap-2">
-                <div className="relative w-48 transition-[width] duration-150 focus-within:w-60">
+              <span className="hidden text-xs font-medium text-muted-foreground @sm:block">
+                已登记目录
+              </span>
+              <div className="flex min-w-0 flex-1 items-center justify-end gap-2">
+                <div className="relative min-w-0 flex-1 @sm:w-48 @sm:flex-none @sm:transition-[width] @sm:duration-150 @sm:focus-within:w-60">
                   <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
                   <Input
                     aria-label="搜索项目"
                     placeholder="搜索项目"
                     value={query}
                     onChange={(e) => setQuery(e.target.value)}
-                    className="h-8 pl-8 text-xs"
+                    className="h-8 pl-8 text-xs focus-visible:ring-inset"
                   />
                 </div>
                 <Button className="h-8 text-xs" onClick={add} disabled={pending}>
@@ -306,11 +284,16 @@ function Page({ openPlugin, navigationTarget }: PluginPageProps & { navigationTa
             </div>
           )}
 
-          {listError && (
+          {projectListError && (
             <Alert className="border-destructive/50 text-destructive">
               <AlertDescription className="flex items-center justify-between gap-2 text-destructive">
-                <span className="min-w-0 flex-1">{listError}</span>
-                <Button variant="outline" size="xs" onClick={() => setVersion((v) => v + 1)}>
+                <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{projectListError}</span>
+                <Button
+                  variant="outline"
+                  size="xs"
+                  disabled={pending}
+                  onClick={() => setVersion((v) => v + 1)}
+                >
                   重试
                 </Button>
               </AlertDescription>
@@ -389,8 +372,8 @@ function Page({ openPlugin, navigationTarget }: PluginPageProps & { navigationTa
       ) : (
         /* 项目详情视图：项目上下文卡片头 + 聚焦标签页 */
         <div className="flex flex-col gap-4">
-          <header className="flex items-center justify-between gap-3 rounded-xl border bg-card px-4 py-3">
-            <div className="flex min-w-0 flex-1 items-center gap-3">
+          <header className="flex items-center justify-between gap-2 rounded-xl border bg-card px-2 py-3 @sm:gap-3 @sm:px-4">
+            <div className="flex min-w-0 flex-1 items-center gap-2 @sm:gap-3">
               <Button
                 variant="ghost"
                 size="icon-sm"
@@ -405,15 +388,15 @@ function Page({ openPlugin, navigationTarget }: PluginPageProps & { navigationTa
 
               <Separator
                 orientation="vertical"
-                className="h-6 shrink-0 data-vertical:self-center"
+                className="hidden h-6 shrink-0 data-vertical:self-center @sm:block"
               />
 
               <div className="flex min-w-0 flex-1 items-center gap-3">
-                <span className="flex size-9 shrink-0 items-center justify-center rounded-lg border bg-muted/40 text-muted-foreground">
+                <span className="hidden size-9 shrink-0 items-center justify-center rounded-lg border bg-muted/40 text-muted-foreground @sm:flex">
                   <Folder className="size-4" />
                 </span>
                 <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-                  <div className="flex min-w-0 items-center gap-2">
+                  <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
                     {projects.length > 1 ? (
                       <DropdownMenu>
                         <DropdownMenuTrigger
@@ -421,6 +404,7 @@ function Page({ openPlugin, navigationTarget }: PluginPageProps & { navigationTa
                             <Button
                               variant="ghost"
                               disabled={pending}
+                              title={selected.name}
                               className="-ml-1.5 h-6 max-w-full min-w-0 justify-start gap-1 rounded-md px-1.5 text-sm font-semibold text-foreground"
                             >
                               <span className="truncate">{selected.name}</span>
@@ -444,14 +428,19 @@ function Page({ openPlugin, navigationTarget }: PluginPageProps & { navigationTa
                                       : "size-3.5 shrink-0 opacity-0"
                                   }
                                 />
-                                <span className="truncate">{p.name}</span>
+                                <span className="truncate" title={p.path}>
+                                  {p.name}
+                                </span>
                               </DropdownMenuItem>
                             ))}
                           </DropdownMenuGroup>
                         </DropdownMenuContent>
                       </DropdownMenu>
                     ) : (
-                      <h2 className="truncate text-sm leading-6 font-semibold text-foreground">
+                      <h2
+                        title={selected.name}
+                        className="truncate text-sm leading-6 font-semibold text-foreground"
+                      >
                         {selected.name}
                       </h2>
                     )}
@@ -475,7 +464,9 @@ function Page({ openPlugin, navigationTarget }: PluginPageProps & { navigationTa
             <div className="flex shrink-0 items-center gap-1.5">
               <Button
                 variant="outline"
-                className="h-8 text-xs"
+                className="size-8 p-0 text-xs @sm:w-auto @sm:px-2.5"
+                aria-label="刷新"
+                title="刷新"
                 disabled={pending}
                 onClick={async () => {
                   if (await discard()) {
@@ -485,7 +476,7 @@ function Page({ openPlugin, navigationTarget }: PluginPageProps & { navigationTa
                 }}
               >
                 <RefreshCw data-icon="inline-start" />
-                刷新
+                <span className="hidden @sm:inline">刷新</span>
               </Button>
               <DropdownMenu>
                 <DropdownMenuTrigger
@@ -507,7 +498,7 @@ function Page({ openPlugin, navigationTarget }: PluginPageProps & { navigationTa
                       复制项目路径
                     </DropdownMenuItem>
                     {hasReceipt && (
-                      <DropdownMenuItem onClick={() => void recover()}>
+                      <DropdownMenuItem disabled={editing || stale} onClick={() => void recover()}>
                         <History />
                         查看最近操作回执
                       </DropdownMenuItem>
@@ -520,7 +511,11 @@ function Page({ openPlugin, navigationTarget }: PluginPageProps & { navigationTa
                           onClick={async () => {
                             if (
                               (await discard()) &&
-                              (await confirm("从手动登记清单移除此目录？"))
+                              (await confirm(
+                                selected.sources.includes("workspace")
+                                  ? "取消手动登记后，此项目仍会显示在工作区中。继续吗？"
+                                  : "取消手动登记？项目目录和文件将保留。",
+                              ))
                             ) {
                               void run(async () => {
                                 await invoke("unregister", { projectId });
@@ -558,13 +553,22 @@ function Page({ openPlugin, navigationTarget }: PluginPageProps & { navigationTa
             </Alert>
           )}
 
-          {detailError && !detail ? (
+          {pending && (
+            <span role="status" className="text-xs text-muted-foreground">
+              {changing ? "正在处理…" : "正在刷新项目…"}
+            </span>
+          )}
+          {(detailError || listError) && (
             <Alert className="border-destructive/50 text-destructive">
               <AlertDescription className="flex items-center justify-between gap-2 text-xs text-destructive">
-                <span className="min-w-0 flex-1">{detailError}</span>
+                <span className="min-w-0 flex-1">
+                  {detail && "当前为上次读取的内容，已暂停修改。"}
+                  {detailError || listError}
+                </span>
                 <Button
                   variant="outline"
                   size="xs"
+                  disabled={pending}
                   onClick={() => {
                     setDetailError("");
                     setVersion((v) => v + 1);
@@ -574,8 +578,11 @@ function Page({ openPlugin, navigationTarget }: PluginPageProps & { navigationTa
                 </Button>
               </AlertDescription>
             </Alert>
-          ) : !detail ? (
-            <Skeleton aria-label="正在读取项目配置" className="h-56 w-full rounded-xl" />
+          )}
+          {!detail ? (
+            !detailError && (
+              <Skeleton aria-label="正在读取项目配置" className="h-56 w-full rounded-xl" />
+            )
           ) : (
             <Tabs
               value={activeTab}
@@ -583,7 +590,7 @@ function Page({ openPlugin, navigationTarget }: PluginPageProps & { navigationTa
               className="gap-3"
             >
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <TabsList>
+                <TabsList className="max-w-full overflow-x-auto">
                   <TabsTrigger value="skills">
                     <span>Skills</span>
                     {skillAttention && (
@@ -617,7 +624,7 @@ function Page({ openPlugin, navigationTarget }: PluginPageProps & { navigationTa
                 {activeTab === "skills" && (
                   <Button
                     className="h-8 text-xs"
-                    disabled={pending || editing}
+                    disabled={stale || pending || editing}
                     onClick={() => skillsPanelRef.current?.openAdd()}
                   >
                     <Plus data-icon="inline-start" />
@@ -628,7 +635,7 @@ function Page({ openPlugin, navigationTarget }: PluginPageProps & { navigationTa
                 {activeTab === "mcp" && (
                   <Button
                     className="h-8 text-xs"
-                    disabled={pending || editing}
+                    disabled={!desktop || stale || pending || editing}
                     onClick={() => mcpPanelRef.current?.openAdd()}
                   >
                     <Plus data-icon="inline-start" />
@@ -643,7 +650,7 @@ function Page({ openPlugin, navigationTarget }: PluginPageProps & { navigationTa
                         <Button
                           variant="outline"
                           className="h-8 text-xs"
-                          disabled={pending}
+                          disabled={stale || pending}
                           onClick={async () => {
                             if (await discard()) {
                               setEditing(false);
@@ -655,7 +662,7 @@ function Page({ openPlugin, navigationTarget }: PluginPageProps & { navigationTa
                         </Button>
                         <Button
                           className="h-8 text-xs"
-                          disabled={pending || !dirty}
+                          disabled={stale || pending || !dirty}
                           onClick={() =>
                             void prepare({
                               kind: "agents.edit",
@@ -671,11 +678,15 @@ function Page({ openPlugin, navigationTarget }: PluginPageProps & { navigationTa
                         {(binding?.status === "drifted" || binding?.status === "outdated") && (
                           <Button
                             className="h-8 text-xs"
-                            disabled={pending}
-                            onClick={() => void prepare({ kind: "agents.sync" })}
+                            disabled={stale || pending}
+                            onClick={() =>
+                              binding.status === "drifted"
+                                ? agentsComposeRef.current?.open({ startWithMerge: true })
+                                : void prepare({ kind: "agents.sync" })
+                            }
                           >
                             <RefreshCw data-icon="inline-start" />
-                            同步更新
+                            {binding.status === "drifted" ? "手工合并" : "同步更新"}
                           </Button>
                         )}
 
@@ -688,7 +699,7 @@ function Page({ openPlugin, navigationTarget }: PluginPageProps & { navigationTa
                               : "default"
                           }
                           className="h-8 text-xs"
-                          disabled={pending}
+                          disabled={stale || pending}
                           onClick={() => setEditing(true)}
                         >
                           <Pencil data-icon="inline-start" />
@@ -702,7 +713,7 @@ function Page({ openPlugin, navigationTarget }: PluginPageProps & { navigationTa
                                 variant="outline"
                                 size="icon"
                                 aria-label="更多 AGENTS.md 操作"
-                                disabled={pending}
+                                disabled={stale || pending}
                               >
                                 <MoreHorizontal />
                               </Button>
@@ -722,7 +733,7 @@ function Page({ openPlugin, navigationTarget }: PluginPageProps & { navigationTa
                                   重新同步
                                 </DropdownMenuItem>
                               )}
-                              {openPlugin && (
+                              {
                                 <>
                                   <DropdownMenuSeparator />
                                   <DropdownMenuItem onClick={() => openPlugin("agents-md")}>
@@ -730,7 +741,7 @@ function Page({ openPlugin, navigationTarget }: PluginPageProps & { navigationTa
                                     打开模板库
                                   </DropdownMenuItem>
                                 </>
-                              )}
+                              }
                             </DropdownMenuGroup>
                           </DropdownMenuContent>
                         </DropdownMenu>
@@ -746,10 +757,10 @@ function Page({ openPlugin, navigationTarget }: PluginPageProps & { navigationTa
                     ref={skillsPanelRef}
                     key={`skills-${projectId}`}
                     projectId={projectId}
-                    pending={pending}
+                    pending={pending || stale}
                     run={run}
                     buildPreview={buildPreview}
-                    disabled={editing}
+                    disabled={stale || editing}
                     data={detail.skills}
                     openPlugin={openPlugin}
                   />
@@ -760,10 +771,12 @@ function Page({ openPlugin, navigationTarget }: PluginPageProps & { navigationTa
                 <div className="flex flex-col gap-3">
                   <McpPanel
                     ref={mcpPanelRef}
-                    key={`mcp-${projectId}`}
+                    key={`mcp-${projectId}-${detail.revision}-${version}`}
+                    desktop={desktop}
+                    previewing={!!preview}
                     projectId={projectId}
                     data={detail.mcp}
-                    disabled={pending || editing}
+                    disabled={stale || pending || editing}
                     prepare={prepare}
                   />
                 </div>
@@ -786,7 +799,12 @@ function Page({ openPlugin, navigationTarget }: PluginPageProps & { navigationTa
                       </AlertDescription>
                     </Alert>
                   ) : editing ? (
-                    <MarkdownEditor ariaLabel="项目指令" value={draft} onChange={setDraft} />
+                    <MarkdownEditor
+                      disabled={pending || stale}
+                      ariaLabel="项目指令"
+                      value={draft}
+                      onChange={setDraft}
+                    />
                   ) : !detail.agents.exists ? (
                     <Empty className="rounded-xl border bg-card py-12">
                       <EmptyHeader>
@@ -796,7 +814,7 @@ function Page({ openPlugin, navigationTarget }: PluginPageProps & { navigationTa
                         <div className="flex flex-wrap items-center justify-center gap-2">
                           <Button
                             className="h-8 text-xs"
-                            disabled={pending}
+                            disabled={stale || pending}
                             onClick={() => agentsComposeRef.current?.open()}
                           >
                             <Layers data-icon="inline-start" />
@@ -805,7 +823,7 @@ function Page({ openPlugin, navigationTarget }: PluginPageProps & { navigationTa
                           <Button
                             variant="outline"
                             className="h-8 text-xs"
-                            disabled={pending}
+                            disabled={stale || pending}
                             onClick={() => setEditing(true)}
                           >
                             创建空白文件
@@ -895,9 +913,10 @@ function Page({ openPlugin, navigationTarget }: PluginPageProps & { navigationTa
 
                   <AgentsComposeDialog
                     ref={agentsComposeRef}
-                    key={`agents-${projectId}`}
+                    key={`agents-${projectId}-${version}`}
+                    previewing={!!preview}
                     projectId={projectId}
-                    pending={pending}
+                    pending={pending || stale}
                     run={run}
                     buildPreview={buildPreview}
                     original={detail.agents.content}
@@ -911,11 +930,23 @@ function Page({ openPlugin, navigationTarget }: PluginPageProps & { navigationTa
       )}
 
       <PreviewDialog
+        key={preview?.previewId ?? "closed"}
+        projectId={projectId}
         projectName={selected?.name ?? ""}
         preview={preview}
         pending={pending}
-        onClose={closePreview}
+        onClose={() => {
+          closePreview();
+          if (
+            preview?.progress &&
+            preview.reveal &&
+            !editing &&
+            (!preview.expired || preview.written?.length)
+          )
+            setVersion((v) => v + 1);
+        }}
         onApply={apply}
+        onRepreview={repreview}
       />
 
       <ProjectDialog
@@ -925,6 +956,11 @@ function Page({ openPlugin, navigationTarget }: PluginPageProps & { navigationTa
         }}
         title="添加项目目录"
       >
+        {!desktop && (
+          <p className="text-xs text-muted-foreground">
+            独立运行时请填写本机目录，连接 Moon 后可使用系统目录选择器。
+          </p>
+        )}
         <Input
           aria-label="项目目录绝对路径"
           placeholder="输入绝对目录路径，例如 H:\workspace\demo"
@@ -955,16 +991,4 @@ function Page({ openPlugin, navigationTarget }: PluginPageProps & { navigationTa
       </ProjectDialog>
     </ProjectLayout>
   );
-}
-
-const plugin = {
-  id: "project-manager",
-  apiVersion: 1,
-  ownsConfiguration: true,
-  pages: [{ id: "manager", component: Page }],
-} satisfies PluginWebModule;
-
-export default function createPlugin(sdk: PluginWebSDK) {
-  bindSdk(sdk);
-  return plugin;
 }

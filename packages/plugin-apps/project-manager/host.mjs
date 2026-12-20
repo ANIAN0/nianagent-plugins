@@ -5,20 +5,10 @@ import { join } from "node:path"
 import { createMcpChanges } from "./mcp-changes.mjs"
 import { summarizeMcp } from "./mcp-files.mjs"
 import { globalSources, importDefinition } from "./mcp-sources.mjs"
-import { contentDigest, inspect, readLocal } from "./inspect.mjs"
+import { contentDigest, inspect, readLocal, targets } from "./inspect.mjs"
 import { projectManagerOperations } from "./contract.mjs"
 
 export async function activate(host) {
-  const saved = await host.storage.readJson("observation-digests.json", {})
-  const observations = new Map(Object.entries(saved))
-  let saving = Promise.resolve()
-  function saveObservations(signal) {
-    const write = saving.then(() =>
-      host.storage.writeJson("observation-digests.json", Object.fromEntries(observations), { signal })
-    )
-    saving = write.catch(() => {})
-    return write
-  }
   async function project(id, signal) {
     host.scope.guard()
     const entry = (await host.projects.list(signal)).find((row) =>
@@ -54,9 +44,7 @@ export async function activate(host) {
   const mcpChanges = createMcpChanges(host, project)
   const journal = createJournal(host.directory)
   const record = journal.read
-  async function receipt(requestId, signal) {
-    const { previewId } = await record("requests", requestId)
-    const preview = await record("previews", previewId)
+  async function receipt(previewId, preview, signal) {
     if (preview.kind === "cleanup")
       return {
         outcome: preview.outcome ?? "pending",
@@ -73,7 +61,44 @@ export async function activate(host) {
     const { outcome, reason } = result.results[0]
     return { outcome, reason }
   }
+  async function tracking(root, signal) {
+    if (!host.processes?.exec) return null
+    try {
+      const result = await host.processes.exec({
+        binary: "git",
+        cwd: root,
+        signal,
+        timeoutMs: 3000,
+        args: [
+          "--no-optional-locks",
+          "ls-files",
+          "-z",
+          "--",
+          ...Object.values(targets),
+        ],
+        maxStdoutBytes: 8192,
+        maxStderrBytes: 1024,
+      })
+      return result.code === 0
+        ? result.stdout.split("\0").filter(Boolean)
+        : null
+    } catch {
+      signal?.throwIfAborted()
+      return null
+    }
+  }
   const methods = {
+    async revealChange({ projectId, previewId }, signal) {
+      const entry = await project(projectId, signal)
+      const plan = await record("previews", previewId)
+      if (
+        plan.kind !== "mcp" ||
+        plan.projectId !== projectId ||
+        plan.root !== entry.path
+      )
+        throw new Error("预览不属于当前项目。")
+      return mcpChanges.reveal(plan)
+    },
     async inheritedMcp({ projectId }, signal) {
       await project(projectId, signal)
       return globalSources(host)
@@ -157,15 +182,17 @@ export async function activate(host) {
         sourceError = "未能核对共享源。" + error.message
       }
       signal?.throwIfAborted()
-      const [{ mcpFiles, ...detail }, agentsLibrary] = await Promise.all([
-        inspect(entry.path, signal, new Set(), inventory),
-        agents("projectLibrary", { projectId }, signal)
-          .then((data) => ({ binding: data.binding, libraryError: "" }))
-          .catch((error) => {
-            if (error.name === "AbortError") throw error
-            return { binding: undefined, libraryError: error.message }
-          }),
-      ])
+      const [{ mcpFiles, ...detail }, agentsLibrary, tracked] =
+        await Promise.all([
+          inspect(entry.path, signal, new Set(), inventory),
+          agents("projectLibrary", { projectId }, signal)
+            .then((data) => ({ binding: data.binding, libraryError: "" }))
+            .catch((error) => {
+              if (error.name === "AbortError") throw error
+              return { binding: undefined, libraryError: error.message }
+            }),
+          tracking(entry.path, signal),
+        ])
       if (sourceError)
         detail.skills.error = [detail.skills.error, sourceError]
           .filter(Boolean)
@@ -174,20 +201,26 @@ export async function activate(host) {
       if (agentsLibrary.libraryError)
         detail.agents.libraryError = agentsLibrary.libraryError
       const revision = randomUUID()
-      while (observations.size >= 32)
-        observations.delete(observations.keys().next().value)
-      observations.set(revision, {
-        projectId,
-        path: entry.path,
-        ino: String(info.ino),
-        dev: String(info.dev),
-        mcpFiles: Object.fromEntries(Array.from(mcpFiles, ([path, raw]) => [path, contentDigest(raw)])),
-        agents: {
-          digest: contentDigest(detail.agents.exists ? detail.agents.content : null),
-          error: detail.agents.error,
+      await journal.observe(
+        revision,
+        {
+          tracked,
+          projectId,
+          path: entry.path,
+          ino: String(info.ino),
+          dev: String(info.dev),
+          mcpFiles: Object.fromEntries(
+            Array.from(mcpFiles, ([path, raw]) => [path, contentDigest(raw)])
+          ),
+          agents: {
+            digest: contentDigest(
+              detail.agents.exists ? detail.agents.content : null
+            ),
+            error: detail.agents.error,
+          },
         },
-      })
-      await saveObservations(signal)
+        signal
+      )
       return { revision, ...detail }
     },
     async listLibrary({ projectId }, signal) {
@@ -206,7 +239,9 @@ export async function activate(host) {
     async previewChange({ projectId, expectedRevision, change }, signal) {
       const entry = await project(projectId, signal)
       await journal.sweep()
-      const seen = observations.get(expectedRevision)
+      const seen = (
+        await host.storage.readJson("observation-digests.json", {})
+      )[expectedRevision]
       const info = await stat(entry.path, { bigint: true })
       if (
         !seen ||
@@ -226,7 +261,7 @@ export async function activate(host) {
         if (result.conflicts) return result
         await host.storage.writeJson(
           join("previews", result.previewId + ".json"),
-          { kind: "skill" },
+          { kind: "skill", diff: result.diff, projectId },
           { signal }
         )
         return result
@@ -243,9 +278,7 @@ export async function activate(host) {
       } catch {
         throw new Error("AGENTS.md 在读取后已变化，请刷新并重新预览。")
       }
-      if (
-        contentDigest(currentAgents) !== seen.agents.digest
-      )
+      if (contentDigest(currentAgents) !== seen.agents.digest)
         throw new Error("AGENTS.md 在读取后已变化，请刷新并重新预览。")
       const payload = {
         projectId,
@@ -265,10 +298,20 @@ export async function activate(host) {
       const result = await agents("previewProjectEdit", payload, signal)
       await host.storage.writeJson(
         join("previews", result.publicationId + ".json"),
-        { revision: result.revision, path: result.path },
+        {
+          projectId,
+          revision: result.revision,
+          path: result.path,
+          diff: result.diff,
+          warning: result.warning,
+        },
         { signal }
       )
-      return { previewId: result.publicationId, diff: result.diff }
+      return {
+        previewId: result.publicationId,
+        diff: result.diff,
+        warning: result.warning,
+      }
     },
     async applyChange({ previewId, requestId }, signal) {
       return journal.apply(previewId, requestId, signal, async (preview) => {
@@ -289,7 +332,19 @@ export async function activate(host) {
         return { outcome, reason }
       })
     },
-    getReceipt: ({ requestId }, signal) => receipt(requestId, signal),
+    async getReceipt({ requestId }, signal) {
+      const { previewId } = await record("requests", requestId)
+      const plan = await record("previews", previewId)
+      const result = await receipt(previewId, plan, signal)
+      return {
+        ...result,
+        previewId,
+        diff: plan.diff ?? "",
+        warning: plan.warning ?? "",
+        reveal: plan.kind === "mcp",
+        format: plan.kind ? "summary" : "diff",
+      }
+    },
   }
   const operation = (name) => ({
     ...projectManagerOperations[name],
@@ -298,28 +353,11 @@ export async function activate(host) {
     }),
   })
   return {
-    close() {
-      observations.clear()
-    },
-    operations: {
-      listProjects: operation("listProjects"),
-      chooseDirectory: operation("chooseDirectory"),
-      addDirectory: operation("addDirectory"),
-      unregister: operation("unregister"),
-      inspectProject: operation("inspectProject"),
-      listLibrary: operation("listLibrary"),
-      previewChange: operation("previewChange"),
-      applyChange: operation("applyChange"),
-      getReceipt: operation("getReceipt"),
-      projectTrust: operation("projectTrust"),
-      verifyMcp: operation("verifyMcp"),
-      readDefinition: operation("readDefinition"),
-      listDefinitions: operation("listDefinitions"),
-      listMoonMcps: operation("listMoonMcps"),
-      saveDefinition: operation("saveDefinition"),
-      inheritedMcp: operation("inheritedMcp"),
-      importMcp: operation("importMcp"),
-      listSkills: operation("listSkills"),
-    },
+    operations: Object.fromEntries(
+      Object.keys(projectManagerOperations).map((name) => [
+        name,
+        operation(name),
+      ])
+    ),
   }
 }

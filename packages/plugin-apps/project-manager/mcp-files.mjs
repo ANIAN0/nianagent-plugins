@@ -13,8 +13,11 @@ import { randomUUID } from "node:crypto"
 import { isDeepStrictEqual } from "node:util"
 import lockfile from "proper-lockfile"
 import { parse, stringify } from "smol-toml"
-import { replaceJson, withAcquiredLock } from "@moon/workbench-shared/atomic-file.mjs"
-import { readLocal, targets } from "./inspect.mjs"
+import {
+  replaceJson,
+  withAcquiredLock,
+} from "@moon/workbench-shared/atomic-file.mjs"
+import { readLocal, targets, contentDigest } from "./inspect.mjs"
 
 function resolvedEntries(definition) {
   if (definition.url) {
@@ -49,14 +52,19 @@ function entryFor(client, definition) {
       const literalHeaders = {}
       const envHeaders = {}
       for (const [k, v] of entries) {
-        const match = typeof v === "string" && /^\$\{([A-Za-z_][A-Za-z0-9_]*)\}$/.exec(v)
+        const match =
+          typeof v === "string" && /^\$\{([A-Za-z_][A-Za-z0-9_]*)\}$/.exec(v)
         if (match) envHeaders[k] = match[1]
         else literalHeaders[k] = v
       }
       return {
         url: definition.url,
-        ...(Object.keys(literalHeaders).length ? { http_headers: literalHeaders } : {}),
-        ...(Object.keys(envHeaders).length ? { env_http_headers: envHeaders } : {}),
+        ...(Object.keys(literalHeaders).length
+          ? { http_headers: literalHeaders }
+          : {}),
+        ...(Object.keys(envHeaders).length
+          ? { env_http_headers: envHeaders }
+          : {}),
       }
     }
     return {
@@ -69,7 +77,8 @@ function entryFor(client, definition) {
     const literalEnv = {}
     const envVars = []
     for (const [k, v] of entries) {
-      const match = typeof v === "string" && /^\$\{([A-Za-z_][A-Za-z0-9_]*)\}$/.exec(v)
+      const match =
+        typeof v === "string" && /^\$\{([A-Za-z_][A-Za-z0-9_]*)\}$/.exec(v)
       if (match && match[1] === k) envVars.push(k)
       else literalEnv[k] = v
     }
@@ -292,15 +301,130 @@ export async function planMcp(
   const file = targets[client]
   await folder(root, file, false)
   const before = await readLocal(root, file)
+  const after = editFile(client, before, entryName, definition, update)
+  if (Buffer.byteLength(after) > 2_000_000)
+    throw new Error(file + " 写入后将超过可读取的大小。")
+  return { file, client, before, after }
+}
+
+export async function planIgnore(root, files) {
+  const before = await readLocal(root, ".gitignore")
+  const raw = before ?? ""
+  const eol = raw.includes("\r\n") ? "\r\n" : "\n"
+  const lines = raw.replace(/^\uFEFF/, "").split(/\r?\n/)
+  const rules = files
+    .map(({ file }) => "/" + file)
+    .filter((rule) => {
+      const index = Math.max(
+        lines.lastIndexOf(rule),
+        lines.lastIndexOf(rule.slice(1))
+      )
+      if (index < 0) return true
+      // Preserve unrelated exclusions such as !README.md without duplicating a rule.
+      return lines
+        .slice(index + 1)
+        .some(
+          (line) =>
+            line === "!" + rule ||
+            line === "!" + rule.slice(1) ||
+            line === "!" + rule.split("/").at(-1) ||
+            (line.startsWith("!") && /[*?\[]/.test(line))
+        )
+    })
+  const after = rules.length
+    ? raw + (raw && !raw.endsWith("\n") ? eol : "") + rules.join(eol) + eol
+    : raw
+  if (Buffer.byteLength(after) > 2_000_000)
+    throw new Error(".gitignore 超出可安全编辑的大小，请手工检查。")
   return {
-    file,
+    file: ".gitignore",
     before,
-    after: editFile(client, before, entryName, definition, update),
+    after,
+    rules,
+    digest: contentDigest(after),
   }
+}
+
+function changedFields({ client, before, after }, name, reveal) {
+  const read = (text) => {
+    if (!text) return {}
+    const raw = text.replace(/^\uFEFF/, "")
+    const map =
+      client === "Codex" ? parse(raw).mcp_servers : JSON.parse(raw).mcpServers
+    return map && Object.hasOwn(map, name) ? (map[name] ?? {}) : {}
+  }
+  const old = read(before),
+    next = read(after)
+  const lines = []
+  function visit(path, left, right) {
+    if (isDeepStrictEqual(left, right)) return
+    const record = (value) =>
+      value != null && typeof value === "object" && !Array.isArray(value)
+    if (
+      (record(left) || left === undefined) &&
+      (record(right) || right === undefined) &&
+      (record(left) || record(right))
+    ) {
+      const keys = new Set([
+        ...Object.keys(left ?? {}),
+        ...Object.keys(right ?? {}),
+      ])
+      if (keys.size) {
+        for (const key of keys)
+          visit(
+            path ? path + "." + key : key,
+            left && Object.hasOwn(left, key) ? left[key] : undefined,
+            right && Object.hasOwn(right, key) ? right[key] : undefined
+          )
+        return
+      }
+    }
+    const label =
+      left === undefined ? "新增" : right === undefined ? "删除" : "修改"
+    const display = (value) =>
+      value === undefined
+        ? "无"
+        : reveal
+          ? JSON.stringify(value, (_, v) =>
+              typeof v === "bigint" ? String(v) : v
+            )
+          : "••••"
+    lines.push(
+      label +
+        " " +
+        (path || name) +
+        "  " +
+        display(left) +
+        " → " +
+        display(right)
+    )
+  }
+  visit("", old, next)
+  return lines.join("\n") || "服务字段无变化"
+}
+
+export function describeFiles(files, name, reveal = false) {
+  return files
+    .map((item) => {
+      if (item.outcome === "written") return item.file + " · 已写入"
+      if (item.file === ".gitignore")
+        return item.rules.length
+          ? ".gitignore\n" + item.rules.map((rule) => "+ " + rule).join("\n")
+          : ".gitignore · 已有忽略规则"
+      return (
+        item.client +
+        " · " +
+        item.file +
+        "\n" +
+        changedFields(item, name, reveal)
+      )
+    })
+    .join("\n\n")
 }
 
 export async function applyMcp(operation, stateFile, signal) {
   const { root } = operation
+  const ignore = operation.files.find((item) => item.file === ".gitignore")
   for (const item of operation.files) {
     if (item.outcome === "written") continue
     signal?.throwIfAborted()
@@ -312,12 +436,16 @@ export async function applyMcp(operation, stateFile, signal) {
         String(rootInfo.dev) !== operation.dev
       )
         throw new Error("项目目录已变化。")
+
       await folder(root, item.file, true)
       const file = join(root, item.file)
       const unlock = await lockfile.lock(file, { realpath: false, retries: 5 })
       await withAcquiredLock(unlock, async (committed) => {
         const current = await readLocal(root, item.file)
-        if (current === item.after && item.started) {
+        if (
+          current === item.after &&
+          (item.started || item === ignore || current === item.before)
+        ) {
           item.outcome = "written"
           return
         }
@@ -338,6 +466,12 @@ export async function applyMcp(operation, stateFile, signal) {
           await folder(root, item.file, false)
           if ((await readLocal(root, item.file)) !== current)
             throw new Error("文件在写入前已变化。")
+          if (
+            ignore &&
+            item !== ignore &&
+            contentDigest(await readLocal(root, ".gitignore")) !== ignore.digest
+          )
+            throw new Error("忽略规则已变化，请重新预览。")
           signal?.throwIfAborted()
           if (current === null) await link(temporary, file)
           else await rename(temporary, file)
@@ -359,6 +493,7 @@ export async function applyMcp(operation, stateFile, signal) {
       delete item.reason
     }
     await replaceJson(stateFile, operation)
+    if (item === ignore && item.outcome !== "written") break
   }
   return summarizeMcp(operation)
 }
@@ -367,12 +502,19 @@ export function summarizeMcp(operation) {
   const done = operation.files.every((item) => item.outcome === "written")
   return {
     outcome: done ? "written" : "partialFailure",
+    written: operation.files
+      .filter((item) => item.outcome === "written")
+      .map((item) => item.file),
     reason: operation.files
       .map(
         (item) =>
           item.file +
           " · " +
-          (item.outcome === "written" ? "已写入" : (item.reason ?? "待核对"))
+          (item.outcome === "written"
+            ? "已写入"
+            : item.reason
+              ? "失败 · " + item.reason
+              : "待处理")
       )
       .join("\n"),
   }

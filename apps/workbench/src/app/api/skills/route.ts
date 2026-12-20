@@ -16,7 +16,7 @@ export async function POST(request: Request) {
   const runtime = await getSkillsRuntime()
   try {
     const body = (await request.json().catch(() => ({}))) as Record<string, unknown>
-    const created = runtime.service.createSkill({ ...body, actor: "local-user" })
+    const created = await runtime.service.createSkill({ ...body, actor: "local-user" })
     return NextResponse.json(created, { status: 201 })
   } catch (error) {
     return runtime.toErrorResponse(error)

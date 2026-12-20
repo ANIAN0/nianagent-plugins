@@ -285,6 +285,7 @@ export const agentsMdOperations = {
       revision: int("配置版本"),
       path: str("项目路径"),
       diff: str("正文差异"),
+      warning: str("清空内容或变更绑定的提示"),
     }),
     "记录磁盘基线并计算目标正文与行级差异。"
   ),

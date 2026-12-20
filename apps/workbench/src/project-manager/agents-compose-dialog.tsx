@@ -1,11 +1,11 @@
 import { forwardRef, useImperativeHandle, useState } from "react";
 import { ArrowDown, ArrowLeft, ArrowUp, ExternalLink, Plus } from "lucide-react";
-import { Button } from "./sdk-bridge";
-import { Checkbox } from "./sdk-bridge";
-import { DialogFooter } from "./sdk-bridge";
-import { Field, FieldGroup, FieldLabel } from "./sdk-bridge";
-import { MarkdownEditor } from "./sdk-bridge";
-import { Choice, ProjectDialog } from "./panel-controls";
+import { Button } from "@/ui/button";
+import { Checkbox } from "@/ui/checkbox";
+import { DialogFooter } from "@/ui/dialog";
+import { Field, FieldGroup, FieldLabel } from "@/ui/field";
+import { MarkdownEditor } from "@/workbench/plugin-markdown";
+import { Choice, ProjectDialog, useDraftProtection } from "./panel-controls";
 import {
   invoke,
   type AgentsBinding,
@@ -22,10 +22,11 @@ export const AgentsComposeDialog = forwardRef<
   AgentsComposeHandle,
   ResourceDialogProps & {
     original: string;
-    openPlugin?: (pluginId: string) => void;
+    previewing: boolean;
+    openPlugin: (pluginId: string) => void;
   }
 >(function AgentsComposeDialog(
-  { projectId, pending, run, buildPreview, original, openPlugin },
+  { projectId, pending, run, buildPreview, original, openPlugin, previewing },
   ref,
 ) {
   const [library, setLibrary] = useState<Snippet[]>();
@@ -34,7 +35,15 @@ export const AgentsComposeDialog = forwardRef<
   const [merge, setMerge] = useState<string>();
   const [chosen, setChosen] = useState<string[]>([]);
 
+  const [baseline, setBaseline] = useState("");
+  const dirty =
+    !!library &&
+    ((merge !== undefined && merge !== original) ||
+      baseline !== JSON.stringify([selectedTemplateId, chosen]));
+  useDraftProtection(dirty);
   function close() {
+    if (pending || previewing || (dirty && !window.confirm("放弃尚未应用的合并和片段选择？")))
+      return;
     setLibrary(undefined);
     setMerge(undefined);
   }
@@ -46,6 +55,7 @@ export const AgentsComposeDialog = forwardRef<
         templates: Template[];
         binding: AgentsBinding;
       }>("listLibrary", { projectId });
+      setBaseline(JSON.stringify([data.binding.templateId, data.binding.snippetIds]));
       setLibrary(data.snippets);
       setTemplates(data.templates);
       setChosen(data.binding.snippetIds);
@@ -61,7 +71,6 @@ export const AgentsComposeDialog = forwardRef<
   async function prepare(change: object) {
     await run(async () => {
       await buildPreview(change);
-      close();
     });
   }
 
@@ -97,7 +106,7 @@ export const AgentsComposeDialog = forwardRef<
 
   return (
     <ProjectDialog
-      open={Boolean(library)}
+      open={Boolean(library) && !previewing}
       onOpenChange={(v) => {
         if (!v && !pending) close();
       }}
@@ -128,7 +137,12 @@ export const AgentsComposeDialog = forwardRef<
               </div>
             </div>
           )}
-          <MarkdownEditor value={merge} onChange={setMerge} ariaLabel="手工合并全文" />
+          <MarkdownEditor
+            disabled={pending}
+            value={merge}
+            onChange={setMerge}
+            ariaLabel="手工合并全文"
+          />
         </div>
       ) : (
         <FieldGroup>
@@ -151,19 +165,18 @@ export const AgentsComposeDialog = forwardRef<
               {library?.length === 0 ? (
                 <div className="flex flex-col items-center gap-2 py-4 text-xs text-muted-foreground">
                   <span>片段库为空</span>
-                  {openPlugin && (
+                  {
                     <Button
                       variant="outline"
                       className="h-8 text-xs"
                       onClick={() => {
-                        close();
                         openPlugin("agents-md");
                       }}
                     >
                       <ExternalLink data-icon="inline-start" />
                       管理模板库
                     </Button>
-                  )}
+                  }
                 </div>
               ) : (
                 library?.map((s) => (
@@ -241,26 +254,26 @@ export const AgentsComposeDialog = forwardRef<
               variant="ghost"
               className="h-8 text-xs"
               disabled={pending}
-              onClick={() => setMerge(undefined)}
+              onClick={() => {
+                if (merge === original || window.confirm("放弃手工修改并返回片段选择？"))
+                  setMerge(undefined);
+              }}
             >
               <ArrowLeft data-icon="inline-start" />
               返回重选
             </Button>
           ) : (
-            openPlugin && (
-              <Button
-                variant="outline"
-                className="h-8 text-xs"
-                disabled={pending}
-                onClick={() => {
-                  close();
-                  openPlugin("agents-md");
-                }}
-              >
-                <ExternalLink data-icon="inline-start" />
-                管理模板库
-              </Button>
-            )
+            <Button
+              variant="outline"
+              className="h-8 text-xs"
+              disabled={pending}
+              onClick={() => {
+                openPlugin("agents-md");
+              }}
+            >
+              <ExternalLink data-icon="inline-start" />
+              管理模板库
+            </Button>
           )}
         </div>
         <div className="flex items-center gap-2">

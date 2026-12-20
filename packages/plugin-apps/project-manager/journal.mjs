@@ -1,7 +1,10 @@
 import { mkdir, readFile, readdir, stat, unlink } from "node:fs/promises"
 import { join } from "node:path"
 import lockfile from "proper-lockfile"
-import { replaceJson, withAcquiredLock } from "@moon/workbench-shared/atomic-file.mjs"
+import {
+  replaceJson,
+  withAcquiredLock,
+} from "@moon/workbench-shared/atomic-file.mjs"
 
 const previewAge = 30 * 60_000
 const receiptAge = 30 * 24 * 60 * 60_000
@@ -88,5 +91,21 @@ export function createJournal(root) {
       }
     )
   }
-  return { read, sweep, apply }
+  async function observe(id, value, signal) {
+    return locked(async () => {
+      const file = join(root, "observation-digests.json")
+      let rows = {}
+      try {
+        rows = JSON.parse(await readFile(file, "utf8"))
+      } catch (error) {
+        if (error.code !== "ENOENT") throw error
+      }
+      const next = Object.fromEntries([
+        ...Object.entries(rows).slice(-31),
+        [id, value],
+      ])
+      await replaceJson(file, next, { signal })
+    })
+  }
+  return { read, sweep, apply, observe }
 }

@@ -159,6 +159,7 @@ const desktop = new Set([
   "chooseDirectory",
   "projectTrust",
   "verifyMcp",
+  "revealChange",
   "readDefinition",
   "listDefinitions",
   "listMoonMcps",

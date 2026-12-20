@@ -526,6 +526,27 @@ export async function activate(host) {
     }
   }
 
+  const compositionSafety = (previous, composed) => ({
+    conflict: composed.drifted
+      ? "片段已被手工修改、重复或无法定位，请手工合并或采用模板。"
+      : "",
+    warning: [
+      composed.adopted
+        ? "将接管项目中已有的同文规则，后续同步会更新这些内容。"
+        : "",
+      previous?.segments?.some(
+        (old) =>
+          old.text && !composed.segments.some((s) => s.id === old.id && s.text)
+      ) &&
+      composed.content.trim() &&
+      !composed.segments.some((s) => s.text)
+        ? "将移除全部已绑定规则，只保留项目自定义正文。"
+        : "",
+    ]
+      .filter(Boolean)
+      .join(" "),
+  })
+
   function resolveTargetPlan(
     state,
     entry,
@@ -535,27 +556,6 @@ export async function activate(host) {
   ) {
     const binding = state.projectBindings?.[entry.id]
     const previous = exists ? binding : undefined
-    const safety = (composed) => ({
-      conflict: composed.drifted
-        ? "片段已被手工修改、重复或无法定位，请手工合并或采用模板。"
-        : "",
-      warning: [
-        composed.adopted
-          ? "将接管项目中已有的同文规则，后续同步会更新这些内容。"
-          : "",
-        previous?.segments?.some(
-          (old) =>
-            old.text &&
-            !composed.segments.some((s) => s.id === old.id && s.text)
-        ) &&
-        composed.content.trim() &&
-        !composed.segments.some((s) => s.text)
-          ? "将移除全部已绑定规则，只保留项目自定义正文。"
-          : "",
-      ]
-        .filter(Boolean)
-        .join(" "),
-    })
     if (templateId) {
       const template = state.templates.find((t) => t.id === templateId)
       check(template, "所选模板不存在，请刷新后重试。")
@@ -567,7 +567,7 @@ export async function activate(host) {
         template.snippetIds
       )
       return {
-        ...safety(composed),
+        ...compositionSafety(previous, composed),
         proposedContent: composed.content,
         composition: {
           projectId: entry.id,
@@ -595,7 +595,7 @@ export async function activate(host) {
       targetIds
     )
     return {
-      ...safety(composed),
+      ...compositionSafety(previous, composed),
       proposedContent: composed.content,
       composition: {
         projectId: entry.id,
@@ -815,6 +815,7 @@ export async function activate(host) {
               {}
             )
             check(!plan.conflict, plan.conflict)
+            edit.warning = plan.warning
             edit.content = plan.proposedContent
             edit.composition = plan.composition
           } else if (input.snippetIds !== undefined || input.templateId) {
@@ -831,11 +832,33 @@ export async function activate(host) {
               ids,
               input.resolution
             )
-            check(!selection.drifted, "片段已偏离，请手工合并后再预览。")
+            const safety = compositionSafety(
+              input.exists ? binding : undefined,
+              selection
+            )
+            check(!safety.conflict, safety.conflict)
+            const complete = selection.segments.length === ids.length
+            edit.warning = [
+              safety.warning,
+              !complete
+                ? "部分片段被改写、移除或重复。仅保留可唯一定位的片段，不再绑定完整模板。"
+                : "",
+              input.resolution !== undefined &&
+              selection.segments.some(
+                (segment) =>
+                  !binding?.segments?.some((old) => old.id === segment.id) &&
+                  input.original.includes(segment.text)
+              )
+                ? "将接管项目中已有的同文规则，后续同步会更新这些内容。"
+                : "",
+            ]
+              .filter(Boolean)
+              .join(" ")
             edit.content = selection.content
             edit.composition = {
               projectId: project.id,
               templateId:
+                complete &&
                 template &&
                 JSON.stringify(template.snippetIds) === JSON.stringify(ids)
                   ? template.id
@@ -852,6 +875,7 @@ export async function activate(host) {
             revision: state.revision,
             path: project.path,
             diff: buildLineDiff(input.original, edit.content),
+            warning: preview.targets[0].warning,
           }
         }
       ),

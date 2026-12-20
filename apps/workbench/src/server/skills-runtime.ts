@@ -8,8 +8,8 @@ import { getSharedCore } from "./core"
 type SkillService = {
   listSkills: () => SkillSummary[]
   getSkillDetail: (id: string) => SkillDetail
-  createSkill: (input: object) => SkillDetail
-  updateSkillMeta: (id: string, input: object) => unknown
+  createSkill: (input: object) => Promise<SkillDetail>
+  updateSkillMeta: (id: string, input: object) => Promise<unknown>
   deleteSkill: (id: string, revision?: number) => unknown
   addBlock: (id: string, input: object) => unknown
   reorderBlocks: (id: string, input: object) => unknown

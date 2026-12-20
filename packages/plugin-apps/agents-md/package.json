@@ -1986,13 +1986,18 @@
                 "diff": {
                   "type": "string",
                   "description": "正文差异"
+                },
+                "warning": {
+                  "type": "string",
+                  "description": "清空内容或变更绑定的提示"
                 }
               },
               "required": [
                 "publicationId",
                 "revision",
                 "path",
-                "diff"
+                "diff",
+                "warning"
               ],
               "additionalProperties": false
             }
@@ -2025,13 +2030,18 @@
                 "diff": {
                   "type": "string",
                   "description": "正文差异"
+                },
+                "warning": {
+                  "type": "string",
+                  "description": "清空内容或变更绑定的提示"
                 }
               },
               "required": [
                 "publicationId",
                 "revision",
                 "path",
-                "diff"
+                "diff",
+                "warning"
               ],
               "additionalProperties": false
             }

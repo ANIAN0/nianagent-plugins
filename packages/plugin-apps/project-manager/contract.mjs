@@ -113,20 +113,26 @@ const change = {
       },
       ["kind", "libraryId", "location", "mode"]
     ),
-    object({
-      kind: { const: "mcp.update" },
-      definitionId: id,
-      definitionSource: {type:"string",enum:["moon","definition"]},
-      target: client,
-      entryName,
-    },["kind","definitionId","target","entryName"]),
-    object({
-      kind: { const: "mcp.bind" },
-      definitionId: id,
-      definitionSource: {type:"string",enum:["moon","definition"]},
-      targets: { ...array(client), minItems: 1, uniqueItems: true },
-      entryName,
-    },["kind","definitionId","targets","entryName"]),
+    object(
+      {
+        kind: { const: "mcp.update" },
+        definitionId: id,
+        definitionSource: { type: "string", enum: ["moon", "definition"] },
+        target: client,
+        entryName,
+      },
+      ["kind", "definitionId", "target", "entryName"]
+    ),
+    object(
+      {
+        kind: { const: "mcp.bind" },
+        definitionId: id,
+        definitionSource: { type: "string", enum: ["moon", "definition"] },
+        targets: { ...array(client), minItems: 1, uniqueItems: true },
+        entryName,
+      },
+      ["kind", "definitionId", "targets", "entryName"]
+    ),
     object({ kind: { const: "mcp.remove" }, target: client, entryName }),
     object({
       kind: { const: "agents.edit" },
@@ -302,22 +308,46 @@ export const projectManagerOperations = {
     object({ ...identity, expectedRevision: uuid, change }),
     {
       oneOf: [
-        object({ previewId: uuid, diff: text }),
+        object({ previewId: uuid, diff: text, warning: text, reveal: flag }, [
+          "previewId",
+          "diff",
+        ]),
         object({ conflicts: array(text) }),
       ],
     },
     "记录修改前提并返回差异，未提交的预览保留 30 分钟。"
   ),
+  revealChange: operation(
+    "查看本次 MCP 预览中变更字段的原值和新值",
+    object({ ...identity, previewId: uuid }),
+    text,
+    "仅在本机按需读取未完成目标的变更字段。"
+  ),
   applyChange: operation(
     "应用预览",
     object({ previewId: uuid, requestId: uuid }),
-    object({ outcome: text, reason: text }),
+    object({ outcome: text, reason: text, written: array(text) }, [
+      "outcome",
+      "reason",
+    ]),
     "重核磁盘并提交原预览。"
   ),
   getReceipt: operation(
     "查询操作回执",
     object({ requestId: uuid }),
-    object({ outcome: text, reason: text }),
+    object(
+      {
+        outcome: text,
+        reason: text,
+        written: array(text),
+        diff: text,
+        warning: text,
+        reveal: flag,
+        format: text,
+        previewId: uuid,
+      },
+      ["outcome", "reason", "previewId", "diff", "format", "warning", "reveal"]
+    ),
     "查询最近 30 天的操作回执。"
   ),
 }

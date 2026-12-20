@@ -1,7 +1,7 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight } from "lucide-react";
 import { cn } from "cn";
-import { Button } from "./sdk-bridge";
+import { Button } from "@/ui/button";
 import {
   Select,
   SelectContent,
@@ -9,9 +9,9 @@ import {
   SelectItem,
   SelectTrigger,
   SelectValue,
-} from "./sdk-bridge";
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from "./sdk-bridge";
-import { Sheet, SheetContent, SheetHeader, SheetTitle } from "./sdk-bridge";
+} from "@/ui/select";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/ui/dialog";
+import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/ui/sheet";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -20,7 +20,42 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-} from "./sdk-bridge";
+} from "@/ui/alert-dialog";
+
+export function useDraftProtection(dirty: boolean) {
+  useEffect(() => {
+    if (!dirty) return;
+    const warn = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = true;
+    };
+    const leave = (event: MouseEvent) => {
+      if (
+        event.defaultPrevented ||
+        event.ctrlKey ||
+        event.metaKey ||
+        event.shiftKey ||
+        event.button !== 0
+      )
+        return;
+      const link = event.target instanceof Element ? event.target.closest("a[href]") : null;
+      if (
+        link &&
+        link.getAttribute("target") !== "_blank" &&
+        !window.confirm("放弃尚未保存的内容？")
+      ) {
+        event.preventDefault();
+        event.stopPropagation();
+      }
+    };
+    window.addEventListener("beforeunload", warn);
+    document.addEventListener("click", leave, true);
+    return () => {
+      window.removeEventListener("beforeunload", warn);
+      document.removeEventListener("click", leave, true);
+    };
+  }, [dirty]);
+}
 
 export function Choice({
   label,
@@ -38,9 +73,11 @@ export function Choice({
   disabled?: boolean;
 }) {
   return (
-    <Select value={value} onValueChange={onChange} disabled={disabled}>
+    <Select value={value ?? null} onValueChange={onChange} disabled={disabled}>
       <SelectTrigger aria-label={label} className="h-8 w-full text-xs">
-        <SelectValue placeholder={placeholder} />
+        <SelectValue placeholder={placeholder} className="min-w-0 truncate">
+          {options.find((option) => option.value === value)?.label ?? placeholder}
+        </SelectValue>
       </SelectTrigger>
       <SelectContent>
         <SelectGroup>
@@ -90,7 +127,12 @@ export function ProjectDialog({
   children: ReactNode;
 }) {
   const narrow = useContext(Narrow);
-  if (narrow) {
+  const [sheet, setSheet] = useState(narrow);
+  // Changing dialog primitives while typing would remount the form.
+  useEffect(() => {
+    if (!open) setSheet(narrow);
+  }, [open, narrow]);
+  if (sheet) {
     return (
       <Sheet open={open} onOpenChange={onOpenChange}>
         <SheetContent className="flex flex-col gap-4 overflow-y-auto p-5 data-[side=right]:w-full sm:data-[side=right]:max-w-none">

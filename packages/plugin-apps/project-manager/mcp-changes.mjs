@@ -2,8 +2,17 @@ import { contentDigest } from "./inspect.mjs"
 import { randomUUID } from "node:crypto"
 import { join } from "node:path"
 import lockfile from "proper-lockfile"
-import { replaceJson, withAcquiredLock } from "@moon/workbench-shared/atomic-file.mjs"
-import { planMcp, applyMcp, readPreview } from "./mcp-files.mjs"
+import {
+  replaceJson,
+  withAcquiredLock,
+} from "@moon/workbench-shared/atomic-file.mjs"
+import {
+  planMcp,
+  applyMcp,
+  readPreview,
+  planIgnore,
+  describeFiles,
+} from "./mcp-files.mjs"
 function fromMoonConfiguration(server) {
   const c = server.configuration
   return {
@@ -12,13 +21,15 @@ function fromMoonConfiguration(server) {
     args: c.transport === "stdio" ? (c.args ?? []) : [],
     url: c.transport === "http" ? c.url : "",
     env: Object.fromEntries((c.env ?? []).map((e) => [e.name, e.value])),
-    headers: Object.fromEntries((c.headers ?? []).map((h) => [h.name, h.value])),
+    headers: Object.fromEntries(
+      (c.headers ?? []).map((h) => [h.name, h.value])
+    ),
     revision: server.revision ?? 1,
     source: "moon",
   }
 }
 
-async function resolveDefinition(host, {definitionId,definitionSource}) {
+async function resolveDefinition(host, { definitionId, definitionSource }) {
   if (definitionSource === "moon") {
     const server = await host.mcp.projectServer(definitionId)
     return server ? fromMoonConfiguration(server) : undefined
@@ -39,6 +50,13 @@ export function createMcpChanges(host, project) {
       const proof = await host.mcp.cleanupEvidence(entry.path, change.entryName)
       const previewId = randomUUID()
       const { path } = await host.mcp.personal()
+      const diff =
+        "移除 Moon / Pi 个人服务 " +
+        change.entryName +
+        "\n" +
+        path +
+        "\n项目连接验证时间 " +
+        proof.testedAt
       await replaceJson(
         join(host.directory, "previews", previewId + ".json"),
         {
@@ -47,25 +65,15 @@ export function createMcpChanges(host, project) {
           root: entry.path,
           name: change.entryName,
           proof,
+          diff,
         },
         { signal }
       )
-      return {
-        previewId,
-        diff:
-          "移除 Moon / Pi 个人服务 " +
-          change.entryName +
-          "\n" +
-          path +
-          "\n项目连接验证时间 " +
-          proof.testedAt,
-      }
+      return { previewId, diff }
     }
 
     const bind = change.kind !== "mcp.remove"
-    const definition = bind
-      ? await resolveDefinition(host, change)
-      : undefined
+    const definition = bind ? await resolveDefinition(host, change) : undefined
     if (bind && !definition) throw new Error("未找到对应的 MCP 服务配置。")
     const clients = change.targets ?? [change.target]
     const files = await Promise.all(
@@ -81,11 +89,42 @@ export function createMcpChanges(host, project) {
     )
     if (files.some((f) => seen.mcpFiles[f.file] !== contentDigest(f.before)))
       throw new Error("MCP 配置在读取后已变化，请刷新并重新预览。")
+    const tracked = files
+      .filter((item) => seen.tracked?.includes(item.file))
+      .map((item) => item.file)
+    const warning = [
+      "请核对命令参数、地址、环境变量和请求头，项目文件可能包含凭据。",
+      seen.tracked == null ? "未能确认 Git 跟踪状态，请在提交前核对。" : "",
+      tracked.length
+        ? "Git 已跟踪 " +
+          tracked.join("、") +
+          "，忽略规则对已跟踪文件无效，提交仍可能包含凭据。"
+        : "",
+      bind && clients.includes("Codex")
+        ? "忽略整个 .codex/config.toml，包含其中的其他项目设置。"
+        : "",
+    ]
+      .filter(Boolean)
+      .join("\n")
+    if (bind) files.unshift(await planIgnore(entry.path, files))
+    const heading =
+      (change.kind === "mcp.update" ? "更新 " : bind ? "添加 " : "移除 ") +
+      change.entryName +
+      (definition
+        ? " · 来源 " +
+          (definition.source === "moon" ? "Moon / " : "项目定义 / ") +
+          definition.name
+        : "")
+    const diff = heading + "\n\n" + describeFiles(files, change.entryName)
     const previewId = randomUUID()
     await replaceJson(
       join(host.directory, "previews", previewId + ".json"),
       {
         kind: "mcp",
+        name: change.entryName,
+        heading,
+        diff,
+        warning,
         projectId,
         root: entry.path,
         ino: String(info.ino),
@@ -101,23 +140,10 @@ export function createMcpChanges(host, project) {
       },
       { signal }
     )
-    return {
-      previewId,
-      diff: (definition?.source === "moon" && (Object.keys(definition.env).length || Object.keys(definition.headers).length || /[?#]/.test(definition.url))
-        ? "所选全局配置的环境变量、请求头或 URL 参数将写入项目文件，请核对敏感信息。\n" : "") + files
-        .map(
-          (item) =>
-            item.file +
-            " · " +
-            (change.kind === "mcp.update"
-              ? "更新 "
-              : bind
-                ? "添加 "
-                : "移除 ") +
-            change.entryName
-        )
-        .join("\n"),
-    }
+    return { previewId, diff, warning, reveal: true }
+  }
+  function reveal(plan) {
+    return plan.heading + "\n\n" + describeFiles(plan.files, plan.name, true)
   }
   async function applyConfig(preview, previewId, signal) {
     if (preview.kind === "cleanup") {
@@ -165,5 +191,5 @@ export function createMcpChanges(host, project) {
       applyMcp(await readPreview(stateFile), stateFile, signal)
     )
   }
-  return { previewConfig, applyConfig }
+  return { previewConfig, applyConfig, reveal }
 }

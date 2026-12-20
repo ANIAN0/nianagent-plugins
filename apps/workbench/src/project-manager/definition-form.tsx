@@ -1,10 +1,10 @@
 import { useState } from "react";
 import { Plus, Trash2 } from "lucide-react";
-import { Alert, AlertDescription } from "./sdk-bridge";
-import { Button } from "./sdk-bridge";
-import { DialogFooter } from "./sdk-bridge";
-import { Field, FieldGroup, FieldLabel, FieldLegend, FieldSet } from "./sdk-bridge";
-import { Input } from "./sdk-bridge";
+import { Alert, AlertDescription } from "@/ui/alert";
+import { Button } from "@/ui/button";
+import { DialogFooter } from "@/ui/dialog";
+import { Field, FieldGroup, FieldLabel, FieldLegend, FieldSet } from "@/ui/field";
+import { Input } from "@/ui/input";
 import { Choice } from "./panel-controls";
 
 export type Definition = {

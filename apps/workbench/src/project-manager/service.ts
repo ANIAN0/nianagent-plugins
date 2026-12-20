@@ -1,4 +1,4 @@
-import { callPlugin } from "./sdk-bridge";
+import { callPlugin } from "@/workbench/plugin-client";
 
 export type Project = {
   id: string;
@@ -6,6 +6,7 @@ export type Project = {
   path: string;
   available: boolean;
   sources: string[];
+  aliases: string[];
 };
 
 export const skillLabels = {
@@ -70,13 +71,23 @@ export type Preview = {
   previewId: string;
   diff: string;
   format?: "diff" | "summary";
+  warning?: string;
+  reveal?: boolean;
+  progress?: string;
+  written?: string[];
+  expired?: boolean;
 };
 
+export type ChangeResult = { outcome: string; reason: string; written?: string[] };
+export type Receipt = ChangeResult & Preview;
 export type Snippet = { id: string; name: string; content: string };
 export type Template = { id: string; name: string; snippetIds: string[] };
 
-export async function invoke<T>(name: string, input: object = {}, signal?: AbortSignal) {
-  return (await callPlugin<{ value: T }>("project-manager", name, input, undefined, signal)).value;
+type Operation =
+  keyof typeof import("../../../../packages/plugin-apps/project-manager/contract.mjs").projectManagerOperations;
+
+export async function invoke<T>(name: Operation, input: object = {}, signal?: AbortSignal) {
+  return (await callPlugin<{ value: T }>("project-manager", name, input, signal)).value;
 }
 
 export type ResourceDialogProps = {

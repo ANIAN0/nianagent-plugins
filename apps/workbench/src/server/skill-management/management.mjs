@@ -1,9 +1,6 @@
 import { libraryActions } from "./library-actions.mjs"
 import { libraryLocation } from "./library-location.mjs"
-import lockfile from "proper-lockfile"
-import { join } from "node:path"
-import { mkdir } from "node:fs/promises"
-import { withAcquiredLock } from "@moon/workbench-shared/atomic-file.mjs"
+import { withLibrary } from "./library-lock.mjs"
 import { skillWorkbenchOperations } from "@moon/workbench-shared/plugins/skill-workbench/contract.mjs"
 import { createProjectSkills } from "./project-skills.mjs"
 import { externalLibrary } from "./external-library.mjs"
@@ -21,7 +18,7 @@ function createManagement() {
   const directory = dataDirs.skills
   const { storage } = createPluginStorage(directory)
   const authored = async () => (await getSkillsRuntime()).service
-  const external = externalLibrary(directory)
+  const external = externalLibrary(directory, authored)
   const projects = createProjectSkills(
     directory,
     (signal) => readRegisteredProjects(projectDataRoot, readWorkspaceDocument, signal),
@@ -30,17 +27,7 @@ function createManagement() {
   )
   const actions = libraryActions(directory, projects, external)
   const location = libraryLocation(directory, external.globalDirectory)
-  const locked = async (fn) => {
-    await mkdir(directory, { recursive: true })
-    const unlock = await lockfile.lock(join(directory, "library-access"), {
-      realpath: false,
-      retries: { retries: 30, minTimeout: 50, maxTimeout: 200 },
-    })
-    return withAcquiredLock(unlock, async () => {
-      await location.recover()
-      return fn()
-    })
-  }
+  const locked = (fn) => withLibrary(directory, fn)
   // These operations use the remote market or independently versioned preferences.
   // Library readers share the migration lock: some reads initialize directories.
   const outsideLibrary = new Set(["marketSearch", "preferences", "saveLabels", "savePreset"])

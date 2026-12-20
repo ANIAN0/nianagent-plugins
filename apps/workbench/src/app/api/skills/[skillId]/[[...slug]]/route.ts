@@ -29,7 +29,7 @@ async function handle(
       if (method === "PATCH") {
         const body = await readJson()
         return NextResponse.json(
-          runtime.service.updateSkillMeta(skillId, { ...body, actor })
+          await runtime.service.updateSkillMeta(skillId, { ...body, actor })
         )
       }
       if (method === "DELETE") {

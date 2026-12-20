@@ -1,8 +1,8 @@
 import { forwardRef, useImperativeHandle, useState } from "react";
 import { Copy, ExternalLink, Link2Off, MoreHorizontal, Plus, Search, Upload } from "lucide-react";
-import { Alert, AlertDescription } from "./sdk-bridge";
-import { Button } from "./sdk-bridge";
-import { DialogFooter } from "./sdk-bridge";
+import { Alert, AlertDescription } from "@/ui/alert";
+import { Button } from "@/ui/button";
+import { DialogFooter } from "@/ui/dialog";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -10,11 +10,11 @@ import {
   DropdownMenuItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
-} from "./sdk-bridge";
-import { Empty, EmptyContent, EmptyHeader, EmptyTitle } from "./sdk-bridge";
-import { Field, FieldGroup, FieldLabel } from "./sdk-bridge";
-import { Input } from "./sdk-bridge";
-import { notifyToast } from "./sdk-bridge";
+} from "@/ui/dropdown-menu";
+import { Empty, EmptyContent, EmptyHeader, EmptyTitle } from "@/ui/empty";
+import { Field, FieldGroup, FieldLabel } from "@/ui/field";
+import { Input } from "@/ui/input";
+import { notifyToast } from "@/workbench/plugin-client";
 import {
   Select,
   SelectContent,
@@ -22,7 +22,7 @@ import {
   SelectItem,
   SelectTrigger,
   SelectValue,
-} from "./sdk-bridge";
+} from "@/ui/select";
 import {
   Table,
   TableBody,
@@ -31,7 +31,7 @@ import {
   TableHead,
   TableHeader,
   TableRow,
-} from "./sdk-bridge";
+} from "@/ui/table";
 import { Choice, DataTablePagination, ProjectDialog, useRetainedValue } from "./panel-controls";
 import { invoke, type ResourceDialogProps, type SkillSection } from "./service";
 
@@ -142,12 +142,9 @@ export const SkillsPanel = forwardRef<
   ResourceDialogProps & {
     disabled: boolean;
     data: SkillSection;
-    openPlugin?: (pluginId: string) => void;
+    openPlugin: (pluginId: string) => void;
   }
->(function SkillsPanel(
-  { projectId, pending, run, buildPreview, disabled, data, openPlugin },
-  ref,
-) {
+>(function SkillsPanel({ projectId, pending, run, buildPreview, disabled, data, openPlugin }, ref) {
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<SkillFilter>("all");
   const [page, setPage] = useState(1);
@@ -218,7 +215,8 @@ export const SkillsPanel = forwardRef<
         rows.find((row) => row.id === item.libraryId) ??
         matches.find((r) => r.source === item.resolved) ??
         (matches.length === 1 ? matches[0] : undefined);
-      if (!matched && matches.length > 1) throw new Error("有多个同名条目，请按来源选择。");
+      if (!matched && matches.length > 1)
+        throw new Error("存在重复安装标识，请在 Skill 工作台核对来源后重试。");
       let targetLibraryId = matched?.id ?? "";
       if (mode === "source") {
         if (!/^[a-z0-9][a-z0-9-]{0,62}[a-z0-9]?$/.test(item.name)) {
@@ -489,12 +487,12 @@ export const SkillsPanel = forwardRef<
                                   <Copy />
                                   复制路径
                                 </DropdownMenuItem>
-                                {openPlugin && (
+                                {
                                   <DropdownMenuItem onClick={() => openPlugin("skill-workbench")}>
                                     <ExternalLink />
                                     打开 Skill 工作台
                                   </DropdownMenuItem>
-                                )}
+                                }
                               </DropdownMenuGroup>
                             </DropdownMenuContent>
                           </DropdownMenu>
@@ -590,7 +588,7 @@ export const SkillsPanel = forwardRef<
             <EmptyHeader>
               <EmptyTitle>Skill 库为空</EmptyTitle>
             </EmptyHeader>
-            {openPlugin && (
+            {
               <EmptyContent>
                 <Button
                   variant="outline"
@@ -604,7 +602,7 @@ export const SkillsPanel = forwardRef<
                   打开 Skill 工作台
                 </Button>
               </EmptyContent>
-            )}
+            }
           </Empty>
         )}
       </ProjectDialog>

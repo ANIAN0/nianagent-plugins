@@ -27,7 +27,7 @@ function validate(items) {
   return items
 }
 
-async function mergeProjects(custom, items, signal) {
+async function mergeProjects(custom, items, signal, identities = []) {
   const rows = new Map()
   for (const [source, entries] of [
     ["custom", custom],
@@ -47,22 +47,31 @@ async function mergeProjects(custom, items, signal) {
       if (existing) {
         if (!existing.sources.includes(source)) existing.sources.push(source)
         existing.aliases.push(entry.id)
-      } else
+      } else {
+        const id =
+          identities.find(
+            (row) => row.workspace === entry.id && key(row.path) === key(path)
+          )?.id ?? entry.id
         rows.set(key(path), {
-          id: entry.id,
+          id,
           name: entry.name || basename(path) || path,
           path,
           sources: [source],
-          aliases: [entry.id],
+          aliases: id === entry.id ? [id] : [id, entry.id],
           available,
         })
+      }
     }
   }
   return [...rows.values()]
 }
 
 // Workbench readers must never initialize the host's registry or default workspace.
-export async function readRegisteredProjects(directory, readWorkspaceDocument, signal) {
+export async function readRegisteredProjects(
+  directory,
+  readWorkspaceDocument,
+  signal
+) {
   if (!directory)
     throw Object.assign(new Error("未连接 Moon 项目登记目录。"), {
       status: 503,
@@ -84,7 +93,8 @@ export async function readRegisteredProjects(directory, readWorkspaceDocument, s
   return mergeProjects(
     validate(projects ? projects.items : legacy ? legacy.customProjects : []),
     validate(workspaces ? workspaces.items : []),
-    signal
+    signal,
+    projects?.identities
   )
 }
 
@@ -120,9 +130,9 @@ export function createProjectRegistry(directory, workspaces) {
   }
 
   async function list(signal) {
-    const custom = await locked((doc) => doc.items, signal)
+    const doc = await locked((doc) => doc, signal)
     const items = (await workspaces.list(signal)).items
-    return mergeProjects(custom, items, signal)
+    return mergeProjects(doc.items, items, signal, doc.identities)
   }
 
   async function register(path, signal) {
@@ -130,7 +140,10 @@ export function createProjectRegistry(directory, workspaces) {
     const canonical = await realpath(path)
     if (!(await stat(canonical)).isDirectory()) throw new Error("请选择目录。")
     await locked(async (doc, save) => {
-      for (const item of doc.items) {
+      for (const item of [
+        ...doc.items,
+        ...(await workspaces.list(signal)).items,
+      ]) {
         const existing = await realpath(item.path).catch(() => item.path)
         if (key(existing) === key(canonical)) return
       }
@@ -154,6 +167,20 @@ export function createProjectRegistry(directory, workspaces) {
         if (key(await realpath(row.path).catch(() => row.path)) !== key(path))
           keep.push(row)
       }
+      // The workspace survives removal of the manual source. Keep its binding key.
+      const workspacesAtPath = await mergeProjects(
+        [],
+        (await workspaces.list(signal)).items,
+        signal
+      )
+      const workspace = workspacesAtPath.find(
+        (row) => key(row.path) === key(path)
+      )
+      doc.identities = (doc.identities ?? []).filter(
+        (row) => key(row.path) !== key(path)
+      )
+      if (workspace)
+        doc.identities.push({ workspace: workspace.id, path, id: item.id })
       doc.items = keep
       await save()
     }, signal)

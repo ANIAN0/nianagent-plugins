@@ -5,28 +5,10 @@
   "private": true,
   "description": "统一管理项目目录登记，查看并配置项目的 Skills、MCP 与 AGENTS.md。",
   "type": "module",
-  "scripts": {
-    "build:web": "vite build --config vite.config.ts",
-    "dev:web": "vite build --config vite.config.ts --watch"
-  },
-  "devDependencies": {
-    "@moon/plugin-sdk": "file:../../vendor/moon-plugin-sdk-1.3.1.tgz",
-    "@tailwindcss/vite": "4.3.3",
-    "cn": "0.4.0",
-    "lucide-react": "1.49.0",
-    "react": "19.3.0",
-    "react-dom": "19.3.0",
-    "react-markdown": "10.1.0",
-    "remark-gfm": "4.0.1",
-    "tailwindcss": "4.3.3",
-    "vite": "8.3.1"
-  },
   "moon": {
     "id": "project-manager",
     "apiVersion": 1,
     "hostRange": "^1",
-    "webSdkMinor": 3,
-    "web": "index.mjs",
     "frontendOnly": true,
     "contributions": {
       "pages": [
@@ -35,7 +17,8 @@
           "title": "项目管理",
           "version": 1,
           "remote": false,
-          "host": "app",
+          "host": "workbench",
+          "path": "/project-manager",
           "deepLinkAliases": [
             "open-project-manager"
           ]
@@ -53,7 +36,9 @@
       "repository": "https://github.com/ANIAN0/nianagent-plugins/tree/main/plugins/project-manager"
     },
     "capabilities": {},
-    "dependencies": [],
+    "dependencies": [
+      "moon-workbench"
+    ],
     "compatibility": {
       "webSdk": "^2.0.0",
       "backend": "^0.2.0"

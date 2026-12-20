@@ -34,7 +34,7 @@ export function buildSharedTools(service) {
     },
     async create_skill(input, moon) {
       return ok(
-        service.createSkill({
+        await service.createSkill({
           ...input,
           actor: actorFrom(moon),
         })
