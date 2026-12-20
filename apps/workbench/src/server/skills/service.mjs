@@ -108,7 +108,7 @@ export function createSkillService(store, host = {}) {
   }
 
   /** @param {string} skillId @param {number} fromVersion @param {number} toVersion */
-  const compareVersions = (skillId, fromVersion, toVersion) => {
+  const compareVersions = (skillId, fromVersion, toVersion, offset = 0) => {
     const fromSnap = resolveSnapshot(skillId, fromVersion)
     const toSnap = resolveSnapshot(skillId, toVersion)
     const fromMap = new Map(
@@ -149,21 +149,45 @@ export function createSkillService(store, host = {}) {
         diffs.push({ blockId: id, status: "removed", from: fromBlk, to: null })
       }
     }
-    const allRevisions = store.listRevisions(skillId)
+    const oldFiles = new Map(fromSnap.assets.map((a) => [a.relPath, a.content]))
+    const newFiles = new Map(toSnap.assets.map((a) => [a.relPath, a.content]))
+    const assetDiffs = Array.from(
+      new Set([...oldFiles.keys(), ...newFiles.keys()])
+    ).map((relPath) => ({
+      relPath,
+      from: oldFiles.get(relPath) ?? null,
+      to: newFiles.get(relPath) ?? null,
+      status: !oldFiles.has(relPath)
+        ? "added"
+        : !newFiles.has(relPath)
+          ? "removed"
+          : oldFiles.get(relPath) === newFiles.get(relPath)
+            ? "unchanged"
+            : "modified",
+    }))
+
     return {
       from: { versionNumber: fromSnap.versionNumber, label: fromSnap.label },
       to: { versionNumber: toSnap.versionNumber, label: toSnap.label },
       diffs,
-      revisions: allRevisions,
+      assetDiffs,
+      ...store.history(
+        skillId,
+        offset,
+        fromSnap.versionNumber,
+        toSnap.versionNumber,
+        false
+      ),
     }
   }
 
-  /** @param {string} skillId @param {{ versionNumber?: number, targetDir?: string }} [options] */
+  /** @param {string} skillId @param {{ versionNumber?: number, targetDir?: string,revision?:string }} [options] */
   const exportSkillDirectory = async (skillId, options = {}) => {
-    const snap = store.tx(
-      () => resolveSnapshot(skillId, options.versionNumber),
-      "read"
-    )
+    const snap = store.tx(() => {
+      if (!parseVersionNumber(options.versionNumber ?? 0))
+        store.requireRevision(skillId, options)
+      return resolveSnapshot(skillId, options.versionNumber)
+    }, "read")
     const requestedDir = options.targetDir ?? snap.skill.exportDir
     const baseDir = typeof requestedDir === "string" ? requestedDir.trim() : ""
     if (!baseDir || !isAbsolute(baseDir)) {
@@ -205,7 +229,7 @@ export function createSkillService(store, host = {}) {
       notify()
       return res
     },
-    deleteSkill: (skillId, revision = undefined) => {
+    deleteSkill: (skillId, revision) => {
       const res = store.deleteSkill(skillId, revision)
       notify()
       return res
@@ -248,8 +272,10 @@ export function createSkillService(store, host = {}) {
     getVersion: (skillId, versionNumber) =>
       store.getVersion(skillId, parseVersionNumber(versionNumber, 1)),
     getBlockLineage,
-    compareVersions: (skillId, from, to) =>
-      store.tx(() => compareVersions(skillId, from, to), "read"),
+    history: (skillId, offset) =>
+      store.tx(() => store.history(skillId, offset), "read"),
+    compareVersions: (skillId, from, to, offset = 0) =>
+      store.tx(() => compareVersions(skillId, from, to, offset), "read"),
     exportSkillDirectory,
   }
 }

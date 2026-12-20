@@ -2,7 +2,10 @@
 // Moon 管理工作台进程，并转发项目与工具调用。
 import { redactSensitive } from "@moon/plugin-app-kit/redact.mjs"
 import { skillWorkbenchOperations } from "@moon/workbench-shared/plugins/skill-workbench/contract.mjs"
-import { skillTools, managementTools } from "@moon/workbench-shared/plugins/skill-workbench/tool-catalog.mjs"
+import {
+  skillTools,
+  managementTools,
+} from "@moon/workbench-shared/plugins/skill-workbench/tool-catalog.mjs"
 
 export async function activate(host) {
   const supervisor = host.workbench(skillWorkbenchOperations)
@@ -43,6 +46,17 @@ export async function activate(host) {
           }
         )
         const body = await response.json().catch(() => ({}))
+        if (!response.ok && body.code === "REVISION_CONFLICT") {
+          return {
+            isError: true,
+            content: [
+              {
+                type: "text",
+                text: JSON.stringify({ code: body.code, error: body.error }),
+              },
+            ],
+          }
+        }
         if (!response.ok) {
           throw new Error(
             body?.error || `Skill 工具调用失败（HTTP ${response.status}）。`

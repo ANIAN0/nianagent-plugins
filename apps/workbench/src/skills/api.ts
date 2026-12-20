@@ -5,6 +5,7 @@ const normalizeSkillsApiPath = (path: string) => {
   return path
 }
 
+export class SkillConflict extends Error {}
 export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
   const headers = new Headers(init.headers)
   if (init.body && !headers.has("Content-Type")) {
@@ -16,6 +17,8 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
     headers,
   })
   const data = await res.json().catch(() => ({}))
+  if (res.status === 409)
+    throw new SkillConflict(data.error || "请核对最新内容。")
   if (!res.ok) {
     throw new Error(
       (data as { error?: string }).error || `请求失败（${res.status}）`
@@ -31,6 +34,7 @@ export type SkillSummary = {
   description: string
   exportDir: string
   currentVersion: number
+  revision: string
   draftRevision: number
   createdAt: string
   updatedAt: string
@@ -97,6 +101,13 @@ export type BlockLineage = {
 }
 
 export type VersionCompare = {
+  revision: string
+  assetDiffs: {
+    relPath: string
+    from: string | null
+    to: string | null
+    status: "added" | "removed" | "modified" | "unchanged"
+  }[]
   from: { versionNumber: number; label: string }
   to: { versionNumber: number; label: string }
   diffs: Array<{

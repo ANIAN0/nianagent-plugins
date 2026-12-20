@@ -1,5 +1,5 @@
 import { SkillLoading } from "./skill-loading"
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import {
   Collapsible,
   CollapsibleTrigger,
@@ -63,6 +63,7 @@ export function ProjectDistribution({
   onPrefs: (prefs: Prefs) => void
   onRefresh: () => void
 }) {
+  const [projectsError, setProjectsError] = useState("")
   const [projects, setProjects] = useState<Project[]>()
   const [selected, setSelected] = useState<string[]>([])
   const [targets, setTargets] = useState<string[]>([])
@@ -72,6 +73,8 @@ export function ProjectDistribution({
   const [mode, setMode] = useState("link")
   const [lines, setLines] = useState<Line[]>([])
   const [error, setError] = useState("")
+  const lock = useRef(false)
+  const [progress, setProgress] = useState("")
   const [busy, setBusy] = useState(false)
   const entries = [...authored, ...external]
   const groups = [
@@ -94,14 +97,19 @@ export function ProjectDistribution({
     const controller = new AbortController()
     call<Project[]>("listInstallations", {}, controller.signal)
       .then((next) => {
-        if (!controller.signal.aborted) setProjects(next)
+        if (!controller.signal.aborted) {
+          setProjects(next)
+          setProjectsError("")
+        }
       })
       .catch((e) => {
-        if (!controller.signal.aborted) setError(String(e))
+        if (!controller.signal.aborted) setProjectsError(String(e))
       })
     return () => controller.abort()
   }, [revision])
   async function act(fn: () => Promise<void>) {
+    if (lock.current) return
+    lock.current = true
     setBusy(true)
     setError("")
     try {
@@ -109,6 +117,8 @@ export function ProjectDistribution({
     } catch (e) {
       setError(String(e))
     } finally {
+      lock.current = false
+      setProgress("")
       setBusy(false)
     }
   }
@@ -126,16 +136,6 @@ export function ProjectDistribution({
           detail: result.diff,
         }
       }
-      const installed = projects
-        ?.find((p) => p.projectId === target.projectId)
-        ?.items.some(
-          (item) =>
-            item.location === location &&
-            item.libraryId === target.libraryId &&
-            item.state === "sharedLink"
-        )
-      if (mode === "link" && installed)
-        return { ...target, status: "skipped", detail: "已链接" }
       const result = await call<{
         previewId?: string
         diff?: string
@@ -162,6 +162,8 @@ export function ProjectDistribution({
         conflicts: [],
       }
     } catch (e) {
+      if ((e as { code?: string }).code === "ALREADY_LINKED")
+        return { ...target, status: "skipped", detail: String(e) }
       return { ...target, status: "error", detail: String(e) }
     }
   }
@@ -194,14 +196,27 @@ export function ProjectDistribution({
               status: "ready" as const,
             }))
         )
-    for (const [i, row] of next.entries())
-      if (!retry || row.status === "error") next[i] = await preview(row)
+    const work = next
+      .map((row, i) => ({ row, i }))
+      .filter(({ row }) => !retry || row.status === "error")
+    let done = 0
+    for (const { row, i } of work) {
+      setProgress("预览 " + done + "/" + work.length + " · " + row.label)
+      next[i] = await preview({ ...row, previewId: undefined })
+      done++
+      setLines(next.slice(0, retry ? next.length : i + 1))
+    }
     setLines(next)
   }
-  async function apply() {
+  async function apply(only?: Line) {
     const next = [...lines]
+    let done = 0
     for (const [i, row] of next.entries()) {
-      if (row.status !== "ready" || !row.previewId) continue
+      if ((only ? row !== only : row.status !== "ready") || !row.previewId)
+        continue
+      setProgress(
+        "应用 " + done + "/" + (only ? 1 : readyCount) + " · " + row.label
+      )
       try {
         const r = await call<{ outcome: string; reason: string }>(
           ["delete", "export"].includes(mode)
@@ -215,8 +230,29 @@ export function ProjectDistribution({
           detail: r.reason || r.outcome,
         }
       } catch (e) {
-        next[i] = { ...row, status: "error", detail: String(e) }
+        const receipt = await (
+          ["delete", "export"].includes(mode)
+            ? call<{ id: string; outcome: string; reason: string }[]>(
+                "activity"
+              ).then((rows) => rows.find((r) => r.id === row.previewId))
+            : call<{ outcome: string; reason: string }>("installResult", {
+                previewId: row.previewId,
+              })
+        ).catch(() => undefined)
+        next[i] = {
+          ...row,
+          status: receipt?.outcome === "written" ? "written" : "error",
+          detail:
+            receipt?.outcome === "written"
+              ? receipt.reason || "已完成"
+              : (receipt
+                  ? "操作未确认完成。" + receipt.reason
+                  : "暂时无法核对结果，请先查询操作记录。") +
+                " " +
+                String(e),
+        }
       }
+      done++
       setLines([...next])
     }
     onRefresh()
@@ -228,8 +264,18 @@ export function ProjectDistribution({
           role="status"
           className="rounded-lg bg-muted/50 px-3.5 py-2 text-xs text-muted-foreground"
         >
-          正在处理分发操作…
+          {progress || "正在处理分发操作…"}
         </div>
+      )}
+      {projectsError && (
+        <Alert>
+          <AlertDescription>
+            项目清单刷新失败，状态可能已变化。{projectsError}
+            <Button variant="outline" size="xs" onClick={onRefresh}>
+              重试
+            </Button>
+          </AlertDescription>
+        </Alert>
       )}
       {error && (
         <Alert>
@@ -525,7 +571,7 @@ export function ProjectDistribution({
                           </div>
                         )}
                       </div>
-                      {!projects && !error && (
+                      {!projects && !projectsError && !error && (
                         <SkillLoading label="正在读取项目…" shape="list" />
                       )}
                       {projects?.length === 0 && (
@@ -675,7 +721,7 @@ export function ProjectDistribution({
               }
               className={
                 row.status === "written"
-                  ? "bg-status-success/12 text-status-success border-status-success/25"
+                  ? "border-status-success/25 bg-status-success/12 text-status-success"
                   : undefined
               }
             >
@@ -690,6 +736,16 @@ export function ProjectDistribution({
             </Badge>
           </div>
           <pre className="skill-path whitespace-pre-wrap">{row.detail}</pre>
+          {row.status === "error" && row.previewId && (
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={busy}
+              onClick={() => void act(() => apply(row))}
+            >
+              继续原操作
+            </Button>
+          )}
           {row.conflicts && row.conflicts.length > 0 && (
             <div className="grid gap-2 rounded-lg border border-destructive/30 bg-destructive/5 p-3">
               {row.conflicts.map((path) => (
@@ -745,7 +801,7 @@ export function ProjectDistribution({
               size="lg"
               variant={mode === "delete" ? "destructive" : "default"}
               disabled={busy}
-              onClick={() => void act(apply)}
+              onClick={() => void act(() => apply())}
             >
               {mode === "delete" ? `删除 ${readyCount} 个库条目` : "确认应用"}
             </Button>

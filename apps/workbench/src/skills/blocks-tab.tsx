@@ -1,7 +1,7 @@
 "use client"
 
 import { Button as ButtonPrimitive } from "@ui-sdk/react/button"
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import {
   MoreHorizontal,
   ArrowDown,
@@ -25,6 +25,23 @@ import { Textarea } from "@/ui/textarea"
 import { CopyButton } from "./skill-controls"
 import type { SkillDetail } from "./api"
 
+type Draft = {
+  revision: string
+  heading: string
+  content: string
+  reason: string
+  path: string
+}
+type Session = { entries: Record<string, Draft>; block: string; file: string }
+
+const volatileDrafts = new Map<string, Session>()
+export function clearSkillDrafts(id: string) {
+  const key = "moon.skill.drafts." + id
+  volatileDrafts.delete(key)
+  try {
+    sessionStorage.removeItem(key)
+  } catch {}
+}
 export function BlocksTab({
   busy,
   detail,
@@ -39,6 +56,7 @@ export function BlocksTab({
   busy: boolean
   detail: SkillDetail
   onAddBlock: (payload: {
+    revision: string
     heading: string
     content: string
     reason: string
@@ -46,6 +64,7 @@ export function BlocksTab({
   onUpdateBlock: (
     blockId: string,
     payload: {
+      revision: string
       heading: string
       content: string
       reason: string
@@ -55,28 +74,81 @@ export function BlocksTab({
   onMoveBlock: (index: number, delta: -1 | 1) => void
   onOpenLineage: (blockId: string) => void
   onSaveAsset: (payload: {
+    revision: string
     relPath: string
     content: string
     reason: string
   }) => Promise<boolean>
   onDeleteAsset: (relPath: string, onDeleted: () => void) => void
 }) {
-  const [addingBlock, setAddingBlock] = useState(false)
-  const [addHeading, setAddHeading] = useState("")
-  const [addContent, setAddContent] = useState("")
-  const [addReason, setAddReason] = useState("")
-
-  const [editingBlockId, setEditingBlockId] = useState<string | null>(null)
-  const [editHeading, setEditHeading] = useState("")
-  const [editContent, setEditContent] = useState("")
-  const [editReason, setEditReason] = useState("")
-
-  const [rightPane, setRightPane] = useState<"assets" | "preview">("assets")
-  const [assetDraft, setAssetDraft] = useState({
-    path: "",
-    content: "",
-    reason: "",
+  const revision = detail.skill.revision
+  const key = "moon.skill.drafts." + detail.skill.id
+  const [session, setSession] = useState<Session>(() => {
+    try {
+      const memory = volatileDrafts.get(key)
+      if (memory) return memory
+      const raw = sessionStorage.getItem(key)
+      if (raw) return JSON.parse(raw)
+    } catch {}
+    return { entries: {}, block: "", file: "new" }
   })
+  const [storageError, setStorageError] = useState(false)
+  useEffect(() => {
+    try {
+      if (Object.keys(session.entries).length)
+        sessionStorage.setItem(key, JSON.stringify(session))
+      else sessionStorage.removeItem(key)
+      volatileDrafts.delete(key)
+      setStorageError(false)
+    } catch {
+      volatileDrafts.set(key, session)
+      setStorageError(true)
+      const warn = (event: BeforeUnloadEvent) => {
+        event.preventDefault()
+        event.returnValue = true
+      }
+      window.addEventListener("beforeunload", warn)
+      return () => window.removeEventListener("beforeunload", warn)
+    }
+  }, [key, session])
+  const empty = { revision, heading: "", content: "", reason: "", path: "" }
+  const editingBlockId = session.block
+  const blockKey = "block:" + editingBlockId
+  const assetKey = "file:" + session.file
+  const add = session.entries.add ?? empty
+  const edit = session.entries[blockKey] ?? empty
+  const addingBlock = Boolean(session.entries.add)
+  const { heading: addHeading, content: addContent, reason: addReason } = add
+  const {
+    heading: editHeading,
+    content: editContent,
+    reason: editReason,
+  } = edit
+  const currentFile = detail.assets.find(
+    (a) => a.id === session.file || "saved:" + a.relPath === session.file
+  )
+  const assetDraft = session.entries[assetKey] ?? {
+    ...empty,
+    path: currentFile?.relPath ?? "",
+    content: currentFile?.content ?? "",
+  }
+  function put(id: string, draft: Draft) {
+    setSession((old) => ({ ...old, entries: { ...old.entries, [id]: draft } }))
+  }
+  function discard(id: string, expected?: Draft) {
+    setSession((old) => {
+      if (expected && old.entries[id] !== expected) return old
+      const entries = { ...old.entries }
+      delete entries[id]
+      return {
+        ...old,
+        entries,
+        block: id === "block:" + old.block ? "" : old.block,
+        file: id === "file:" + old.file ? "new" : old.file,
+      }
+    })
+  }
+  const [rightPane, setRightPane] = useState<"assets" | "preview">("assets")
   const {
     path: assetPath,
     content: assetContent,
@@ -85,40 +157,46 @@ export function BlocksTab({
 
   const submitAddBlock = async () => {
     const ok = await onAddBlock({
+      revision: add.revision,
       heading: addHeading,
       content: addContent,
       reason: addReason,
     })
     if (ok) {
-      setAddingBlock(false)
-      setAddHeading("")
-      setAddContent("")
-      setAddReason("")
+      discard("add", add)
     }
   }
 
   const submitEditBlock = async (blockId: string) => {
     const ok = await onUpdateBlock(blockId, {
+      revision: edit.revision,
       heading: editHeading,
       content: editContent,
       reason: editReason,
     })
     if (ok) {
-      setEditingBlockId(null)
-      setEditReason("")
+      discard(blockKey, edit)
     }
   }
 
   const submitSaveAsset = async () => {
     const ok = await onSaveAsset({
+      revision: assetDraft.revision,
       relPath: assetPath,
       content: assetContent,
       reason: assetReason || "更新附属文件",
     })
     if (ok) {
-      setAssetDraft((current) =>
-        current === assetDraft ? { ...current, reason: "" } : current
-      )
+      setSession((old) => {
+        if (old.entries[assetKey] !== assetDraft) return old
+        const entries = { ...old.entries }
+        delete entries[assetKey]
+        return {
+          ...old,
+          entries,
+          file: old.file === session.file ? "saved:" + assetPath : old.file,
+        }
+      })
     }
   }
 
@@ -126,6 +204,72 @@ export function BlocksTab({
     <div className="sw-composer sw-document-body">
       {/* 段落编排区 */}
       <section className="min-w-0 shrink-0 p-5">
+        {storageError && (
+          <p role="alert">浏览器无法暂存，请在离开前保存内容。</p>
+        )}
+        {Object.entries(session.entries).map(([id, draft]) => {
+          const block = id.startsWith("block:")
+            ? detail.blocks.find((b) => b.id === id.slice(6))
+            : undefined
+          const file = detail.assets.find((a) => a.relPath === draft.path)
+          const conflict = draft.revision !== revision
+          const missing = id.startsWith("block:") && !block
+          if (
+            !conflict &&
+            !missing &&
+            (id === blockKey || id === assetKey || id === "add")
+          )
+            return null
+          return (
+            <div
+              key={id}
+              className="mb-3 space-y-2 rounded-lg border p-3 text-sm wrap-anywhere"
+            >
+              {conflict ? "内容已更新，请核对最新内容和未保存的输入" : "未保存"}{" "}
+              · {draft.path || draft.heading || block?.heading || "正文段落"}
+              <details>
+                <summary>查看内容</summary>
+                <pre className="wrap-anywhere whitespace-pre-wrap">
+                  最新内容：{block?.heading}{" "}
+                  {block?.content ?? file?.content ?? "无"}
+                </pre>
+                <pre className="wrap-anywhere whitespace-pre-wrap">
+                  我的输入：{draft.heading} {draft.content}
+                  {"\n"}
+                  {draft.reason}
+                </pre>
+              </details>
+              <div className="flex flex-wrap gap-2">
+                {!missing && (
+                  <Button
+                    size="xs"
+                    disabled={busy}
+                    onClick={() => {
+                      put(id, { ...draft, revision })
+                      if (block)
+                        setSession((old) => ({ ...old, block: block.id }))
+                      if (id.startsWith("file:")) {
+                        setSession((old) => ({ ...old, file: id.slice(5) }))
+                        setRightPane("assets")
+                      }
+                    }}
+                  >
+                    {conflict ? "已核对，继续编辑" : "继续编辑"}
+                  </Button>
+                )}
+                {missing && <span>原段落已删除，请复制输入后新增段落。</span>}
+                <Button
+                  variant="outline"
+                  size="xs"
+                  disabled={busy}
+                  onClick={() => discard(id)}
+                >
+                  放弃输入
+                </Button>
+              </div>
+            </div>
+          )
+        })}
         <div className="mb-6 flex flex-wrap items-center justify-between gap-3 border-b pb-4">
           <div className="min-w-0">
             <h2 className="text-xl font-semibold tracking-tight text-foreground">
@@ -142,7 +286,7 @@ export function BlocksTab({
             size="sm"
             className="h-8 shrink-0 gap-1 px-3 text-xs"
             disabled={busy || addingBlock}
-            onClick={() => setAddingBlock(true)}
+            onClick={() => put("add", empty)}
           >
             <Plus className="size-3.5" />
             新增段落
@@ -159,7 +303,9 @@ export function BlocksTab({
                 <span className="skill-label">段落标题（可选）</span>
                 <Input
                   value={addHeading}
-                  onChange={(e) => setAddHeading(e.target.value)}
+                  onChange={(e) =>
+                    put("add", { ...add, heading: e.target.value })
+                  }
                   placeholder="段落小标题（可选，如：前置校验规则）"
                   className="h-8 text-xs"
                 />
@@ -168,7 +314,9 @@ export function BlocksTab({
                 <span className="skill-label">正文内容</span>
                 <Textarea
                   value={addContent}
-                  onChange={(e) => setAddContent(e.target.value)}
+                  onChange={(e) =>
+                    put("add", { ...add, content: e.target.value })
+                  }
                   rows={4}
                   placeholder="输入这段话的 Markdown 内容…"
                   className="font-mono text-xs"
@@ -178,7 +326,9 @@ export function BlocksTab({
                 <span className="skill-label">新增原因</span>
                 <Input
                   value={addReason}
-                  onChange={(e) => setAddReason(e.target.value)}
+                  onChange={(e) =>
+                    put("add", { ...add, reason: e.target.value })
+                  }
                   placeholder="变更原因（必填，用于版本溯源）"
                   className="h-8 text-xs"
                 />
@@ -190,7 +340,7 @@ export function BlocksTab({
                 variant="outline"
                 size="sm"
                 className="h-8 text-xs"
-                onClick={() => setAddingBlock(false)}
+                onClick={() => discard("add")}
               >
                 取消
               </Button>
@@ -242,10 +392,20 @@ export function BlocksTab({
                           size="xs"
                           className="h-7 gap-1 px-2.5 text-xs"
                           onClick={() => {
-                            setEditingBlockId(blk.id)
-                            setEditHeading(blk.heading)
-                            setEditContent(blk.content)
-                            setEditReason("")
+                            setSession((old) => ({
+                              ...old,
+                              block: blk.id,
+                              entries: {
+                                ...old.entries,
+                                ["block:" + blk.id]: old.entries[
+                                  "block:" + blk.id
+                                ] ?? {
+                                  ...empty,
+                                  heading: blk.heading,
+                                  content: blk.content,
+                                },
+                              },
+                            }))
                           }}
                         >
                           <Pencil className="size-3" />
@@ -305,7 +465,9 @@ export function BlocksTab({
                         <span className="skill-label">段落标题（可选）</span>
                         <Input
                           value={editHeading}
-                          onChange={(e) => setEditHeading(e.target.value)}
+                          onChange={(e) =>
+                            put(blockKey, { ...edit, heading: e.target.value })
+                          }
                           className="h-8 text-xs"
                         />
                       </label>
@@ -313,7 +475,9 @@ export function BlocksTab({
                         <span className="skill-label">正文内容</span>
                         <Textarea
                           value={editContent}
-                          onChange={(e) => setEditContent(e.target.value)}
+                          onChange={(e) =>
+                            put(blockKey, { ...edit, content: e.target.value })
+                          }
                           rows={5}
                           className="font-mono text-xs"
                         />
@@ -322,7 +486,9 @@ export function BlocksTab({
                         <span className="skill-label">修改原因</span>
                         <Input
                           value={editReason}
-                          onChange={(e) => setEditReason(e.target.value)}
+                          onChange={(e) =>
+                            put(blockKey, { ...edit, reason: e.target.value })
+                          }
                           placeholder="本次修改原因（必填）"
                           className="h-8 text-xs"
                         />
@@ -333,7 +499,7 @@ export function BlocksTab({
                           variant="outline"
                           size="sm"
                           className="h-8 text-xs"
-                          onClick={() => setEditingBlockId(null)}
+                          onClick={() => discard(blockKey)}
                         >
                           取消
                         </Button>
@@ -414,7 +580,7 @@ export function BlocksTab({
                       size="xs"
                       className="h-6 px-2 text-xs"
                       onClick={() =>
-                        setAssetDraft({ path: "", content: "", reason: "" })
+                        setSession((old) => ({ ...old, file: "new" }))
                       }
                     >
                       <Plus className="size-3" />
@@ -437,11 +603,7 @@ export function BlocksTab({
                         <ButtonPrimitive
                           type="button"
                           onClick={() => {
-                            setAssetDraft({
-                              path: a.relPath,
-                              content: a.content,
-                              reason: "",
-                            })
+                            setSession((old) => ({ ...old, file: a.id }))
                           }}
                           className="inline-flex min-w-0 flex-1 items-center gap-2 py-1 text-left font-mono"
                           title={a.relPath}
@@ -456,12 +618,11 @@ export function BlocksTab({
                           className="size-6 shrink-0 text-muted-foreground hover:text-destructive"
                           onClick={() =>
                             onDeleteAsset(a.relPath, () => {
-                              setAssetDraft((current) =>
-                                current === assetDraft &&
-                                current.path === a.relPath
-                                  ? { path: "", content: "", reason: "" }
-                                  : current
+                              if (
+                                currentFile?.id === a.id &&
+                                !session.entries[assetKey]
                               )
+                                setSession((old) => ({ ...old, file: "new" }))
                             })
                           }
                           aria-label={`删除 ${a.relPath}`}
@@ -488,7 +649,7 @@ export function BlocksTab({
                   id="asset-path"
                   value={assetPath}
                   onChange={(e) =>
-                    setAssetDraft({ ...assetDraft, path: e.target.value })
+                    put(assetKey, { ...assetDraft, path: e.target.value })
                   }
                   placeholder="scripts/validate.py"
                   className="h-8 bg-card font-mono text-xs"
@@ -503,7 +664,7 @@ export function BlocksTab({
                   id="asset-body"
                   value={assetContent}
                   onChange={(e) =>
-                    setAssetDraft({ ...assetDraft, content: e.target.value })
+                    put(assetKey, { ...assetDraft, content: e.target.value })
                   }
                   rows={8}
                   placeholder="脚本或参考文件内容…"
@@ -519,7 +680,7 @@ export function BlocksTab({
                   id="asset-reason"
                   value={assetReason}
                   onChange={(e) =>
-                    setAssetDraft({ ...assetDraft, reason: e.target.value })
+                    put(assetKey, { ...assetDraft, reason: e.target.value })
                   }
                   placeholder="补充校验脚本"
                   className="h-8 bg-card text-xs"
@@ -534,9 +695,7 @@ export function BlocksTab({
                     size="sm"
                     className="h-8 px-3 text-xs"
                     disabled={busy}
-                    onClick={() =>
-                      setAssetDraft({ path: "", content: "", reason: "" })
-                    }
+                    onClick={() => discard(assetKey)}
                   >
                     清空
                   </Button>

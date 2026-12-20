@@ -62,8 +62,7 @@ export function libraryActions(directory, projects, external) {
     }
     const version = id.startsWith("external--")
       ? item.revision
-      : (await projects.authoredService()).getSkillDetail(id).skill
-          .draftRevision
+      : (await projects.authoredService()).getSkillDetail(id).skill.revision
     const plan = {
       previewId,
       id,
@@ -81,7 +80,12 @@ export function libraryActions(directory, projects, external) {
       previewId,
       diff: [
         action === "export"
-          ? "导出 " + item.name
+          ? "导出 " +
+            item.name +
+            (id.startsWith("external--")
+              ? " · 外部库当前内容"
+              : " · 当前草稿") +
+            "（不覆盖同名目录）"
           : "删除 " + item.name + " 及已列出的项目链接",
         destination,
         ...affected.map((item) => item.path + " · " + item.state),
@@ -105,7 +109,7 @@ export function libraryActions(directory, projects, external) {
       const version = externalItem
         ? item.revision
         : (await projects.authoredService()).getSkillDetail(item.id).skill
-            .draftRevision
+            .revision
       if (version !== plan.version)
         throw new Error("条目版本已变化，请重新预览。")
     }
@@ -128,6 +132,7 @@ export function libraryActions(directory, projects, external) {
             ).exportSkillDirectory(item.id, {
               targetDir: work,
               versionNumber: 0,
+              revision: plan.version,
             })
           }
           const info = await lstat(stage, { bigint: true })
@@ -155,7 +160,14 @@ export function libraryActions(directory, projects, external) {
         if (!["sharedLink", "source"].includes(pos.state))
           throw new Error("请先处理实体副本或异常绑定：" + pos.path)
       }
-      for (const pos of plan.affected.filter((p) => p.state === "sharedLink")) {
+      const links = plan.affected.filter((p) => p.state === "sharedLink")
+      plan.completed ??= []
+      for (const pos of links) {
+        if (plan.completed.includes(pos.path)) {
+          if (current.some((item) => item.path === pos.path))
+            throw new Error("项目重新建立了关联，请重新预览。")
+          continue
+        }
         let token = plan.links[pos.path]
         if (!token) {
           token = (
@@ -173,6 +185,20 @@ export function libraryActions(directory, projects, external) {
           await replaceJson(path, plan)
         }
         await projects.apply(token, signal)
+        plan.completed.push(pos.path)
+        plan.reason =
+          "已解除 " +
+          plan.completed.length +
+          "/" +
+          links.length +
+          " 个链接。已处理：" +
+          plan.completed.join("、") +
+          "。待处理：" +
+          links
+            .filter((l) => !plan.completed.includes(l.path))
+            .map((l) => l.path)
+            .join("、")
+        await replaceJson(path, plan)
       }
       plan.removing = true
       await replaceJson(path, plan)
@@ -206,8 +232,17 @@ export function libraryActions(directory, projects, external) {
           action: doc.action || doc.mode,
           entry: doc.id || doc.libraryId,
           target: doc.destination || doc.target || "",
+          resumable:
+            dir === records && doc.started && doc.outcome === "pending",
           outcome: doc.outcome,
-          reason: doc.reason || "",
+          reason:
+            doc.action === "delete" && doc.started && doc.outcome === "pending"
+              ? (doc.reason || "尚无已确认解除的链接") +
+                "。" +
+                ((await row(doc.id))
+                  ? "库条目仍存在"
+                  : "库条目已移除，登记待核对")
+              : doc.reason || "",
         })
       }
     }

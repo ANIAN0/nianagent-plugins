@@ -1,70 +1,133 @@
-// @ts-check
-import { mkdir, realpath, rm, writeFile } from "node:fs/promises"
+import {
+  mkdir,
+  realpath,
+  rm,
+  writeFile,
+  readFile,
+  readdir,
+  lstat,
+  rename,
+  mkdtemp,
+} from "node:fs/promises"
 import { dirname, join } from "node:path"
-import { SkillStoreError, assertSafeRelPath } from "./storage.mjs"
+import { createHash } from "node:crypto"
+import lockfile from "proper-lockfile"
+import { withAcquiredLock } from "@moon/workbench-shared/atomic-file.mjs"
+import { buildManifest, assertPortableName } from "./storage.mjs"
 
-/** @param {string} name */
-function assertPortableName(name) {
-  if (
-    /[<>:"|?*]/.test(name) ||
-    /[. ]$/.test(name) ||
-    [...name].some((char) => char.charCodeAt(0) < 32) ||
-    /^(?:con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])(?:\.|$)/i.test(name)
-  ) {
-    throw new SkillStoreError(
-      "INVALID_EXPORT_PATH",
-      "无法导出的文件名：" + name
+async function inspect(path) {
+  return lstat(path, { bigint: true }).catch((error) => {
+    if (error.code !== "ENOENT") throw error
+    return null
+  })
+}
+
+// Include empty directories and links without traversing link targets.
+async function fingerprint(path) {
+  const hash = createHash("sha256")
+  async function visit(file) {
+    const stat = await inspect(file)
+    if (!stat) throw new Error("导出目录发生变化，请重试。")
+    hash.update(
+      JSON.stringify([
+        file.slice(path.length),
+        String(stat.dev),
+        String(stat.ino),
+        String(stat.size),
+        String(stat.mtimeNs),
+      ])
     )
+    if (stat.isDirectory() && !stat.isSymbolicLink())
+      for (const child of (await readdir(file)).sort())
+        await visit(join(file, child))
   }
+  if (!(await inspect(path))) return null
+  await visit(path)
+  return hash.digest("hex")
 }
 
-/** @param {string} compiledMd @param {Array<{relPath: string, content: string}>} assets */
-function buildManifest(compiledMd, assets) {
-  const files = new Map([["SKILL.md", compiledMd]])
-  const fileKeys = new Set(["skill.md"])
-  const folderNames = new Map()
-  for (const asset of assets) {
-    if (/^[/\\]/.test(asset.relPath)) {
-      throw new SkillStoreError("INVALID_EXPORT_PATH", "资产必须使用相对路径。")
-    }
-    const path = assertSafeRelPath(asset.relPath)
-    const segments = path.split("/")
-    segments.forEach(assertPortableName)
-    const key = path.toLowerCase()
-    if (fileKeys.has(key) || folderNames.has(key)) {
-      throw new SkillStoreError("EXPORT_FILE_CONFLICT", "资产路径冲突：" + path)
-    }
-    for (let length = 1; length < segments.length; length += 1) {
-      const folder = segments.slice(0, length).join("/")
-      const folderKey = folder.toLowerCase()
-      const existing = folderNames.get(folderKey)
-      if (fileKeys.has(folderKey) || (existing && existing !== folder)) {
-        throw new SkillStoreError(
-          "EXPORT_FILE_CONFLICT",
-          "资产路径冲突：" + path
-        )
-      }
-      folderNames.set(folderKey, folder)
-    }
-    fileKeys.add(key)
-    files.set(path, asset.content)
-  }
-  return files
-}
-
-/** @param {string} baseDir @param {string} slug @param {string} compiledMd @param {Array<{relPath: string, content: string}>} assets */
 export async function exportSkillSnapshot(baseDir, slug, compiledMd, assets) {
   assertPortableName(slug)
   const files = buildManifest(compiledMd, assets)
   await mkdir(baseDir, { recursive: true })
   const parent = await realpath(baseDir)
   const skillDir = join(parent, slug)
-  await rm(skillDir, { recursive: true, force: true })
-  await mkdir(skillDir, { recursive: true })
-  for (const [relPath, content] of files) {
-    const file = join(skillDir, relPath)
-    await mkdir(dirname(file), { recursive: true })
-    await writeFile(file, content, "utf8")
-  }
-  return { skillDir, writtenFiles: [...files.keys()], cleanupPending: false }
+  const release = await lockfile.lock(skillDir, {
+    realpath: false,
+    lockfilePath: join(parent, ".moon-export-" + slug + ".lock"),
+  })
+  return withAcquiredLock(release, async (committed) => {
+    const prefix = ".moon-export-" + slug + "-"
+    // A terminated process may have moved the previous directory aside.
+    // Never erase or silently overwrite a stranded backup on the next run.
+    for (const name of await readdir(parent, { withFileTypes: true })) {
+      if (
+        !name.isDirectory() ||
+        !name.name.startsWith(prefix) ||
+        name.name.length !== prefix.length + 6
+      )
+        continue
+      const stranded = join(parent, name.name, "original")
+      if (await inspect(stranded))
+        throw new Error("上次导出保留了原目录，请先核对并移出备份：" + stranded)
+    }
+    const before = await fingerprint(skillDir)
+    const work = await mkdtemp(join(parent, prefix))
+    const stage = join(work, "new"),
+      backup = join(work, "original")
+    let preserve = false,
+      cleanupPending = false
+    try {
+      await mkdir(stage)
+      for (const [relPath, content] of files) {
+        const file = join(stage, relPath)
+        await mkdir(dirname(file), { recursive: true })
+        await writeFile(file, content, { encoding: "utf8", flag: "wx" })
+        if ((await readFile(file, "utf8")) !== content)
+          throw new Error("导出校验失败：" + relPath)
+      }
+      if (
+        (await realpath(baseDir)) !== parent ||
+        (await fingerprint(skillDir)) !== before
+      )
+        throw new Error("导出期间目标已变化，请核对后重试。")
+      if (before) {
+        await rename(skillDir, backup)
+        preserve = true
+      }
+      try {
+        if (await inspect(skillDir))
+          throw new Error("目标位置已被其他操作占用。")
+        await rename(stage, skillDir)
+      } catch (error) {
+        if (preserve) {
+          try {
+            if (await inspect(skillDir)) throw error
+            await rename(backup, skillDir)
+            preserve = false
+          } catch {
+            throw new Error("导出中断，请核对目标。原内容已保留在 " + backup, {
+              cause: error,
+            })
+          }
+        }
+        throw error
+      }
+      committed()
+      preserve = Boolean(
+        before && (await fingerprint(backup).catch(() => null)) !== before
+      )
+    } finally {
+      if (!preserve)
+        await rm(work, { recursive: true, force: true }).catch(() => {
+          cleanupPending = true
+        })
+    }
+    return {
+      skillDir,
+      writtenFiles: [...files.keys()],
+      cleanupPending: cleanupPending || preserve,
+      backupPath: preserve ? backup : cleanupPending ? work : "",
+    }
+  })
 }

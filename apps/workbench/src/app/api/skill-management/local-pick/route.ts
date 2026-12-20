@@ -1,3 +1,5 @@
+import { getSkillsRuntime } from "@/server/skills-runtime"
+import { resolve } from "node:path"
 import { execFile } from "node:child_process"
 import { promisify } from "node:util"
 
@@ -5,7 +7,9 @@ export const dynamic = "force-dynamic"
 
 const run = promisify(execFile)
 
-async function pickOnWindows(kind: "folder" | "archive"): Promise<string | null> {
+async function pickOnWindows(
+  kind: "folder" | "archive"
+): Promise<string | null> {
   const script =
     kind === "folder"
       ? [
@@ -35,7 +39,12 @@ async function pickOnWindows(kind: "folder" | "archive"): Promise<string | null>
 
   const { stdout } = await run(
     "powershell.exe",
-    ["-NoProfile", "-STA", "-Command", "[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false); " + script],
+    [
+      "-NoProfile",
+      "-STA",
+      "-Command",
+      "[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false); " + script,
+    ],
     { windowsHide: false, timeout: 60000 }
   )
   const picked = stdout.trim()
@@ -86,6 +95,12 @@ export async function POST(request: Request) {
     else if (process.platform === "darwin") picked = await pickOnMac(kind)
     else picked = await pickOnLinux(kind)
 
+    if (picked) {
+      const recent = (await getSkillsRuntime()).picked
+      for (const [path, until] of recent)
+        if (until < Date.now()) recent.delete(path)
+      recent.set(resolve(picked), Date.now() + 30 * 60_000)
+    }
     return Response.json({ value: { path: picked } })
   } catch (error) {
     return Response.json(

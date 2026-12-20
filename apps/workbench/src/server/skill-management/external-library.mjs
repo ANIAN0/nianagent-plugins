@@ -18,8 +18,16 @@ import { fetchPack } from "./market-pack.mjs"
 import { extractArchive, maxArchiveBytes } from "./import-archive.mjs"
 import { applyReplacement } from "./replacement.mjs"
 import lockfile from "proper-lockfile"
-import { replaceJson, withAcquiredLock } from "@moon/workbench-shared/atomic-file.mjs"
-import { compareTrees, equalFile, manifest, mergeVersion } from "./package-tree.mjs"
+import {
+  replaceJson,
+  withAcquiredLock,
+} from "@moon/workbench-shared/atomic-file.mjs"
+import {
+  compareTrees,
+  equalFile,
+  manifest,
+  mergeVersion,
+} from "./package-tree.mjs"
 
 const run = promisify(execFile)
 const readJson = async (path) => JSON.parse(await readFile(path, "utf8"))
@@ -29,6 +37,21 @@ const idPattern = /^external--[0-9a-f-]{36}$/
 const inside = (root, child) => {
   const path = relative(root, child)
   return !isAbsolute(path) && path !== ".." && !path.startsWith(".." + sep)
+}
+
+async function metadata(file, directoryName) {
+  const head =
+    (await lstat(file)).size <= 4 * 1024 * 1024
+      ? (await readFile(file, "utf8")).match(
+          /^\uFEFF?---\r?\n([\s\S]*?)\r?\n---(?:\s|$)/
+        )?.[1]
+      : ""
+  const field = (key) =>
+    (head?.match(new RegExp("^" + key + ":\\s*([^\\r\\n]+)$", "m"))?.[1] || "")
+      .trim()
+      .replace(/^["']|["']$/g, "")
+  const name = field("name") || directoryName
+  return { name, description: field("description") }
 }
 
 export function externalLibrary(directory, authored) {
@@ -49,6 +72,28 @@ export function externalLibrary(directory, authored) {
     )
   }
 
+  async function pruneBaselines(entry, baseline) {
+    const retained = new Set([join(entry, baseline)])
+    for (const dir of await readdir(previews, { withFileTypes: true })) {
+      if (!dir.isDirectory() || !/^[a-f0-9-]{36}$/.test(dir.name)) continue
+      const other = await readJson(
+        join(previews, dir.name, "update.json")
+      ).catch((e) => {
+        if (e.code !== "ENOENT") throw e
+      })
+      if (other && !other.finished) {
+        retained.add(other.versionPaths.base)
+        if (other.id === basename(entry))
+          retained.add(join(entry, "baseline-" + dir.name))
+      }
+    }
+    for (const dir of await readdir(entry, { withFileTypes: true })) {
+      if (!dir.isDirectory() || !/^baseline(?:-[0-9a-f-]{36})?$/.test(dir.name))
+        continue
+      const path = join(entry, dir.name)
+      if (!retained.has(path)) await rm(path, { recursive: true, force: true })
+    }
+  }
   async function preview({ origin }, signal) {
     await mkdir(previews, { recursive: true })
     await withAcquiredLock(
@@ -169,21 +214,7 @@ export function externalLibrary(directory, authored) {
                 ? basename(origin).replace(/\.(zip|skill)$/i, "")
                 : basename(dir)
           const file = join(dir, "SKILL.md")
-          const head =
-            (await lstat(file)).size <= 4 * 1024 * 1024
-              ? (await readFile(file, "utf8")).match(
-                  /^\uFEFF?---\r?\n([\s\S]*?)\r?\n---(?:\s|$)/
-                )?.[1]
-              : ""
-          const field = (key) =>
-            (
-              head?.match(
-                new RegExp("^" + key + ":\\s*([^\\r\\n]+)$", "m")
-              )?.[1] || ""
-            )
-              .trim()
-              .replace(/^["']|["']$/g, "")
-          const name = field("name") || directoryName
+          const { name, description } = await metadata(file, directoryName)
           const validName = /^[a-zA-Z0-9_-]{1,128}$/
           const slug = validName.test(directoryName) ? directoryName : name
           if (
@@ -191,7 +222,7 @@ export function externalLibrary(directory, authored) {
             /^(con|prn|aux|nul|com\d|lpt\d)$/i.test(slug)
           )
             throw new Error("不支持的安装目录名：" + slug)
-          const description = field("description")
+
           if (selectedSlug && selectedSlug !== slug && selectedSlug !== name)
             return
           if (
@@ -300,7 +331,11 @@ export function externalLibrary(directory, authored) {
           results.push(existing.id)
           continue
         }
-        checkSkillIdentity({ ...item, name: item.name || item.slug }, (await authored()).listSkills(), rows)
+        checkSkillIdentity(
+          { ...item, name: item.name || item.slug },
+          (await authored()).listSkills(),
+          rows
+        )
         const id = "external--" + randomUUID()
         const stage = await mkdtemp(join(entries, ".import-"))
         try {
@@ -343,6 +378,7 @@ export function externalLibrary(directory, authored) {
     const path = join(receipts, "import-" + previewId + ".json")
     const items = await importResult({ previewId })
     const results = []
+    const known = new Set((await list()).map((item) => item.id))
     for (const key of keys) {
       const prior = items.find((item) => item.key === key)
       if (prior?.outcome === "written") {
@@ -352,7 +388,12 @@ export function externalLibrary(directory, authored) {
       let item
       try {
         const [id] = await importSelected({ previewId, keys: [key] }, signal)
-        item = { key, id, outcome: "written", reason: "" }
+        item = {
+          key,
+          id,
+          outcome: "written",
+          reason: known.has(id) ? "已存在" : "已导入",
+        }
         results.push(id)
       } catch (error) {
         item = {
@@ -380,6 +421,12 @@ export function externalLibrary(directory, authored) {
     ).catch((error) => {
       if (error.code !== "ENOENT") throw error
     })
+    if (!receipt) {
+      const committed = (await list()).find(
+        (row) => row.importKey === previewId
+      )
+      if (committed) return { outcome: "written", reason: committed.revision }
+    }
     return {
       outcome: receipt ? "written" : "pending",
       reason: receipt?.revision || "",
@@ -420,7 +467,8 @@ export function externalLibrary(directory, authored) {
   }
   async function previewUpdate({ id, decisions = {} }, bindings, signal) {
     const row = (await list()).find((row) => row.id === id)
-    if (!row) throw Object.assign(new Error("外部条目不存在。"), { status: 404 })
+    if (!row)
+      throw Object.assign(new Error("外部条目不存在。"), { status: 404 })
     const incoming = await preview(
       { origin: row.branch ? row.origin + "/tree/" + row.branch : row.origin },
       signal
@@ -448,6 +496,20 @@ export function externalLibrary(directory, authored) {
       decisions,
       signal
     )
+    const effective = merged.changes.includes("SKILL.md") ? next : old
+    const meta = await metadata(join(effective, "SKILL.md"), row.slug)
+    if (!merged.conflicts.length) {
+      checkSkillIdentity(
+        { ...meta, slug: row.slug },
+        (await authored()).listSkills(),
+        await list(),
+        id
+      )
+      if (meta.name !== row.name)
+        changes.push("名称：" + row.name + " → " + meta.name)
+      if (meta.description !== row.description)
+        changes.push("描述：" + meta.description)
+    }
     const affected = bindings
       .filter((item) => item.libraryId === id && item.mode === "link")
       .map((item) => item.target)
@@ -459,6 +521,7 @@ export function externalLibrary(directory, authored) {
         mode: "publish",
         affected,
         decisions,
+        meta,
         before: row.importKey,
         revision: incoming.revision || incoming.previewId,
         versionPaths: { base: baseline, next },
@@ -489,6 +552,8 @@ export function externalLibrary(directory, authored) {
       const meta = join(entry, "entry.json")
       const row = await readJson(meta)
       if (row.importKey === previewId) {
+        plan.finished = true
+        await replaceJson(file, plan)
         await replaceJson(join(receipts, "update-" + previewId + ".json"), {
           time: new Date().toISOString(),
           id: row.id,
@@ -524,6 +589,12 @@ export function externalLibrary(directory, authored) {
           signal
         )
       }
+      checkSkillIdentity(
+        { ...plan.meta, slug: row.slug },
+        (await authored()).listSkills(),
+        await list(),
+        row.id
+      )
       const baseline = "baseline-" + previewId
       if (!plan.baselineReady) {
         await cp(plan.versionPaths.next, join(entry, baseline), {
@@ -535,6 +606,7 @@ export function externalLibrary(directory, authored) {
       await applyReplacement(plan, () => replaceJson(file, plan), signal)
       await replaceJson(meta, {
         ...row,
+        ...plan.meta,
         revision: plan.revision,
         importKey: previewId,
         baseline,
@@ -547,6 +619,9 @@ export function externalLibrary(directory, authored) {
       })
       plan.finished = true
       await replaceJson(file, plan)
+      await pruneBaselines(entry, baseline).catch(() => {
+        /* Retry cleanup on a future update. */
+      })
       return { outcome: "written", reason: plan.revision }
     })
   }

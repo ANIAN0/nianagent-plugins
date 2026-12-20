@@ -22,7 +22,7 @@ export function assertSafeRelPath(relPath) {
   if (typeof relPath !== "string" || !relPath.trim()) {
     throw new SkillStoreError("INVALID_PATH", "文件路径不能为空。")
   }
-  const normalized = relPath.replace(/\\/g, "/").replace(/^\/+/, "")
+  const normalized = relPath.replace(/\\/g, "/")
   if (
     normalized.startsWith("/") ||
     /^[A-Za-z]:/.test(normalized) ||
@@ -37,6 +37,55 @@ export function assertSafeRelPath(relPath) {
     )
   }
   return normalized
+}
+
+/** @param {string} name */
+export function assertPortableName(name) {
+  if (
+    /[<>:"|?*]/.test(name) ||
+    /[. ]$/.test(name) ||
+    [...name].some((char) => char.charCodeAt(0) < 32) ||
+    /^(?:con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])(?:\.|$)/i.test(name)
+  ) {
+    throw new SkillStoreError(
+      "INVALID_EXPORT_PATH",
+      "无法导出的文件名：" + name
+    )
+  }
+}
+
+/** @param {string} compiledMd @param {Array<{relPath: string, content: string}>} assets */
+export function buildManifest(compiledMd, assets) {
+  const files = new Map([["SKILL.md", compiledMd]])
+  const fileKeys = new Set(["skill.md"])
+  const folderNames = new Map()
+  for (const asset of assets) {
+    if (/^[/\\]/.test(asset.relPath)) {
+      throw new SkillStoreError("INVALID_EXPORT_PATH", "资产必须使用相对路径。")
+    }
+    const path = assertSafeRelPath(asset.relPath)
+    const segments = path.split("/")
+    segments.forEach(assertPortableName)
+    const key = path.toLowerCase()
+    if (fileKeys.has(key) || folderNames.has(key)) {
+      throw new SkillStoreError("EXPORT_FILE_CONFLICT", "资产路径冲突：" + path)
+    }
+    for (let length = 1; length < segments.length; length += 1) {
+      const folder = segments.slice(0, length).join("/")
+      const folderKey = folder.toLowerCase()
+      const existing = folderNames.get(folderKey)
+      if (fileKeys.has(folderKey) || (existing && existing !== folder)) {
+        throw new SkillStoreError(
+          "EXPORT_FILE_CONFLICT",
+          "资产路径冲突：" + path
+        )
+      }
+      folderNames.set(folderKey, folder)
+    }
+    fileKeys.add(key)
+    files.set(path, asset.content)
+  }
+  return files
 }
 
 export class SkillWorkbenchStore {
@@ -161,6 +210,17 @@ export class SkillWorkbenchStore {
     return this.#mapSkill(row)
   }
 
+  requireRevision(skillId, input) {
+    const skill = this.requireSkill(skillId)
+    if (skill.revision !== input?.revision)
+      throw new SkillStoreError(
+        "REVISION_CONFLICT",
+        "内容或发布版本已变化，请重新读取 Skill，核对后再用最新 revision 提交。",
+        409
+      )
+    return skill
+  }
+
   listSkills() {
     const rows =
       this.db?.prepare("SELECT * FROM skills ORDER BY updated_at DESC").all() ??
@@ -173,6 +233,7 @@ export class SkillWorkbenchStore {
     const slug = String(input.slug || "")
       .trim()
       .toLowerCase()
+    assertPortableName(slug)
     if (!slugRegex.test(slug)) {
       throw new SkillStoreError(
         "INVALID_SLUG",
@@ -266,7 +327,7 @@ export class SkillWorkbenchStore {
       )
     }
     return this.tx(() => {
-      const skill = this.requireSkill(skillId)
+      const skill = this.requireRevision(skillId, input)
       const nextName =
         input.name !== undefined ? String(input.name).trim() : skill.name
       const nextDesc =
@@ -308,11 +369,9 @@ export class SkillWorkbenchStore {
     })
   }
 
-  /** @param {string} skillId @param {number} [revision] */
-  deleteSkill(skillId, revision = undefined) {
+  deleteSkill(skillId, revision) {
     return this.tx(() => {
-      const row = this.requireSkill(skillId)
-      if (revision !== undefined && row.draftRevision !== revision) throw new SkillStoreError("REVISION_CONFLICT", "草稿已变化，请重新预览。", 409)
+      this.requireRevision(skillId, { revision })
       this.db.prepare("DELETE FROM skills WHERE id = ?").run(skillId)
       return { deleted: true, skillId }
     })
@@ -329,7 +388,7 @@ export class SkillWorkbenchStore {
       blocks,
       assets,
       versions,
-      revisions: this.listRevisions(skillId),
+      ...this.history(skillId, 0, 0, 0, true, true),
     }
   }
 
@@ -357,7 +416,7 @@ export class SkillWorkbenchStore {
     const heading = String(input.heading || "").trim()
     const evalStatus = this.#normalizeEvalStatus(input.evalStatus)
     return this.tx(() => {
-      this.requireSkill(skillId)
+      this.requireRevision(skillId, input)
       const active = this.listActiveBlocks(skillId)
       const insertAt =
         typeof input.insertIndex === "number" &&
@@ -416,7 +475,7 @@ export class SkillWorkbenchStore {
       throw new SkillStoreError("REASON_REQUIRED", "修改段落必须填写原因。")
     }
     return this.tx(() => {
-      this.requireSkill(skillId)
+      this.requireRevision(skillId, input)
       const before = this.#getBlockRaw(skillId, blockId)
       if (!before || before.deletedAt) {
         throw new SkillStoreError("NOT_FOUND", `段落不存在：${blockId}`, 404)
@@ -465,7 +524,7 @@ export class SkillWorkbenchStore {
       throw new SkillStoreError("REASON_REQUIRED", "删除段落必须填写原因。")
     }
     return this.tx(() => {
-      this.requireSkill(skillId)
+      this.requireRevision(skillId, input)
       const before = this.#getBlockRaw(skillId, blockId)
       if (!before || before.deletedAt) {
         throw new SkillStoreError("NOT_FOUND", `段落不存在：${blockId}`, 404)
@@ -504,7 +563,7 @@ export class SkillWorkbenchStore {
       throw new SkillStoreError("REASON_REQUIRED", "调整段落顺序必须填写原因。")
     }
     return this.tx(() => {
-      this.requireSkill(skillId)
+      this.requireRevision(skillId, input)
       const active = this.listActiveBlocks(skillId)
       const activeIds = new Set(active.map((b) => b.id))
       const nextIds = Array.isArray(input.orderedBlockIds)
@@ -580,7 +639,7 @@ export class SkillWorkbenchStore {
     }
     const content = typeof input.content === "string" ? input.content : ""
     return this.tx(() => {
-      this.requireSkill(skillId)
+      this.requireRevision(skillId, input)
       const existing = this.db
         .prepare(
           "SELECT * FROM skill_assets WHERE skill_id = ? AND rel_path = ?"
@@ -601,6 +660,7 @@ export class SkillWorkbenchStore {
           )
           .run(id, skillId, relPath, content, ts)
       }
+      buildManifest("", this.listAssets(skillId))
       this.#touchSkillDraft(skillId, ts)
       this.#appendRevision(skillId, {
         versionNumber: 0,
@@ -609,9 +669,13 @@ export class SkillWorkbenchStore {
         actor: input.actor,
         reason,
         beforeSnapshot: existing
-          ? { relPath, contentLength: existing.content.length }
+          ? {
+              relPath,
+              content: existing.content,
+              contentLength: existing.content.length,
+            }
           : null,
-        afterSnapshot: { relPath, contentLength: content.length },
+        afterSnapshot: { relPath, content, contentLength: content.length },
         createdAt: ts,
       })
       return { id, skillId, relPath, content, updatedAt: ts }
@@ -626,7 +690,7 @@ export class SkillWorkbenchStore {
       throw new SkillStoreError("REASON_REQUIRED", "删除附属文件必须填写原因。")
     }
     return this.tx(() => {
-      this.requireSkill(skillId)
+      this.requireRevision(skillId, input)
       const existing = this.db
         .prepare(
           "SELECT * FROM skill_assets WHERE skill_id = ? AND rel_path = ?"
@@ -648,7 +712,7 @@ export class SkillWorkbenchStore {
         blockId: null,
         actor: input.actor,
         reason,
-        beforeSnapshot: { relPath: normalized },
+        beforeSnapshot: { relPath: normalized, content: existing.content },
         afterSnapshot: null,
         createdAt: ts,
       })
@@ -663,10 +727,12 @@ export class SkillWorkbenchStore {
       throw new SkillStoreError("INVALID_INPUT", "发布版本必须填写版本说明。")
     }
     return this.tx(() => {
-      const skill = this.requireSkill(skillId)
+      const skill = this.requireRevision(skillId, input)
       const nextVersion = skill.currentVersion + 1
       const blocks = this.listActiveBlocks(skillId)
       const assets = this.listAssets(skillId)
+      assertPortableName(skill.slug)
+      buildManifest("", assets)
       const ts = nowIso()
       const versionId = `ver_${randomUUID().slice(0, 10)}`
       this.db
@@ -762,12 +828,45 @@ export class SkillWorkbenchStore {
     }
   }
 
+  history(skillId, offset = 0, from = 0, to = 0, all = true, summary = false) {
+    const { revision } = this.requireSkill(skillId)
+    const columns = summary
+      ? "id,skill_id,version_number,action,block_id,actor,reason,created_at"
+      : "*"
+    if (!Number.isSafeInteger(offset) || offset < 0)
+      throw new SkillStoreError("INVALID_INPUT", "历史偏移量无效")
+    const low = Math.min(from || Infinity, to || Infinity)
+    const high = Math.max(from, to)
+    const range = all
+      ? ""
+      : !from && !to
+        ? " AND 0"
+        : !from || !to
+          ? " AND (version_number = 0 OR version_number > ?)"
+          : " AND version_number > ? AND version_number <= ?"
+    const args = all || !high ? [] : !from || !to ? [low] : [low, high]
+    const rows = this.db
+      .prepare(
+        "SELECT " +
+          columns +
+          " FROM skill_revisions WHERE skill_id = ?" +
+          range +
+          " ORDER BY created_at DESC, rowid DESC LIMIT 31 OFFSET ?"
+      )
+      .all(skillId, ...args, offset)
+    return {
+      revision,
+      revisions: this.mapRevisions(rows.slice(0, 30)),
+      nextOffset: rows.length > 30 ? offset + 30 : null,
+    }
+  }
+
   /** @param {string} skillId @param {string} [blockId] */
   listRevisions(skillId, blockId) {
     const rows = blockId
       ? (this.db
           ?.prepare(
-            "SELECT * FROM skill_revisions WHERE skill_id = ? AND block_id = ? ORDER BY created_at ASC"
+            "SELECT * FROM skill_revisions WHERE skill_id = ? AND block_id = ? ORDER BY created_at ASC, rowid ASC"
           )
           .all(skillId, blockId) ?? [])
       : (this.db
@@ -775,6 +874,9 @@ export class SkillWorkbenchStore {
             "SELECT * FROM skill_revisions WHERE skill_id = ? ORDER BY created_at DESC"
           )
           .all(skillId) ?? [])
+    return this.mapRevisions(rows)
+  }
+  mapRevisions(rows) {
     return rows.map((row) => ({
       id: row.id,
       skillId: row.skill_id,
@@ -841,6 +943,7 @@ export class SkillWorkbenchStore {
       exportDir: row.export_dir,
       currentVersion: row.current_version,
       draftRevision: row.draft_revision,
+      revision: row.draft_revision + ":" + row.current_version,
       createdAt: row.created_at,
       updatedAt: row.updated_at,
     }

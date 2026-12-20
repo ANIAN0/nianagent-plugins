@@ -35,10 +35,15 @@ async function handle(
       if (method === "DELETE") {
         const revision = url.searchParams.get("revision")
         try {
-          return NextResponse.json(await management.deleteAuthored(skillId, revision === null ? undefined : Number(revision)))
+          return NextResponse.json(
+            await management.deleteAuthored(skillId, revision)
+          )
         } catch (error) {
           if ((error as { status?: number }).status === 409)
-            return NextResponse.json({ error: (error as Error).message }, { status: 409 })
+            return NextResponse.json(
+              { error: (error as Error).message },
+              { status: 409 }
+            )
           throw error
         }
       }
@@ -78,6 +83,7 @@ async function handle(
             runtime.service.deleteBlock(skillId, blockId, {
               actor,
               reason: body.reason,
+              revision: body.revision,
             })
           )
         }
@@ -102,6 +108,7 @@ async function handle(
           runtime.service.deleteAsset(skillId, body.relPath, {
             actor,
             reason: body.reason,
+            revision: body.revision,
           })
         )
       }
@@ -115,11 +122,14 @@ async function handle(
       )
     }
 
+    const offset = Number(url.searchParams.get("offset") ?? 0)
+    if (method === "GET" && oneSegment && resource === "history")
+      return NextResponse.json(runtime.service.history(skillId, offset))
     if (method === "GET" && oneSegment && resource === "compare") {
       const from = url.searchParams.get("from") ?? "0"
       const to = url.searchParams.get("to") ?? "0"
       return NextResponse.json(
-        runtime.service.compareVersions(skillId, from, to)
+        runtime.service.compareVersions(skillId, from, to, offset)
       )
     }
 

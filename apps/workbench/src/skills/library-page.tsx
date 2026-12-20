@@ -95,6 +95,7 @@ type Prefs = {
   presets: Record<string, string[]>
 }
 type Activity = {
+  resumable?: boolean
   id: string
   time: string
   action: string
@@ -185,14 +186,7 @@ const BROKEN_STATES = new Set([
 
 function matchesFilterQuery(row: Row, tags: string[], searchTerm: string) {
   if (!searchTerm) return true
-  return [
-    row.name,
-    row.slug,
-    row.description,
-    row.origin,
-    row.subdir,
-    ...tags,
-  ]
+  return [row.name, row.slug, row.description, row.origin, row.subdir, ...tags]
     .join(" ")
     .toLowerCase()
     .includes(searchTerm)
@@ -311,6 +305,39 @@ export function SkillLibrary({
   const busy = Boolean(pending)
   const router = useRouter()
   const [revision, refresh] = useState(0)
+  const [syncError, setSyncError] = useState("")
+  const [readErrors, setReadErrors] = useState<Record<string, string>>({})
+  const syncRevision = useRef<number | undefined>(undefined)
+  useEffect(() => {
+    let stopped = false
+    let timer: ReturnType<typeof setTimeout>
+    const controller = new AbortController()
+    async function tick() {
+      try {
+        const res = await fetch("/api/skills/revision", {
+          signal: controller.signal,
+          cache: "no-store",
+        })
+        if (!res.ok) throw new Error()
+        const next = (await res.json()).revision
+        if (stopped) return
+        setSyncError("")
+        if (syncRevision.current !== undefined && next !== syncRevision.current)
+          refresh((n) => n + 1)
+        syncRevision.current = next
+      } catch {
+        if (!stopped) setSyncError("自动同步中断，正在重连。")
+      } finally {
+        if (!stopped) timer = setTimeout(tick, 3000)
+      }
+    }
+    void tick()
+    return () => {
+      stopped = true
+      controller.abort()
+      clearTimeout(timer)
+    }
+  }, [])
   const [loadedRevision, setLoadedRevision] = useState(-1)
   const [loadedActivityRev, setLoadedActivityRev] = useState(-1)
   const [loadedPositionsRev, setLoadedPositionsRev] = useState(-1)
@@ -340,17 +367,25 @@ export function SkillLibrary({
     const controller = new AbortController()
     const preferencesRequest = call<Prefs>("preferences", {}, controller.signal)
       .then((result) => {
-        if (!controller.signal.aborted) setPrefs(result)
+        if (!controller.signal.aborted) {
+          setPrefs(result)
+          setReadErrors((old) => ({ ...old, preferences: "" }))
+        }
       })
       .catch((e) => {
-        if (!controller.signal.aborted) setError(String(e))
+        if (!controller.signal.aborted)
+          setReadErrors((old) => ({ ...old, preferences: String(e) }))
       })
     const catalogRequest = call<Catalog>("libraryList", {}, controller.signal)
       .then((next) => {
-        if (!controller.signal.aborted) setData(next)
+        if (!controller.signal.aborted) {
+          setData(next)
+          setReadErrors((old) => ({ ...old, catalog: "" }))
+        }
       })
       .catch((e) => {
-        if (!controller.signal.aborted) setError(String(e))
+        if (!controller.signal.aborted)
+          setReadErrors((old) => ({ ...old, catalog: String(e) }))
       })
     void Promise.all([preferencesRequest, catalogRequest]).then(() => {
       if (!controller.signal.aborted) setLoadedRevision(revision)
@@ -360,14 +395,18 @@ export function SkillLibrary({
 
   useEffect(() => {
     if (tab === "activity") {
-      if (loadedActivityRev === revision && activity !== undefined) return
+      if (loadedActivityRev === revision) return
       const controller = new AbortController()
       call<Activity[]>("activity", {}, controller.signal)
         .then((rows) => {
-          if (!controller.signal.aborted) setActivity(rows)
+          if (!controller.signal.aborted) {
+            setActivity(rows)
+            setReadErrors((old) => ({ ...old, activity: "" }))
+          }
         })
         .catch((e) => {
-          if (!controller.signal.aborted) setError(String(e))
+          if (!controller.signal.aborted)
+            setReadErrors((old) => ({ ...old, activity: String(e) }))
         })
         .finally(() => {
           if (!controller.signal.aborted) setLoadedActivityRev(revision)
@@ -375,22 +414,29 @@ export function SkillLibrary({
       return () => controller.abort()
     }
     if (tab !== "positions") return
-    if (loadedPositionsRev === revision && positions !== undefined) return
+    if (loadedPositionsRev === revision) return
     const controller = new AbortController()
     call<Install[]>("listInstallations", {}, controller.signal)
       .then((items) => {
-        if (!controller.signal.aborted) setPositions(items)
+        if (!controller.signal.aborted) {
+          setPositions(items)
+          setReadErrors((old) => ({ ...old, positions: "" }))
+        }
       })
       .catch((e) => {
-        if (!controller.signal.aborted) setError(String(e))
+        if (!controller.signal.aborted)
+          setReadErrors((old) => ({ ...old, positions: String(e) }))
       })
       .finally(() => {
         if (!controller.signal.aborted) setLoadedPositionsRev(revision)
       })
     return () => controller.abort()
-  }, [tab, revision, loadedActivityRev, loadedPositionsRev, activity, positions])
+  }, [tab, revision, loadedActivityRev, loadedPositionsRev])
 
+  const usageRequest = useRef(0),
+    packageRequest = useRef(0)
   const loadInspectorUsage = useCallback((skillId: string) => {
+    const request = ++usageRequest.current
     setInspectorUsage({ id: skillId, loading: true, error: "" })
     void call<Install[]>("listInstallations", {})
       .then((projects) => {
@@ -405,57 +451,70 @@ export function SkillLibrary({
             }))
         )
         setInspectorUsage((prev) =>
-          prev.id === skillId ? { id: skillId, items, loading: false, error: "" } : prev
+          request === usageRequest.current && prev.id === skillId
+            ? { id: skillId, items, loading: false, error: "" }
+            : prev
         )
       })
       .catch((e) => {
         const msg = e instanceof Error ? e.message : String(e)
         setInspectorUsage((prev) =>
-          prev.id === skillId ? { id: skillId, loading: false, error: msg } : prev
-        )
-      })
-  }, [])
-
-  const loadInspectorPackage = useCallback((skillId: string, filePath?: string) => {
-    setInspectorPkg((prev) => ({
-      id: skillId,
-      detail: prev.id === skillId ? prev.detail : undefined,
-      loading: true,
-      error: "",
-    }))
-    void call<PackageDetail>(
-      "libraryDetail",
-      filePath ? { id: skillId, file: filePath } : { id: skillId }
-    )
-      .then((detail) => {
-        setInspectorPkg((prev) =>
-          prev.id === skillId
-            ? { id: skillId, detail, loading: false, error: "" }
-            : prev
-        )
-      })
-      .catch((e) => {
-        const msg = e instanceof Error ? e.message : String(e)
-        setInspectorPkg((prev) =>
-          prev.id === skillId
-            ? { id: skillId, detail: prev.detail, loading: false, error: msg }
+          request === usageRequest.current && prev.id === skillId
+            ? { id: skillId, loading: false, error: msg }
             : prev
         )
       })
   }, [])
 
-  const inspectSkill = useCallback(
-    (row: Row, externalPkg: boolean) => {
-      setInspectedId(row.id)
-      loadInspectorUsage(row.id)
-      if (externalPkg) {
-        loadInspectorPackage(row.id)
-      } else {
-        setInspectorPkg({ id: "", loading: false, error: "" })
-      }
+  const loadInspectorPackage = useCallback(
+    (skillId: string, filePath?: string) => {
+      const request = ++packageRequest.current
+      setInspectorPkg((prev) => ({
+        id: skillId,
+        detail:
+          request === packageRequest.current && prev.id === skillId
+            ? prev.detail
+            : undefined,
+        loading: true,
+        error: "",
+      }))
+      void call<PackageDetail>(
+        "libraryDetail",
+        filePath ? { id: skillId, file: filePath } : { id: skillId }
+      )
+        .then((detail) => {
+          setInspectorPkg((prev) =>
+            request === packageRequest.current && prev.id === skillId
+              ? { id: skillId, detail, loading: false, error: "" }
+              : prev
+          )
+        })
+        .catch((e) => {
+          const msg = e instanceof Error ? e.message : String(e)
+          setInspectorPkg((prev) =>
+            request === packageRequest.current && prev.id === skillId
+              ? { id: skillId, detail: prev.detail, loading: false, error: msg }
+              : prev
+          )
+        })
     },
-    [loadInspectorPackage, loadInspectorUsage]
+    []
   )
+
+  const inspectSkill = useCallback((row: Row, externalPkg: boolean) => {
+    setInspectedId(row.id)
+    if (!externalPkg) {
+      setInspectorPkg({ id: "", loading: false, error: "" })
+    }
+  }, [])
+
+  useEffect(() => {
+    if (inspectedId) {
+      loadInspectorUsage(inspectedId)
+      if (inspectedId.startsWith("external--"))
+        loadInspectorPackage(inspectedId)
+    }
+  }, [inspectedId, revision, loadInspectorPackage, loadInspectorUsage])
 
   async function compare(
     id: string,
@@ -499,13 +558,7 @@ export function SkillLibrary({
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (
-        e.key === "/" &&
-        !e.metaKey &&
-        !e.ctrlKey &&
-        !e.altKey &&
-        isLibrary
-      ) {
+      if (e.key === "/" && !e.metaKey && !e.ctrlKey && !e.altKey && isLibrary) {
         const target = e.target as HTMLElement | null
         if (
           target &&
@@ -533,7 +586,10 @@ export function SkillLibrary({
 
   const searchTerm = query.trim().toLowerCase()
   const hasLibraryFilters = Boolean(
-    searchTerm || untagged || selectedTag || (isAuthored && statusFilter !== "all")
+    searchTerm ||
+    untagged ||
+    selectedTag ||
+    (isAuthored && statusFilter !== "all")
   )
   const waitingForTags = isAuthored && untagged && !prefs
   const libraryRows = isAuthored ? data?.authored : data?.external
@@ -568,7 +624,8 @@ export function SkillLibrary({
   })
 
   const inspectedRow = useMemo(
-    () => (isLibrary ? libraryRows?.find((r) => r.id === inspectedId) : undefined),
+    () =>
+      isLibrary ? libraryRows?.find((r) => r.id === inspectedId) : undefined,
     [isLibrary, libraryRows, inspectedId]
   )
 
@@ -603,7 +660,7 @@ export function SkillLibrary({
     waitingForTags && !readingCatalog && !catalogUnavailable
   const showCatalogLoading = isAuthored
     ? readingCatalog && !issue && (!data || waitingForTags)
-    : !data && !error
+    : !data && !error && !readErrors.catalog
   const catalogNotice = error || issue
 
   function reloadCatalog() {
@@ -892,6 +949,23 @@ export function SkillLibrary({
                 </h1>
               </div>
 
+              {(syncError ||
+                readErrors.preferences ||
+                readErrors.catalog ||
+                readErrors[tab]) && (
+                <Alert>
+                  <AlertDescription>
+                    {syncError ||
+                      readErrors[tab] ||
+                      readErrors.catalog ||
+                      readErrors.preferences}{" "}
+                    当前数据可能不是最新。
+                    <Button variant="outline" size="xs" onClick={reloadCatalog}>
+                      重试
+                    </Button>
+                  </AlertDescription>
+                </Alert>
+              )}
               {tab === "external" && importNotice && (
                 <div
                   role="status"
@@ -930,7 +1004,8 @@ export function SkillLibrary({
                           全局共享库目录
                         </h2>
                         <p className="text-[13px] leading-relaxed text-muted-foreground">
-                          所有外部导入与自建发布的 Skill 共享源均存放在此目录，各项目通过符号链接引用。
+                          所有外部导入与自建发布的 Skill
+                          共享源均存放在此目录，各项目通过符号链接引用。
                         </p>
                       </div>
 
@@ -1061,13 +1136,15 @@ export function SkillLibrary({
                 )
               ) : /* Activity View */ tab === "activity" ? (
                 <div className="flex flex-col gap-3 border-t border-border pt-5">
-                  {!activity && !error && (
+                  {!activity && !error && !readErrors.activity && (
                     <SkillLoading label="正在读取活动…" shape="timeline" />
                   )}
                   {activity?.length === 0 && (
                     <div className="flex flex-col items-center justify-center gap-2 py-16 text-center">
                       <History className="size-6 text-muted-foreground/60" />
-                      <h2 className="text-[14px] font-medium">还没有操作记录</h2>
+                      <h2 className="text-[14px] font-medium">
+                        还没有操作记录
+                      </h2>
                       <p className="max-w-sm text-[13px] text-muted-foreground">
                         导入、更新或分发 Skill 后，变更时间与结果会记录在此处。
                       </p>
@@ -1120,6 +1197,28 @@ export function SkillLibrary({
                                 <p className="text-[13px] font-medium text-foreground">
                                   {entryNames.get(row.entry) || row.entry}
                                 </p>
+                                {row.resumable && (
+                                  <Button
+                                    size="xs"
+                                    variant="outline"
+                                    disabled={busy}
+                                    onClick={() =>
+                                      void act(async () => {
+                                        try {
+                                          await call("applyLibraryAction", {
+                                            previewId: row.id,
+                                          })
+                                        } finally {
+                                          refresh((n) => n + 1)
+                                        }
+                                      })
+                                    }
+                                  >
+                                    继续原
+                                    {row.action === "delete" ? "删除" : "导出"}
+                                    操作
+                                  </Button>
+                                )}
                                 {row.target && (
                                   <code className="rounded bg-muted/50 px-2 py-1 font-mono text-xs break-all text-muted-foreground">
                                     {row.target}
@@ -1155,7 +1254,9 @@ export function SkillLibrary({
                       onRefresh={() => refresh((n) => n + 1)}
                     />
                   ) : (
-                    !error && (
+                    !error &&
+                    !readErrors.preferences &&
+                    !readErrors.catalog && (
                       <SkillLoading label="正在读取分发清单…" shape="list" />
                     )
                   )}
@@ -1165,13 +1266,16 @@ export function SkillLibrary({
                   {positions?.length === 0 && (
                     <div className="flex flex-col items-center justify-center gap-2 py-16 text-center">
                       <FolderTree className="size-6 text-muted-foreground/60" />
-                      <h2 className="text-[14px] font-medium">暂无已登记项目</h2>
+                      <h2 className="text-[14px] font-medium">
+                        暂无已登记项目
+                      </h2>
                       <p className="max-w-sm text-[13px] text-muted-foreground">
-                        在 Moon 登记项目后，此处会列出各项目的 Skill 安装位置与链接状态。
+                        在 Moon 登记项目后，此处会列出各项目的 Skill
+                        安装位置与链接状态。
                       </p>
                     </div>
                   )}
-                  {!positions && !error && (
+                  {!positions && !error && !readErrors.positions && (
                     <SkillLoading label="正在盘点安装位置…" shape="projects" />
                   )}
                   {positions && project && (
@@ -1410,7 +1514,11 @@ export function SkillLibrary({
                             <DropdownMenuItem
                               key={url}
                               render={
-                                <a href={url} target="_blank" rel="noreferrer" />
+                                <a
+                                  href={url}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                />
                               }
                             >
                               {name}
@@ -1728,23 +1836,79 @@ export function SkillLibrary({
                                       }
                                     )
                                   } catch (e) {
+                                    refresh((n) => n + 1)
                                     const receipts = await call<
-                                      { key: string; outcome: string }[]
+                                      {
+                                        key: string
+                                        outcome: string
+                                        reason: string
+                                      }[]
                                     >("importResult", {
                                       previewId: preview.previewId,
-                                    })
-                                    setKeys(
-                                      keys.filter(
-                                        (key) =>
-                                          !receipts.some(
-                                            (row) =>
-                                              row.key === key &&
-                                              row.outcome === "written"
-                                          )
+                                    }).catch(() => undefined)
+                                    if (!receipts)
+                                      throw new Error(
+                                        "导入结果待核对，请查看操作记录。" +
+                                          String(e)
                                       )
+                                    const pendingKeys = keys.filter(
+                                      (key) =>
+                                        !receipts.some(
+                                          (row) =>
+                                            row.key === key &&
+                                            row.outcome === "written"
+                                        )
                                     )
-                                    throw e
+                                    setKeys(pendingKeys)
+                                    if (!pendingKeys.length) {
+                                      setPreview(undefined)
+                                      navigate("external")
+                                      setImportNotice(
+                                        "已核对，全部 " +
+                                          keys.length +
+                                          " 项已收入库。"
+                                      )
+                                      return
+                                    }
+                                    throw new Error(
+                                      "已保留待处理项。" +
+                                        keys
+                                          .map((key) => {
+                                            const receipt = receipts.find(
+                                              (row) => row.key === key
+                                            )
+                                            return (
+                                              (preview.candidates.find(
+                                                (c) => c.key === key
+                                              )?.name || key) +
+                                              " · " +
+                                              (receipt?.outcome === "written"
+                                                ? receipt.reason || "已入库"
+                                                : receipt?.reason || "结果未知")
+                                            )
+                                          })
+                                          .join("；")
+                                    )
                                   }
+                                  const items = await call<
+                                    {
+                                      key: string
+                                      outcome: string
+                                      reason: string
+                                    }[]
+                                  >("importResult", {
+                                    previewId: preview.previewId,
+                                  }).catch(() => [])
+                                  const report = items
+                                    .filter((item) => keys.includes(item.key))
+                                    .map(
+                                      (item) =>
+                                        (preview.candidates.find(
+                                          (c) => c.key === item.key
+                                        )?.name || item.key) +
+                                        " · " +
+                                        item.reason
+                                    )
                                   setPreview(undefined)
                                   setUntagged(false)
                                   navigate("external")
@@ -1753,7 +1917,8 @@ export function SkillLibrary({
                                   setImportNotice(
                                     "已收入外部库，合计 " +
                                       imported.length +
-                                      " 项。"
+                                      " 项。" +
+                                      report.join("；")
                                   )
                                   if (imported.length === 1) {
                                     const id = imported[0]
@@ -1885,7 +2050,9 @@ export function SkillLibrary({
                                 ref={catalogSearchRef}
                                 className="h-8 bg-card pr-8 pl-8 text-[13px] shadow-none"
                                 aria-label={
-                                  isAuthored ? "搜索自建 Skill" : "搜索外部 Skill"
+                                  isAuthored
+                                    ? "搜索自建 Skill"
+                                    : "搜索外部 Skill"
                                 }
                                 placeholder="筛选名称、标识或说明…"
                                 value={query}
@@ -2052,7 +2219,9 @@ export function SkillLibrary({
                         )}
                         <div className="grid max-w-sm gap-1">
                           <h2 className="text-[14px] font-medium">
-                            {isAuthored ? "还没有自建 Skill" : "还没有外部 Skill"}
+                            {isAuthored
+                              ? "还没有自建 Skill"
+                              : "还没有外部 Skill"}
                           </h2>
                           <p className="text-[13px] leading-relaxed text-muted-foreground">
                             {isAuthored
@@ -2061,7 +2230,11 @@ export function SkillLibrary({
                           </p>
                         </div>
                         <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
-                          <Button size="sm" disabled={busy} onClick={startEntry}>
+                          <Button
+                            size="sm"
+                            disabled={busy}
+                            onClick={startEntry}
+                          >
                             {isAuthored ? (
                               <Plus className="size-3.5" />
                             ) : (
@@ -2658,9 +2831,21 @@ export function SkillLibrary({
           }
           onApply={() =>
             void act(async () => {
-              await call("applyUpdate", {
-                previewId: update.plan.previewId,
-              })
+              const previewId = update.plan.previewId
+              try {
+                await call("applyUpdate", { previewId })
+              } catch (e) {
+                const result = await call<{ outcome: string }>("updateResult", {
+                  previewId,
+                }).catch(() => undefined)
+                refresh((n) => n + 1)
+                if (result?.outcome !== "written")
+                  throw new Error(
+                    (result
+                      ? "更新尚未确认完成。"
+                      : "更新结果未知，请先核对操作记录。") + String(e)
+                  )
+              }
               setUpdate(undefined)
               refresh((n) => n + 1)
             })

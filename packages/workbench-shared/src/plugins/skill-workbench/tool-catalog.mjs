@@ -23,8 +23,19 @@ export const skillTools = [
   {
     name: "read_skill_blocks",
     description:
-      "读取指定 Skill 的结构化段落列表（每段含 blockId、顺序、标题、正文与评估状态）及附属文件列表。",
-    inputSchema: obj({ skillId: str("Skill ID") }),
+      "读取指定 Skill 的结构化段落列表（每段含 blockId、顺序、标题、正文与评估状态）及附属文件列表。写入时传回 skill.revision，冲突后重新核对。",
+    inputSchema: obj(
+      {
+        skillId: str("Skill ID"),
+        assetPath: str("按需读取指定附属文件正文"),
+        historyOffset: {
+          type: "integer",
+          minimum: 0,
+          description: "历史分页，首次传 0，后续传 nextOffset",
+        },
+      },
+      ["skillId"]
+    ),
     shareable: true,
     annotations: { readOnlyHint: true },
   },
@@ -42,12 +53,20 @@ export const skillTools = [
   {
     name: "compare_versions",
     description:
-      "对比 Skill 两个版本（0 表示当前草稿）之间的段落增删改与顺序变化。",
-    inputSchema: obj({
-      skillId: str("Skill ID"),
-      fromVersion: { type: "integer", minimum: 0 },
-      toVersion: { type: "integer", minimum: 0 },
-    }),
+      "对比 Skill 两个版本（0 表示当前草稿）之间的段落与附属文件变化。历史按范围分页。",
+    inputSchema: obj(
+      {
+        skillId: str("Skill ID"),
+        fromVersion: { type: "integer", minimum: 0 },
+        toVersion: { type: "integer", minimum: 0 },
+        offset: {
+          type: "integer",
+          minimum: 0,
+          description: "变更记录分页偏移量",
+        },
+      },
+      ["skillId", "fromVersion", "toVersion"]
+    ),
     shareable: true,
     annotations: { readOnlyHint: true },
   },
@@ -151,6 +170,15 @@ export const skillTools = [
     annotations: { destructiveHint: false },
   },
 ]
+
+for (const spec of skillTools) {
+  if (!spec.annotations.readOnlyHint && spec.inputSchema.properties.skillId) {
+    spec.inputSchema.properties.revision = str(
+      "读取时返回的 skill.revision，冲突时重新读取并核对后提交"
+    )
+    spec.inputSchema.required.push("revision")
+  }
+}
 
 export const managementTools = [
   ["list_library", "libraryList", true],

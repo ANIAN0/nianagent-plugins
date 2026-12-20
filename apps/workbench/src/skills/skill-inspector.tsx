@@ -128,15 +128,12 @@ export function SkillInspector({
         onClick={onClose}
         className="fixed inset-0 z-30 bg-background/60 backdrop-blur-[1px] xl:hidden"
       />
-      <aside
-        aria-label={`${skill.name} 详情`}
-        className="sw-inspector"
-      >
+      <aside aria-label={`${skill.name} 详情`} className="sw-inspector">
         {/* Inspector Header */}
         <div className="flex items-start justify-between gap-3 border-b border-border px-5 py-4">
           <div className="grid min-w-0 gap-1">
             <div className="flex flex-wrap items-center gap-2">
-              <h2 className="text-sm font-semibold tracking-[-0.01em] text-foreground [overflow-wrap:anywhere]">
+              <h2 className="text-sm font-semibold tracking-[-0.01em] [overflow-wrap:anywhere] text-foreground">
                 {skill.name}
               </h2>
               {isAuthored ? (
@@ -224,17 +221,13 @@ export function SkillInspector({
         <div className="flex-1 space-y-5 overflow-y-auto px-5 py-4">
           {/* Description */}
           <section className="grid gap-1.5">
-            <h3 className="text-xs font-medium text-muted-foreground">
-              说明
-            </h3>
+            <h3 className="text-xs font-medium text-muted-foreground">说明</h3>
             {skill.description ? (
-              <p className="text-[13px] leading-relaxed text-foreground [overflow-wrap:anywhere]">
+              <p className="text-[13px] leading-relaxed [overflow-wrap:anywhere] text-foreground">
                 {skill.description}
               </p>
             ) : (
-              <p className="text-[13px] text-muted-foreground/75">
-                暂无说明。
-              </p>
+              <p className="text-[13px] text-muted-foreground/75">暂无说明。</p>
             )}
           </section>
 
@@ -281,9 +274,7 @@ export function SkillInspector({
               </div>
             ) : (
               !editingTags && (
-                <p className="text-xs text-muted-foreground/75">
-                  未设置标签
-                </p>
+                <p className="text-xs text-muted-foreground/75">未设置标签</p>
               )
             )}
 
@@ -391,7 +382,7 @@ export function SkillInspector({
                       二进制文件，不支持文本预览。
                     </div>
                   ) : (
-                    <pre className="max-h-72 overflow-auto rounded-lg border border-border bg-card p-3 font-mono text-xs leading-relaxed text-foreground whitespace-pre-wrap [overflow-wrap:anywhere]">
+                    <pre className="max-h-72 overflow-auto rounded-lg border border-border bg-card p-3 font-mono text-xs leading-relaxed [overflow-wrap:anywhere] whitespace-pre-wrap text-foreground">
                       {packageDetail.content || "（空文件）"}
                     </pre>
                   )}
@@ -457,7 +448,10 @@ export function SkillInspector({
                         </span>
                         <Badge
                           variant={badge.variant}
-                          className={cn("h-5 px-1.5 text-[11px]", badge.className)}
+                          className={cn(
+                            "h-5 px-1.5 text-[11px]",
+                            badge.className
+                          )}
                         >
                           {badge.label}
                         </Badge>
@@ -474,7 +468,11 @@ export function SkillInspector({
                             title="打开所在目录"
                             aria-label="打开所在目录"
                             className="size-6 text-muted-foreground hover:text-foreground"
-                            onClick={() => void openLocalPath(item.path)}
+                            onClick={() =>
+                              void openLocalPath(item.path).catch((e) =>
+                                window.alert(String(e))
+                              )
+                            }
                           >
                             <FolderOpen className="size-3.5" />
                           </Button>

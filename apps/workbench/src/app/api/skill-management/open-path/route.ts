@@ -1,4 +1,5 @@
-import { spawn } from "node:child_process"
+import { management } from "@/server/skill-management/management.mjs"
+import { openSystemPath } from "@/server/open-system-path"
 import { lstat, stat } from "node:fs/promises"
 import { dirname, isAbsolute, resolve } from "node:path"
 
@@ -17,6 +18,18 @@ export async function POST(request: Request) {
   }
 
   const target = resolve(raw)
+  try {
+    if (!(await management.canOpen(target, request.signal)))
+      return Response.json(
+        { error: "目录已不在技能库或项目安装清单中，请刷新后重试。" },
+        { status: 409 }
+      )
+  } catch {
+    return Response.json(
+      { error: "无法核对目录，请刷新后重试。" },
+      { status: 503 }
+    )
+  }
   let dir = target
   try {
     const info = await stat(target).catch(() => lstat(target))
@@ -43,16 +56,8 @@ export async function POST(request: Request) {
   }
 
   try {
-    const command = process.platform === "win32"
-      ? "explorer.exe"
-      : process.platform === "darwin" ? "open" : "xdg-open"
-    const child = spawn(command, [dir], { detached: true, stdio: "ignore" })
-    await new Promise<void>((resolve, reject) => {
-      child.once("error", reject)
-      child.once("spawn", resolve)
-    })
-    child.unref()
-    return Response.json({ value: { opened: dir } })
+    await openSystemPath(dir)
+    return Response.json({ value: { opened: dir, fallback: dir !== target } })
   } catch (error) {
     return Response.json(
       {

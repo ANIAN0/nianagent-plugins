@@ -302,18 +302,20 @@ export function ExportSkillDialog({
     setPending(true)
     setError("")
     try {
-      const result = await api<{ skillDir: string; cleanupPending: boolean }>(
-        "/api/skills/" + encodeURIComponent(detail.skill.id) + "/export",
-        {
-          method: "POST",
-          body: JSON.stringify({
-            targetDir: parent,
-            versionNumber: Number(version),
-          }),
-        }
-      )
+      const result = await api<{
+        skillDir: string
+        cleanupPending: boolean
+        backupPath?: string
+      }>("/api/skills/" + encodeURIComponent(detail.skill.id) + "/export", {
+        method: "POST",
+        body: JSON.stringify({
+          targetDir: parent,
+          revision: detail.skill.revision,
+          versionNumber: Number(version),
+        }),
+      })
       const cleanup = result.cleanupPending
-        ? "。导出清理待完成，下次向此路径导出时可重试。"
+        ? "。已保留待核对的目录：" + result.backupPath
         : "。"
       onExported("已导出至 " + result.skillDir + cleanup)
       onClose()

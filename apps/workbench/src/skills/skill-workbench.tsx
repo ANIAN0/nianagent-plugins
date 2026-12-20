@@ -19,10 +19,11 @@ import {
   type DraftInput,
   type BlockLineage,
   type SkillDetail,
+  SkillConflict,
   type SkillSummary,
   type VersionCompare,
 } from "./api"
-import { BlocksTab } from "./blocks-tab"
+import { BlocksTab, clearSkillDrafts } from "./blocks-tab"
 import { LineageTab } from "./lineage-tab"
 import {
   ConfirmDeleteSkillDialog,
@@ -87,6 +88,8 @@ export function SkillWorkbench({
     version: number | undefined
     data: VersionCompare
   } | null>(null)
+  const [trackedBlock, setTrackedBlock] = useState("")
+  const [lineageError, setLineageError] = useState("")
   const [lineage, setLineage] = useState<BlockLineage | null>(null)
 
   const toggleTheme = () => {
@@ -148,6 +151,8 @@ export function SkillWorkbench({
       setFromVer(null)
       setToVer(0)
       setComparison(null)
+      setTrackedBlock("")
+      setLineageError("")
       setLineage(null)
       if (skillId && !created) void loadDetail(skillId)
     },
@@ -232,9 +237,20 @@ export function SkillWorkbench({
       ? comparison.data
       : null
 
+  const [retry, setRetry] = useState(0)
+  const [comparisonFailure, setComparisonFailure] = useState({
+    key: "",
+    message: "",
+  })
+  const compareKey = JSON.stringify([
+    comparePath,
+    compareRevision,
+    compareVersion,
+    retry,
+  ])
   const [loadedComparePath, setLoadedComparePath] = useState("")
   const readingComparison = Boolean(
-    comparePath && loadedComparePath !== comparePath
+    comparePath && loadedComparePath !== compareKey
   )
   useEffect(() => {
     if (!comparePath) return
@@ -242,6 +258,15 @@ export function SkillWorkbench({
     void api<VersionCompare>(comparePath, { signal: controller.signal })
       .then((data) => {
         if (!controller.signal.aborted) {
+          if (data.revision !== detail?.skill.revision) {
+            setComparisonFailure({
+              key: compareKey,
+              message: "内容已变化，正在同步。若未更新请重试。",
+            })
+            void loadDetail(selectedId)
+            return
+          }
+          setComparisonFailure({ key: "", message: "" })
           setComparison({
             path: comparePath,
             revision: compareRevision,
@@ -252,13 +277,44 @@ export function SkillWorkbench({
       })
       .catch((error) => {
         if (!controller.signal.aborted)
-          setError(error instanceof Error ? error.message : String(error))
+          setComparisonFailure({ key: compareKey, message: String(error) })
       })
       .finally(() => {
-        if (!controller.signal.aborted) setLoadedComparePath(comparePath)
+        if (!controller.signal.aborted) setLoadedComparePath(compareKey)
       })
     return () => controller.abort()
-  }, [comparePath, compareRevision, compareVersion])
+  }, [
+    compareKey,
+    comparePath,
+    compareRevision,
+    compareVersion,
+    detail?.skill.revision,
+    selectedId,
+    loadDetail,
+  ])
+
+  const blockId = trackedBlock
+  useEffect(() => {
+    if (!selectedId || !blockId || tab !== "lineage") return
+    setLineageError("")
+    const controller = new AbortController()
+    void api<BlockLineage>(
+      "/api/skills/" +
+        encodeURIComponent(selectedId) +
+        "/blocks/" +
+        encodeURIComponent(blockId) +
+        "/lineage",
+      { signal: controller.signal }
+    )
+      .then((next) => {
+        if (!controller.signal.aborted) setLineage(next)
+      })
+      .catch((e) => {
+        if (!controller.signal.aborted)
+          setLineageError("溯源请求失败，已有记录可能不是最新。" + String(e))
+      })
+    return () => controller.abort()
+  }, [selectedId, blockId, tab, compareVersion, compareRevision, retry])
 
   // Poll host revision for external Pi tool updates.
   useEffect(() => {
@@ -269,11 +325,17 @@ export function SkillWorkbench({
       try {
         const { revision } = await api<{ revision: number }>("/api/revision")
         if (!cancelled && lastRev !== undefined && revision !== lastRev) {
+          const list = await api<{ skills: SkillSummary[] }>("/api/skills")
+          if (cancelled) return
+          setSkills(list.skills)
+          setListError("")
           if (selection.current) void loadDetail(selection.current)
         }
+        if (!cancelled)
+          setListError((old) => (old.startsWith("同步中断") ? "" : old))
         lastRev = revision
       } catch {
-        // A later poll can resume after reconnecting.
+        if (!cancelled) setListError("同步中断，当前显示上次读取的内容。")
       } finally {
         if (!cancelled) timer = setTimeout(poll, 2500)
       }
@@ -312,6 +374,11 @@ export function SkillWorkbench({
       if (okMsg) setNotice(okMsg)
       return true
     } catch (err) {
+      if (err instanceof SkillConflict && selection.current) {
+        await loadDetail(selection.current)
+        setPromptConfig(null)
+        setDeleteTarget(null)
+      }
       setError(err instanceof Error ? err.message : String(err))
       return false
     } finally {
@@ -337,15 +404,20 @@ export function SkillWorkbench({
 
   const handleDeleteSkill = (skill: SkillSummary) => {
     return runAction(async () => {
-      await api(`/api/skills/${encodeURIComponent(skill.id)}`, {
-        method: "DELETE",
-      })
+      await api(
+        `/api/skills/${encodeURIComponent(skill.id)}?revision=${encodeURIComponent(skill.revision)}`,
+        {
+          method: "DELETE",
+        }
+      )
+      clearSkillDrafts(skill.id)
       if (skill.id === selectedId) router.replace(libraryHref)
       else await loadSkills()
     }, "已删除 Skill。")
   }
 
   const handleAddBlock = (payload: {
+    revision: string
     heading: string
     content: string
     reason: string
@@ -363,6 +435,7 @@ export function SkillWorkbench({
   const handleUpdateBlock = (
     blockId: string,
     payload: {
+      revision: string
       heading: string
       content: string
       reason: string
@@ -395,7 +468,7 @@ export function SkillWorkbench({
             `/api/skills/${encodeURIComponent(detail.skill.id)}/blocks/${encodeURIComponent(blockId)}`,
             {
               method: "DELETE",
-              body: JSON.stringify({ reason }),
+              body: JSON.stringify({ revision: detail.skill.revision, reason }),
             }
           )
           await loadDetail(detail.skill.id)
@@ -424,6 +497,7 @@ export function SkillWorkbench({
             {
               method: "POST",
               body: JSON.stringify({
+                revision: detail.skill.revision,
                 orderedBlockIds: next.map((b) => b.id),
                 reason,
               }),
@@ -435,35 +509,36 @@ export function SkillWorkbench({
     })
   }
 
-  const openBlockLineage = (blockId: string) => {
-    if (!detail) return
-    void runAction(async () => {
-      const data = await api<BlockLineage>(
-        `/api/skills/${encodeURIComponent(detail.skill.id)}/blocks/${encodeURIComponent(blockId)}/lineage`
-      )
-      if (selection.current === detail.skill.id) {
-        setLineage(data)
-        setTab("lineage")
-      }
-    })
+  const openBlockLineage = (id: string) => {
+    if (id !== trackedBlock) setLineage(null)
+    else setRetry((n) => n + 1)
+    setTrackedBlock(id)
+    setTab("lineage")
   }
 
+  const pendingSummary = useRef(new Map<string, string>())
   const handlePublishVersion = () => {
     if (!detail) return
     openPrompt({
       title: `发布 V${detail.skill.currentVersion + 1}`,
+      defaultValue: pendingSummary.current.get(detail.skill.id),
       label: "发布说明",
       placeholder: "请输入版本发布说明（例如：拆分校验规则并验证通过）",
       confirmLabel: "确认发布",
       onConfirm: (summary) => {
+        pendingSummary.current.set(detail.skill.id, summary)
         return runAction(async () => {
           await api(
             `/api/skills/${encodeURIComponent(detail.skill.id)}/versions`,
             {
               method: "POST",
-              body: JSON.stringify({ summary }),
+              body: JSON.stringify({
+                revision: detail.skill.revision,
+                summary,
+              }),
             }
           )
+          pendingSummary.current.delete(detail.skill.id)
           await loadDetail(detail.skill.id)
         }, "已发布新版本快照。")
       },
@@ -471,6 +546,7 @@ export function SkillWorkbench({
   }
 
   const handleSaveAsset = (payload: {
+    revision: string
     relPath: string
     content: string
     reason: string
@@ -500,7 +576,11 @@ export function SkillWorkbench({
             `/api/skills/${encodeURIComponent(detail.skill.id)}/assets`,
             {
               method: "DELETE",
-              body: JSON.stringify({ relPath, reason }),
+              body: JSON.stringify({
+                revision: detail.skill.revision,
+                relPath,
+                reason,
+              }),
             }
           )
           onDeleted()
@@ -782,6 +862,14 @@ export function SkillWorkbench({
             toVer={toVer}
             compareData={compareData}
             loading={readingComparison}
+            error={
+              comparisonFailure.key === compareKey
+                ? comparisonFailure.message
+                : ""
+            }
+            onRetry={() => setRetry((n) => n + 1)}
+            lineageError={lineageError}
+            tracking={Boolean(trackedBlock)}
             lineage={lineage}
             onFromVerChange={setFromVer}
             onToVerChange={setToVer}

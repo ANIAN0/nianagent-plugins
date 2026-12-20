@@ -132,9 +132,29 @@ export function createProjectSkills(
       authored: own.status === "fulfilled" ? own.value : [],
       external:
         other.status === "fulfilled"
-          ? other.value.map(({ id, slug, name, description, origin, subdir, revision, source, kind }) => ({
-              id, slug, name, description, origin, subdir, revision, source, kind,
-            }))
+          ? other.value.map(
+              ({
+                id,
+                slug,
+                name,
+                description,
+                origin,
+                subdir,
+                revision,
+                source,
+                kind,
+              }) => ({
+                id,
+                slug,
+                name,
+                description,
+                origin,
+                subdir,
+                revision,
+                source,
+                kind,
+              })
+            )
           : [],
       authoredError:
         own.status === "rejected"
@@ -216,6 +236,16 @@ export function createProjectSkills(
       throw new Error("自建 Skill 须先发布版本才能部署。")
     const target = join(await parents(entry.path, location, false), row.slug)
     const current = await info(target)
+    if (
+      mode === "link" &&
+      current?.isSymbolicLink() &&
+      row.source &&
+      (await realpath(target)) === (await realpath(row.source))
+    )
+      throw Object.assign(new Error("已经链接到该共享源：" + target), {
+        status: 409,
+        code: "ALREADY_LINKED",
+      })
     const replacing = ["publish", "takeover", "detach"].includes(mode)
     if (replacing) {
       if (!row.source) throw new Error("请先登记共享源。")

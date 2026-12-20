@@ -1,3 +1,5 @@
+import { resolve } from "node:path"
+import { realpath } from "node:fs/promises"
 import { libraryActions } from "./library-actions.mjs"
 import { libraryLocation } from "./library-location.mjs"
 import { withLibrary } from "./library-lock.mjs"
@@ -21,7 +23,8 @@ function createManagement() {
   const external = externalLibrary(directory, authored)
   const projects = createProjectSkills(
     directory,
-    (signal) => readRegisteredProjects(projectDataRoot, readWorkspaceDocument, signal),
+    (signal) =>
+      readRegisteredProjects(projectDataRoot, readWorkspaceDocument, signal),
     authored,
     external
   )
@@ -30,7 +33,12 @@ function createManagement() {
   const locked = (fn) => withLibrary(directory, fn)
   // These operations use the remote market or independently versioned preferences.
   // Library readers share the migration lock: some reads initialize directories.
-  const outsideLibrary = new Set(["marketSearch", "preferences", "saveLabels", "savePreset"])
+  const outsideLibrary = new Set([
+    "marketSearch",
+    "preferences",
+    "saveLabels",
+    "savePreset",
+  ])
   const operation = (name, fn) => ({
     ...skillWorkbenchOperations[name],
     execute: async (input, _context, signal) => ({
@@ -76,7 +84,9 @@ function createManagement() {
       } catch (err) {
         if (err?.name === "TimeoutError" || err?.name === "AbortError") {
           throw Object.assign(
-            new Error("连接 skills.sh 市场超时，请检查当前网络或代理设置后重试。"),
+            new Error(
+              "连接 skills.sh 市场超时，请检查当前网络或代理设置后重试。"
+            ),
             { status: 504, code: "MARKET_TIMEOUT" }
           )
         }
@@ -138,6 +148,26 @@ function createManagement() {
     ),
   }
   return {
+    canOpen: (target, signal) =>
+      locked(async () => {
+        if ((await getSkillsRuntime()).picked.get(target) > Date.now())
+          return true
+        const root = await realpath(external.globalDirectory).catch(
+          () => external.globalDirectory
+        )
+        if (
+          target === resolve(root) ||
+          target === resolve(external.globalDirectory)
+        )
+          return true
+        return (await projects.installations({}, signal)).some((project) =>
+          project.items.some((item) =>
+            [item.path, item.resolved].some(
+              (path) => path && resolve(path) === target
+            )
+          )
+        )
+      }),
     async execute(name, input, signal) {
       if (!Object.hasOwn(operations, name))
         throw Object.assign(new Error("未知的技能库操作。"), { status: 404 })
@@ -147,7 +177,13 @@ function createManagement() {
         throw Object.assign(new Error("操作参数与接口契约不符。"), {
           status: 400,
         })
-      return operations[name].execute(input, undefined, signal)
+      const changes = /^(apply|save)/.test(name)
+      const runtime = changes ? await getSkillsRuntime() : null
+      try {
+        return await operations[name].execute(input, undefined, signal)
+      } finally {
+        runtime?.notify()
+      }
     },
     deleteAuthored: (id, revision) =>
       locked(async () => {

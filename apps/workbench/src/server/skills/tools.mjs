@@ -14,7 +14,17 @@ export function buildSharedTools(service) {
     },
     async read_skill_blocks(input) {
       const detail = service.getSkillDetail(input.skillId)
+      const asset =
+        input.assetPath === undefined
+          ? undefined
+          : detail.assets.find((a) => a.relPath === input.assetPath)
+      if (input.assetPath !== undefined && !asset)
+        throw new Error("附属文件不存在，请重新读取文件列表。")
       return ok({
+        asset,
+        ...(input.historyOffset === undefined
+          ? {}
+          : service.history(input.skillId, input.historyOffset)),
         skill: detail.skill,
         blocks: detail.blocks,
         assets: detail.assets.map((a) => ({ relPath: a.relPath })),
@@ -28,7 +38,8 @@ export function buildSharedTools(service) {
         service.compareVersions(
           input.skillId,
           input.fromVersion,
-          input.toVersion
+          input.toVersion,
+          input.offset
         )
       )
     },
@@ -59,6 +70,7 @@ export function buildSharedTools(service) {
     async delete_block(input, moon) {
       return ok(
         service.deleteBlock(input.skillId, input.blockId, {
+          revision: input.revision,
           actor: actorFrom(moon),
           reason: input.reason,
         })
@@ -68,6 +80,7 @@ export function buildSharedTools(service) {
       return ok(
         service.reorderBlocks(input.skillId, {
           orderedBlockIds: input.orderedBlockIds,
+          revision: input.revision,
           actor: actorFrom(moon),
           reason: input.reason,
         })
@@ -78,6 +91,7 @@ export function buildSharedTools(service) {
         service.upsertAsset(input.skillId, {
           relPath: input.relPath,
           content: input.content,
+          revision: input.revision,
           actor: actorFrom(moon),
           reason: input.reason,
         })
@@ -87,6 +101,7 @@ export function buildSharedTools(service) {
       return ok(
         service.publishVersion(input.skillId, {
           summary: input.summary,
+          revision: input.revision,
           actor: actorFrom(moon),
         })
       )

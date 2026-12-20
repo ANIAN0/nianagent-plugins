@@ -10,7 +10,7 @@ type SkillService = {
   getSkillDetail: (id: string) => SkillDetail
   createSkill: (input: object) => Promise<SkillDetail>
   updateSkillMeta: (id: string, input: object) => Promise<unknown>
-  deleteSkill: (id: string, revision?: number) => unknown
+  deleteSkill: (id: string, revision: string) => unknown
   addBlock: (id: string, input: object) => unknown
   reorderBlocks: (id: string, input: object) => unknown
   updateBlock: (id: string, block: string, input: object) => unknown
@@ -19,7 +19,13 @@ type SkillService = {
   upsertAsset: (id: string, input: object) => unknown
   deleteAsset: (id: string, path: unknown, input: object) => unknown
   publishVersion: (id: string, input: object) => unknown
-  compareVersions: (id: string, from: string, to: string) => unknown
+  history: (id: string, offset: number) => unknown
+  compareVersions: (
+    id: string,
+    from: string,
+    to: string,
+    offset?: number
+  ) => unknown
   getVersion: (id: string, version: string) => unknown
   exportSkillDirectory: (id: string, input: object) => Promise<unknown>
 }
@@ -44,6 +50,8 @@ export type SkillsRuntime = {
   port: number
   service: SkillService
   toolsByName: Map<string, SkillSharedTool>
+  picked: Map<string, number>
+  notify: () => void
   getRevision: () => number
   toErrorResponse: (error: unknown) => NextResponse
 }
@@ -57,7 +65,7 @@ async function createSkillsRuntime(): Promise<SkillsRuntime> {
   const dataDir = join(core.dataDirs.skills, "data")
   await mkdir(dataDir, { recursive: true })
 
-  let revision = 0
+  let revision = Date.now()
   const notify = () => {
     revision += 1
   }
@@ -84,6 +92,8 @@ async function createSkillsRuntime(): Promise<SkillsRuntime> {
     port: core.port,
     service,
     toolsByName,
+    picked: new Map(),
+    notify,
     getRevision: () => revision,
     toErrorResponse,
   }
