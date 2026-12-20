@@ -127,13 +127,17 @@ const editorTheme = EditorView.theme({
   },
 })
 
-function CodeMirrorMarkdownSurface({
+export function CodeMirrorMarkdownSurface({
+  ariaLabel = "Markdown 正文编辑",
+  placeholder = "# 标题\n\n在此输入 Markdown 内容…",
   value,
   disabled,
   onChange,
   onViewReady,
   onScrollRatio,
 }: {
+  ariaLabel?: string
+  placeholder?: string
   value: string
   disabled: boolean
   onChange: (next: string) => void
@@ -170,7 +174,8 @@ function CodeMirrorMarkdownSurface({
         syntaxHighlighting(markdownHighlightStyle),
         EditorView.lineWrapping,
         editorTheme,
-        cmPlaceholder("# 标题\n\n在此输入 Markdown 内容…"),
+        EditorView.contentAttributes.of({ "aria-label": ariaLabel }),
+        cmPlaceholder(placeholder),
         editableCompartment.of(EditorView.editable.of(!disabled)),
         EditorView.updateListener.of((update) => {
           if (update.docChanged) {
@@ -224,7 +229,6 @@ function CodeMirrorMarkdownSurface({
   return (
     <div
       ref={hostRef}
-      aria-label="Markdown 正文编辑"
       className="h-full min-h-0 w-full flex-1 overflow-hidden bg-card"
     />
   )

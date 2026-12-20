@@ -1,9 +1,12 @@
 import { access, mkdir, readFile, stat } from "node:fs/promises"
 import { constants } from "node:fs"
 import { join, resolve } from "node:path"
-import { randomUUID } from "node:crypto"
+import { createHash, randomUUID } from "node:crypto"
 import lockfile from "proper-lockfile"
-import { replaceJson, withAcquiredLock } from "@moon/workbench-shared/atomic-file.mjs"
+import {
+  replaceJson,
+  withAcquiredLock,
+} from "@moon/workbench-shared/atomic-file.mjs"
 import { agentsMdOperations } from "./contract.mjs"
 import { composeProject, evaluateProjectBinding } from "./composition.mjs"
 import { createPublications } from "./publication.mjs"
@@ -29,17 +32,63 @@ const countLines = (text) => {
 }
 
 function buildLineDiff(currentText, targetText) {
-  const a = normalizeEol(currentText)
-  const b = normalizeEol(targetText)
+  const a = normalizeEol(currentText),
+    b = normalizeEol(targetText)
   if (a === b) return ""
-  const oldLines = a ? a.replace(/\n$/, "").split("\n") : []
-  const newLines = b ? b.replace(/\n$/, "").split("\n") : []
-  if (oldLines.length * newLines.length > MAX_LCS_LINES * MAX_LCS_LINES) {
-    return [
-      ...oldLines.map((line) => `-${line}`),
-      ...newLines.map((line) => `+${line}`),
-    ].join("\n")
+  // Isolate unchanged ranges before allocating the bounded LCS matrix.
+  const left = a ? a.replace(/\n$/, "").split("\n") : []
+  const right = b ? b.replace(/\n$/, "").split("\n") : []
+  const lines = []
+  function visit(x, y, depth = 0) {
+    let start = 0,
+      end = 0
+    while (start < x.length && x[start] === y[start])
+      lines.push(" " + x[start++])
+    while (
+      end < Math.min(x.length, y.length) - start &&
+      x[x.length - end - 1] === y[y.length - end - 1]
+    )
+      end++
+    const old = x.slice(start, x.length - end),
+      next = y.slice(start, y.length - end)
+    if (!old.length || !next.length) {
+      for (const row of old) lines.push("-" + row)
+      for (const row of next) lines.push("+" + row)
+    } else if (
+      old.length * next.length <= MAX_LCS_LINES ** 2 &&
+      old.length <= 12000
+    ) {
+      for (const row of diffRange(old, next)) lines.push(row)
+    } else {
+      const anchors = new Map()
+      if (depth < 12)
+        next.forEach((line, i) => anchors.set(line, anchors.has(line) ? -1 : i))
+      let split = -1
+      for (let i = 0; i < old.length && depth < 12; i++) {
+        const j = (Math.floor(old.length / 2) + i) % old.length
+        if (anchors.get(old[j]) >= 0) {
+          split = j
+          break
+        }
+      }
+      if (split < 0) {
+        for (const row of old) lines.push("-" + row)
+        for (const row of next) lines.push("+" + row)
+      } else {
+        const j = anchors.get(old[split])
+        visit(old.slice(0, split), next.slice(0, j), depth + 1)
+        lines.push(" " + old[split])
+        visit(old.slice(split + 1), next.slice(j + 1), depth + 1)
+      }
+    }
+    for (let i = x.length - end; i < x.length; i++) lines.push(" " + x[i])
   }
+  visit(left, right)
+  if (a.endsWith("\n") !== b.endsWith("\n"))
+    lines.push(b.endsWith("\n") ? "@@ 增加文件末尾换行" : "@@ 移除文件末尾换行")
+  return lines.join("\n")
+}
+function diffRange(oldLines, newLines) {
   const m = oldLines.length
   const n = newLines.length
   const dp = Array.from({ length: m + 1 }, () => new Uint32Array(n + 1))
@@ -69,7 +118,7 @@ function buildLineDiff(currentText, targetText) {
   }
   while (i < m) out.push(`-${oldLines[i++]}`)
   while (j < n) out.push(`+${newLines[j++]}`)
-  return out.join("\n")
+  return out
 }
 
 function defaultState() {
@@ -254,6 +303,7 @@ export async function activate(host) {
 
   async function mutateState(mutator, signal) {
     return withStateLock(async (committed) => {
+      await publications.recentLocked()
       const current = await readState()
       const { next, changed, result } = await mutator(current)
       if (changed) {
@@ -355,6 +405,7 @@ export async function activate(host) {
         templateId: evalResult.templateId,
         templateName: evalResult.templateName,
         snippetIds: evalResult.snippetIds,
+        currentContent: normalizedFile,
         expectedContent: evalResult.expectedContent,
       }
     } catch (error) {
@@ -395,17 +446,77 @@ export async function activate(host) {
   }
 
   function stripInternalSummary(summary) {
-    const { expectedContent: _ignored, ...rest } = summary
+    const {
+      expectedContent: _ignored,
+      currentContent: _body,
+      ...rest
+    } = summary
     return rest
   }
 
-  async function buildStatus(state, signal) {
-    const registered = await collectRegisteredProjects(state, signal)
-    const projects = await Promise.all(
-      registered.map(async (entry) =>
-        stripInternalSummary(await inspectProject(entry, state, signal))
-      )
+  const summaries = new Map()
+  async function buildStatus(state, signal, libraryOnly = false) {
+    const registered = libraryOnly
+      ? []
+      : await collectRegisteredProjects(state, signal)
+    const projects = new Array(registered.length)
+    const snippets = new Map(
+      state.snippets.map((s) => [
+        s.id,
+        createHash("sha256").update(JSON.stringify(s)).digest("hex"),
+      ])
     )
+    const templates = new Map(state.templates.map((t) => [t.id, t]))
+    let index = 0
+    async function worker() {
+      while (index < registered.length) {
+        const i = index++,
+          entry = registered[i]
+        ensureOpen(signal)
+        const binding = state.projectBindings[entry.id]
+        const template = templates.get(binding?.templateId)
+        const ids =
+          template?.snippetIds ?? binding?.segments?.map((s) => s.id) ?? []
+        const cached = summaries.get(entry.id)
+        const file =
+          entry.available &&
+          (await stat(join(entry.path, AGENTS_FILENAME), {
+            bigint: true,
+          }).catch(() => null))
+        const key =
+          file &&
+          JSON.stringify([
+            entry.path,
+            entry.name,
+            entry.source,
+            String(file.ino),
+            String(file.mtimeNs),
+            String(file.ctimeNs),
+            String(file.size),
+            binding?.publicationId,
+            template?.name,
+            ...ids.map((id) => snippets.get(id)),
+          ])
+        if (key && cached?.key === key) projects[i] = cached.summary
+        else {
+          const summary = stripInternalSummary(
+            await inspectProject(entry, state, signal)
+          )
+          projects[i] = summary
+          if (key && summary.status !== "unavailable")
+            summaries.set(entry.id, { key, summary })
+          else summaries.delete(entry.id)
+        }
+      }
+    }
+    await Promise.all(
+      Array.from({ length: Math.min(6, registered.length) }, worker)
+    )
+    if (!libraryOnly) {
+      const active = new Set(registered.map((p) => p.id))
+      for (const id of summaries.keys())
+        if (!active.has(id)) summaries.delete(id)
+    }
     return {
       revision: state.revision,
       updatedAt: state.updatedAt,
@@ -423,17 +534,40 @@ export async function activate(host) {
     { templateId }
   ) {
     const binding = state.projectBindings?.[entry.id]
+    const previous = exists ? binding : undefined
+    const safety = (composed) => ({
+      conflict: composed.drifted
+        ? "片段已被手工修改、重复或无法定位，请手工合并或采用模板。"
+        : "",
+      warning: [
+        composed.adopted
+          ? "将接管项目中已有的同文规则，后续同步会更新这些内容。"
+          : "",
+        previous?.segments?.some(
+          (old) =>
+            old.text &&
+            !composed.segments.some((s) => s.id === old.id && s.text)
+        ) &&
+        composed.content.trim() &&
+        !composed.segments.some((s) => s.text)
+          ? "将移除全部已绑定规则，只保留项目自定义正文。"
+          : "",
+      ]
+        .filter(Boolean)
+        .join(" "),
+    })
     if (templateId) {
       const template = state.templates.find((t) => t.id === templateId)
       check(template, "所选模板不存在，请刷新后重试。")
       check(template.snippetIds.length > 0, "所选模板未包含任何片段。")
       const composed = composeProject(
         currentText,
-        binding,
+        previous,
         state.snippets,
         template.snippetIds
       )
       return {
+        ...safety(composed),
         proposedContent: composed.content,
         composition: {
           projectId: entry.id,
@@ -456,18 +590,23 @@ export async function activate(host) {
           .filter((id) => state.snippets.some((s) => s.id === id))
     const composed = composeProject(
       currentText,
-      binding,
+      previous,
       state.snippets,
       targetIds
     )
     return {
+      ...safety(composed),
       proposedContent: composed.content,
       composition: {
         projectId: entry.id,
         templateId: template?.id ?? "",
         segments: composed.segments,
       },
-      actionLabel: template ? `同步模板「${template.name}」` : "同步已绑定片段",
+      actionLabel: !exists
+        ? "按原绑定重建文件，仅恢复已绑定规则"
+        : template
+          ? `同步模板「${template.name}」`
+          : "同步已绑定片段",
     }
   }
 
@@ -484,11 +623,14 @@ export async function activate(host) {
     readState,
     collectRegisteredProjects,
     resolveTargetPlan,
+    buildLineDiff,
     pathKey,
     ensureOpen,
     async saveCompositions(receipt) {
       const updates = receipt.targets.filter(
-        (t) => t.composition && ["created", "replaced"].includes(t.outcome)
+        (t) =>
+          t.composition &&
+          ["created", "replaced", "unchanged"].includes(t.outcome)
       )
       if (!updates.length) return
       const state = await readState()
@@ -501,6 +643,15 @@ export async function activate(host) {
           receipt.publicationId
         )
           continue
+        const previous = state.projectBindings[composition.projectId]
+        if (
+          target.outcome === "unchanged" &&
+          previous &&
+          previous.templateId === composition.templateId &&
+          JSON.stringify(previous.segments) ===
+            JSON.stringify(composition.segments)
+        )
+          continue
         state.projectBindings[composition.projectId] = {
           publicationId: receipt.publicationId,
           templateId: composition.templateId ?? "",
@@ -509,16 +660,20 @@ export async function activate(host) {
         }
         dirty = true
       }
-      if (dirty) await replaceJson(stateFile, state, { pretty: true })
+      if (dirty) {
+        state.revision++
+        await replaceJson(stateFile, state, { pretty: true })
+      }
     },
   })
 
   return {
     operations: {
-      status: operation("status", async (_input, signal) => {
+      status: operation("status", async ({ libraryOnly }, signal) => {
         ensureOpen(signal)
+        await publications.recent({}, signal)
         const state = await readState()
-        return buildStatus(state, signal)
+        return buildStatus(state, signal, libraryOnly)
       }),
       saveSnippets: operation("saveSnippets", async (input, signal) => {
         ensureOpen(signal)
@@ -595,8 +750,7 @@ export async function activate(host) {
             diff: "",
           }
         }
-        const raw = await readFile(summary.filePath, "utf8")
-        const normalized = normalizeEol(raw)
+        const normalized = summary.currentContent
         return {
           id: summary.id,
           name: summary.name,
@@ -660,6 +814,7 @@ export async function activate(host) {
               input.exists,
               {}
             )
+            check(!plan.conflict, plan.conflict)
             edit.content = plan.proposedContent
             edit.composition = plan.composition
           } else if (input.snippetIds !== undefined || input.templateId) {
@@ -676,6 +831,7 @@ export async function activate(host) {
               ids,
               input.resolution
             )
+            check(!selection.drifted, "片段已偏离，请手工合并后再预览。")
             edit.content = selection.content
             edit.composition = {
               projectId: project.id,
@@ -699,6 +855,9 @@ export async function activate(host) {
           }
         }
       ),
+      recentPublication: operation("recentPublication", publications.recent),
+      previewDetail: operation("previewDetail", publications.detail),
+      resolvePreview: operation("resolvePreview", publications.resolve),
       previewSync: operation("previewSync", publications.preview),
       replaceProjects: operation("replaceProjects", publications.publish),
       replaceResult: operation("replaceResult", publications.result),

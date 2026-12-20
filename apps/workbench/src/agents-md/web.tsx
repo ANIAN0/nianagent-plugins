@@ -1,16 +1,15 @@
-import { bindSdk } from "./sdk-bridge";
-import type { PluginWebSDK } from "@moon/plugin-sdk";
-import "./scope.css";
-import { ButtonPrimitive } from "./sdk-bridge";
+"use client";
+
+import { SnippetPicker, snippetSummary } from "./snippet-picker";
+import { DataTablePagination } from "./pagination";
+import { PublicationResult } from "./publication-result";
+import { PublicationDialog } from "./publication-dialog";
+import { DiffLines } from "@/ui/diff-lines";
+import { callPlugin, notifyToast, openPlugin } from "@/workbench/plugin-client";
+import { Button as ButtonPrimitive } from "@ui-sdk/react/button";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
-  ArrowDown,
-  ArrowUp,
   Check,
-  ChevronLeft,
-  ChevronRight,
-  ChevronsLeft,
-  ChevronsRight,
   Copy,
   ExternalLink,
   MoreHorizontal,
@@ -19,9 +18,7 @@ import {
   Search,
   X,
 } from "lucide-react";
-import ReactMarkdown from "react-markdown";
-import remarkGfm from "remark-gfm";
-import { Alert, AlertDescription, AlertTitle } from "./sdk-bridge";
+import { Alert, AlertDescription, AlertTitle } from "@/ui/alert";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -31,22 +28,21 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-} from "./sdk-bridge";
-import { Button } from "./sdk-bridge";
-import { Checkbox } from "./sdk-bridge";
-import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "./sdk-bridge";
+} from "@/ui/alert-dialog";
+import { Button } from "@/ui/button";
+import { Checkbox } from "@/ui/checkbox";
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/ui/dialog";
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
-} from "./sdk-bridge";
-import { Empty, EmptyContent, EmptyHeader, EmptyTitle } from "./sdk-bridge";
-import { Input } from "./sdk-bridge";
-import { notifyToast } from "./sdk-bridge";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "./sdk-bridge";
-import { Skeleton } from "./sdk-bridge";
+} from "@/ui/dropdown-menu";
+import { Empty, EmptyContent, EmptyHeader, EmptyTitle } from "@/ui/empty";
+import { Input } from "@/ui/input";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/ui/select";
+import { Skeleton } from "@/ui/skeleton";
 import {
   Table,
   TableBody,
@@ -55,13 +51,9 @@ import {
   TableHead,
   TableHeader,
   TableRow,
-} from "./sdk-bridge";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "./sdk-bridge";
-import { MarkdownEditor } from "./sdk-bridge";
-import { ReadOnlyPatch } from "./sdk-bridge";
-import type { PluginPageProps, PluginWebModule } from "@moon/plugin-sdk";
-import { callPlugin } from "./sdk-bridge";
-import { profileLocalStorage } from "./sdk-bridge";
+} from "@/ui/table";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/ui/tabs";
+import { MarkdownEditor, MarkdownPreview } from "@/workbench/plugin-markdown";
 import type {
   AgentsMdStatus,
   AgentsProjectDetail,
@@ -74,17 +66,6 @@ import type {
 } from "./types";
 
 const DEFAULT_PAGE_SIZE = 10;
-const LAST_PUBLICATION = "agents-md:last-publication";
-
-const PUBLICATION_OUTCOME = {
-  pending: "尚未开始",
-  created: "已新建",
-  replaced: "已更新",
-  conflict: "目标有变化",
-  failed: "写入失败",
-  stopped: "已停止",
-  unknown: "待核对",
-} satisfies Record<AgentsReplaceResult["results"][number]["outcome"], string>;
 
 const STATUS_META: Record<AgentsProjectStatus, { label: string; dotClass: string }> = {
   synced: { label: "已同步", dotClass: "bg-emerald-500" },
@@ -96,7 +77,7 @@ const STATUS_META: Record<AgentsProjectStatus, { label: string; dotClass: string
 };
 
 const invoke = async <T,>(name: string, input: object, signal?: AbortSignal): Promise<T> =>
-  (await callPlugin<{ value: T }>("agents-md", name, input, undefined, signal)).value;
+  (await callPlugin<{ value: T }>("agents-md", name, input, signal)).value;
 
 const errorMessage = (reason: unknown) =>
   reason instanceof Error ? reason.message : "操作未确认，请重新读取。";
@@ -116,43 +97,10 @@ function renderTemplateText(snippets: AgentsSnippet[], snippetIds: string[]) {
   return parts.length ? `${parts.join("\n\n")}\n` : "";
 }
 
-function snippetSummary(content: string, title: string) {
-  const normalizedTitle = title
-    .trim()
-    .replace(/(?:规范|规则)$/, "")
-    .trim();
-  const lines = content
-    .replace(/\r\n/g, "\n")
-    .split("\n")
-    .map((line) => line.trim())
-    .filter((line) => line && !/^---+$/.test(line) && !/^```/.test(line));
-
-  if (lines.length > 1 && /^#{1,6}\s+/.test(lines[0])) {
-    const heading = lines[0]
-      .replace(/^#{1,6}\s+/, "")
-      .replace(/(?:规范|规则)$/, "")
-      .trim();
-    if (heading === normalizedTitle) lines.shift();
-  }
-
-  return lines
-    .map((line) =>
-      line
-        .replace(/^#{1,6}\s+/, "")
-        .replace(/^>\s*/, "")
-        .replace(/^[-*+]\s+/, "")
-        .replace(/^\d+\.\s+/, "")
-        .replace(/`([^`]+)`/g, "$1")
-        .replace(/\*\*([^*]+)\*\*/g, "$1")
-        .replace(/__([^_]+)__/g, "$1")
-        .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
-        .trim(),
-    )
-    .filter(Boolean)
-    .join(" ");
-}
-
-function canPreviewSync(project: { status: AgentsProjectStatus }) {
+function canPreviewSync(
+  project: Pick<AgentsProjectSummary, "status" | "templateId" | "snippetIds">,
+) {
+  if (project.status === "missing") return !!project.templateId || project.snippetIds.length > 0;
   return ["synced", "outdated", "drifted"].includes(project.status);
 }
 
@@ -162,104 +110,13 @@ function useRetainedValue<T>(value: T | null): T | null {
   return value ?? retained;
 }
 
-function DataTablePagination({
-  summary,
-  page,
-  totalPages,
-  pageSize,
-  onPageChange,
-  onPageSizeChange,
-  label,
-}: {
-  summary: string;
-  page: number;
-  totalPages: number;
-  pageSize: number;
-  onPageChange: (next: number) => void;
-  onPageSizeChange: (next: number) => void;
-  label: string;
-}) {
-  return (
-    <div
-      className="flex flex-wrap items-center justify-between gap-3 px-1 text-xs text-muted-foreground"
-      aria-label={label}
-    >
-      <div className="tabular-nums">{summary}</div>
-      <div className="flex flex-wrap items-center gap-4">
-        <div className="flex items-center gap-2">
-          <span>每页</span>
-          <Select
-            value={String(pageSize)}
-            onValueChange={(next) => {
-              onPageSizeChange(Number(next));
-              onPageChange(1);
-            }}
-          >
-            <SelectTrigger aria-label="每页显示条数" className="w-[68px] text-xs">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent align="end">
-              <SelectItem value="10">10</SelectItem>
-              <SelectItem value="20">20</SelectItem>
-              <SelectItem value="50">50</SelectItem>
-            </SelectContent>
-          </Select>
-        </div>
-
-        <span className="tabular-nums">
-          第 {page} / {totalPages} 页
-        </span>
-
-        <div className="flex items-center gap-1">
-          <Button
-            variant="outline"
-            size="icon"
-            aria-label="第一页"
-            disabled={page <= 1}
-            onClick={() => onPageChange(1)}
-          >
-            <ChevronsLeft className="size-4" />
-          </Button>
-          <Button
-            variant="outline"
-            size="icon"
-            aria-label="上一页"
-            disabled={page <= 1}
-            onClick={() => onPageChange(Math.max(1, page - 1))}
-          >
-            <ChevronLeft className="size-4" />
-          </Button>
-          <Button
-            variant="outline"
-            size="icon"
-            aria-label="下一页"
-            disabled={page >= totalPages}
-            onClick={() => onPageChange(Math.min(totalPages, page + 1))}
-          >
-            <ChevronRight className="size-4" />
-          </Button>
-          <Button
-            variant="outline"
-            size="icon"
-            aria-label="最后一页"
-            disabled={page >= totalPages}
-            onClick={() => onPageChange(totalPages)}
-          >
-            <ChevronsRight className="size-4" />
-          </Button>
-        </div>
-      </div>
-    </div>
-  );
-}
-
 function RuleMarkdown({ content }: { content: string }) {
   if (!content.trim()) {
     return <span className="text-sm text-muted-foreground">暂无正文</span>;
   }
   return (
     <div className="min-w-0 space-y-2 text-sm leading-5 [overflow-wrap:anywhere] select-text [&_:is(h1,h2,h3,h4,h5,h6)]:font-semibold [&_:is(td,th)]:border [&_:is(td,th)]:px-2 [&_:is(ul,ol)]:pl-5 [&_a]:underline [&_blockquote]:border-l-2 [&_blockquote]:pl-3 [&_code]:font-mono [&_code]:text-xs [&_h1]:text-base [&_h2]:text-sm [&_h3]:text-sm [&_li+li]:mt-1 [&_ol]:list-decimal [&_pre]:overflow-x-auto [&_pre]:rounded-md [&_pre]:bg-muted [&_pre]:p-2 [&_table]:block [&_table]:overflow-x-auto [&_ul]:list-disc">
-      <ReactMarkdown remarkPlugins={[remarkGfm]}>{content}</ReactMarkdown>
+      <MarkdownPreview text={content} />
     </div>
   );
 }
@@ -273,7 +130,7 @@ type DeleteTarget =
       projectCount: number;
     };
 
-export function Page({ openPlugin }: PluginPageProps) {
+export default function Page() {
   const [value, setValue] = useState<AgentsMdStatus>();
   const [error, setError] = useState("");
   const [pending, setPending] = useState(false);
@@ -318,13 +175,45 @@ export function Page({ openPlugin }: PluginPageProps) {
   const [syncPreview, setSyncPreview] = useState<
     (AgentsReplacePreview & { revision: number }) | null
   >(null);
-  const [lastPublication, setLastPublication] = useState(
-    () => profileLocalStorage.getItem(LAST_PUBLICATION) ?? "",
-  );
+  const [lastPublication, setLastPublication] = useState("");
   const [publicationResult, setPublicationResult] = useState<AgentsReplaceResult | null>(null);
 
   const lifetime = useRef<AbortController | null>(null);
   const busy = useRef(false);
+  const inspectRequest = useRef<AbortController | null>(null);
+  const [projectsLoading, setProjectsLoading] = useState(true);
+  const [draftError, setDraftError] = useState("");
+  const originalSnippet = value?.snippets.find((s) => s.id === editingSnippetId);
+  const originalTemplate = value?.templates.find((t) => t.id === editingTemplateId);
+  const snippetDirty =
+    snippetDialogOpen &&
+    (snippetName !== (originalSnippet?.name ?? "") ||
+      snippetContent !== (originalSnippet?.content ?? ""));
+  const templateDirty =
+    templateDialogOpen &&
+    (templateName !== (originalTemplate?.name ?? "") ||
+      JSON.stringify(templateSnippetIds) !== JSON.stringify(originalTemplate?.snippetIds ?? []));
+  function closeEditor() {
+    if (pending || ((snippetDirty || templateDirty) && !window.confirm("放弃未保存的修改？")))
+      return;
+    setSnippetDialogOpen(false);
+    setTemplateDialogOpen(false);
+    setError("");
+    setDraftError("");
+  }
+  useEffect(() => {
+    if (!snippetDirty && !templateDirty) return;
+    const warn = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = true;
+    };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [snippetDirty, templateDirty]);
+  async function recent(signal: AbortSignal) {
+    const { id } = await invoke<{ id: string }>("recentPublication", {}, signal);
+    if (!signal.aborted) setLastPublication(id);
+  }
 
   const applyStatus = (next: AgentsMdStatus) => {
     setValue(next);
@@ -337,15 +226,26 @@ export function Page({ openPlugin }: PluginPageProps) {
   useEffect(() => {
     const controller = new AbortController();
     lifetime.current = controller;
-    void invoke<AgentsMdStatus>("status", {}, controller.signal)
-      .then((next) => {
-        if (!controller.signal.aborted) applyStatus(next);
-      })
+    const { signal } = controller;
+    void (async () => {
+      const library = await invoke<AgentsMdStatus>("status", { libraryOnly: true }, signal);
+      if (signal.aborted) return;
+      applyStatus(library);
+      const next = await invoke<AgentsMdStatus>("status", {}, signal);
+      if (signal.aborted) return;
+      applyStatus(next);
+      setProjectsLoading(false);
+      await recent(signal);
+    })()
       .catch((reason) => {
-        if (!controller.signal.aborted) setError(errorMessage(reason));
+        if (!signal.aborted) setError(errorMessage(reason));
+      })
+      .finally(() => {
+        if (!signal.aborted) setProjectsLoading(false);
       });
     return () => {
       controller.abort();
+      inspectRequest.current?.abort();
       lifetime.current = null;
     };
   }, []);
@@ -354,12 +254,16 @@ export function Page({ openPlugin }: PluginPageProps) {
     const controller = lifetime.current;
     if (!controller || controller.signal.aborted || busy.current) return;
     busy.current = true;
+    setDraftError("");
     setPending(true);
     setError("");
     try {
       await action(controller.signal);
     } catch (reason) {
-      if (!controller.signal.aborted) setError(errorMessage(reason));
+      if (!controller.signal.aborted) {
+        if (snippetDialogOpen || templateDialogOpen) setDraftError(errorMessage(reason));
+        else setError(errorMessage(reason));
+      }
     } finally {
       busy.current = false;
       if (!controller.signal.aborted) setPending(false);
@@ -371,10 +275,29 @@ export function Page({ openPlugin }: PluginPageProps) {
       const next = await invoke<AgentsMdStatus>("status", {}, signal);
       if (!signal.aborted) {
         applyStatus(next);
+        await recent(signal);
         if (!silent) notifyToast("已刷新状态", { tone: "success" });
       }
     });
 
+  useEffect(() => {
+    const focus = () => {
+      if (
+        !projectsLoading &&
+        !snippetDialogOpen &&
+        !templateDialogOpen &&
+        !syncPreview &&
+        !inspectProject &&
+        !deleteTarget &&
+        !applyTemplateTarget &&
+        !batchApplyDialogOpen &&
+        !document.hidden
+      )
+        refresh(true);
+    };
+    window.addEventListener("focus", focus);
+    return () => window.removeEventListener("focus", focus);
+  });
   const snippetMap = useMemo(
     () => new Map((value?.snippets || []).map((item) => [item.id, item])),
     [value],
@@ -502,6 +425,7 @@ export function Page({ openPlugin }: PluginPageProps) {
     setEditingSnippetId(null);
     setSnippetName("");
     setSnippetContent("");
+    setDraftError("");
     setSnippetDialogOpen(true);
   };
 
@@ -510,12 +434,23 @@ export function Page({ openPlugin }: PluginPageProps) {
     setEditingSnippetId(snippet.id);
     setSnippetName(snippet.name);
     setSnippetContent(snippet.content);
+    setDraftError("");
     setSnippetDialogOpen(true);
   };
 
   const submitSnippet = () => {
     if (!value) return;
     const trimmedName = snippetName.trim();
+    if (trimmedName.length > 120 || snippetContent.length > 200000) {
+      setDraftError("名称最多 120 字，正文最多 200,000 字。");
+      return;
+    }
+    if (
+      originalSnippet?.content.trim() &&
+      !snippetContent.trim() &&
+      !window.confirm("该片段的正文将被清空。后续同步会移除项目中的对应规则，确定保存？")
+    )
+      return;
     if (!trimmedName) return;
     if (editingSnippetId) {
       const next = value.snippets.map((item) =>
@@ -559,6 +494,7 @@ export function Page({ openPlugin }: PluginPageProps) {
     setEditingTemplateId(null);
     setTemplateName("");
     setTemplateSnippetIds([]);
+    setDraftError("");
     setTemplateDialogOpen(true);
   };
 
@@ -566,12 +502,21 @@ export function Page({ openPlugin }: PluginPageProps) {
     setEditingTemplateId(tpl.id);
     setTemplateName(tpl.name);
     setTemplateSnippetIds(tpl.snippetIds);
+    setDraftError("");
     setTemplateDialogOpen(true);
   };
 
   const submitTemplate = () => {
     if (!value) return;
     const trimmedName = templateName.trim();
+    if (trimmedName.length > 120 || templateSnippetIds.length > 64) {
+      setDraftError("名称最多 120 字，每个模板最多选择 64 个片段。");
+      return;
+    }
+    if (value.templates.some((t) => t.id !== editingTemplateId && t.name === trimmedName)) {
+      setDraftError("模板名称重复，请修改名称。");
+      return;
+    }
     if (!trimmedName) return;
     if (editingTemplateId) {
       const next = value.templates.map((item) =>
@@ -606,6 +551,10 @@ export function Page({ openPlugin }: PluginPageProps) {
 
   const openSync = (paths: string[], templateId?: string) => {
     if (!value || paths.length === 0) return;
+    if (paths.length > 256) {
+      setError("每次最多选择 256 个项目，请分批处理。");
+      return;
+    }
     const revision = value.revision;
     void run(async (signal) => {
       const next = await invoke<AgentsReplacePreview>(
@@ -620,17 +569,28 @@ export function Page({ openPlugin }: PluginPageProps) {
       if (!signal.aborted) {
         setApplyTemplateTarget(null);
         setBatchApplyDialogOpen(false);
+        inspectRequest.current?.abort();
+        setInspectProject(null);
         setSyncPreview({ ...next, revision });
       }
     });
   };
 
-  const executeSync = () => {
+  const resolvePreview = (path: string, resolution: string) => {
+    if (!syncPreview) return;
+    void run(async (signal) => {
+      const next = await invoke<AgentsReplacePreview>(
+        "resolvePreview",
+        { publicationId: syncPreview.publicationId, path, resolution },
+        signal,
+      );
+      if (!signal.aborted) setSyncPreview({ ...next, revision: syncPreview.revision });
+    });
+  };
+  const executeSync = (confirmedPaths: string[]) => {
     if (!syncPreview) return;
     const { publicationId, revision, targets } = syncPreview;
     void run(async (signal) => {
-      profileLocalStorage.setItem(LAST_PUBLICATION, publicationId);
-      setLastPublication(publicationId);
       let result: AgentsReplaceResult;
       try {
         result = await invoke<AgentsReplaceResult>(
@@ -638,6 +598,7 @@ export function Page({ openPlugin }: PluginPageProps) {
           {
             publicationId,
             revision,
+            confirmedPaths,
             paths: targets.map((item) => item.path),
           },
           signal,
@@ -653,13 +614,18 @@ export function Page({ openPlugin }: PluginPageProps) {
         result = known;
       }
       if (signal.aborted) return;
+      setLastPublication(publicationId);
       setSyncPreview(null);
       setInspectProject(null);
-      setSelectedPaths([]);
+      setSelectedPaths(
+        result.results
+          .filter((r) => r.outcome === "conflict" || r.outcome === "failed")
+          .map((r) => r.path),
+      );
       const written = result.results.filter(
         ({ outcome }) => outcome === "created" || outcome === "replaced",
       ).length;
-      if (written === result.results.length) {
+      if (written === result.results.length && !result.results.some((item) => item.reason)) {
         notifyToast(`已更新 ${written} 个项目的 AGENTS.md`, { tone: "success" });
       } else {
         setPublicationResult(result);
@@ -677,9 +643,10 @@ export function Page({ openPlugin }: PluginPageProps) {
 
   const showLastPublication = () => {
     void run(async (signal) => {
+      const latest = await invoke<{ id: string }>("recentPublication", {}, signal);
       const result = await invoke<AgentsReplaceResult>(
         "replaceResult",
-        { publicationId: lastPublication },
+        { publicationId: latest.id || lastPublication },
         signal,
       );
       if (!signal.aborted) setPublicationResult(result);
@@ -687,8 +654,10 @@ export function Page({ openPlugin }: PluginPageProps) {
   };
 
   const openInspect = (project: AgentsProjectSummary) => {
-    const controller = lifetime.current;
-    if (!controller || controller.signal.aborted) return;
+    inspectRequest.current?.abort();
+    const controller = new AbortController();
+    inspectRequest.current = controller;
+    setError("");
     setInspectProject(project);
     setInspectDetail(null);
     setInspectError("");
@@ -711,7 +680,12 @@ export function Page({ openPlugin }: PluginPageProps) {
 
   const copyText = async (text: string) => {
     if (!text) return;
-    await navigator.clipboard.writeText(text);
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch {
+      notifyToast("无法访问剪贴板，请手动复制。");
+      return;
+    }
     setCopiedPreview(true);
     notifyToast("已复制到剪贴板", { tone: "success" });
     window.setTimeout(() => setCopiedPreview(false), 1600);
@@ -721,9 +695,8 @@ export function Page({ openPlugin }: PluginPageProps) {
   const displayPreviewTemplate = useRetainedValue(previewTemplate);
   const displayApplyTemplate = useRetainedValue(applyTemplateTarget);
   const displayInspectProject = useRetainedValue(inspectProject);
-  const displaySyncPreview = useRetainedValue(syncPreview);
+
   const displayDeleteTarget = useRetainedValue(deleteTarget);
-  const displayPublicationResult = useRetainedValue(publicationResult);
 
   const previewTemplateText = useMemo(
     () =>
@@ -740,7 +713,7 @@ export function Page({ openPlugin }: PluginPageProps) {
           <AlertTitle>操作未完成</AlertTitle>
           <AlertDescription className="flex flex-wrap items-center justify-between gap-2">
             <span>{error}</span>
-            {!value && (
+            {!pending && (
               <Button size="sm" variant="outline" disabled={pending} onClick={() => refresh()}>
                 重新读取
               </Button>
@@ -749,6 +722,11 @@ export function Page({ openPlugin }: PluginPageProps) {
         </Alert>
       )}
 
+      {projectsLoading && value && (
+        <p className="text-xs text-muted-foreground" role="status">
+          正在核对项目绑定…
+        </p>
+      )}
       {!value ? (
         <div className="flex flex-col gap-4" aria-label="正在读取 AGENTS.md 状态">
           {!error && (
@@ -783,13 +761,13 @@ export function Page({ openPlugin }: PluginPageProps) {
 
             <div className="flex items-center gap-2">
               {activeTab === "templates" && (
-                <Button disabled={pending} onClick={openAddTemplate}>
+                <Button disabled={pending || projectsLoading} onClick={openAddTemplate}>
                   <Plus className="size-4" />
                   新建模板
                 </Button>
               )}
               {activeTab === "snippets" && (
-                <Button disabled={pending} onClick={openAddSnippet}>
+                <Button disabled={pending || projectsLoading} onClick={openAddSnippet}>
                   <Plus className="size-4" />
                   新建片段
                 </Button>
@@ -813,7 +791,7 @@ export function Page({ openPlugin }: PluginPageProps) {
                 size="icon"
                 aria-label="刷新状态"
                 title="刷新状态"
-                disabled={pending}
+                disabled={pending || projectsLoading}
                 onClick={() => refresh()}
               >
                 <RefreshCw className={pending ? "size-4 animate-spin" : "size-4"} />
@@ -823,7 +801,7 @@ export function Page({ openPlugin }: PluginPageProps) {
 
           {/* Tab 1：模板库 */}
           <TabsContent value="templates" className="m-0">
-            <section className="@container" aria-label="模板库">
+            <section className="@container" aria-label="模板库" inert={projectsLoading}>
               {value.templates.length === 0 ? (
                 <Empty className="border bg-card py-10">
                   <EmptyHeader>
@@ -859,6 +837,7 @@ export function Page({ openPlugin }: PluginPageProps) {
                           <div className="flex min-w-0 flex-wrap items-baseline gap-x-2.5 gap-y-1">
                             <h3 className="min-w-0 text-sm font-semibold [overflow-wrap:anywhere]">
                               {tpl.name}
+                              {!tpl.snippetIds.length && " · 空模板草稿"}
                             </h3>
                             {boundCount > 0 && (
                               <span className="text-xs text-muted-foreground tabular-nums">
@@ -981,7 +960,11 @@ export function Page({ openPlugin }: PluginPageProps) {
 
           {/* Tab 2：片段库 */}
           <TabsContent value="snippets" className="m-0">
-            <section className="flex min-w-0 flex-col gap-3" aria-label="片段库">
+            <section
+              className="flex min-w-0 flex-col gap-3"
+              aria-label="片段库"
+              inert={projectsLoading}
+            >
               {value.snippets.length === 0 ? (
                 <Empty className="border bg-card py-10">
                   <EmptyHeader>
@@ -1007,7 +990,7 @@ export function Page({ openPlugin }: PluginPageProps) {
                           <TableHead className="w-[124px] px-3 text-xs text-muted-foreground">
                             引用
                           </TableHead>
-                          <TableHead className="w-12 pr-3 pl-0">
+                          <TableHead className="sticky right-0 w-12 bg-card pr-3 pl-0">
                             <span className="sr-only">操作</span>
                           </TableHead>
                         </TableRow>
@@ -1042,7 +1025,7 @@ export function Page({ openPlugin }: PluginPageProps) {
                                   {usage || "—"}
                                 </span>
                               </TableCell>
-                              <TableCell className="h-12 pr-3 pl-0">
+                              <TableCell className="sticky right-0 h-12 bg-card pr-3 pl-0">
                                 <div className="flex items-center justify-end">
                                   <DropdownMenu>
                                     <DropdownMenuTrigger
@@ -1134,21 +1117,7 @@ export function Page({ openPlugin }: PluginPageProps) {
                     >
                       应用模板
                     </Button>
-                    <Button
-                      disabled={
-                        pending ||
-                        !value.projects.some(
-                          (item) => selectedSet.has(item.path) && canPreviewSync(item),
-                        )
-                      }
-                      onClick={() =>
-                        openSync(
-                          value.projects
-                            .filter((item) => selectedSet.has(item.path) && canPreviewSync(item))
-                            .map((item) => item.path),
-                        )
-                      }
-                    >
+                    <Button disabled={pending} onClick={() => openSync(selectedPaths)}>
                       同步所选
                     </Button>
                   </div>
@@ -1164,7 +1133,6 @@ export function Page({ openPlugin }: PluginPageProps) {
                         setPage(1);
                       }}
                       placeholder="搜索项目名称、路径或模板"
-                      variant="compact"
                       className="pr-8 pl-8"
                     />
                     {query && (
@@ -1203,28 +1171,30 @@ export function Page({ openPlugin }: PluginPageProps) {
                     </SelectContent>
                   </Select>
 
-                  {openPlugin && (
+                  {
                     <Button variant="outline" onClick={() => openPlugin("project-manager")}>
                       <ExternalLink className="size-4" />
                       管理项目目录
                     </Button>
-                  )}
+                  }
                 </div>
               )}
 
-              {value.projects.length === 0 ? (
+              {projectsLoading ? (
+                <Skeleton className="h-48 w-full" />
+              ) : value.projects.length === 0 ? (
                 <Empty className="border bg-card py-10">
                   <EmptyHeader>
                     <EmptyTitle>尚未登记项目目录</EmptyTitle>
                   </EmptyHeader>
-                  {openPlugin && (
+                  {
                     <EmptyContent>
                       <Button variant="outline" onClick={() => openPlugin("project-manager")}>
                         <ExternalLink className="size-4" />
                         前往项目管理
                       </Button>
                     </EmptyContent>
-                  )}
+                  }
                 </Empty>
               ) : filteredProjects.length === 0 ? (
                 <Empty className="border bg-card py-10">
@@ -1270,7 +1240,7 @@ export function Page({ openPlugin }: PluginPageProps) {
                           <TableHead className="w-[120px] px-3 text-xs text-muted-foreground">
                             绑定
                           </TableHead>
-                          <TableHead className="w-12 pr-3 pl-0">
+                          <TableHead className="sticky right-0 w-12 bg-card pr-3 pl-0">
                             <span className="sr-only">操作</span>
                           </TableHead>
                         </TableRow>
@@ -1334,7 +1304,7 @@ export function Page({ openPlugin }: PluginPageProps) {
                                   className="text-xs text-muted-foreground"
                                 />
                               </TableCell>
-                              <TableCell className="h-12 pr-3 pl-0">
+                              <TableCell className="sticky right-0 h-12 bg-card pr-3 pl-0">
                                 <div className="flex items-center justify-end">
                                   <DropdownMenu>
                                     <DropdownMenuTrigger
@@ -1355,7 +1325,11 @@ export function Page({ openPlugin }: PluginPageProps) {
                                       </DropdownMenuItem>
                                       {canPreviewSync(project) && (
                                         <DropdownMenuItem onClick={() => openSync([project.path])}>
-                                          {project.status === "synced" ? "重新同步" : "同步更新"}
+                                          {project.status === "missing"
+                                            ? "按原绑定恢复"
+                                            : project.status === "synced"
+                                              ? "重新同步"
+                                              : "同步更新"}
                                         </DropdownMenuItem>
                                       )}
                                     </DropdownMenuContent>
@@ -1429,19 +1403,28 @@ export function Page({ openPlugin }: PluginPageProps) {
       </Dialog>
 
       {/* 弹窗 2：新建 / 编辑片段 */}
-      <Dialog open={snippetDialogOpen} onOpenChange={setSnippetDialogOpen}>
+      <Dialog
+        open={snippetDialogOpen}
+        onOpenChange={(v) => {
+          if (!v) closeEditor();
+        }}
+      >
         <DialogContent className="flex max-h-[88dvh] flex-col gap-4 sm:max-w-[820px]">
           <DialogHeader>
             <DialogTitle>{editingSnippetId ? "编辑片段" : "新建片段"}</DialogTitle>
           </DialogHeader>
-          <div className="flex min-h-0 flex-1 flex-col gap-3">
+          {draftError && (
+            <p role="alert" className="text-sm text-destructive wrap-anywhere">
+              {draftError}
+            </p>
+          )}
+          <div inert={pending} className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-1">
             <div className="flex flex-col gap-1.5">
               <label htmlFor="agents-snippet-name" className="text-xs font-medium text-foreground">
                 名称
               </label>
               <Input
                 id="agents-snippet-name"
-                variant="compact"
                 value={snippetName}
                 onChange={(event) => setSnippetName(event.target.value)}
                 placeholder="例如：通用开发规范"
@@ -1449,22 +1432,31 @@ export function Page({ openPlugin }: PluginPageProps) {
             </div>
             <div className="flex min-h-0 flex-1 flex-col gap-1.5">
               <span className="text-xs font-medium text-foreground">Markdown 内容</span>
+              {!snippetContent.trim() && (
+                <p className="text-xs text-destructive">
+                  正文为空。引用此片段的 {snippetUsage.templates.get(editingSnippetId ?? "") ?? 0}{" "}
+                  个模板、{snippetUsage.projects.get(editingSnippetId ?? "") ?? 0}{" "}
+                  个项目可能在同步后失去规则。
+                </p>
+              )}
+              {value?.snippets.some(
+                (s) => s.id !== editingSnippetId && s.name === snippetName.trim(),
+              ) && (
+                <p className="text-xs text-muted-foreground">存在同名片段，请通过正文摘要区分。</p>
+              )}
               <MarkdownEditor
+                disabled={pending}
                 value={snippetContent}
                 onChange={setSnippetContent}
                 ariaLabel="片段 Markdown 编辑器"
                 placeholder="## 规则说明"
                 defaultMode="split"
-                minHeightClass="h-[360px]"
+                minHeightClass="h-[clamp(12rem,45dvh,22.5rem)]"
               />
             </div>
           </div>
           <DialogFooter>
-            <Button
-              variant="outline"
-              disabled={pending}
-              onClick={() => setSnippetDialogOpen(false)}
-            >
+            <Button variant="outline" disabled={pending} onClick={closeEditor}>
               取消
             </Button>
             <Button disabled={pending || !snippetName.trim()} onClick={submitSnippet}>
@@ -1475,116 +1467,49 @@ export function Page({ openPlugin }: PluginPageProps) {
       </Dialog>
 
       {/* 弹窗 3：新建 / 编辑模板 */}
-      <Dialog open={templateDialogOpen} onOpenChange={setTemplateDialogOpen}>
+      <Dialog
+        open={templateDialogOpen}
+        onOpenChange={(v) => {
+          if (!v) closeEditor();
+        }}
+      >
         <DialogContent className="flex max-h-[88dvh] flex-col gap-4 sm:max-w-[720px]">
           <DialogHeader>
             <DialogTitle>{editingTemplateId ? "编辑模板" : "新建模板"}</DialogTitle>
           </DialogHeader>
-          <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto">
+          {draftError && (
+            <p role="alert" className="text-sm text-destructive wrap-anywhere">
+              {draftError}
+            </p>
+          )}
+          <div inert={pending} className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto">
             <div className="flex flex-col gap-1.5">
               <label htmlFor="agents-template-name" className="text-xs font-medium text-foreground">
                 模板名称
               </label>
               <Input
                 id="agents-template-name"
-                variant="compact"
                 value={templateName}
                 onChange={(event) => setTemplateName(event.target.value)}
                 placeholder="例如：Tauri 全栈项目模板"
               />
             </div>
 
-            <div className="grid gap-4 sm:grid-cols-2">
-              <div className="flex flex-col gap-2">
-                <span className="text-xs font-medium text-foreground">可选片段</span>
-                {value?.snippets.length ? (
-                  <div className="moon-scrollbar max-h-60 space-y-1 overflow-auto rounded-lg border p-2">
-                    {value.snippets.map((item) => {
-                      const checked = templateSnippetIds.includes(item.id);
-                      return (
-                        <label
-                          key={item.id}
-                          className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-xs hover:bg-muted/50"
-                        >
-                          <Checkbox
-                            checked={checked}
-                            onCheckedChange={(state) =>
-                              setTemplateSnippetIds((prev) =>
-                                state === true
-                                  ? [...prev, item.id]
-                                  : prev.filter((id) => id !== item.id),
-                              )
-                            }
-                          />
-                          <span className="truncate">{item.name}</span>
-                        </label>
-                      );
-                    })}
-                  </div>
-                ) : (
-                  <div className="rounded-lg border border-dashed p-4 text-center text-xs text-muted-foreground">
-                    片段库为空
-                  </div>
-                )}
-              </div>
-
-              <div className="flex flex-col gap-2">
-                <span className="text-xs font-medium text-foreground">已选顺序</span>
-                {templateSnippetIds.length > 0 ? (
-                  <ol className="moon-scrollbar max-h-60 divide-y overflow-auto rounded-lg border">
-                    {templateSnippetIds.map((id, index) => (
-                      <li
-                        key={id}
-                        className="flex items-center justify-between gap-2 px-2.5 py-1.5 text-xs"
-                      >
-                        <span className="truncate tabular-nums">
-                          {index + 1}. {snippetMap.get(id)?.name ?? "已删除"}
-                        </span>
-                        <div className="flex shrink-0 items-center gap-1">
-                          <Button
-                            variant="outline"
-                            size="icon-xs"
-                            aria-label="上移"
-                            disabled={index === 0}
-                            onClick={() => {
-                              const next = [...templateSnippetIds];
-                              [next[index - 1], next[index]] = [next[index], next[index - 1]];
-                              setTemplateSnippetIds(next);
-                            }}
-                          >
-                            <ArrowUp className="size-3" />
-                          </Button>
-                          <Button
-                            variant="outline"
-                            size="icon-xs"
-                            aria-label="下移"
-                            disabled={index === templateSnippetIds.length - 1}
-                            onClick={() => {
-                              const next = [...templateSnippetIds];
-                              [next[index], next[index + 1]] = [next[index + 1], next[index]];
-                              setTemplateSnippetIds(next);
-                            }}
-                          >
-                            <ArrowDown className="size-3" />
-                          </Button>
-                        </div>
-                      </li>
-                    ))}
-                  </ol>
-                ) : (
-                  <div className="rounded-lg border border-dashed p-4 text-center text-xs text-muted-foreground">
-                    在左侧勾选片段
-                  </div>
-                )}
-              </div>
-            </div>
+            {!templateSnippetIds.length && (
+              <p className="text-sm text-destructive">
+                空模板可保存为草稿，暂不能应用。已绑定的{" "}
+                {templateProjectCount.get(editingTemplateId ?? "") ?? 0}{" "}
+                个项目再次同步时可能清空规则。
+              </p>
+            )}
+            <SnippetPicker
+              snippets={value?.snippets ?? []}
+              templateSnippetIds={templateSnippetIds}
+              setTemplateSnippetIds={setTemplateSnippetIds}
+            />
           </div>
           <DialogFooter>
-            <Button
-              variant="outline"
-              disabled={pending}
-              onClick={() => setTemplateDialogOpen(false)}
-            >
+            <Button variant="outline" disabled={pending} onClick={closeEditor}>
               取消
             </Button>
             <Button disabled={pending || !templateName.trim()} onClick={submitTemplate}>
@@ -1633,6 +1558,11 @@ export function Page({ openPlugin }: PluginPageProps) {
           <DialogHeader>
             <DialogTitle>应用「{displayApplyTemplate?.name}」</DialogTitle>
           </DialogHeader>
+          {error && (
+            <p role="alert" className="text-sm text-destructive">
+              {error}
+            </p>
+          )}
           <div className="moon-scrollbar max-h-72 divide-y overflow-auto rounded-lg border">
             {availableProjects.map((proj) => {
               const checked = applyProjectPaths.includes(proj.path);
@@ -1697,6 +1627,11 @@ export function Page({ openPlugin }: PluginPageProps) {
           <DialogHeader>
             <DialogTitle>为 {selectedPaths.length} 个项目应用模板</DialogTitle>
           </DialogHeader>
+          {error && (
+            <p role="alert" className="text-sm text-destructive">
+              {error}
+            </p>
+          )}
           <Select value={batchTemplateId} onValueChange={setBatchTemplateId}>
             <SelectTrigger aria-label="选择模板" className="w-full">
               <SelectValue placeholder="选择模板" />
@@ -1731,13 +1666,21 @@ export function Page({ openPlugin }: PluginPageProps) {
       <Dialog
         open={Boolean(inspectProject)}
         onOpenChange={(open) => {
-          if (!open) setInspectProject(null);
+          if (!open) {
+            inspectRequest.current?.abort();
+            setInspectProject(null);
+          }
         }}
       >
         <DialogContent className="flex max-h-[85dvh] flex-col gap-4 sm:max-w-[720px]">
           <DialogHeader>
             <DialogTitle>{displayInspectProject?.name}</DialogTitle>
           </DialogHeader>
+          {error && (
+            <p role="alert" className="text-sm text-destructive">
+              {error}
+            </p>
+          )}
 
           {inspectLoading ? (
             <div className="flex flex-col gap-2 py-4">
@@ -1777,7 +1720,7 @@ export function Page({ openPlugin }: PluginPageProps) {
                 </TabsList>
                 {inspectDetail.diff && (
                   <TabsContent value="diff" className="moon-scrollbar min-h-0 flex-1 overflow-auto">
-                    <ReadOnlyPatch legacyDiff={inspectDetail.diff} />
+                    <DiffLines diff={inspectDetail.diff} />
                   </TabsContent>
                 )}
                 <TabsContent value="full" className="moon-scrollbar min-h-0 flex-1 overflow-auto">
@@ -1793,68 +1736,40 @@ export function Page({ openPlugin }: PluginPageProps) {
           ) : null}
 
           <DialogFooter>
-            <Button variant="outline" onClick={() => setInspectProject(null)}>
+            <Button
+              variant="outline"
+              onClick={() => {
+                inspectRequest.current?.abort();
+                setInspectProject(null);
+              }}
+            >
               关闭
             </Button>
-            {displayInspectProject && canPreviewSync(inspectDetail ?? displayInspectProject) && (
-              <Button disabled={pending} onClick={() => openSync([displayInspectProject.path])}>
-                同步更新
-              </Button>
-            )}
+            {displayInspectProject &&
+              !inspectLoading &&
+              !inspectError &&
+              canPreviewSync(inspectDetail ?? displayInspectProject) && (
+                <Button disabled={pending} onClick={() => openSync([displayInspectProject.path])}>
+                  同步更新
+                </Button>
+              )}
           </DialogFooter>
         </DialogContent>
       </Dialog>
 
-      {/* 弹窗 8：同步 / 应用确认 */}
-      <AlertDialog
-        open={Boolean(syncPreview)}
-        onOpenChange={(open) => {
-          if (!open && !pending) {
+      {syncPreview && (
+        <PublicationDialog
+          preview={syncPreview}
+          pending={pending}
+          error={error}
+          close={() => {
             setSyncPreview(null);
             setError("");
-          }
-        }}
-      >
-        <AlertDialogContent aria-describedby={undefined}>
-          <AlertDialogHeader>
-            <AlertDialogTitle>
-              确认更新 {displaySyncPreview?.targets.length || 0} 个项目的 AGENTS.md
-            </AlertDialogTitle>
-          </AlertDialogHeader>
-          {error && (
-            <Alert>
-              <AlertDescription>{error}</AlertDescription>
-            </Alert>
-          )}
-          {displaySyncPreview && (
-            <ul className="moon-scrollbar max-h-48 divide-y overflow-auto rounded-lg border text-xs">
-              {displaySyncPreview.targets.map((item) => (
-                <li key={item.path} className="flex items-center justify-between gap-3 px-3 py-2">
-                  <div className="min-w-0">
-                    <div className="truncate font-medium text-foreground">{item.name}</div>
-                    <div className="truncate font-mono text-xs text-muted-foreground">
-                      {item.path}
-                    </div>
-                  </div>
-                  <span className="shrink-0 text-xs text-muted-foreground">{item.actionLabel}</span>
-                </li>
-              ))}
-            </ul>
-          )}
-          <AlertDialogFooter>
-            <AlertDialogCancel disabled={pending}>取消</AlertDialogCancel>
-            <AlertDialogAction
-              disabled={pending}
-              onClick={(event) => {
-                event.preventDefault();
-                executeSync();
-              }}
-            >
-              {pending ? "写入中…" : "确认写入"}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+          }}
+          publish={executeSync}
+          merge={resolvePreview}
+        />
+      )}
 
       {/* 弹窗 9：删除确认 */}
       <AlertDialog
@@ -1863,7 +1778,7 @@ export function Page({ openPlugin }: PluginPageProps) {
           if (!open && !pending) setDeleteTarget(null);
         }}
       >
-        <AlertDialogContent>
+        <AlertDialogContent className="max-h-[90dvh] overflow-auto">
           <AlertDialogHeader>
             <AlertDialogTitle>
               {displayDeleteTarget?.kind === "template"
@@ -1891,6 +1806,41 @@ export function Page({ openPlugin }: PluginPageProps) {
                   : ""}
             </AlertDialogDescription>
           </AlertDialogHeader>
+          {error && (
+            <p role="alert" className="text-sm text-destructive">
+              {error}
+            </p>
+          )}
+          {displayDeleteTarget && value && (
+            <div className="max-h-40 overflow-auto text-xs wrap-anywhere">
+              {displayDeleteTarget.kind === "snippet" && (
+                <>
+                  <p className="text-destructive">
+                    项目文件暂不变，后续同步可能移除规则甚至清空文件。
+                  </p>
+                  {value.templates
+                    .filter((t) => t.snippetIds.includes(displayDeleteTarget.snippet.id))
+                    .map((t) => (
+                      <p key={t.id}>
+                        模板 · {t.name}
+                        {t.snippetIds.length === 1 ? "（将变为空模板）" : ""}
+                      </p>
+                    ))}
+                </>
+              )}
+              {value.projects
+                .filter((p) =>
+                  displayDeleteTarget.kind === "snippet"
+                    ? p.snippetIds.includes(displayDeleteTarget.snippet.id)
+                    : p.templateId === displayDeleteTarget.template.id,
+                )
+                .map((p) => (
+                  <p key={p.id}>
+                    {p.name} · {p.path}
+                  </p>
+                ))}
+            </div>
+          )}
           <AlertDialogFooter>
             <AlertDialogCancel disabled={pending}>取消</AlertDialogCancel>
             <AlertDialogAction
@@ -1907,45 +1857,9 @@ export function Page({ openPlugin }: PluginPageProps) {
         </AlertDialogContent>
       </AlertDialog>
 
-      {/* 弹窗 10：发布结果 */}
-      <Dialog
-        open={Boolean(publicationResult)}
-        onOpenChange={(open) => {
-          if (!open) setPublicationResult(null);
-        }}
-      >
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>AGENTS.md 更新结果</DialogTitle>
-          </DialogHeader>
-          <ul className="moon-scrollbar max-h-[50vh] min-w-0 divide-y overflow-auto rounded-lg border text-xs">
-            {displayPublicationResult?.results.map((item) => (
-              <li key={item.path} className="flex flex-col gap-1 px-3 py-2">
-                <div className="flex flex-wrap justify-between gap-x-3 gap-y-1">
-                  <span className="font-medium [overflow-wrap:anywhere]">{item.name}</span>
-                  <span>{PUBLICATION_OUTCOME[item.outcome]}</span>
-                </div>
-                <span className="font-mono [overflow-wrap:anywhere] text-muted-foreground">
-                  {item.path}
-                </span>
-                {item.reason && <span>{item.reason}</span>}
-              </li>
-            ))}
-          </ul>
-        </DialogContent>
-      </Dialog>
+      {publicationResult && (
+        <PublicationResult result={publicationResult} close={() => setPublicationResult(null)} />
+      )}
     </div>
   );
-}
-
-const plugin = {
-  id: "agents-md",
-  apiVersion: 1,
-  ownsConfiguration: true,
-  pages: [{ id: "manager", component: Page }],
-} satisfies PluginWebModule;
-
-export default function createPlugin(sdk: PluginWebSDK) {
-  bindSdk(sdk);
-  return plugin;
 }

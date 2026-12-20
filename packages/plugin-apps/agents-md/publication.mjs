@@ -9,6 +9,7 @@ import {
   rm,
 } from "node:fs/promises"
 import { isAbsolute, join } from "node:path"
+import { composeProject, compositionConflict } from "./composition.mjs"
 import { randomUUID } from "node:crypto"
 import { replaceJson } from "@moon/workbench-shared/atomic-file.mjs"
 import { operationError } from "@moon/workbench-shared/operation-issue.mjs"
@@ -116,6 +117,7 @@ export function createPublications({
   readState,
   collectRegisteredProjects,
   resolveTargetPlan,
+  buildLineDiff,
   pathKey,
   ensureOpen,
   saveCompositions,
@@ -199,6 +201,147 @@ export function createPublications({
     )
   }
 
+  const latestFile = join(receiptDirectory, "latest.json")
+  async function latest() {
+    const record = await readFile(latestFile, "utf8").catch((error) => {
+      if (error.code !== "ENOENT") throw error
+    })
+    if (!record) return { id: "" }
+    const { id, previous = "" } = JSON.parse(record)
+    if (!receiptName.test(id + ".json")) throw new Error("最近发布编号无效。")
+    const receipt = await read(id).catch((error) => {
+      if (error.issue?.code === "agents_preview_missing") return null
+      throw error
+    })
+    if (receipt?.state === "running") await recover(receipt)
+    if (receipt?.state === "finished") return { id }
+    if (previous) await replaceJson(latestFile, { id: previous })
+    else await rm(latestFile, { force: true })
+    return { id: previous }
+  }
+  const recent = (_, signal) => withStateLock(latest, signal)
+  async function finish(receipt) {
+    await saveCompositions?.(receipt)
+    receipt.state = "finished"
+    receipt.targets = receiptResult(receipt).results
+    await save(receipt)
+    return receiptResult(receipt)
+  }
+  function original(target) {
+    return target.snapshot
+      ? Buffer.from(target.snapshot.content, "base64").toString("utf8")
+      : ""
+  }
+  function warningFor(target) {
+    return [
+      target.warning,
+      original(target).trim() && !target.proposedContent.trim()
+        ? "将清空整个 AGENTS.md。"
+        : "",
+    ]
+      .filter(Boolean)
+      .join(" ")
+  }
+  function summarize(target) {
+    const {
+      path,
+      name,
+      composed,
+      actionLabel,
+      proposedContent,
+      conflict = "",
+    } = target
+    const before = original(target)
+    let added = 0,
+      removed = 0
+    for (const line of buildLineDiff(before, proposedContent).split("\n")) {
+      if (line.startsWith("+")) added++
+      if (line.startsWith("-")) removed++
+    }
+    return {
+      path,
+      name,
+      composed,
+      actionLabel,
+      exists: !!target.snapshot,
+      conflict,
+      canMerge: !!(conflict && target.composition),
+      unchanged: !!target.snapshot && before === proposedContent,
+      added,
+      removed,
+      warning: warningFor(target),
+    }
+  }
+  async function storePreview(receipt) {
+    if (Buffer.byteLength(JSON.stringify(receipt)) > maxSnapshotBytes)
+      throw reject(
+        "agents_preview_too_large",
+        "文件和拟写入正文总量过大，请分批预览。"
+      )
+    const targets = receipt.targets.map(summarize)
+    await save(receipt)
+    return { publicationId: receipt.publicationId, targets }
+  }
+  async function inspect({ publicationId, path }) {
+    const receipt = await read(publicationId)
+    if (receipt.state !== "previewed" || receipt.expiresAt <= Date.now())
+      throw reject("agents_preview_expired", "预览已过期或已执行，请重新预览。")
+    const target = receipt.targets.find((t) => t.path === path)
+    if (!target) throw conflict()
+    return { receipt, target }
+  }
+  async function detail(input, signal) {
+    ensureOpen(signal)
+    const { target } = await inspect(input)
+    const before = original(target)
+    return {
+      original: before,
+      proposed: target.proposedContent,
+      template: (target.composition?.segments ?? [])
+        .map((s) => s.text)
+        .filter(Boolean)
+        .join("\n\n"),
+      diff: buildLineDiff(before, target.proposedContent),
+    }
+  }
+  const resolve = (input, signal) =>
+    withStateLock(async () => {
+      const { receipt, target } = await inspect(input)
+      const state = await readState()
+      checkRevision(state, receipt.revision)
+      if (!target.composition || !target.conflict) throw conflict()
+      const { segments, projectId } = target.composition
+      const before = original(target)
+      const merged = composeProject(
+        before,
+        state.projectBindings[projectId],
+        state.snippets,
+        segments.map((s) => s.id),
+        input.resolution.replace(
+          /\r?\n/g,
+          before.includes("\r\n") ? "\r\n" : "\n"
+        )
+      )
+      target.proposedContent = merged.content
+      target.composition.segments = merged.segments
+      if (merged.segments.length !== segments.length) {
+        target.composition.templateId = ""
+        target.warning = [
+          target.warning,
+          "仅保留能唯一定位的片段绑定，手工修改部分将改为项目自定义规则。",
+        ]
+          .filter(Boolean)
+          .join(" ")
+      }
+      target.conflict = ""
+      target.actionLabel = "已合并，待写入"
+      receipt.publicationId = randomUUID()
+      const updated = await storePreview(receipt)
+      // The old preview remains safe to retry if the response is lost.
+      // A committed binding advances the revision and invalidates sibling previews.
+      return updated
+    }, signal)
+
   async function expirePreviews() {
     const entries = await readdir(receiptDirectory).catch((error) => {
       if (error.code === "ENOENT") return []
@@ -220,6 +363,7 @@ export function createPublications({
 
   const preview = (input, signal) =>
     withStateLock(async () => {
+      await latest()
       const state = await readState()
       checkRevision(state, input.revision)
       await expirePreviews()
@@ -230,6 +374,18 @@ export function createPublications({
       for (const key of keys(input.paths)) {
         ensureOpen(signal)
         const entry = entries.get(key)
+        if (entry?.knownUnavailable && !input.edit) {
+          targets.push({
+            path: entry.path,
+            name: entry.name,
+            snapshot: null,
+            composed: false,
+            actionLabel: "跳过",
+            conflict: "项目目录不可用",
+            proposedContent: "",
+          })
+          continue
+        }
         if (!entry || entry.knownUnavailable) {
           throw reject(
             "agents_path_invalid",
@@ -261,17 +417,54 @@ export function createPublications({
           throw conflict()
         if (snapshot) remaining -= Buffer.byteLength(snapshot.content, "base64")
 
-        const plan = input.edit
-          ? {
-              proposedContent: input.edit.content,
-              composition: input.edit.composition,
-              actionLabel: snapshot ? "更新" : "新建",
-            }
-          : resolveTargetPlan(state, entry, currentText, snapshot !== null, {
-              templateId: input.templateId,
-            })
-
+        if (
+          !input.edit &&
+          !input.templateId &&
+          !state.projectBindings[entry.id]
+        ) {
+          targets.push({
+            path: entry.path,
+            name: entry.name,
+            snapshot,
+            composed: false,
+            actionLabel: "跳过",
+            conflict: "尚未绑定模板或片段",
+            proposedContent: currentText,
+          })
+          continue
+        }
+        let plan
+        try {
+          plan = input.edit
+            ? {
+                proposedContent: input.edit.content,
+                composition: input.edit.composition,
+                actionLabel: snapshot ? "更新" : "新建",
+              }
+            : resolveTargetPlan(state, entry, currentText, snapshot !== null, {
+                templateId: input.templateId,
+              })
+        } catch (error) {
+          if (input.edit || error.message !== compositionConflict) throw error
+          targets.push({
+            path: entry.path,
+            name: entry.name,
+            snapshot,
+            composed: true,
+            actionLabel: "跳过",
+            conflict: error.message,
+            proposedContent: currentText,
+          })
+          continue
+        }
+        remaining -=
+          Buffer.byteLength(plan.proposedContent) +
+          Buffer.byteLength(JSON.stringify(plan.composition ?? null))
+        if (remaining < 0)
+          throw reject("agents_preview_too_large", "合并内容过大，请分批预览。")
         targets.push({
+          conflict: plan.conflict,
+          warning: plan.warning,
           path: entry.path,
           name: entry.name,
           composed: !!state.projectBindings?.[entry.id],
@@ -284,26 +477,15 @@ export function createPublications({
       }
       const publicationId = randomUUID()
       ensureOpen(signal)
-      await save({
+      return storePreview({
         version: 2,
+        singleEdit: !!input.edit,
         publicationId,
         revision: state.revision,
         expiresAt: Date.now() + previewLifetime,
         state: "previewed",
         targets,
       })
-      return {
-        publicationId,
-        targets: targets.map(
-          ({ path, name, snapshot, composed, actionLabel }) => ({
-            composed,
-            path,
-            name,
-            exists: snapshot !== null,
-            actionLabel,
-          })
-        ),
-      }
     }, signal)
 
   async function cleanupAttempt(target, attempt) {
@@ -353,15 +535,36 @@ export function createPublications({
         committed ? "" : unknown
       )
     }
-    await saveCompositions?.(receipt)
-    receipt.state = "finished"
-    await save(receipt)
-    return receiptResult(receipt)
+    return finish(receipt)
   }
 
   async function publishTarget(receipt, target, entry, signal) {
     if (!entry || entry.knownUnavailable) {
       complete(target, "conflict", "目标目录已不可用，请重新预览。")
+      await save(receipt)
+      return
+    }
+    if (target.conflict) {
+      complete(target, "conflict", target.conflict)
+      await save(receipt)
+      return
+    }
+    if (target.snapshot && original(target) === target.proposedContent) {
+      try {
+        await directorySnapshot(entry.path, pathKey, target.directory)
+        await fileSnapshot(
+          join(target.directory.canonical, "AGENTS.md"),
+          maxSnapshotBytes,
+          target.snapshot
+        )
+        complete(
+          target,
+          receipt.singleEdit ? "replaced" : "unchanged",
+          "正文未变化，未重写文件，已核对绑定。"
+        )
+      } catch {
+        complete(target, "conflict", changed)
+      }
       await save(receipt)
       return
     }
@@ -433,6 +636,7 @@ export function createPublications({
       )
     }
     return withStateLock(async (committed) => {
+      const previous = await latest()
       const receipt = await read(input.publicationId)
       if (
         input.revision !== receipt.revision ||
@@ -453,7 +657,23 @@ export function createPublications({
       checkRevision(state, receipt.revision)
       const entries = await registered(state, signal)
       ensureOpen(signal)
+      for (const target of receipt.targets) {
+        if (
+          !target.conflict &&
+          warningFor(target) &&
+          !input.confirmedPaths?.includes(target.path) &&
+          !receipt.singleEdit
+        )
+          throw reject(
+            "agents_preview_mismatch",
+            "请逐项确认清空文件或更改绑定的风险。"
+          )
+      }
       receipt.state = "running"
+      await replaceJson(latestFile, {
+        id: receipt.publicationId,
+        previous: previous.id,
+      })
       await save(receipt)
       committed()
       for (const target of receipt.targets) {
@@ -466,10 +686,7 @@ export function createPublications({
             signal
           )
       }
-      await saveCompositions?.(receipt)
-      receipt.state = "finished"
-      await save(receipt)
-      return receiptResult(receipt)
+      return finish(receipt)
     }, signal)
   }
 
@@ -488,5 +705,13 @@ export function createPublications({
     }, signal)
   }
 
-  return { preview, publish, result }
+  return {
+    preview,
+    publish,
+    result,
+    recent,
+    detail,
+    resolve,
+    recentLocked: latest,
+  }
 }

@@ -5,27 +5,10 @@
   "private": true,
   "description": "统一维护 AGENTS.md 片段库与模板库，消费已登记项目列表并按绑定关系同步或应用模板。",
   "type": "module",
-  "scripts": {
-    "build:web": "vite build --config vite.config.ts",
-    "dev:web": "vite build --config vite.config.ts --watch"
-  },
-  "devDependencies": {
-    "@moon/plugin-sdk": "file:../../vendor/moon-plugin-sdk-1.3.1.tgz",
-    "@tailwindcss/vite": "4.3.3",
-    "lucide-react": "1.49.0",
-    "react": "19.3.0",
-    "react-dom": "19.3.0",
-    "react-markdown": "10.1.0",
-    "remark-gfm": "4.0.1",
-    "tailwindcss": "4.3.3",
-    "vite": "8.3.1"
-  },
   "moon": {
     "id": "agents-md",
     "apiVersion": 1,
     "hostRange": "^1",
-    "webSdkMinor": 3,
-    "web": "index.mjs",
     "frontendOnly": true,
     "contributions": {
       "pages": [
@@ -34,7 +17,8 @@
           "title": "管理 AGENTS.md",
           "version": 1,
           "remote": false,
-          "host": "app"
+          "host": "workbench",
+          "path": "/agents-md"
         }
       ]
     },
@@ -49,7 +33,9 @@
       "repository": "https://github.com/ANIAN0/nianagent-plugins/tree/main/plugins/agents-md"
     },
     "capabilities": {},
-    "dependencies": [],
+    "dependencies": [
+      "moon-workbench"
+    ],
     "compatibility": {
       "webSdk": "^2.0.0",
       "backend": "^0.2.0"

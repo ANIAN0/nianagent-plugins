@@ -134,6 +134,25 @@ const publicationInput = {
 
 const publicationTarget = { path: str("目标项目路径"), name: str("项目名称") }
 
+const previewSchema = object({
+  publicationId,
+  targets: {
+    type: "array",
+    items: object({
+      ...publicationTarget,
+      exists: { type: "boolean" },
+      composed: { type: "boolean" },
+      actionLabel: str("本次目标操作说明"),
+      conflict: str("非空时跳过本项目"),
+      canMerge: { type: "boolean" },
+      warning: str("需要确认的风险"),
+      unchanged: { type: "boolean" },
+      added: int("新增行数"),
+      removed: int("删除行数"),
+    }),
+  },
+})
+const detailInput = { publicationId, path: publicationTarget.path }
 const replaceResultSchema = object({
   publicationId,
   state: { type: "string", enum: ["previewed", "finished"] },
@@ -147,6 +166,7 @@ const replaceResultSchema = object({
           "pending",
           "created",
           "replaced",
+          "unchanged",
           "conflict",
           "failed",
           "stopped",
@@ -167,7 +187,7 @@ const operation = (title, input, value, effect, example = {}) => ({
   remote: false,
   effect,
   example,
-  condition: "AGENTS.md 管理插件已启用，仅本机插件详情页可调用。",
+  condition: "仅本机工作台或 Moon 调用，托管运行时需启用 AGENTS.md 管理。",
   errors:
     "状态版本冲突、目录不可访问、未登记路径、片段定位冲突或磁盘写入失败。",
 })
@@ -182,7 +202,7 @@ export const agentsMdModule = {
 export const agentsMdOperations = {
   status: operation(
     "读取 AGENTS.md 片段库、模板库与项目同步状态",
-    object(),
+    object({ libraryOnly: { type: "boolean" } }, []),
     agentsMdStatusSchema,
     "读取片段库、模板库及所有已登记项目的 AGENTS.md 绑定与同步状态。"
   ),
@@ -268,6 +288,32 @@ export const agentsMdOperations = {
     }),
     "记录磁盘基线并计算目标正文与行级差异。"
   ),
+  previewDetail: operation(
+    "查看发布差异",
+    object(detailInput),
+    object({
+      original: str("当前正文"),
+      proposed: str("拟写入正文"),
+      template: str("模板或片段全文"),
+      diff: str("逐行差异"),
+    }),
+    "读取预览时已冻结的目标内容。"
+  ),
+  resolvePreview: operation(
+    "合并冲突并重新预览",
+    object({
+      ...detailInput,
+      resolution: str("合并后的完整文件", { maxLength: 16000000 }),
+    }),
+    previewSchema,
+    "在原快照上合并并返回新的预览编号。"
+  ),
+  recentPublication: operation(
+    "恢复并读取最近发布",
+    object(),
+    object({ id: str("最近完成发布的编号，尚无时为空") }),
+    "核对中断的发布并恢复已写入的绑定。"
+  ),
   previewSync: operation(
     "预览批量同步或应用模板到项目",
     object(
@@ -279,24 +325,20 @@ export const agentsMdOperations = {
       },
       ["revision", "paths"]
     ),
-    object({
-      publicationId,
-      targets: {
-        type: "array",
-        items: object({
-          ...publicationTarget,
-          exists: { type: "boolean" },
-          composed: { type: "boolean" },
-          actionLabel: str("本次目标操作说明"),
-        }),
-      },
-    }),
+    previewSchema,
     "为目标项目逐一计算合并后的 AGENTS.md 并记录快照，预览保留 30 分钟。",
     { revision: 0, paths: ["C:\\workspace\\demo"] }
   ),
   replaceProjects: operation(
     "执行已预览的 AGENTS.md 写入",
-    object({ ...publicationInput, publicationId }, ["revision", "paths"]),
+    object(
+      {
+        ...publicationInput,
+        publicationId,
+        confirmedPaths: { ...publicationInput.paths, minItems: 0 },
+      },
+      ["revision", "paths", "publicationId"]
+    ),
     replaceResultSchema,
     "凭预览 ID 逐项复核磁盘快照并写入。同一 ID 重试只读取原结果。",
     {

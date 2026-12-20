@@ -67,6 +67,12 @@ export type AgentsReplacePreview = {
       exists: boolean;
       composed: boolean;
       actionLabel: string;
+      conflict: string;
+      canMerge: boolean;
+      warning: string;
+      added: number;
+      removed: number;
+      unchanged: boolean;
     }
   >;
 };
@@ -76,8 +82,18 @@ export type AgentsReplaceResult = {
   state: "previewed" | "finished";
   results: Array<
     AgentsReplaceTarget & {
-      outcome: "pending" | "created" | "replaced" | "conflict" | "failed" | "stopped" | "unknown";
+      outcome:
+        | "pending"
+        | "created"
+        | "replaced"
+        | "unchanged"
+        | "conflict"
+        | "failed"
+        | "stopped"
+        | "unknown";
       reason: string;
     }
   >;
 };
+
+export type PreviewDetail = { original: string; proposed: string; template: string; diff: string };

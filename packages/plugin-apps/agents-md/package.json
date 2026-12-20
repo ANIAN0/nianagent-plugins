@@ -32,7 +32,8 @@
           "title": "管理 AGENTS.md",
           "version": 1,
           "remote": false,
-          "host": "app"
+          "host": "workbench",
+          "path": "/agents-md"
         }
       ]
     },
@@ -46,7 +47,11 @@
         "title": "读取 AGENTS.md 片段库、模板库与项目同步状态",
         "input": {
           "type": "object",
-          "properties": {},
+          "properties": {
+            "libraryOnly": {
+              "type": "boolean"
+            }
+          },
           "required": [],
           "additionalProperties": false
         },
@@ -458,7 +463,7 @@
         "remote": false,
         "effect": "读取片段库、模板库及所有已登记项目的 AGENTS.md 绑定与同步状态。",
         "example": {},
-        "condition": "AGENTS.md 管理插件已启用，仅本机插件详情页可调用。",
+        "condition": "仅本机工作台或 Moon 调用，托管运行时需启用 AGENTS.md 管理。",
         "errors": "状态版本冲突、目录不可访问、未登记路径、片段定位冲突或磁盘写入失败。"
       },
       "saveSnippets": {
@@ -930,7 +935,7 @@
           "revision": 0,
           "snippets": []
         },
-        "condition": "AGENTS.md 管理插件已启用，仅本机插件详情页可调用。",
+        "condition": "仅本机工作台或 Moon 调用，托管运行时需启用 AGENTS.md 管理。",
         "errors": "状态版本冲突、目录不可访问、未登记路径、片段定位冲突或磁盘写入失败。"
       },
       "saveTemplates": {
@@ -1400,7 +1405,7 @@
           "revision": 0,
           "templates": []
         },
-        "condition": "AGENTS.md 管理插件已启用，仅本机插件详情页可调用。",
+        "condition": "仅本机工作台或 Moon 调用，托管运行时需启用 AGENTS.md 管理。",
         "errors": "状态版本冲突、目录不可访问、未登记路径、片段定位冲突或磁盘写入失败。"
       },
       "readProject": {
@@ -1610,7 +1615,7 @@
         "example": {
           "path": "C:\\workspace\\demo"
         },
-        "condition": "AGENTS.md 管理插件已启用，仅本机插件详情页可调用。",
+        "condition": "仅本机工作台或 Moon 调用，托管运行时需启用 AGENTS.md 管理。",
         "errors": "状态版本冲突、目录不可访问、未登记路径、片段定位冲突或磁盘写入失败。"
       },
       "projectLibrary": {
@@ -1904,7 +1909,7 @@
         "remote": false,
         "effect": "供项目管理插件只读消费片段库、模板库及当前项目的绑定状态。",
         "example": {},
-        "condition": "AGENTS.md 管理插件已启用，仅本机插件详情页可调用。",
+        "condition": "仅本机工作台或 Moon 调用，托管运行时需启用 AGENTS.md 管理。",
         "errors": "状态版本冲突、目录不可访问、未登记路径、片段定位冲突或磁盘写入失败。"
       },
       "previewProjectEdit": {
@@ -2040,7 +2045,378 @@
         "remote": false,
         "effect": "记录磁盘基线并计算目标正文与行级差异。",
         "example": {},
-        "condition": "AGENTS.md 管理插件已启用，仅本机插件详情页可调用。",
+        "condition": "仅本机工作台或 Moon 调用，托管运行时需启用 AGENTS.md 管理。",
+        "errors": "状态版本冲突、目录不可访问、未登记路径、片段定位冲突或磁盘写入失败。"
+      },
+      "previewDetail": {
+        "title": "查看发布差异",
+        "input": {
+          "type": "object",
+          "properties": {
+            "publicationId": {
+              "type": "string",
+              "description": "发布预览和结果查询 ID",
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+            },
+            "path": {
+              "type": "string",
+              "description": "目标项目路径"
+            }
+          },
+          "required": [
+            "publicationId",
+            "path"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "properties": {
+                "original": {
+                  "type": "string",
+                  "description": "当前正文"
+                },
+                "proposed": {
+                  "type": "string",
+                  "description": "拟写入正文"
+                },
+                "template": {
+                  "type": "string",
+                  "description": "模板或片段全文"
+                },
+                "diff": {
+                  "type": "string",
+                  "description": "逐行差异"
+                }
+              },
+              "required": [
+                "original",
+                "proposed",
+                "template",
+                "diff"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "documentationOutput": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "properties": {
+                "original": {
+                  "type": "string",
+                  "description": "当前正文"
+                },
+                "proposed": {
+                  "type": "string",
+                  "description": "拟写入正文"
+                },
+                "template": {
+                  "type": "string",
+                  "description": "模板或片段全文"
+                },
+                "diff": {
+                  "type": "string",
+                  "description": "逐行差异"
+                }
+              },
+              "required": [
+                "original",
+                "proposed",
+                "template",
+                "diff"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "module": "AGENTS.md 管理",
+        "remote": false,
+        "effect": "读取预览时已冻结的目标内容。",
+        "example": {},
+        "condition": "仅本机工作台或 Moon 调用，托管运行时需启用 AGENTS.md 管理。",
+        "errors": "状态版本冲突、目录不可访问、未登记路径、片段定位冲突或磁盘写入失败。"
+      },
+      "resolvePreview": {
+        "title": "合并冲突并重新预览",
+        "input": {
+          "type": "object",
+          "properties": {
+            "publicationId": {
+              "type": "string",
+              "description": "发布预览和结果查询 ID",
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+            },
+            "path": {
+              "type": "string",
+              "description": "目标项目路径"
+            },
+            "resolution": {
+              "type": "string",
+              "description": "合并后的完整文件",
+              "maxLength": 16000000
+            }
+          },
+          "required": [
+            "publicationId",
+            "path",
+            "resolution"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "properties": {
+                "publicationId": {
+                  "type": "string",
+                  "description": "发布预览和结果查询 ID",
+                  "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                },
+                "targets": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "path": {
+                        "type": "string",
+                        "description": "目标项目路径"
+                      },
+                      "name": {
+                        "type": "string",
+                        "description": "项目名称"
+                      },
+                      "exists": {
+                        "type": "boolean"
+                      },
+                      "composed": {
+                        "type": "boolean"
+                      },
+                      "actionLabel": {
+                        "type": "string",
+                        "description": "本次目标操作说明"
+                      },
+                      "conflict": {
+                        "type": "string",
+                        "description": "非空时跳过本项目"
+                      },
+                      "canMerge": {
+                        "type": "boolean"
+                      },
+                      "warning": {
+                        "type": "string",
+                        "description": "需要确认的风险"
+                      },
+                      "unchanged": {
+                        "type": "boolean"
+                      },
+                      "added": {
+                        "type": "integer",
+                        "description": "新增行数",
+                        "minimum": 0
+                      },
+                      "removed": {
+                        "type": "integer",
+                        "description": "删除行数",
+                        "minimum": 0
+                      }
+                    },
+                    "required": [
+                      "path",
+                      "name",
+                      "exists",
+                      "composed",
+                      "actionLabel",
+                      "conflict",
+                      "canMerge",
+                      "warning",
+                      "unchanged",
+                      "added",
+                      "removed"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
+              },
+              "required": [
+                "publicationId",
+                "targets"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "documentationOutput": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "properties": {
+                "publicationId": {
+                  "type": "string",
+                  "description": "发布预览和结果查询 ID",
+                  "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                },
+                "targets": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "path": {
+                        "type": "string",
+                        "description": "目标项目路径"
+                      },
+                      "name": {
+                        "type": "string",
+                        "description": "项目名称"
+                      },
+                      "exists": {
+                        "type": "boolean"
+                      },
+                      "composed": {
+                        "type": "boolean"
+                      },
+                      "actionLabel": {
+                        "type": "string",
+                        "description": "本次目标操作说明"
+                      },
+                      "conflict": {
+                        "type": "string",
+                        "description": "非空时跳过本项目"
+                      },
+                      "canMerge": {
+                        "type": "boolean"
+                      },
+                      "warning": {
+                        "type": "string",
+                        "description": "需要确认的风险"
+                      },
+                      "unchanged": {
+                        "type": "boolean"
+                      },
+                      "added": {
+                        "type": "integer",
+                        "description": "新增行数",
+                        "minimum": 0
+                      },
+                      "removed": {
+                        "type": "integer",
+                        "description": "删除行数",
+                        "minimum": 0
+                      }
+                    },
+                    "required": [
+                      "path",
+                      "name",
+                      "exists",
+                      "composed",
+                      "actionLabel",
+                      "conflict",
+                      "canMerge",
+                      "warning",
+                      "unchanged",
+                      "added",
+                      "removed"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
+              },
+              "required": [
+                "publicationId",
+                "targets"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "module": "AGENTS.md 管理",
+        "remote": false,
+        "effect": "在原快照上合并并返回新的预览编号。",
+        "example": {},
+        "condition": "仅本机工作台或 Moon 调用，托管运行时需启用 AGENTS.md 管理。",
+        "errors": "状态版本冲突、目录不可访问、未登记路径、片段定位冲突或磁盘写入失败。"
+      },
+      "recentPublication": {
+        "title": "恢复并读取最近发布",
+        "input": {
+          "type": "object",
+          "properties": {},
+          "required": [],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "description": "最近完成发布的编号，尚无时为空"
+                }
+              },
+              "required": [
+                "id"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "documentationOutput": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "description": "最近完成发布的编号，尚无时为空"
+                }
+              },
+              "required": [
+                "id"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "module": "AGENTS.md 管理",
+        "remote": false,
+        "effect": "核对中断的发布并恢复已写入的绑定。",
+        "example": {},
+        "condition": "仅本机工作台或 Moon 调用，托管运行时需启用 AGENTS.md 管理。",
         "errors": "状态版本冲突、目录不可访问、未登记路径、片段定位冲突或磁盘写入失败。"
       },
       "previewSync": {
@@ -2109,6 +2485,30 @@
                       "actionLabel": {
                         "type": "string",
                         "description": "本次目标操作说明"
+                      },
+                      "conflict": {
+                        "type": "string",
+                        "description": "非空时跳过本项目"
+                      },
+                      "canMerge": {
+                        "type": "boolean"
+                      },
+                      "warning": {
+                        "type": "string",
+                        "description": "需要确认的风险"
+                      },
+                      "unchanged": {
+                        "type": "boolean"
+                      },
+                      "added": {
+                        "type": "integer",
+                        "description": "新增行数",
+                        "minimum": 0
+                      },
+                      "removed": {
+                        "type": "integer",
+                        "description": "删除行数",
+                        "minimum": 0
                       }
                     },
                     "required": [
@@ -2116,7 +2516,13 @@
                       "name",
                       "exists",
                       "composed",
-                      "actionLabel"
+                      "actionLabel",
+                      "conflict",
+                      "canMerge",
+                      "warning",
+                      "unchanged",
+                      "added",
+                      "removed"
                     ],
                     "additionalProperties": false
                   }
@@ -2167,6 +2573,30 @@
                       "actionLabel": {
                         "type": "string",
                         "description": "本次目标操作说明"
+                      },
+                      "conflict": {
+                        "type": "string",
+                        "description": "非空时跳过本项目"
+                      },
+                      "canMerge": {
+                        "type": "boolean"
+                      },
+                      "warning": {
+                        "type": "string",
+                        "description": "需要确认的风险"
+                      },
+                      "unchanged": {
+                        "type": "boolean"
+                      },
+                      "added": {
+                        "type": "integer",
+                        "description": "新增行数",
+                        "minimum": 0
+                      },
+                      "removed": {
+                        "type": "integer",
+                        "description": "删除行数",
+                        "minimum": 0
                       }
                     },
                     "required": [
@@ -2174,7 +2604,13 @@
                       "name",
                       "exists",
                       "composed",
-                      "actionLabel"
+                      "actionLabel",
+                      "conflict",
+                      "canMerge",
+                      "warning",
+                      "unchanged",
+                      "added",
+                      "removed"
                     ],
                     "additionalProperties": false
                   }
@@ -2201,7 +2637,7 @@
             "C:\\workspace\\demo"
           ]
         },
-        "condition": "AGENTS.md 管理插件已启用，仅本机插件详情页可调用。",
+        "condition": "仅本机工作台或 Moon 调用，托管运行时需启用 AGENTS.md 管理。",
         "errors": "状态版本冲突、目录不可访问、未登记路径、片段定位冲突或磁盘写入失败。"
       },
       "replaceProjects": {
@@ -2229,11 +2665,23 @@
               "type": "string",
               "description": "发布预览和结果查询 ID",
               "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+            },
+            "confirmedPaths": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "description": "目标项目绝对路径",
+                "minLength": 1,
+                "maxLength": 4096
+              },
+              "minItems": 0,
+              "maxItems": 256
             }
           },
           "required": [
             "revision",
-            "paths"
+            "paths",
+            "publicationId"
           ],
           "additionalProperties": false
         },
@@ -2274,6 +2722,7 @@
                           "pending",
                           "created",
                           "replaced",
+                          "unchanged",
                           "conflict",
                           "failed",
                           "stopped",
@@ -2345,6 +2794,7 @@
                           "pending",
                           "created",
                           "replaced",
+                          "unchanged",
                           "conflict",
                           "failed",
                           "stopped",
@@ -2389,7 +2839,7 @@
           ],
           "publicationId": "01234567-89ab-4cde-8012-3456789abcde"
         },
-        "condition": "AGENTS.md 管理插件已启用，仅本机插件详情页可调用。",
+        "condition": "仅本机工作台或 Moon 调用，托管运行时需启用 AGENTS.md 管理。",
         "errors": "状态版本冲突、目录不可访问、未登记路径、片段定位冲突或磁盘写入失败。"
       },
       "replaceResult": {
@@ -2445,6 +2895,7 @@
                           "pending",
                           "created",
                           "replaced",
+                          "unchanged",
                           "conflict",
                           "failed",
                           "stopped",
@@ -2516,6 +2967,7 @@
                           "pending",
                           "created",
                           "replaced",
+                          "unchanged",
                           "conflict",
                           "failed",
                           "stopped",
@@ -2556,7 +3008,7 @@
         "example": {
           "publicationId": "01234567-89ab-4cde-8012-3456789abcde"
         },
-        "condition": "AGENTS.md 管理插件已启用，仅本机插件详情页可调用。",
+        "condition": "仅本机工作台或 Moon 调用，托管运行时需启用 AGENTS.md 管理。",
         "errors": "状态版本冲突、目录不可访问、未登记路径、片段定位冲突或磁盘写入失败。"
       }
     },
@@ -2576,7 +3028,9 @@
         "storage"
       ]
     },
-    "dependencies": [],
+    "dependencies": [
+      "moon-workbench"
+    ],
     "compatibility": {
       "webSdk": "^2.0.0"
     }

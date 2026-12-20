@@ -1,6 +1,6 @@
 // Older releases wrote paired comments. Read them only to migrate existing files.
 const markerLine = /^<!-- agents-md:(begin|end) id="([^"\r\n]+)" -->\r?$/gm
-const conflict =
+export const compositionConflict =
   "项目中的历史片段已被修改或无法唯一定位，请手工合并后重新预览。"
 
 function legacyBlocks(source) {
@@ -25,10 +25,10 @@ function legacyBlocks(source) {
       })
       open = undefined
     } else {
-      throw new Error(conflict)
+      throw new Error(compositionConflict)
     }
   }
-  if (open) throw new Error(conflict)
+  if (open) throw new Error(compositionConflict)
   return blocks
 }
 
@@ -129,15 +129,28 @@ export function composeProject(current, previous, snippets, ids, resolution) {
         content.slice(0, block.start) + block.body + content.slice(block.end)
     }
     const normalized = content.replace(/\r\n/g, "\n")
-    return {
-      content,
-      segments: selected.filter((s) =>
-        uniqueRange(normalized, s.text.replace(/\r\n/g, "\n"))
-      ),
+    const ranges = []
+    const segments = []
+    for (const segment of selected) {
+      const range = uniqueRange(normalized, segment.text.replace(/\r\n/g, "\n"))
+      if (
+        !range ||
+        ranges.some((r) => r.start < range.end && r.end > range.start)
+      )
+        continue
+      segments.push(segment)
+      ranges.push(range)
     }
+    return { content, segments }
   }
 
   const { locations, drifted } = locateSegments(source, saved, snippets, eol)
+  const adopted = selected.filter(
+    (segment) =>
+      !saved.some((old) => old.id === segment.id) &&
+      segment.text &&
+      uniqueRange(source, segment.text)
+  )
   let cursor = 0
   let content = ""
   const existingIds = new Set(locations.map((loc) => loc.id))
@@ -179,7 +192,9 @@ export function composeProject(current, previous, snippets, ids, resolution) {
   return {
     content,
     segments: selected,
-    drifted,
+    drifted:
+      drifted || locateSegments(content, selected, snippets, eol).drifted,
+    adopted: adopted.length > 0,
   }
 }
 
@@ -223,7 +238,7 @@ export function evaluateProjectBinding(current, binding, snippets, templates) {
     }
   }
 
-  if (normalizedCurrent === composed.content) {
+  if (!composed.drifted && normalizedCurrent === composed.content) {
     return {
       status: "synced",
       templateId,
