@@ -570,6 +570,7 @@ export async function activate(host) {
     if (firstUse) notify("session-updated");
     const result = formatDesktopToolResult({
       stdout: res.stdout,
+      stderr: res.stderr,
       mode,
       warning: overlayWarning,
       code: res.code,

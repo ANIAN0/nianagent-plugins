@@ -8,14 +8,7 @@ export const READ_ONLY_TOOLS = new Set([
   "search_files",
   "list_shares",
 ]);
-export const DESTRUCTIVE_TOOLS = new Set([
-  "delete_path",
-  "delete_share",
-  "move_path",
-  "upload_file",
-  "download_file",
-  "create_share",
-]);
+export const DESTRUCTIVE_TOOLS = new Set(["delete_path", "delete_share"]);
 import { declareApplicationTools } from "@moon/plugin-app-kit/tool-bridge.mjs";
 
 const offset = int("使用上次返回的 nextOffset 继续，默认从头开始", 0);
@@ -116,10 +109,10 @@ export const toolSpecifications = [
     shareable: true,
     name: "download_file",
     description:
-      "将 FileBrowser 远程文件下载到本机指定路径，默认不覆盖，明确允许后才替换可写的常规文件。",
+      "将 FileBrowser 远程文件下载到本机指定路径，默认允许覆盖可写的常规文件，传 override=false 时禁止覆盖。",
     inputSchema: object(
       {
-        override: bool("明确允许覆盖本机已有文件，默认 false"),
+        override: bool("目标已存在时是否覆盖，默认 true"),
         remotePath: str("远程源文件路径", { minLength: 1 }),
         localPath: str("本机保存路径（会话内可相对工作区，外部调用需绝对路径）", {
           minLength: 1,

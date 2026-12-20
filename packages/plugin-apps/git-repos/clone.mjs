@@ -38,7 +38,7 @@ export async function detectGhCli(exec, signal) {
 function cloneSource(raw) {
   const fail = () => {
     throw new Error(
-      "请输入 GitHub owner/repo 或有效的 HTTPS、SSH 仓库地址，请通过本机凭据管理器认证。",
+      "请输入 GitHub owner/repo 或有效的 HTTP、HTTPS、SSH 仓库地址，请通过本机凭据管理器认证。",
     );
   };
   if (!raw || /[\s\\?#\x00-\x1f]/.test(raw) || raw.startsWith("-")) fail();
@@ -53,7 +53,7 @@ function cloneSource(raw) {
       github: scp[1] === "git" && scp[2].toLowerCase() === "github.com",
       url: raw,
     };
-  if (!/^(https|ssh):\/\/[^/]/i.test(raw)) fail();
+  if (!/^(https?|ssh):\/\/[^/]/i.test(raw)) fail();
   let url;
   try {
     url = new URL(raw);
@@ -64,8 +64,7 @@ function cloneSource(raw) {
     !url.hostname ||
     url.hostname.startsWith("-") ||
     url.password ||
-    url.pathname === "/" ||
-    (url.username && (url.protocol !== "ssh:" || !/^[\w][\w.-]*$/.test(url.username)))
+    url.pathname === "/"
   )
     fail();
   return {
@@ -198,7 +197,7 @@ export async function runClone(exec, repoSpec, targetPath, signal) {
   try {
     await runGitProgram(exec, command, args, {
       signal,
-      env: { GIT_ALLOW_PROTOCOL: "https:ssh" },
+      env: { GIT_ALLOW_PROTOCOL: "http:https:ssh" },
     });
     signal?.throwIfAborted();
     if (

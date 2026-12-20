@@ -2,18 +2,38 @@ import { redactSensitive } from "@moon/plugin-app-kit/redact.mjs";
 
 const LOOPBACK_HOSTS = new Set(["127.0.0.1", "localhost", "::1", "[::1]"]);
 
-const project = "/api/modules/project/projects/[^/]+/";
-const reads = {
-  GET: [
-    "/api/modules/(identity/status|project/auth/status|project/projects/options|kb/spaces|notice/notices)",
-    project +
-      "(issue-lookups|members|roles|issues/field-metadata|issues/link-candidates|docs/link-candidates|docs/[^/]+|issues/[0-9]+(/(comments|activity))?)",
-  ],
-  POST: [
-    "/api/modules/(project/personal-workbench/items/query|kb/search|kb/spaces/[^/]+/tree|kb/files/[^/]+/read|collaboration/items/query)",
-    project + "(issues|iterations|docs|todos|risks|meetings|releases)/query",
-  ],
-};
+const READ_ONLY_POST_SUFFIXES = [
+  "/query",
+  "/list",
+  "/search",
+  "/options",
+  "/detail",
+  "/tree",
+  "/read",
+  "/overview",
+  "/context",
+  "/summary",
+  "/status",
+  "/filter-options",
+  "/link-candidates",
+  "/link-projects",
+  "/mention-candidates",
+  "/node-candidates",
+  "/runtime-schema",
+  "/resolve",
+  "/resolve-url",
+  "/check",
+  "/mine",
+  "/changes",
+  "/version-diff",
+  "/child-progress",
+  "/result-issues",
+  "/form-changes",
+  "/scan-issues",
+  "/member-detail",
+  "/children",
+  "/cover",
+];
 
 export function normalizeBaseUrl(raw) {
   const trimmed = String(raw || "").trim();
@@ -71,8 +91,11 @@ export function normalizeApiPath(rawPath) {
 }
 
 export function isReadOnlyApiPath(method, path) {
-  const pathname = normalizeApiPath(path).split("?")[0];
-  return reads[method]?.some((route) => new RegExp("^" + route + "$").test(pathname)) ?? false;
+  const upper = String(method || "GET").toUpperCase();
+  const cleanPath = normalizeApiPath(path).split("?")[0].replace(/\/+$/, "");
+  if (upper === "GET" || upper === "HEAD") return true;
+  if (upper !== "POST") return false;
+  return READ_ONLY_POST_SUFFIXES.some((suffix) => cleanPath.endsWith(suffix));
 }
 
 function normalizeWinPath(value) {
@@ -233,10 +256,11 @@ async function readResponse(response, raw) {
     error.status = response.status;
     throw error;
   }
-  if (response.status === 204 && raw) return { ok: true, status: 204 };
+  if (raw && (response.status === 204 || !text.trim())) {
+    return { ok: true, status: response.status };
+  }
   if (
     raw &&
-    !raw.write &&
     data === undefined &&
     text &&
     !response.headers.get("content-type")?.includes("json")
@@ -262,18 +286,6 @@ async function readResponse(response, raw) {
       ),
     );
   }
-  if (
-    raw?.write &&
-    (response.status === 202 ||
-      !(
-        data.ok === true ||
-        data.success === true ||
-        ["succeeded", "ok", "success", 200, 201].includes(data.status) ||
-        data.id != null ||
-        data.data?.id != null
-      ))
-  )
-    throw new Error("原始接口未返回明确的完成状态。");
   return data;
 }
 
@@ -758,9 +770,11 @@ export function createKeydexClient({ config, exec }) {
         const method = String(input.method || "GET").toUpperCase();
         const path = normalizeApiPath(input.path);
         if (!isReadOnlyApiPath(method, path))
-          throw new Error("该方法和路径未登记为只读接口。请核对 Keydex 接口及权限。");
-        if (method === "GET" && input.body !== undefined)
-          throw new Error("GET 请使用 query 传参。");
+          throw new Error(
+            `api_read 仅允许 GET/HEAD 或只读查询型 POST（如 /query、/search、/list、/detail、/tree、/read），当前请求 ${method} ${path} 请使用 api_write。`,
+          );
+        if ((method === "GET" || method === "HEAD") && input.body !== undefined)
+          throw new Error(`${method} 请使用 query 传参。`);
         return request(method, path, {
           raw: true,
           query: input.query,

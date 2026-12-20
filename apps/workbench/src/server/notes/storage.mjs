@@ -1059,15 +1059,7 @@ export class WorkbenchStore {
           .get(draftId)
         if (!current) throw new WorkbenchError("not_found", "草稿不存在。")
         this.assertDirectoryWritable(current.directory_id)
-        if (
-          current.archived_at &&
-          !(
-            archived === false &&
-            title === undefined &&
-            directoryId === undefined &&
-            consensusStatus === undefined
-          )
-        )
+        if (current.archived_at && archived !== false)
           throw new WorkbenchError("archived", "请先恢复笔记。")
         if (directoryId) this.assertDirectoryWritable(directoryId)
         const nextTitle = title ?? current.title

@@ -138,13 +138,8 @@ export async function prepareFiles(
 export function checkRun(old: Item, next: Item) {
   const same = (a: unknown, b: unknown) =>
     JSON.stringify(a) === JSON.stringify(b)
-  if (
-    old.name !== next.name ||
-    !same(old.fields, next.fields) ||
-    !same(old.photos, next.photos) ||
-    !same(old.outputs, next.outputs.slice(0, old.outputs.length))
-  )
-    throw new Problem("已保存的任务输入与结果不可覆盖")
+  if (!same(old.fields, next.fields) || !same(old.photos, next.photos))
+    throw new Problem("已保存的任务输入不可覆盖")
 }
 
 export function replaceRef(item: Item, from: string, to: string) {

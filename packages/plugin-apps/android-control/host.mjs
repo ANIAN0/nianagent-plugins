@@ -514,20 +514,22 @@ export async function activate(host) {
     return { ok: true };
   };
 
-  const resolveCoords = async (serial, input, context, snapshot, signal) => {
+  const resolveCoords = (serial, input, context, snapshot) => {
     if (input.ref) {
       if (
         !snapshot ||
         snapshot.session !== context.sessionId ||
         snapshot.transport !== transports.get(serial) ||
-        Date.now() - snapshot.at > 60000
+        Date.now() - snapshot.at > 5 * 60 * 1000
       )
         throw new Error("控件引用已过期或不属于此会话，请重新观察。");
-      const hit = snapshot.refs.get(input.ref);
-      if (!hit?.enabled) throw new Error("控件不可用，请重新观察。");
-      const fresh = await adb.dumpUiTree(serial, snapshot.options, signal);
-      if (JSON.stringify(fresh.refs.get(input.ref)) !== JSON.stringify(hit))
-        throw new Error("控件已变化，请重新观察。");
+      const hit = snapshot.refs.get(String(input.ref).trim());
+      if (!hit) {
+        throw new Error(
+          `未找到控件引用 ${input.ref}，请先调用 android_observe({ action: "ui-tree" }) 刷新控件树。`,
+        );
+      }
+      if (!hit.enabled) throw new Error("控件不可用，请重新观察。");
       return { x: hit.center[0], y: hit.center[1] };
     }
     if (typeof input.x === "number" && typeof input.y === "number") {
@@ -677,10 +679,8 @@ export async function activate(host) {
       }
 
       if (action === "tap") {
-        const [coords, screen] = await Promise.all([
-          resolveCoords(serial, input, context, snapshot, signal),
-          adb.getScreenSize(serial, signal),
-        ]);
+        const coords = resolveCoords(serial, input, context, snapshot);
+        const screen = await adb.getScreenSize(serial, signal);
         point(coords.x, coords.y, screen);
         const res = await controlPool.tap(serial, coords.x, coords.y, screen, signal);
         return formatTextToolResult(
@@ -690,10 +690,8 @@ export async function activate(host) {
       }
 
       if (action === "long-press") {
-        const [coords, screen] = await Promise.all([
-          resolveCoords(serial, input, context, snapshot, signal),
-          adb.getScreenSize(serial, signal),
-        ]);
+        const coords = resolveCoords(serial, input, context, snapshot);
+        const screen = await adb.getScreenSize(serial, signal);
         point(coords.x, coords.y, screen);
         const res = await controlPool.longPress(
           serial,

@@ -44,13 +44,7 @@ export async function GET(req: Request) {
         )
 
       if (format === "html" || format === "md") {
-        const revision = await prepareExport(runtime, id)
-        if (params.has("revision") && params.get("revision") !== revision)
-          throw new SessionServiceError(
-            "source_changed",
-            "会话已更新，请刷新后导出。",
-            409
-          )
+        await prepareExport(runtime, id)
         const data = runtime.library.export(
           id,
           runtime.gate,
@@ -140,11 +134,10 @@ export async function POST(req: Request) {
     const runtime = await getSessionsRuntime(req)
     if (new URL(req.url).searchParams.get("export") === "md") {
       const library = runtime.library
-      const revisions = new Map<string, string>()
       for (const id of ids) {
         req.signal.throwIfAborted()
         try {
-          revisions.set(id, await prepareExport(runtime, id))
+          await prepareExport(runtime, id)
         } catch {
           throw new SessionServiceError(
             "workbench_unavailable",
@@ -159,14 +152,8 @@ export async function POST(req: Request) {
         pull(controller) {
           req.signal.throwIfAborted()
           const id = ids[index]
-          if (library.session(id, runtime.gate).revision !== revisions.get(id))
-            throw new SessionServiceError(
-              "source_changed",
-              "导出期间会话已变化。",
-              409
-            )
           const document = exportConversation(
-            library.export(ids[index], runtime.gate),
+            library.export(id, runtime.gate),
             "md"
           )
           controller.enqueue(

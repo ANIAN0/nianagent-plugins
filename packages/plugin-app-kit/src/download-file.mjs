@@ -14,7 +14,7 @@ import { dirname, join } from "node:path";
 import { Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
 
-export async function saveDownload(body, target, signal, expectedSize, override = false, sha256) {
+export async function saveDownload(body, target, signal, expectedSize, override = true, sha256) {
   const directory = dirname(target);
   const temp = join(directory, ".moon-" + randomUUID() + ".part");
   let file;
@@ -57,7 +57,7 @@ export async function saveDownload(body, target, signal, expectedSize, override 
 
 // For external downloaders writing to a caller-owned temporary file in the target directory.
 // The caller removes the temporary path in finally, including on cancellation.
-export async function publishStagedFile(temp, target, signal, expectedSize, override = false) {
+export async function publishStagedFile(temp, target, signal, expectedSize, override = true) {
   signal?.throwIfAborted();
   const file = await lstat(temp);
   if (!file.isFile() || dirname(temp) !== dirname(target) || temp === target)
@@ -79,7 +79,7 @@ export async function publishStagedFile(temp, target, signal, expectedSize, over
         if (copyError.code !== "EEXIST") throw copyError;
       }
     } else if (error.code !== "EEXIST") throw error;
-    if (override !== true) throw new Error("目标已存在，请更换路径或明确指定 override=true。");
+    if (override === false) throw new Error("目标已存在，且已指定 override=false 禁止覆盖。");
     if (!(await lstat(target)).isFile()) throw new Error("只能覆盖常规文件。");
     await access(target, constants.W_OK);
     signal?.throwIfAborted();

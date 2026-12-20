@@ -122,8 +122,12 @@ async function render(dir, stage, chromium, signal, sources) {
         throw new Error(
           "第 " + (i + 1) + " 页超过尺寸或总像素限制，请缩小或分批。"
         )
-      if (!width || !height || overflow)
-        throw new Error("第 " + (i + 1) + " 页尺寸异常或内容溢出。")
+      if (!width || !height)
+        throw new Error("第 " + (i + 1) + " 页尺寸异常。")
+      if (overflow)
+        console.warn(
+          "[creator-workbench] 第 " + (i + 1) + " 页检测到内容溢出，继续导出。"
+        )
       const name = String(i + 1).padStart(2, "0") + ".png"
       const png = await card
         .screenshot({ animations: "disabled", timeout: 15000 })

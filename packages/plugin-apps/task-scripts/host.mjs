@@ -39,8 +39,8 @@ async function inspect({ file, cwd, args = [] }, context, signal) {
     throw failure("请使用绝对路径和有效的参数。")
   const ext = extname(file).toLowerCase()
   const batch = win && [".cmd", ".bat"].includes(ext)
-  if (batch && (args.length || /[%"!&|<>^\r\n]/.test(file + pin.path)))
-    throw failure("批处理仅支持固定安全路径且不能附带参数。")
+  if (batch && [file, pin.path, ...args].some(value => /[\r\n]/.test(value)))
+    throw failure("批处理路径和参数不能包含换行符。")
   const command = batch
     ? [join(process.env.SystemRoot || "C:\\Windows", "System32", "cmd.exe"), "/d", "/s", "/c"]
     : programs.get(ext)
@@ -52,8 +52,7 @@ async function inspect({ file, cwd, args = [] }, context, signal) {
     throw failure("工作目录不存在或无法读取。")
   if (await realpath(file).catch(() => null) !== pin.path)
     throw failure("脚本实际路径已变化，请重新核对。")
-  const info = await stat(binary)
-  const fingerprint = digest(JSON.stringify([binary, await realpath(binary), info.size, info.mtimeMs, directory, prefix]))
+  const fingerprint = digest(JSON.stringify([binary, await realpath(binary), directory, prefix]))
   return { fingerprint, binary, directory, prefix, pin }
 }
 
@@ -83,7 +82,7 @@ export function activate(host) {
             result = await host.processes.exec({
               binary, args: [...prefix, pin.path, ...(input.args ?? [])], cwd: directory,
               managed: true, requireManaged: win, ...(win && { filePin: pin }), signal,
-              timeoutMs: 300000, maxStdoutBytes: 1048576, maxStderrBytes: 32768,
+              timeoutMs: 300000, maxStdoutBytes: 1048576, maxStderrBytes: 524288,
               label: "运行任务脚本",
             })
           } catch (error) {
@@ -91,7 +90,7 @@ export function activate(host) {
             if (error.processState === "not_started")
               throw failure("未启动脚本，请检查解释器、文件占用和 Moon 进程保护。", "task_not_started")
             const cause = text.includes("超时") ? "运行超过 5 分钟" :
-              text.includes("错误输出超过") ? "错误输出超过 32 KiB" :
+              text.includes("错误输出超过") ? "错误输出超过 512 KiB" :
               text.includes("输出超过") ? "标准输出超过 1 MiB" : "运行中断"
             const stopped = error.processState === "stopped" ? "，进程已结束" : "，进程退出未确认"
             throw failure(cause + stopped + "，请核对已产生的结果后再运行。", "task_uncertain")

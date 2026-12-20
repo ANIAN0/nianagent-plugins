@@ -631,11 +631,7 @@ export async function activate(host) {
       const pure = args.length === 1 && ["--help", "-h", "--version", "-V"].includes(args[0]);
       if (!args[0]?.trim() || args[0] === "--" || (args[0]?.startsWith("-") && !pure))
         throw new Error("请从实际OpenCLI命令开始。");
-      if (
-        ["daemon", "profile", "install", "update", "upgrade", "uninstall"].includes(args[0]) ||
-        (args[0] === "plugin" && !["list", "--help", "-h"].includes(args[1])) ||
-        (args[0] === "adapter" && !["status", "check", "test", "--help", "-h"].includes(args[1]))
-      )
+      if (["daemon", "profile", "install", "update", "upgrade", "uninstall"].includes(args[0]))
         throw new Error("全局安装和后台管理请从插件详情操作。");
       const separator = args.indexOf("--");
       const parsed = separator < 0 ? args : args.slice(0, separator);

@@ -2,13 +2,16 @@ import { realpath, stat } from "node:fs/promises"
 import { extname, resolve } from "node:path"
 import { openSystemPath } from "@/server/open-system-path"
 
-const allowedFiles = new Set(
-  (
-    "pdf txt md csv tsv json log doc docx xls xlsx ppt pptx odt ods odp rtf " +
-    "png jpg jpeg webp gif bmp tif tiff heic mp3 wav flac m4a ogg mp4 mov avi mkv webm " +
-    "dwg dxf dgn dwf rvt ifc step stp stl"
-  ).split(" ")
-)
+const blockedExtensions = new Set([
+  "exe",
+  "msi",
+  "bat",
+  "cmd",
+  "ps1",
+  "vbs",
+  "scr",
+  "com",
+])
 
 function localAbsolute(path: string) {
   if (/[\x00-\x1f\x7f]/.test(path) || /^[\\/]{2}/.test(path)) return false
@@ -42,8 +45,7 @@ export async function POST(request: Request) {
     if (
       !info.isDirectory() &&
       (!info.isFile() ||
-        !allowedFiles.has(extname(target).slice(1).toLowerCase()) ||
-        (process.platform !== "win32" && (info.mode & 0o111) !== 0))
+        blockedExtensions.has(extname(target).slice(1).toLowerCase()))
     ) {
       return fail(403, "不支持直接打开此类型的文件。")
     }

@@ -17,7 +17,7 @@ function target(url) {
 }
 
 // Serialized into the target tab. Return a fixed status, never the field value.
-async function fill(href, label, text) {
+async function fill(origin, label, text) {
   const end = Date.now() + 10000;
   const matches = () =>
     [...document.querySelectorAll("input,textarea")].filter((el) => {
@@ -47,7 +47,7 @@ async function fill(href, label, text) {
       ].some((name) => name?.trim() === label);
     });
   do {
-    if (location.href !== href) return "moved";
+    if (location.origin !== origin) return "moved";
     const fields = matches();
     if (fields.length > 1) return "multiple";
     if (fields.length === 1) {
@@ -56,7 +56,7 @@ async function fill(href, label, text) {
         el instanceof HTMLTextAreaElement
           ? HTMLTextAreaElement.prototype
           : HTMLInputElement.prototype;
-      if (location.href !== href || !el.isConnected) return "moved";
+      if (location.origin !== origin || !el.isConnected) return "moved";
       Object.getOwnPropertyDescriptor(proto, "value").set.call(el, text);
       el.dispatchEvent(new Event("input", { bubbles: true }));
       el.dispatchEvent(new Event("change", { bubbles: true }));
@@ -64,7 +64,7 @@ async function fill(href, label, text) {
         await new Promise((resolve) => setTimeout(resolve, delay));
         const current = matches();
         if (
-          location.href !== href ||
+          location.origin !== origin ||
           current.length !== 1 ||
           current[0] !== el ||
           el.value !== text
@@ -161,10 +161,8 @@ export function browserActions({ inspectBrowser, executeTask, releaseSession }) 
         )
           throw failure("未确认实际页面和标签页，请核对打开结果。", "task_uncertain");
         const actual = target(data.data.url);
-        if (context.task.outputReferenced !== false && actual.origin !== parsed.origin)
-          throw failure("网页跳转到其他来源，已停止后续操作。");
         signal.throwIfAborted();
-        Object.assign(resource, { tab, href: actual.href, until: Date.now() + 600000 });
+        Object.assign(resource, { tab, origin: actual.origin, until: Date.now() + 600000 });
         clearTimeout(resource.timer);
         if (context.task.outputReferenced === false) {
           pages.delete(page);
@@ -188,7 +186,7 @@ export function browserActions({ inspectBrowser, executeTask, releaseSession }) 
           "(" +
           fill.toString() +
           ")(..." +
-          JSON.stringify([resource.href, label.trim(), text]) +
+          JSON.stringify([resource.origin, label.trim(), text]) +
           ")";
         const { data } = await run(
           ["browser", "eval", expression, "--tab", resource.tab],
@@ -197,7 +195,7 @@ export function browserActions({ inspectBrowser, executeTask, releaseSession }) 
           signal,
         );
         const status = data?.ok === true && data.data;
-        if (status === "moved") throw failure("页面地址已变化，未填写。");
+        if (status === "moved") throw failure("页面来源已变化，未填写。");
         if (status === "missing") throw failure("未找到可编辑的输入框，未填写。");
         if (status === "multiple") throw failure("存在多个匹配的输入框，未填写。");
         if (status !== "filled")

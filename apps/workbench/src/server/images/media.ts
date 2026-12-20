@@ -285,8 +285,8 @@ export function ref(a: Stored): Ref {
   }
 }
 // The CLI fingerprints the full input, including source paths. Keep the
-// original missing set and staging directory across partial retries. The
-// SQLite write lock is process-safe and never locks the workbench database.
+// original missing set and staging directory across partial retries. Use short
+// SQLite transactions so external CLI import calls never hold a DB lock.
 async function stageImport(
   base: string,
   s: Settings,
@@ -308,7 +308,10 @@ async function stageImport(
       ])
     )
   )
-  const db = new DatabaseSync(join(base, "imports.sqlite"))
+  const dbPath = join(base, "imports.sqlite")
+  let id: string
+  let hashes: string[]
+  const db = new DatabaseSync(dbPath)
   try {
     db.exec(
       "PRAGMA busy_timeout=3000; CREATE TABLE IF NOT EXISTS pending(key TEXT PRIMARY KEY, id TEXT NOT NULL, missing TEXT NOT NULL)"
@@ -316,9 +319,10 @@ async function stageImport(
     const missing = [...pending.keys()]
       .filter((hash) => !found.has(hash))
       .sort()
+    db.exec("BEGIN IMMEDIATE")
     if (!missing.length) {
       db.prepare("DELETE FROM pending WHERE key=?").run(key)
-      db.close()
+      db.exec("COMMIT")
       return
     }
     db.prepare("INSERT OR IGNORE INTO pending VALUES(?,?,?)").run(
@@ -326,46 +330,63 @@ async function stageImport(
       randomUUID(),
       JSON.stringify(missing)
     )
-    db.exec("BEGIN IMMEDIATE")
     const row = db
       .prepare("SELECT id,missing FROM pending WHERE key=?")
       .get(key)
-    if (!row) throw new Problem("同一批素材已处理，请刷新后重试", 409)
-    const id = String(row.id)
-    const hashes: string[] = JSON.parse(String(row.missing))
+    if (!row) {
+      db.exec("ROLLBACK")
+      throw new Problem("同一批素材已处理，请刷新后重试", 409)
+    }
+    id = String(row.id)
+    hashes = JSON.parse(String(row.missing))
     if (
       !/^[0-9a-f-]{36}$/.test(id) ||
       !Array.isArray(hashes) ||
       hashes.some((h) => !pending.has(h))
-    )
+    ) {
+      db.exec("ROLLBACK")
       throw new Problem("导入记录异常，请检查暂存目录", 409)
+    }
     if (missing.some((h) => !hashes.includes(h))) {
       // A previously reused original disappeared. Never silently widen a replay.
       db.prepare("DELETE FROM pending WHERE key=?").run(key)
       db.exec("COMMIT")
       throw new Problem("已有素材发生变化，请核对原件后重试", 409)
     }
-    const dir = join(base, "upload-" + id)
-    await mkdir(dir, { recursive: true })
-    if ((await realpath(dir)) !== dir)
-      throw new Problem("暂存目录路径异常", 409)
-    return {
-      dir,
-      hashes,
-      finish(success: boolean) {
-        try {
-          if (success) db.prepare("DELETE FROM pending WHERE key=?").run(key)
-          db.exec("COMMIT")
-        } finally {
-          db.close()
-        }
-      },
-    }
+    db.exec("COMMIT")
   } catch (error) {
-    db.close()
+    try {
+      db.exec("ROLLBACK")
+    } catch {}
     if ((error as { errcode?: number }).errcode === 5)
       throw new Problem("正在导入其他素材，请稍后重试", 409)
     throw error
+  } finally {
+    db.close()
+  }
+  const dir = join(base, "upload-" + id)
+  await mkdir(dir, { recursive: true })
+  if ((await realpath(dir)) !== dir)
+    throw new Problem("暂存目录路径异常", 409)
+  return {
+    dir,
+    hashes,
+    finish(success: boolean) {
+      if (!success) return
+      const commitDb = new DatabaseSync(dbPath)
+      try {
+        commitDb.exec("PRAGMA busy_timeout=3000;")
+        commitDb.exec("BEGIN IMMEDIATE")
+        commitDb.prepare("DELETE FROM pending WHERE key=?").run(key)
+        commitDb.exec("COMMIT")
+      } catch {
+        try {
+          commitDb.exec("ROLLBACK")
+        } catch {}
+      } finally {
+        commitDb.close()
+      }
+    },
   }
 }
 

@@ -1,5 +1,3 @@
-import { resolve } from "node:path"
-import { realpath } from "node:fs/promises"
 import { libraryActions } from "./library-actions.mjs"
 import { libraryLocation } from "./library-location.mjs"
 import { withLibrary } from "./library-lock.mjs"
@@ -148,26 +146,6 @@ function createManagement() {
     ),
   }
   return {
-    canOpen: (target, signal) =>
-      locked(async () => {
-        if ((await getSkillsRuntime()).picked.get(target) > Date.now())
-          return true
-        const root = await realpath(external.globalDirectory).catch(
-          () => external.globalDirectory
-        )
-        if (
-          target === resolve(root) ||
-          target === resolve(external.globalDirectory)
-        )
-          return true
-        return (await projects.installations({}, signal)).some((project) =>
-          project.items.some((item) =>
-            [item.path, item.resolved].some(
-              (path) => path && resolve(path) === target
-            )
-          )
-        )
-      }),
     async execute(name, input, signal) {
       if (!Object.hasOwn(operations, name))
         throw Object.assign(new Error("未知的技能库操作。"), { status: 404 })
@@ -210,6 +188,5 @@ function managementForDirectory() {
 
 export const management = {
   execute: (...args) => managementForDirectory().execute(...args),
-  canOpen: (...args) => managementForDirectory().canOpen(...args),
   deleteAuthored: (...args) => managementForDirectory().deleteAuthored(...args),
 }

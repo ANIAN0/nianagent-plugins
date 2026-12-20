@@ -188,8 +188,8 @@ export function validateCommandPolicy({ mode, args, config, stdinText }) {
     }
     if (name === "permissions" && (has("--request") || has("--guide")))
       throw new Error("系统授权仅限插件设置页。");
-    if (name === "launch" && (has("--args") || [...LAUNCH_FLAGS].some(has)))
-      throw new Error("仅支持直接启动应用，禁止附加参数、环境或调试端口。");
+    if (name === "launch" && [...LAUNCH_FLAGS].some(has))
+      throw new Error("仅支持直接启动应用，禁止附加环境、工作目录或调试端口。");
     const relativeClick =
       name === "mouse-click" && has("--window-id") && has("--window-xy") && !has("--xy");
     const physical =
@@ -265,10 +265,10 @@ export function validateCommandPolicy({ mode, args, config, stdinText }) {
     (usesStdin &&
       (!STDIN_COMMANDS.has(command) ||
         typeof stdinText !== "string" ||
-        Buffer.byteLength(stdinText) > (command === "type" ? 10000 : 131072)))
+        Buffer.byteLength(stdinText) > 131072))
   ) {
     throw new Error(
-      "type、set-value 或 clipboard-set 必须同时提供 --stdin 与有效 stdinText，type 最多 10000 字节，其他最多 128 KiB。",
+      "type、set-value 或 clipboard-set 必须同时提供 --stdin 与有效 stdinText，最多 128 KiB。",
     );
   }
   return { command, files };
@@ -316,7 +316,7 @@ function outcome(item, write) {
   return write ? "命令完成，待核对" : "查询完成";
 }
 
-export function formatDesktopToolResult({ stdout, code, command, mode, warning }) {
+export function formatDesktopToolResult({ stdout, stderr, code, command, mode, warning }) {
   let env;
   try {
     env = JSON.parse(stdout);
@@ -327,11 +327,21 @@ export function formatDesktopToolResult({ stdout, code, command, mode, warning }
     content: [{ type: "text", text }],
   });
   const uncertain = "请重新观察并核对实际结果，禁止直接重复已发出的操作。";
-  if (typeof env?.ok !== "boolean" || (env.ok && (code !== 0 || env.data == null)))
-    return response(
-      write ? "执行结果未知。" + uncertain : "观察结果无效，请检查 CLI 版本及权限。",
-      true,
-    );
+  if (typeof env?.ok !== "boolean" || (env.ok && (code !== 0 || env.data == null))) {
+    const trimmedOut = (stdout || "").trim();
+    const trimmedErr = (stderr || "").trim();
+    const raw =
+      trimmedOut && trimmedErr && code !== 0
+        ? `${trimmedOut}\n\n[stderr]\n${trimmedErr}`
+        : trimmedOut || trimmedErr || `agent-desktop 退出码 ${code}`;
+    const bounded =
+      Buffer.byteLength(raw) <= MAX_TEXT_BYTES
+        ? raw
+        : `${Buffer.from(raw).subarray(0, MAX_TEXT_BYTES).toString("utf8").replace(/\uFFFD+$/, "")}\n\n[结果超过 400 KiB 已截断]`;
+    const isError =
+      code !== 0 || env?.ok === false || (typeof env?.ok !== "boolean" && !trimmedOut);
+    return response(bounded, isError);
+  }
   if (command === "screenshot" && env.ok) {
     if (env.data.format !== "png" || !validPng(env.data.data))
       return response("截图格式无效、不完整或超过 12 MiB 编码上限，请缩小范围。", true);

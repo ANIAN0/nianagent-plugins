@@ -398,10 +398,10 @@ export const toolSpecifications = [
     shareable: true,
     name: "api_read",
     description:
-      "调用 Keydex 本地只读 HTTP 接口（用于专用工具未覆盖的只读查询，仅允许已登记的只读 GET 或查询型 POST，范围可跨模块）。",
+      "调用 Keydex 本地只读 HTTP 接口（用于专用工具未覆盖的只读查询，允许 /api/... 的 GET/HEAD 或只读查询型 POST，范围可跨模块）。",
     inputSchema: object(
       {
-        method: str("HTTP 方法，默认 GET", { enum: ["GET", "POST"] }),
+        method: str("HTTP 方法，默认 GET", { enum: ["GET", "HEAD", "POST"] }),
         path: str("以 /api/ 开头的接口路径，例如 /api/modules/project/projects/yongcepro/roles", {
           minLength: 5,
         }),

@@ -7,11 +7,7 @@ export const READ_ONLY_TOOLS = new Set([
   "list_comments",
   "list_attachments",
 ]);
-export const DESTRUCTIVE_TOOLS = new Set([
-  "delete_memo",
-  "delete_attachment",
-  "download_attachment",
-]);
+export const DESTRUCTIVE_TOOLS = new Set(["delete_memo", "delete_attachment"]);
 import { declareApplicationTools } from "@moon/plugin-app-kit/tool-bridge.mjs";
 
 export const toolSpecifications = [
@@ -149,13 +145,13 @@ export const toolSpecifications = [
   {
     shareable: true,
     name: "download_attachment",
-    description: "下载附件到 Moon 本机，默认不覆盖。",
+    description: "下载附件到 Moon 本机，默认允许覆盖已有文件，传 override=false 时禁止覆盖。",
     inputSchema: object(
       {
         attachmentId: str("附件 ID，如 123 或 attachments/123", {
           minLength: 1,
         }),
-        override: schema.boolean("明确允许覆盖已有文件，默认 false"),
+        override: schema.boolean("目标已存在时是否覆盖，默认 true"),
         localPath: str("本机保存路径（会话内可相对工作区，外部调用需绝对路径）", {
           minLength: 1,
         }),

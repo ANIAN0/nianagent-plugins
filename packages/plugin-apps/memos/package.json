@@ -83,8 +83,6 @@
         "moon_ext__memos__read",
         "moon_ext__memos__run",
         "moon_ext__memos__delete_memo",
-        "moon_ext__memos__upload_attachment",
-        "moon_ext__memos__download_attachment",
         "moon_ext__memos__delete_attachment"
       ]
     },
@@ -1366,102 +1364,6 @@
         "toolOnly": true,
         "timeoutMs": 125000
       },
-      "tool_upload_attachment": {
-        "input": {
-          "type": "object",
-          "properties": {
-            "localPath": {
-              "type": "string",
-              "description": "本机文件路径（会话内可相对工作区，外部调用需绝对路径）",
-              "minLength": 1
-            }
-          },
-          "required": [
-            "localPath"
-          ],
-          "additionalProperties": false
-        },
-        "output": {
-          "type": "object",
-          "properties": {
-            "content": {
-              "type": "array",
-              "items": {
-                "type": "object"
-              }
-            },
-            "details": {
-              "type": "object"
-            },
-            "structuredContent": {
-              "type": "object"
-            },
-            "isError": {
-              "type": "boolean"
-            }
-          },
-          "required": [
-            "content"
-          ],
-          "additionalProperties": false
-        },
-        "readOnly": false,
-        "toolOnly": true,
-        "timeoutMs": 125000
-      },
-      "tool_download_attachment": {
-        "input": {
-          "type": "object",
-          "properties": {
-            "attachmentId": {
-              "type": "string",
-              "description": "附件 ID，如 123 或 attachments/123",
-              "minLength": 1
-            },
-            "override": {
-              "type": "boolean",
-              "description": "明确允许覆盖已有文件，默认 false"
-            },
-            "localPath": {
-              "type": "string",
-              "description": "本机保存路径（会话内可相对工作区，外部调用需绝对路径）",
-              "minLength": 1
-            }
-          },
-          "required": [
-            "attachmentId",
-            "localPath"
-          ],
-          "additionalProperties": false
-        },
-        "output": {
-          "type": "object",
-          "properties": {
-            "content": {
-              "type": "array",
-              "items": {
-                "type": "object"
-              }
-            },
-            "details": {
-              "type": "object"
-            },
-            "structuredContent": {
-              "type": "object"
-            },
-            "isError": {
-              "type": "boolean"
-            }
-          },
-          "required": [
-            "content"
-          ],
-          "additionalProperties": false
-        },
-        "readOnly": false,
-        "toolOnly": true,
-        "timeoutMs": 125000
-      },
       "tool_delete_attachment": {
         "input": {
           "type": "object",
@@ -1679,7 +1581,7 @@
         "name": "moon_ext__memos__run",
         "label": "Memos · run",
         "operation": "tool_run",
-        "description": "创建或编辑 Memos 备忘录、修改可见性、发表评论。可修改数据。用同插件 help 查询操作名和参数。",
+        "description": "创建或编辑 Memos 备忘录、修改可见性、发表评论、上传和下载附件。可修改数据。用同插件 help 查询操作名和参数。",
         "resource": "record",
         "effect": "write",
         "shareable": true,
@@ -1775,6 +1677,54 @@
               ],
               "additionalProperties": false
             }
+          },
+          {
+            "name": "upload_attachment",
+            "description": "从 Moon 本机读取文件并上传为独立附件，不自动关联备忘录。",
+            "effect": "write",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "localPath": {
+                  "type": "string",
+                  "description": "本机文件路径（会话内可相对工作区，外部调用需绝对路径）",
+                  "minLength": 1
+                }
+              },
+              "required": [
+                "localPath"
+              ],
+              "additionalProperties": false
+            }
+          },
+          {
+            "name": "download_attachment",
+            "description": "下载附件到 Moon 本机，默认允许覆盖已有文件，传 override=false 时禁止覆盖。",
+            "effect": "write",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "attachmentId": {
+                  "type": "string",
+                  "description": "附件 ID，如 123 或 attachments/123",
+                  "minLength": 1
+                },
+                "override": {
+                  "type": "boolean",
+                  "description": "目标已存在时是否覆盖，默认 true"
+                },
+                "localPath": {
+                  "type": "string",
+                  "description": "本机保存路径（会话内可相对工作区，外部调用需绝对路径）",
+                  "minLength": 1
+                }
+              },
+              "required": [
+                "attachmentId",
+                "localPath"
+              ],
+              "additionalProperties": false
+            }
           }
         ],
         "disabledWhenReadOnly": true
@@ -1788,40 +1738,6 @@
         "effect": "write",
         "shareable": true,
         "sharedName": "delete_memo",
-        "annotations": {
-          "readOnlyHint": false,
-          "destructiveHint": true,
-          "idempotentHint": false,
-          "openWorldHint": true
-        },
-        "disabledWhenReadOnly": true
-      },
-      {
-        "name": "moon_ext__memos__upload_attachment",
-        "label": "Memos · upload_attachment",
-        "operation": "tool_upload_attachment",
-        "description": "从 Moon 本机读取文件并上传为独立附件，不自动关联备忘录。",
-        "resource": "record",
-        "effect": "write",
-        "shareable": true,
-        "sharedName": "upload_attachment",
-        "annotations": {
-          "readOnlyHint": false,
-          "destructiveHint": false,
-          "idempotentHint": false,
-          "openWorldHint": true
-        },
-        "disabledWhenReadOnly": true
-      },
-      {
-        "name": "moon_ext__memos__download_attachment",
-        "label": "Memos · download_attachment",
-        "operation": "tool_download_attachment",
-        "description": "下载附件到 Moon 本机，默认不覆盖。",
-        "resource": "record",
-        "effect": "write",
-        "shareable": true,
-        "sharedName": "download_attachment",
         "annotations": {
           "readOnlyHint": false,
           "destructiveHint": true,

@@ -441,7 +441,7 @@ export function createMemosClient({ config, getToken, onAuthFailure }) {
       });
     },
 
-    downloadAttachment(attachmentId, localPath, signal, override) {
+    downloadAttachment(attachmentId, localPath, signal, override = true) {
       const id = normalizeAttachmentId(attachmentId);
       const path = resourcePath(id);
       return execute(signal, "下载附件", async ({ json, request, signal: active }) => {

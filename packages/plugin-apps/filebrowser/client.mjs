@@ -588,7 +588,7 @@ export function createFileBrowserClient({ getConfig, getCredentials, onAuthFailu
       }
     },
 
-    async downloadFile({ remotePath, localPath, override }, signal) {
+    async downloadFile({ remotePath, localPath, override = true }, signal) {
       const target = remote(remotePath);
       const info = await this.getInfo(target, signal);
       if (info.isDir || !Number.isSafeInteger(info.size) || info.size < 0)

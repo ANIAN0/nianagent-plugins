@@ -6,12 +6,12 @@ export const agentTools = createCommandTools(toolContract, {
   label: "Memos",
   summary: "Memos 碎片记录、备忘录、评论和附件",
   guide:
-    "按关键词用 search_memos，按条件或分页用 list_memos。用 get_memo 核对原文后再更新。评论使用 memoId。附件上传仅创建附件，不自动关联笔记，下载和删除使用 attachmentId。上传、下载分别使用独立工具 upload_attachment、download_attachment。省略可见性会使用插件配置的默认值，私密内容显式指定 PRIVATE，公开前确认用户意图。删除使用独立工具 delete_memo 或 delete_attachment。",
+    "按关键词用 search_memos，按条件或分页用 list_memos。用 get_memo 核对原文后再更新。评论使用 memoId。附件上传仅创建附件，不自动关联笔记，下载和删除使用 attachmentId。省略可见性会使用插件配置的默认值，私密内容显式指定 PRIVATE，公开前确认用户意图。删除使用独立工具 delete_memo 或 delete_attachment。",
   scopes: {
     read: "搜索和阅读 Memos 备忘录、评论与附件列表",
-    run: "创建或编辑 Memos 备忘录、修改可见性、发表评论",
+    run: "创建或编辑 Memos 备忘录、修改可见性、发表评论、上传和下载附件",
   },
   splitRead: true,
   respectReadOnly: true,
-  standalone: ["upload_attachment", "download_attachment", "delete_memo", "delete_attachment"],
+  standalone: ["delete_memo", "delete_attachment"],
 });

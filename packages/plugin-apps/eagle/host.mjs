@@ -431,12 +431,7 @@ export function activate(host) {
             content: [
               {
                 type: "text",
-                text:
-                  error instanceof SyntaxError ||
-                  error.code ||
-                  /[\\/\r\n]/.test(error.message)
-                    ? "读取或处理失败，请检查图库和本机依赖，参阅 eagle_help 的 troubleshooting"
-                    : error.message,
+                text: error instanceof Error ? error.message : String(error),
               },
             ],
           }

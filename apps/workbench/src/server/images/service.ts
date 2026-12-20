@@ -420,7 +420,6 @@ async function operation(
               "--type",
               "image",
               ...(filters ? ["--formats=jpeg,png,webp"] : []),
-              ...(filters && s.library ? ["--only-library"] : []),
               ...(initialLibrary && /^lib_[a-z0-9]+$/.test(initialLibrary)
                 ? ["--library", initialLibrary]
                 : []),
@@ -433,8 +432,6 @@ async function operation(
       const blocked = hidden(db)
       for (const a of rows) {
         check(a)
-        if (s.library && s.library !== a.libraryId)
-          throw new Problem("请选择当前影像库中的图片")
         if (!["image/jpeg", "image/png", "image/webp"].includes(a.mime))
           throw new Problem("请选择 JPEG、PNG 或 WebP 图片")
         if (

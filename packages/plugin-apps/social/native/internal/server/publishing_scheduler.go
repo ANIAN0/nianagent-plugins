@@ -193,12 +193,6 @@ func (s *Server) dispatchPublications(ctx context.Context) {
 			if p.Session == "" || s.binding(p.Platform, p.Alias) != p.Session {
 				return finish("failed", "登录绑定发生变化，请核对当前账号后重新确认")
 			}
-			if p.PublisherUID == "" {
-				sum, e := core.HashFileSHA256(s.cookiePath(p.Platform, p.Alias))
-				if e != nil || sum != p.LoginDigest {
-					return finish("failed", "登录信息变化，需重新核对账号后预检")
-				}
-			}
 			{
 				out, err := s.runSAU(jobCtx, p.Platform, "check", "--account", p.Alias)
 				if err != nil {
@@ -211,12 +205,6 @@ func (s *Server) dispatchPublications(ctx context.Context) {
 			}
 			if p.PublisherUID != "" && s.publisherProfile(p.Platform, p.Alias).UID != p.PublisherUID {
 				return finish("failed", "无法核实原账号身份，尚未提交，请重新核对")
-			}
-			if p.PublisherUID == "" {
-				sum, e := core.HashFileSHA256(s.cookiePath(p.Platform, p.Alias))
-				if e != nil || sum != p.LoginDigest {
-					return finish("failed", "登录信息变化，请重新核对账号后预检")
-				}
 			}
 			if early && time.Now().Before(p.PublishAt) {
 				_, fingerprint, err := s.publicationFiles(jobCtx, p.PublishTarget)
@@ -235,12 +223,6 @@ func (s *Server) dispatchPublications(ctx context.Context) {
 			files, fingerprint, err := s.publicationFiles(jobCtx, p.PublishTarget, stage)
 			if err != nil || fingerprint != p.Fingerprint {
 				return finish("failed", "素材不可用或内容已变更，请重新预检成稿")
-			}
-			if p.PublisherUID == "" {
-				sum, e := core.HashFileSHA256(s.cookiePath(p.Platform, p.Alias))
-				if e != nil || sum != p.LoginDigest {
-					return finish("failed", "登录信息变化，请重新核对账号后预检")
-				}
 			}
 			if p.StartedAt == nil {
 				now := time.Now().UTC()

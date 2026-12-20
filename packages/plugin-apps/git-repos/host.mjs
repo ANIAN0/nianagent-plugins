@@ -77,7 +77,7 @@ export async function activate(host) {
       const targetKey = pathKey(target.targetPath);
       const identity = (url) =>
         url
-          .replace(/^(https|ssh):\/\//i, "")
+          .replace(/^(https?|ssh):\/\//i, "")
           .replace(/\/+$/, "")
           .replace(/\.git$/i, "");
       const mismatch = target.isGitRepo && identity(target.requested) !== identity(target.actual);
@@ -495,16 +495,13 @@ export async function activate(host) {
       }),
       removeRepo: operation("removeRepo", async (input, signal) => {
         const repo = await store.getRepo(input, signal);
-        if (tasks.get(pathKey(repo.path))?.view.running)
-          throw new Error("请等待任务结束后再移出索引。");
-        const res = await exclusive(repo.path, signal, () =>
-          store.removeRepo({ id: input.id }, signal),
-        );
-        const key = pathKey(res.removed.path);
+        const key = pathKey(repo.path);
         const task = tasks.get(key);
         if (task?.view.repoId === input.id) {
+          if (task.view.running) task.handle.cancel();
           tasks.delete(key);
         }
+        const res = await store.removeRepo({ id: input.id }, signal);
         await notifyChanged("repo-removed", signal);
         return res;
       }),
