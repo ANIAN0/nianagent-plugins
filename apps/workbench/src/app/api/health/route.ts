@@ -2,7 +2,7 @@ import { createHmac } from "node:crypto"
 import manifest from "../../../../package.json"
 import { NextResponse } from "next/server"
 import { getSharedCore } from "@/server/core"
-import { workbenchModules } from "@/server/workbench-modules"
+import { moduleForPath, workbenchModules } from "@/server/workbench-modules"
 import { activeWorkbenchWrites } from "@/server/workbench-requests"
 
 export const dynamic = "force-dynamic"
@@ -25,7 +25,7 @@ export async function GET(request: Request) {
       app: "moon-workbench",
       protocol: 1,
       modules: workbenchModules.map(({ id }) => id),
-      activeWrites: activeWorkbenchWrites(),
+      ...activeWorkbenchWrites(workbenchModules, moduleForPath),
       developmentId: identity,
       proof,
       pid: process.pid,

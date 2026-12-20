@@ -45,11 +45,11 @@ export async function activate(host) {
   const app = await openBoard(host);
   const { rootHandle, config, storageDir, runners, allTasks, listChannelsData, readChannelData } =
     app.boardView;
-  const { managed, revision = 0 } = host.settings;
-  const stamp = createHash("sha256").update(JSON.stringify(host.settings)).digest("hex");
+  const { managed } = host.settings;
+  const stamp = () => createHash("sha256").update(JSON.stringify(host.settings)).digest("hex");
   const check = (data) => {
     host.scope.guard();
-    if (data.target !== stamp) throw stale();
+    if (data.target !== stamp()) throw stale();
   };
   const guarded = (input, fn) =>
     action(input, (data, signal) => {
@@ -129,9 +129,9 @@ export async function activate(host) {
         Math.max(0, Math.floor((tasks.length - 1) / 30) * 30),
       );
       return {
-        target: stamp,
+        target: stamp(),
         managed,
-        revision,
+        revision: host.settings.revision ?? 0,
         config,
         storageDir,
         cursor,
@@ -183,6 +183,7 @@ export async function activate(host) {
       saveWorkbenchConfiguration: guarded(
         object({ target, revision: int("读取版本", 0), configuration: settingsSchema }),
         async (data, signal) => {
+          const revision = host.settings.revision ?? 0;
           if (data.revision !== revision) throw stale();
           validateBoardName(data.configuration.boardName);
           if (!data.configuration.defaultChannel.trim() || !data.configuration.defaultActor.trim())

@@ -7,4 +7,4 @@ export class SkillStoreError extends Error {
 export function openSkillDomain(
   directory: string,
   changed: () => void
-): Promise<Pick<SkillsRuntime, "service" | "toolsByName">>
+): Promise<Pick<SkillsRuntime, "service" | "toolsByName" | "close">>

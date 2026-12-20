@@ -5,7 +5,7 @@ import { mkdir } from "node:fs/promises"
 import { createPluginStorage } from "@moon/workbench-shared/plugin-storage.mjs"
 import { createProjectRegistry } from "@moon/workbench-shared/project-registry.mjs"
 import { readWorkspaceDocument } from "@moon/workbench-shared/workspace-document.mjs"
-import { getSharedCore, workbenchDataRoot } from "./core"
+import { getSharedCore, runtimeFile, workbenchDataRoot } from "./core"
 import {
   activePluginConfig,
   businessSettings,
@@ -61,7 +61,7 @@ async function activate(id, settings) {
       },
     },
     processes: { exec: execGit },
-    tasks: createTasks(),
+    tasks: createTasks(id),
     async dispatch(method, target, signal) {
       if (
         method !== "pluginCall" ||
@@ -71,6 +71,7 @@ async function activate(id, settings) {
       const input = JSON.parse(target.payload)
       let result
       if (target.id === "skill-workbench") {
+        if (await workbenchIsUpdating(target.id)) throw problem("工作台正在更新。", 503)
         await businessSettings(target.id)
         const { management } = await import("./skill-management/management.mjs")
         result = await management.execute(target.operation, input, signal)
@@ -107,13 +108,16 @@ function instance(id, refreshOnly = false) {
       await old?.app.close()
       throw error
     }
-    const key = JSON.stringify(settings)
-    if (old?.key === key) return old.app
+    const key = JSON.stringify({ ...settings, revision: undefined })
+    if (old?.key === key) {
+      old.settings.revision = settings.revision
+      return old.app
+    }
     instances.delete(id)
     await old?.app.close()
     if (refreshOnly) return
     const app = await activate(id, settings)
-    instances.set(id, { key, app })
+    instances.set(id, { key, app, settings })
     return app
   })
   pending.set(id, next)
@@ -124,7 +128,7 @@ function instance(id, refreshOnly = false) {
 
 if (!globalThis.__moonBusinessWatching) {
   globalThis.__moonBusinessWatching = true
-  for (const file of [connectionConfig(), developmentEndpoint()]) {
+  for (const file of [connectionConfig(), developmentEndpoint(), runtimeFile()]) {
     if (!file) continue
     watchFile(file, { interval: 250, persistent: false }, () => {
       for (const id of new Set([...instances.keys(), ...pending.keys()])) {
@@ -137,7 +141,7 @@ if (!globalThis.__moonBusinessWatching) {
 }
 
 async function execute(id, operation, input, signal) {
-  if (await workbenchIsUpdating()) throw problem("工作台正在更新。", 503)
+  if (await workbenchIsUpdating(id)) throw problem("工作台正在更新。", 503)
   const { operations, storage } = await instance(id)
   const spec = Object.hasOwn(operations, operation) && operations[operation]
   if (!spec || spec.toolOnly) throw problem("未知的应用操作。", 404)

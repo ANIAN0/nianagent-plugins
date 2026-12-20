@@ -3,7 +3,7 @@ import { mkdir } from "node:fs/promises"
 import { join } from "node:path"
 import { NextResponse } from "next/server"
 import type { SkillDetail, SkillSummary } from "@/skills/api"
-import { getSharedCore } from "./core"
+import { directoryRuntime, getSharedCore } from "./core"
 
 type SkillService = {
   listSkills: () => SkillSummary[]
@@ -47,6 +47,7 @@ export type SkillSharedTool = {
 }
 
 export type SkillsRuntime = {
+  close: () => void | Promise<void>
   port: number
   service: SkillService
   toolsByName: Map<string, SkillSharedTool>
@@ -56,12 +57,7 @@ export type SkillsRuntime = {
   toErrorResponse: (error: unknown) => NextResponse
 }
 
-const globalForSkills = globalThis as unknown as {
-  __moonSkillsWorkbenchRuntime?: Promise<SkillsRuntime>
-}
-
-async function createSkillsRuntime(): Promise<SkillsRuntime> {
-  const core = getSharedCore()
+async function createSkillsRuntime(core: ReturnType<typeof getSharedCore>): Promise<SkillsRuntime> {
   const dataDir = join(core.dataDirs.skills, "data")
   await mkdir(dataDir, { recursive: true })
 
@@ -70,7 +66,7 @@ async function createSkillsRuntime(): Promise<SkillsRuntime> {
     revision += 1
   }
 
-  const { service, toolsByName } = await openSkillDomain(dataDir, notify)
+  const { service, toolsByName, close } = await openSkillDomain(dataDir, notify)
 
   const toErrorResponse = (error: unknown) => {
     const isStoreErr = error instanceof SkillStoreError
@@ -89,6 +85,7 @@ async function createSkillsRuntime(): Promise<SkillsRuntime> {
   }
 
   return {
+    close,
     port: core.port,
     service,
     toolsByName,
@@ -100,13 +97,5 @@ async function createSkillsRuntime(): Promise<SkillsRuntime> {
 }
 
 export function getSkillsRuntime(): Promise<SkillsRuntime> {
-  if (!globalForSkills.__moonSkillsWorkbenchRuntime) {
-    globalForSkills.__moonSkillsWorkbenchRuntime = createSkillsRuntime().catch(
-      (error) => {
-        globalForSkills.__moonSkillsWorkbenchRuntime = undefined
-        throw error
-      }
-    )
-  }
-  return globalForSkills.__moonSkillsWorkbenchRuntime
+  return directoryRuntime("skills", createSkillsRuntime)
 }

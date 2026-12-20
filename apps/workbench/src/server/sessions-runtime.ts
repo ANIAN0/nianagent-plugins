@@ -1,10 +1,11 @@
-import { watchFile } from "node:fs"
+import { unwatchFile, watchFile } from "node:fs"
 import { mkdir } from "node:fs/promises"
 import { connectionConfig, developmentEndpoint, enabledModules } from "./workbench-modules"
 import { join } from "node:path"
 import { NextResponse } from "next/server"
-import { getSharedCore, matchesWorkbenchProcess } from "./core"
+import { directoryRuntime, runtimeFile, getSharedCore, matchesWorkbenchProcess } from "./core"
 import { SessionPolicyGate } from "./sessions/gate"
+import { openSessionLibrary, type SessionLibrary } from "./sessions/library"
 import { SessionIndexer } from "./sessions/indexer"
 import { LayeredSessionReader } from "./sessions/layered-reader"
 import { SqliteSessionStore } from "./sessions/store/sqlite"
@@ -16,9 +17,11 @@ export type SessionToolResult = {
 }
 
 export type SessionsRuntime = {
+  close: () => void | Promise<void>
   refreshModuleState: () => Promise<void>
   setWorkerState: (enabled: boolean, closing: boolean) => void
   port: number
+  readonly library: SessionLibrary
   gate: SessionPolicyGate
   store: SqliteSessionStore
   indexer: SessionIndexer
@@ -26,12 +29,7 @@ export type SessionsRuntime = {
   toolsByName: Map<string, (input: Record<string, unknown>) => Promise<unknown>>
 }
 
-const globalForSessions = globalThis as unknown as {
-  __moonSessionsWorkbenchRuntime?: Promise<SessionsRuntime>
-}
-
-async function createSessionsRuntime(): Promise<SessionsRuntime> {
-  const core = getSharedCore()
+async function createSessionsRuntime(core: ReturnType<typeof getSharedCore>): Promise<SessionsRuntime> {
   const dataDir = core.dataDirs.sessions
   await mkdir(dataDir, { recursive: true })
 
@@ -48,9 +46,11 @@ async function createSessionsRuntime(): Promise<SessionsRuntime> {
     gate,
     moonConversationsDir: core.moonConversationsDir,
   })
+  let retired = false
   let configured = initialEnabled
   let paused = false
   function updateGate(enabled: boolean) {
+    if (retired) return
     if (gate.isModuleEnabled() === enabled) return
     gate.setModuleEnabled(enabled)
     if (enabled) void indexer.triggerFullScan().catch(() => {})
@@ -81,11 +81,17 @@ async function createSessionsRuntime(): Promise<SessionsRuntime> {
   }
   await indexer.start()
   // The worker can stay cold while a page, index scan or overlay long poll is active.
-  for (const file of [configFile, developmentEndpoint()]) {
-    if (!file) continue
-    watchFile(file, { interval: 250, persistent: false }, () => {
-      void Promise.resolve(pendingRefresh).catch(() => {}).then(refreshModuleState).catch(() => {})
-    })
+  const files = [configFile, developmentEndpoint(), runtimeFile()]
+  const refresh = () => {
+    void Promise.resolve(pendingRefresh).catch(() => {}).then(async () => {
+      if (retired) return
+      if (getSharedCore().dataDirs.sessions !== dataDir) {
+        await directoryRuntime("sessions", createSessionsRuntime)
+      } else await refreshModuleState()
+    }).catch(() => {})
+  }
+  for (const file of files) {
+    if (file) watchFile(file, { interval: 250, persistent: false }, refresh)
   }
 
   const reader = new LayeredSessionReader({
@@ -168,7 +174,20 @@ async function createSessionsRuntime(): Promise<SessionsRuntime> {
     ],
   ])
 
+  let library: SessionLibrary | undefined
   return {
+    get library() {
+      if (retired) throw new SessionServiceError("workbench_unavailable", "会话数据目录已变化，请重新打开。", 409)
+      return (library ??= openSessionLibrary(dataDir))
+    },
+    async close() {
+      retired = true
+      for (const file of files) if (file) unwatchFile(file, refresh)
+      gate.setModuleEnabled(false)
+      await indexer.shutdown()
+      library?.close()
+      store.close()
+    },
     port: core.port,
     refreshModuleState,
     setWorkerState,
@@ -204,12 +223,7 @@ export async function getSessionsRuntime(request: Request): Promise<SessionsRunt
   if (!matchesWorkbenchProcess(new URL(request.url).searchParams.get("workbenchPid"))) {
     throw new SessionServiceError("workbench_unavailable", "工作台实例已切换，请重新打开。", 409)
   }
-  globalForSessions.__moonSessionsWorkbenchRuntime ??=
-    createSessionsRuntime().catch((error) => {
-      globalForSessions.__moonSessionsWorkbenchRuntime = undefined
-      throw error
-    })
-  const runtime = await globalForSessions.__moonSessionsWorkbenchRuntime
+  const runtime = await directoryRuntime("sessions", createSessionsRuntime)
   await runtime.refreshModuleState()
   return runtime
 }

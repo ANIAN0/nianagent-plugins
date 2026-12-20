@@ -200,4 +200,16 @@ function createManagement() {
   }
 }
 
-export const management = createManagement()
+let current
+function managementForDirectory() {
+  const directory = getSharedCore().dataDirs.skills
+  if (current?.directory !== directory)
+    current = { directory, api: createManagement() }
+  return current.api
+}
+
+export const management = {
+  execute: (...args) => managementForDirectory().execute(...args),
+  canOpen: (...args) => managementForDirectory().canOpen(...args),
+  deleteAuthored: (...args) => managementForDirectory().deleteAuthored(...args),
+}

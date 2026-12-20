@@ -59,7 +59,7 @@ export async function POST(
   )
     return reject(400, "插件或操作标识无效。")
   try {
-    if (await workbenchIsUpdating()) return reject(503, "工作台正在更新。")
+    if (await workbenchIsUpdating(pluginId)) return reject(503, "工作台正在更新。")
     if (!(await isWorkbenchPluginEnabled(pluginId)))
       return reject(404, "插件未启用。")
   } catch {

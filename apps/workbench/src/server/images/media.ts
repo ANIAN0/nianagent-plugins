@@ -57,7 +57,7 @@ export const digest = (bytes: Buffer) =>
   createHash("sha256").update(bytes).digest("hex")
 export async function settings(): Promise<Settings> {
   const app = await businessSettings("image-workbench")
-  const directory = resolve(process.env.MOON_IMAGES_DATA_DIR || app.directory)
+  const directory = resolve(app.managed ? app.directory : process.env.MOON_IMAGES_DATA_DIR || app.directory)
   await mkdir(directory, { recursive: true })
   const local = await readFile(join(directory, "media.json"), "utf8")
     .then((text): Record<string, string> => JSON.parse(text))

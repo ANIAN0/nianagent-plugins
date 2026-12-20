@@ -132,7 +132,7 @@ export async function proxy(request: NextRequest) {
     // Only the dedicated gateway can consume Moon credentials.
     if (!pluginRpc) headers.delete(workbenchTokenHeader)
     const owner = moduleForPath(request.nextUrl.pathname)
-    if (owner && (await workbenchIsUpdating()))
+    if (owner && (await workbenchIsUpdating(owner.id)))
       return NextResponse.json({ error: "工作台正在更新。" }, { status: 503 })
     if (owner && !(await enabledModules()).includes(owner))
       return NextResponse.json({ error: "工作台模块已停用。" }, { status: 404 })
@@ -153,7 +153,7 @@ export async function proxy(request: NextRequest) {
 
   const path = request.nextUrl.pathname
   if (!classifyPreviewPath(path)) return new NextResponse(null, { status: 404 })
-  if (await workbenchIsUpdating())
+  if (await workbenchIsUpdating(creator ? "creator" : "notes"))
     return new NextResponse(null, { status: 503 })
   if (!(await enabledModules()).some((module) => module.id === (creator ? "creator" : "notes")))
     return new NextResponse(null, { status: 404 })

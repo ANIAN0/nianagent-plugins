@@ -1,4 +1,3 @@
-import { getSessionLibrary } from "@/server/sessions/library"
 import {
   getSessionsRuntime,
   sessionErrorResponse,
@@ -36,7 +35,7 @@ export async function GET(req: Request) {
           })
       if (params.has("body"))
         return Response.json(
-          getSessionLibrary().body(
+          runtime.library.body(
             id,
             Number(params.get("body")),
             params.get("revision"),
@@ -52,7 +51,7 @@ export async function GET(req: Request) {
             "会话已更新，请刷新后导出。",
             409
           )
-        const data = getSessionLibrary().export(
+        const data = runtime.library.export(
           id,
           runtime.gate,
           params.get("mode") === "all"
@@ -69,7 +68,7 @@ export async function GET(req: Request) {
         })
       }
       return Response.json({
-        ...getSessionLibrary().transcript(id, params, runtime.gate),
+        ...runtime.library.transcript(id, params, runtime.gate),
         stale: state?.stale,
         staleRefreshing: state?.staleRefreshing,
       })
@@ -82,7 +81,7 @@ export async function GET(req: Request) {
         policyVersion: runtime.gate.getSnapshot().policyVersion,
       })
     if (!params.has("cursor")) await runtime.indexer.ensureRecentFresh()
-    const list = getSessionLibrary().list(params, runtime.gate)
+    const list = runtime.library.list(params, runtime.gate)
     const first = list.items[0]
     const firstState =
       params.get("open") === "first" && first
@@ -93,7 +92,7 @@ export async function GET(req: Request) {
     const firstPage =
       params.get("open") === "first" && first
         ? {
-            ...getSessionLibrary().transcript(
+            ...runtime.library.transcript(
               first.id,
               new URLSearchParams({
                 start: String(first.hit || 1),
@@ -140,7 +139,7 @@ export async function POST(req: Request) {
       )
     const runtime = await getSessionsRuntime(req)
     if (new URL(req.url).searchParams.get("export") === "md") {
-      const library = getSessionLibrary()
+      const library = runtime.library
       const revisions = new Map<string, string>()
       for (const id of ids) {
         req.signal.throwIfAborted()
@@ -192,7 +191,7 @@ export async function POST(req: Request) {
           minLevel: 1,
           requireFresh: true,
         })
-    getSessionLibrary().edit(ids, change, runtime.gate)
+    runtime.library.edit(ids, change, runtime.gate)
     return Response.json({ ok: true })
   } catch (e) {
     return sessionErrorResponse(e)

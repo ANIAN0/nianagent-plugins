@@ -1,5 +1,5 @@
-import { createHash } from "node:crypto"
-import { workbenchDataRoot } from "./core"
+import { connectionConfig, developmentEndpoint, hostRuntime, workbenchDataRoot } from "./core"
+export { connectionConfig, developmentEndpoint } from "./core"
 import { access, readFile } from "node:fs/promises"
 import { dirname, join, resolve } from "node:path"
 
@@ -42,24 +42,8 @@ export function isPluginRpcPath(path: string) {
 }
 
 type PluginConfig = {
-  development?: Record<string, { inactive?: boolean; dataDirectory?: string }>
   aliases?: Record<string, string>
   entries?: Record<string, { enabled?: boolean; configuration?: string; revision?: number }>
-}
-
-export function connectionConfig() {
-  return process.env.MOON_WORKBENCH_PLUGIN_CONFIG ||
-    (process.env.MOON_WORKBENCH_DEV_ID
-      ? join(workbenchDataRoot(), "plugins", "configuration.json")
-      : undefined)
-}
-
-export function developmentEndpoint() {
-  const config = connectionConfig()
-  const token = process.env.MOON_WORKBENCH_LINK_TOKEN
-  if (!config || !token || !process.env.MOON_WORKBENCH_DEV_ID) return
-  const key = createHash("sha256").update(token).digest("hex")
-  return join(dirname(config), "workbench-invitations", `rpc-${key}.json`)
 }
 
 export async function activePluginConfig() {
@@ -87,10 +71,9 @@ async function readPluginConfig(file: string | undefined): Promise<PluginConfig 
   }
 }
 
-function dataDirectory(file: string, config: PluginConfig | null, id: string) {
-  const dev = config?.development?.[id]
-  if (!dev?.inactive && dev?.dataDirectory) return dev.dataDirectory
-  return join(dirname(file), id)
+function dataDirectory(file: string, plugin: string, id: string) {
+  const module = workbenchModules.find(item => item.plugin === plugin)
+  return (module && hostRuntime()?.directories[module.id]) || join(dirname(file), id)
 }
 
 export async function businessSettings(plugin: string) {
@@ -101,7 +84,7 @@ export async function businessSettings(plugin: string) {
     throw Object.assign(new Error("工作台应用已停用。"), { status: 404 })
   const id = config?.aliases?.[plugin] ?? plugin
   return {
-    directory: dataDirectory(file, config, id),
+    directory: dataDirectory(file, plugin, id),
     managed: !!managed,
     revision: config?.entries?.[id]?.revision,
     configuration: JSON.parse(config?.entries?.[id]?.configuration ?? "{}"),
@@ -112,7 +95,7 @@ export async function pluginDataDirectory(plugin: string) {
   const file = await activePluginConfig()
   if (!file) return
   const config = await readPluginConfig(file)
-  return dataDirectory(file, config, config?.aliases?.[plugin] ?? plugin)
+  return dataDirectory(file, plugin, config?.aliases?.[plugin] ?? plugin)
 }
 
 function pluginIsEnabled(config: PluginConfig | null, plugin: string) {
@@ -131,7 +114,22 @@ export async function isWorkbenchPluginEnabled(plugin: string) {
   return pluginIsEnabled(await readPluginConfig(await activePluginConfig()), plugin)
 }
 
-export async function workbenchIsUpdating() {
+export async function workbenchIsUpdating(id?: string) {
+  const endpoint = developmentEndpoint()
+  if (endpoint) {
+    try {
+      const { pid } = JSON.parse(await readFile(endpoint + ".pending", "utf8"))
+      if (Number.isSafeInteger(pid) && pid > 0) {
+        process.kill(pid, 0)
+        return true
+      }
+    } catch (error) {
+      if (!["ENOENT", "ESRCH"].includes((error as NodeJS.ErrnoException).code ?? "")) throw error
+    }
+  }
+  const guard = hostRuntime()?.guard
+  if (guard && (guard === "*" || guard === id ||
+      workbenchModules.some(item => item.plugin === id && item.id === guard))) return true
   const file = await activePluginConfig()
   if (!file) return false
   try {

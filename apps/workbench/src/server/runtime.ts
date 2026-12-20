@@ -4,7 +4,7 @@ import * as preview from "./notes/preview.mjs"
 import { validatePluginValue } from "./validate"
 import { USER_VERSION } from "./notes/schema.mjs"
 import { join } from "node:path"
-import { getSharedCore, newTraceId } from "./core"
+import { directoryRuntime, getSharedCore, newTraceId } from "./core"
 
 export { newTraceId }
 
@@ -25,6 +25,7 @@ type PreviewModule = typeof import("./notes/preview.mjs")
 type PreviewManifest = { routes: Record<string, string> }
 
 type NotesStore = {
+  close(): void
   assertRevision: (versionId: string, revision: string) => void
   open: () => Promise<void>
   readAsset: (versionId: string, path: string) => Promise<Buffer>
@@ -45,6 +46,7 @@ type NotesInventory = {
 }
 
 export type WorkbenchRuntime = {
+  close: () => void | Promise<void>
   dataDir: string
   port: number
   store: NotesStore
@@ -63,12 +65,7 @@ export type WorkbenchRuntime = {
   ) => Promise<{ version: number; timeout?: boolean }>
 }
 
-const globalForRuntime = globalThis as unknown as {
-  __moonNotesWorkbenchRuntime?: Promise<WorkbenchRuntime>
-}
-
-async function createRuntime(): Promise<WorkbenchRuntime> {
-  const core = getSharedCore()
+async function createRuntime(core: ReturnType<typeof getSharedCore>): Promise<WorkbenchRuntime> {
   const directory = join(core.dataDirs.notes, `v${USER_VERSION}`)
 
   let dataVersion = Date.now()
@@ -121,6 +118,11 @@ async function createRuntime(): Promise<WorkbenchRuntime> {
   }
 
   return {
+    async close() {
+      notify()
+      await v2.close()
+      store.close()
+    },
     dataDir: core.dataDirs.notes,
     port: core.port,
     store,
@@ -135,13 +137,5 @@ async function createRuntime(): Promise<WorkbenchRuntime> {
 }
 
 export function getWorkbenchRuntime(): Promise<WorkbenchRuntime> {
-  if (!globalForRuntime.__moonNotesWorkbenchRuntime) {
-    globalForRuntime.__moonNotesWorkbenchRuntime = createRuntime().catch(
-      (error) => {
-        globalForRuntime.__moonNotesWorkbenchRuntime = undefined
-        throw error
-      }
-    )
-  }
-  return globalForRuntime.__moonNotesWorkbenchRuntime
+  return directoryRuntime("notes", createRuntime)
 }

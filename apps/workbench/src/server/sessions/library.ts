@@ -1,6 +1,5 @@
 import { messageSearch, metadataMatch } from "./search"
 import { join } from "node:path"
-import { getSharedCore } from "../core"
 import { DatabaseSync } from "node:sqlite"
 import type {
   LibraryEdit,
@@ -52,6 +51,8 @@ function present(row: Row): LibraryItem {
   }
 }
 export class SessionLibrary {
+  close() { this.db.close() }
+
   constructor(private db: DatabaseSync) {
     db.exec(`CREATE TABLE IF NOT EXISTS library_sessions(id TEXT PRIMARY KEY,alias TEXT NOT NULL DEFAULT '',starred INTEGER NOT NULL DEFAULT 0,hidden INTEGER NOT NULL DEFAULT 0);
       CREATE TABLE IF NOT EXISTS library_pins(id TEXT NOT NULL,ordinal INTEGER NOT NULL,digest TEXT NOT NULL,PRIMARY KEY(id,ordinal));`)
@@ -410,14 +411,13 @@ export class SessionLibrary {
   }
 }
 
-let library: SessionLibrary | undefined
-export function getSessionLibrary() {
-  if (!library) {
-    const db = new DatabaseSync(
-      join(getSharedCore().dataDirs.sessions, "sessions.db")
-    )
+export function openSessionLibrary(directory: string) {
+  const db = new DatabaseSync(join(directory, "sessions.db"))
+  try {
     db.exec("PRAGMA busy_timeout=3000")
-    library = new SessionLibrary(db)
+    return new SessionLibrary(db)
+  } catch (error) {
+    db.close()
+    throw error
   }
-  return library
 }

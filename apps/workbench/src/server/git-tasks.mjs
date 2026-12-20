@@ -84,7 +84,7 @@ export function execGit({
   });
 }
 
-export function createTasks() {
+export function createTasks(moduleId) {
   const keys = new Set();
   const active = new Map();
   const recent = new Map();
@@ -96,7 +96,7 @@ export function createTasks() {
       const id = randomUUID();
       const controller = new AbortController();
       const { signal } = controller;
-      const done = trackBackgroundWrite(Promise.resolve().then(() => execute({ signal })))
+      const done = trackBackgroundWrite(moduleId, Promise.resolve().then(() => execute({ signal })))
         .then(
           (result) => ({ phase: "done", result }),
           (error) => ({

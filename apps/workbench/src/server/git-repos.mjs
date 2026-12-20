@@ -14,7 +14,7 @@ export async function resolveSettings(settings) {
 }
 export async function activate(host) {
   const app = await open(host);
-  const { managed, revision = 0 } = host.settings;
+  const { managed } = host.settings;
   const { status } = app.operations;
   const object = (properties) => ({
     type: "object",
@@ -30,7 +30,7 @@ export async function activate(host) {
         ...status,
         async execute(...args) {
           const { value } = await status.execute(...args);
-          return { value: { ...value, managed, revision } };
+          return { value: { ...value, managed, revision: host.settings.revision ?? 0 } };
         },
       },
       saveWorkbenchConfiguration: {
@@ -43,6 +43,7 @@ export async function activate(host) {
           }),
         }),
         async execute(data, ctx, signal) {
+          const revision = host.settings.revision ?? 0;
           if (data.managed !== managed || data.revision !== revision)
             throw Object.assign(new Error("配置或连接已变化，请重新载入设置。"), { status: 409 });
           const state = await status.execute({}, ctx, signal);

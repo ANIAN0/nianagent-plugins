@@ -38,5 +38,5 @@ export async function openSkillDomain(directory, changed) {
   const toolsByName = new Map(
     buildSharedTools(service).map((tool) => [tool.name, tool])
   )
-  return { service, toolsByName }
+  return { service, toolsByName, close: () => store.close() }
 }

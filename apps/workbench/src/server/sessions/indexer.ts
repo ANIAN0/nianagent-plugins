@@ -229,6 +229,12 @@ export class SessionIndexer {
     this.pollTimer.unref?.()
   }
 
+  async shutdown(): Promise<void> {
+    this.stop()
+    await Promise.allSettled([this.fullScanPromise, ...this.inFlightById.values()])
+    this.stop()
+  }
+
   stop(): void {
     for (const w of this.watchers) {
       try {
