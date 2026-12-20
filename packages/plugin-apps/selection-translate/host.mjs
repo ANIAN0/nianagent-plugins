@@ -1,11 +1,8 @@
-import { execFile } from "node:child_process"
-import { createHash, createHmac } from "node:crypto"
+import { AsyncLocalStorage } from "node:async_hooks"
+import { createHash, createHmac, randomUUID } from "node:crypto"
 import { mkdtemp, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
-import { promisify } from "node:util"
-
-const execFileAsync = promisify(execFile)
 
 const PREFS_FILE = "preferences.json"
 const HISTORY_FILE = "history.json"
@@ -167,8 +164,18 @@ function hmacSha256(key, data) {
   return createHmac("sha256", key).update(data, "utf8").digest()
 }
 
+const requests = new AsyncLocalStorage()
+function checkRequest() {
+  requests.getStore()?.signal?.throwIfAborted()
+}
+
 async function fetchWithTimeout(url, init = {}, timeoutMs = 10000) {
-  return fetch(url, { ...init, signal: AbortSignal.timeout(timeoutMs) })
+  const signal = requests.getStore()?.signal
+  const timeout = AbortSignal.timeout(timeoutMs)
+  return fetch(url, {
+    ...init,
+    signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+  })
 }
 
 let edgeTokenCache = { token: "", expiresAt: 0 }
@@ -261,66 +268,65 @@ async function translateGoogle(text, direction) {
   return translated.trim()
 }
 
-let edgeCooldownUntil = 0
-
+const cooldowns = new Map()
+function failureKind(error) {
+  const message = String(error?.message ?? "")
+  if (/429/.test(message)) return "请求限流"
+  if (/401|403/.test(message)) return "鉴权失败"
+  if (/404/.test(message)) return "接口不可用"
+  if (error?.name === "TimeoutError") return "请求超时"
+  if (error instanceof TypeError) return "网络异常"
+  return "服务异常"
+}
 async function translateFree(text, direction, freeChannel = "googleFirst") {
-  if (freeChannel === "google") {
-    return {
-      translated: await translateGoogle(text, direction),
-      channel: "Google 免费直连",
-    }
-  }
-  if (freeChannel === "edge") {
-    return {
-      translated: await translateEdge(text, direction),
-      channel: "Edge 免费直连",
-    }
-  }
-  if (freeChannel === "edgeFirst") {
-    if (Date.now() < edgeCooldownUntil) {
-      return {
-        translated: await translateGoogle(text, direction),
-        channel: "Google 免费降级",
-      }
+  const order =
+    freeChannel === "edgeFirst"
+      ? ["Edge", "Google"]
+      : freeChannel === "googleFirst"
+        ? ["Google", "Edge"]
+        : [freeChannel === "edge" ? "Edge" : "Google"]
+  const errors = []
+  for (const name of order) {
+    checkRequest()
+    const until = cooldowns.get(name) ?? 0
+    if (!requests.getStore()?.fresh && until > Date.now()) {
+      errors.push(
+        name +
+          " 冷却中，" +
+          Math.ceil((until - Date.now()) / 1000) +
+          " 秒后重试"
+      )
+      continue
     }
     try {
+      const translated = await (
+        name === "Edge" ? translateEdge : translateGoogle
+      )(text, direction)
+      cooldowns.delete(name)
       return {
-        translated: await translateEdge(text, direction),
-        channel: "Edge 免费直连",
+        translated,
+        channel:
+          name +
+          " 免费直连" +
+          (errors.length ? "（备用，" + errors.join("、") + "）" : ""),
+        degraded: errors.length > 0,
       }
-    } catch (edgeErr) {
-      edgeCooldownUntil = Date.now() + 10 * 60 * 1000
-      try {
-        return {
-          translated: await translateGoogle(text, direction),
-          channel: "Google 免费降级",
-        }
-      } catch (googleErr) {
-        const msg1 = edgeErr instanceof Error ? edgeErr.message : String(edgeErr)
-        const msg2 =
-          googleErr instanceof Error ? googleErr.message : String(googleErr)
-        throw new Error(`免费翻译不可用（Edge: ${msg1}；Google: ${msg2}）`)
-      }
+    } catch (error) {
+      checkRequest()
+      const reason = failureKind(error)
+      cooldowns.set(
+        name,
+        Date.now() +
+          (reason === "请求限流"
+            ? 60000
+            : reason === "接口不可用"
+              ? 600000
+              : 15000)
+      )
+      errors.push(name + " " + reason + "（" + error.message + "）")
     }
   }
-  try {
-    return {
-      translated: await translateGoogle(text, direction),
-      channel: "Google 免费直连",
-    }
-  } catch (googleErr) {
-    try {
-      return {
-        translated: await translateEdge(text, direction),
-        channel: "Edge 免费备用",
-      }
-    } catch (edgeErr) {
-      const msg1 =
-        googleErr instanceof Error ? googleErr.message : String(googleErr)
-      const msg2 = edgeErr instanceof Error ? edgeErr.message : String(edgeErr)
-      throw new Error(`免费翻译不可用（Google: ${msg1}；Edge: ${msg2}）`)
-    }
-  }
+  throw new Error("免费翻译不可用：" + errors.join("、"))
 }
 
 function extractOcrTextFromJson(data) {
@@ -336,7 +342,10 @@ function extractOcrTextFromJson(data) {
   }
   if (typeof data.text === "string") return data.text.trim()
   if (Array.isArray(data.texts)) {
-    return data.texts.map((t) => String(t ?? "").trim()).filter(Boolean).join("\n")
+    return data.texts
+      .map((t) => String(t ?? "").trim())
+      .filter(Boolean)
+      .join("\n")
   }
   return ""
 }
@@ -359,20 +368,61 @@ async function ocrViaHttp(imageBase64, endpointUrl) {
   if (!res.ok) {
     throw new Error(`OCR HTTP 服务返回 HTTP ${res.status}`)
   }
-  if (data?.code === 101) {
-    throw new Error("OCR 服务未在截图区域识别到文字。")
-  }
-  if (typeof data?.code === "number" && data.code !== 100) {
-    throw new Error(`OCR 服务失败（code ${data.code}）：${data?.data || "未知错误"}`)
+  return parseOcrResult(data)
+}
+
+function parseOcrResult(data) {
+  if (data?.code != null && Number(data.code) === 101)
+    throw new Error("截图区域未识别到文字。")
+  if (
+    data?.error ||
+    data?.success === false ||
+    (data?.code != null && Number(data.code) !== 100)
+  ) {
+    throw new Error(
+      "OCR 识别失败，请检查模型和服务配置（状态 " +
+        String(data.code ?? "异常").slice(0, 16) +
+        "）。"
+    )
   }
   const text = extractOcrTextFromJson(data)
-  if (!text) {
-    throw new Error("OCR HTTP 服务未识别到有效文字。")
-  }
+  if (!text) throw new Error("OCR 未返回有效识别文本。")
   return text
 }
 
-async function ocrViaRapidOcrCli(imageBase64, prefs) {
+function parseCliOutput(stdout) {
+  const lines = stdout
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean)
+  const response = lines.findLast((line) => line.startsWith("{"))
+  if (response || /^\[\s*(?:\{|")/.test(stdout.trim())) {
+    let data
+    try {
+      data = JSON.parse(stdout.trim())
+    } catch {
+      try {
+        data = JSON.parse(response)
+      } catch {
+        throw new Error("RapidOCR 返回的 JSON 格式错误。")
+      }
+    }
+    return parseOcrResult(data)
+  }
+  const text = lines
+    .filter((line) => !/^\[?(?:INFO|DEBUG|WARN(?:ING)?)\b/i.test(line))
+    .join("\n")
+  if (
+    !text ||
+    /^\[?(?:error\b|fatal\b|traceback\b|exception\b|错误|模型加载失败)|(?:failed to load|model load failed)/im.test(
+      text
+    )
+  )
+    throw new Error("RapidOCR 无有效文本，请检查模型和输出格式。")
+  return text
+}
+
+async function ocrViaRapidOcrCli(imageBase64, prefs, processes) {
   const cliPath = (prefs.rapidOcrCliPath || "").trim()
   if (!cliPath) {
     throw new Error("请先在划词翻译插件页配置 RapidOCR 可执行文件路径。")
@@ -385,37 +435,19 @@ async function ocrViaRapidOcrCli(imageBase64, prefs) {
     if (prefs.rapidOcrModelsDir?.trim()) {
       args.push(`--models=${prefs.rapidOcrModelsDir.trim()}`)
     }
-    const { stdout } = await execFileAsync(cliPath, args, {
+    const { stdout, code } = await processes.exec({
+      binary: cliPath,
+      signal: requests.getStore()?.signal,
+      args,
       cwd: dirname(cliPath),
-      timeout: 20000,
-      windowsHide: true,
-      maxBuffer: 4 * 1024 * 1024,
+      label: "RapidOCR",
+      timeoutMs: 20000,
+      maxStdoutBytes: 4 * 1024 * 1024,
+      maxStderrBytes: 4 * 1024 * 1024,
     })
-    const lines = stdout
-      .split(/\r?\n/)
-      .map((l) => l.trim())
-      .filter(Boolean)
-    for (let i = lines.length - 1; i >= 0; i--) {
-      if (lines[i].startsWith("{")) {
-        try {
-          const parsed = JSON.parse(lines[i])
-          const extracted = extractOcrTextFromJson(parsed)
-          if (extracted) return extracted
-          if (parsed?.code === 101) {
-            throw new Error("RapidOCR 未在截图区域识别到文字。")
-          }
-        } catch (err) {
-          if (err instanceof Error && err.message.includes("未在截图区域")) {
-            throw err
-          }
-        }
-      }
-    }
-    const plain = lines.join("\n").trim()
-    if (!plain) {
-      throw new Error("RapidOCR 未返回识别文本。")
-    }
-    return plain
+    checkRequest()
+    if (code !== 0) throw new Error(`RapidOCR 执行失败（退出码 ${code}）`)
+    return parseCliOutput(stdout)
   } finally {
     await rm(dir, { recursive: true, force: true }).catch(() => {})
   }
@@ -423,13 +455,18 @@ async function ocrViaRapidOcrCli(imageBase64, prefs) {
 
 async function translateVisionOpenAi(imageBase64, prefs, secrets) {
   const baseUrl = prefs.openaiBaseUrl.trim().replace(/\/+$/, "")
-  const apiKey = (secrets.openaiApiKey || "").trim()
+  const apiKey =
+    secrets.openaiOrigin === serviceOrigin(baseUrl) ? secrets.openaiApiKey : ""
   const model = (prefs.visionModel || prefs.openaiModel || "").trim()
   if (!baseUrl || !apiKey || !model) {
-    throw new Error("使用视觉模型识图翻译时，请先配置 OpenAI 兼容接口地址、API Key 和模型名称。")
+    throw new Error(
+      "使用视觉模型识图翻译时，请先配置 OpenAI 兼容接口地址、API Key 和模型名称。"
+    )
   }
   const targetLabel =
-    prefs.targetLang && prefs.targetLang !== "auto" && LANG_META[prefs.targetLang]
+    prefs.targetLang &&
+    prefs.targetLang !== "auto" &&
+    LANG_META[prefs.targetLang]
       ? LANG_META[prefs.targetLang].prompt
       : "简体中文（若原文主要为中文则翻译为 English）"
 
@@ -475,7 +512,10 @@ async function translateVisionOpenAi(imageBase64, prefs, secrets) {
   if (!raw) throw new Error("视觉模型未返回有效结果。")
   let sourceText = ""
   let translated = raw
-  const cleaned = raw.replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/i, "").trim()
+  const cleaned = raw
+    .replace(/^```(?:json)?\s*/i, "")
+    .replace(/\s*```$/i, "")
+    .trim()
   try {
     const parsed = JSON.parse(cleaned)
     if (typeof parsed?.translated === "string" && parsed.translated.trim()) {
@@ -492,7 +532,9 @@ async function translateVisionOpenAi(imageBase64, prefs, secrets) {
     translated,
     sourceText,
     channel: `VLM · ${model}`,
-    langLabel: sourceText ? direction.langLabel : `识图 → ${direction.target.label}`,
+    langLabel: sourceText
+      ? direction.langLabel
+      : `识图 → ${direction.target.label}`,
   }
 }
 
@@ -609,10 +651,13 @@ async function translateDeeplx(text, prefs, direction) {
 
 async function translateOpenAi(text, prefs, secrets, direction) {
   const baseUrl = prefs.openaiBaseUrl.trim().replace(/\/+$/, "")
-  const apiKey = (secrets.openaiApiKey || "").trim()
+  const apiKey =
+    secrets.openaiOrigin === serviceOrigin(baseUrl) ? secrets.openaiApiKey : ""
   const model = prefs.openaiModel.trim()
   if (!baseUrl || !apiKey || !model) {
-    throw new Error("请先在划词翻译插件页配置大模型接口地址、API Key 和模型名称。")
+    throw new Error(
+      "请先在划词翻译插件页配置大模型接口地址、API Key 和模型名称。"
+    )
   }
   const basePrompt = prefs.openaiPrompt.trim() || DEFAULT_PROMPT
   const wordMode =
@@ -652,6 +697,19 @@ async function translateOpenAi(text, prefs, secrets, direction) {
   return { translated: translated.trim(), channel: `AI · ${model}` }
 }
 
+function serviceOrigin(value) {
+  try {
+    const url = new URL(value)
+    if (
+      ["http:", "https:"].includes(url.protocol) &&
+      !url.username &&
+      !url.password
+    )
+      return url.origin
+  } catch {}
+  return ""
+}
+
 function normalizePrefs(raw) {
   const src = raw && typeof raw === "object" ? raw : {}
   const provider = VALID_PROVIDERS.includes(src.provider)
@@ -663,6 +721,7 @@ function normalizePrefs(raw) {
   return {
     provider,
     targetLang,
+    visionFallback: src.visionFallback ?? src.fallbackToFree !== false,
     saveHistory: src.saveHistory !== false,
     fallbackToFree:
       typeof src.fallbackToFree === "boolean" ? src.fallbackToFree : true,
@@ -712,6 +771,7 @@ export async function activate(host) {
     }
   }
 
+  let historyWarning = ""
   let historyGeneration = 0
   let historyQueue = Promise.resolve()
   function queueHistory(operation) {
@@ -722,7 +782,8 @@ export async function activate(host) {
   async function appendHistory(entry) {
     try {
       const list = await host.storage.readJson(HISTORY_FILE, [])
-      const items = Array.isArray(list) ? list : []
+      if (!Array.isArray(list)) throw new Error("历史记录格式错误。")
+      const items = list
       const filtered = items.filter(
         (item) =>
           !(
@@ -730,34 +791,75 @@ export async function activate(host) {
             item?.targetCode === entry.targetCode
           )
       )
+      if (requests.getStore()?.signal?.aborted) return
       filtered.unshift(entry)
-      await host.storage.writeJson(
-        HISTORY_FILE,
-        filtered.slice(0, MAX_HISTORY)
-      )
+      await host.storage.writeJson(HISTORY_FILE, filtered.slice(0, MAX_HISTORY))
+      historyWarning = ""
     } catch {
-      // ignore history write failures
+      historyWarning = "翻译已完成，但历史记录未能保存。请检查本地存储。"
     }
   }
 
-  async function loadState() {
-    const savedPrefs = await host.storage.readJson(PREFS_FILE, DEFAULT_PREFS)
-    const prefs = normalizePrefs(savedPrefs)
-    const secrets = (await host.secrets.getGroup(SECRET_GROUP)) || {}
+  // The preferences rename commits the matching credential revision.
+  let stateQueue = Promise.resolve()
+  function serialize(operation) {
+    const task = stateQueue.then(operation)
+    stateQueue = task.catch(() => {})
+    return task
+  }
+  async function readState() {
+    const saved = await host.storage.readJson(PREFS_FILE, {})
+    if (!saved || typeof saved !== "object" || Array.isArray(saved))
+      throw new Error("翻译配置格式错误，已保留原文件。")
+    const prefs = normalizePrefs(saved)
+    let secrets = (await host.secrets.getGroup(SECRET_GROUP)) || {}
+    const revision = saved.revision || ""
+    if (secrets.pendingRevision) {
+      secrets = JSON.parse(
+        secrets.pendingRevision === revision
+          ? secrets.pending
+          : secrets.previous
+      )
+      await host.secrets.setGroup(SECRET_GROUP, secrets)
+    }
+    if ((secrets.revision || "") !== revision)
+      throw new Error("配置与密钥版本不一致，请检查本地配置。")
+    const origin = serviceOrigin(prefs.openaiBaseUrl)
+    if (
+      secrets.openaiApiKey &&
+      !secrets.openaiOrigin &&
+      origin &&
+      serviceOrigin(saved.openaiBaseUrl) === origin &&
+      !revision
+    ) {
+      secrets = { ...secrets, openaiOrigin: origin }
+      await host.secrets.setGroup(SECRET_GROUP, secrets)
+    }
     return {
       prefs,
+      revision,
       secrets: {
-        tencentSecretKey: String(secrets.tencentSecretKey ?? ""),
-        openaiApiKey: String(secrets.openaiApiKey ?? ""),
+        revision,
+        tencentSecretKey: secrets.tencentSecretKey || "",
+        openaiApiKey:
+          origin && origin === secrets.openaiOrigin
+            ? secrets.openaiApiKey || ""
+            : "",
+        openaiOrigin: origin,
       },
     }
+  }
+  function loadState() {
+    return serialize(readState)
   }
 
   function formatPublicState(prefs, secrets) {
     return {
+      revision: secrets.revision,
       provider: prefs.provider,
       targetLang: prefs.targetLang,
       fallbackToFree: prefs.fallbackToFree,
+      visionFallback: prefs.visionFallback,
       saveHistory: prefs.saveHistory,
       tencentSecretId: prefs.tencentSecretId,
       tencentSecretKeyMasked: secrets.tencentSecretKey
@@ -782,16 +884,28 @@ export async function activate(host) {
     }
   }
 
-  async function translateWithChannel(text, overrideTargetLang, generation = historyGeneration) {
+  async function translateWithChannel(
+    text,
+    overrideTargetLang,
+    generation = historyGeneration,
+    prefix = ""
+  ) {
     const trimmed = String(text ?? "").trim()
     if (!trimmed) throw new Error("待翻译文本为空。")
-    const { prefs, secrets } = await loadState()
+    const context = requests.getStore()
+    const { prefs, secrets, revision } = context?.state ?? (await loadState())
+    checkRequest()
+    if (context?.revision !== undefined && context.revision !== revision)
+      throw new Error("配置已变化，请重新打开插件后再翻译。")
     const direction = resolveDirection(
       trimmed,
       overrideTargetLang || prefs.targetLang
     )
-    const cacheKey = `${prefs.provider}|${direction.targetCode}|${prefs.openaiModel}|${trimmed}`
-    const hit = getCached(cacheKey)
+    const cacheKey =
+      revision +
+      "|" +
+      `${prefs.provider}|${direction.targetCode}|${prefs.openaiModel}|${trimmed}`
+    const hit = !context?.fresh && getCached(cacheKey)
     let result
     if (hit) {
       result = { translated: hit.translated, channel: `${hit.channel}（缓存）` }
@@ -809,11 +923,21 @@ export async function activate(host) {
           result = await translateFree(trimmed, direction, prefs.freeChannel)
         }
       } catch (primaryError) {
+        checkRequest()
         if (prefs.fallbackToFree) {
-          const free = await translateFree(trimmed, direction, prefs.freeChannel)
+          const free = await translateFree(
+            trimmed,
+            direction,
+            prefs.freeChannel
+          )
           result = {
             translated: free.translated,
-            channel: `${free.channel}（降级）`,
+            degraded: true,
+            channel:
+              free.channel +
+              "（主渠道" +
+              failureKind(primaryError) +
+              "，已降级）",
           }
         } else {
           throw primaryError
@@ -821,16 +945,22 @@ export async function activate(host) {
       }
     }
 
-    if (!hit && generation === historyGeneration) setCached(cacheKey, result)
-    if (prefs.saveHistory && generation === historyGeneration) await queueHistory(() => appendHistory({
-      id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-      source: trimmed,
-      translated: result.translated,
-      channel: result.channel,
-      langLabel: direction.langLabel,
-      targetCode: direction.targetCode,
-      createdAt: Date.now(),
-    }))
+    checkRequest()
+    if (!hit && !result.degraded && generation === historyGeneration)
+      setCached(cacheKey, result)
+    if (prefix) result = { ...result, channel: prefix + result.channel }
+    if (prefs.saveHistory && generation === historyGeneration)
+      await queueHistory(() =>
+        appendHistory({
+          id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+          source: trimmed,
+          translated: result.translated,
+          channel: result.channel,
+          langLabel: direction.langLabel,
+          targetCode: direction.targetCode,
+          createdAt: Date.now(),
+        })
+      )
 
     return {
       translated: result.translated,
@@ -839,23 +969,79 @@ export async function activate(host) {
     }
   }
 
-  const stopTranslation = host.onTranslationRequest?.(async (req) => {
-    const generation = historyGeneration
+  let active
+  const stopTranslation = host.onTranslationRequest?.(
+    async (req) => {
+      const release = host.keepAlive?.()
+      try {
+        return await handleDesktop(req)
+      } finally {
+        release?.()
+      }
+    },
+    { capturePlan: true }
+  )
+  async function handleDesktop(req) {
+    if (req.sourceKind === "cancel") {
+      if (!active || req.id > active.id) {
+        active?.controller.abort()
+        active = { id: req.id, controller: new AbortController() }
+      }
+      if (active.id === req.id) active.controller.abort()
+      return
+    }
+    if (
+      active &&
+      (req.id < active.id ||
+        (req.id === active.id && active.controller.signal.aborted))
+    )
+      return
+    active?.controller.abort()
+    const controller = new AbortController()
+    const generation =
+      active?.id === req.id ? active.generation : historyGeneration
+    active = { id: req.id, controller, generation }
+    const state = await loadState()
+    controller.signal.throwIfAborted()
+    if (req.sourceKind === "capturePlan") {
+      const { ocrEngine, visionFallback } = state.prefs
+      return {
+        captureMode:
+          ocrEngine === "windows"
+            ? "text"
+            : ocrEngine === "vision" && visionFallback
+              ? "both"
+              : "image",
+        revision: state.revision,
+      }
+    }
+    if (req.revision !== undefined && req.revision !== state.revision)
+      throw new Error("截图期间配置已改变，请重新截图。")
+    return requests.run({ signal: controller.signal, state }, () =>
+      translateRequest(req, state, generation)
+    )
+  }
+  async function translateRequest(req, { prefs, secrets }, generation) {
     const fallbackText = String(req?.text ?? "").trim()
     const imageBase64 =
       typeof req?.imageBase64 === "string" ? req.imageBase64.trim() : ""
     const isScreenshot = req?.sourceKind === "screenshot"
 
     if (isScreenshot && imageBase64) {
-      const { prefs, secrets } = await loadState()
       if (prefs.ocrEngine === "vision") {
         let visionResult
         try {
-          visionResult = await translateVisionOpenAi(imageBase64, prefs, secrets)
+          visionResult = await translateVisionOpenAi(
+            imageBase64,
+            prefs,
+            secrets
+          )
         } catch (visionErr) {
-          if (!fallbackText || !prefs.fallbackToFree) throw visionErr
+          checkRequest()
+          if (!fallbackText || !prefs.visionFallback) throw visionErr
         }
         if (visionResult) {
+          checkRequest()
           if (prefs.saveHistory && generation === historyGeneration) {
             await queueHistory(() =>
               appendHistory({
@@ -873,11 +1059,23 @@ export async function activate(host) {
         }
       } else if (prefs.ocrEngine === "umiOcr") {
         const recognized = await ocrViaHttp(imageBase64, prefs.ocrHttpUrl)
-        const res = await translateWithChannel(recognized, undefined, generation)
+        const res = await translateWithChannel(
+          recognized,
+          undefined,
+          generation
+        )
         return { ...res, sourceText: recognized }
       } else if (prefs.ocrEngine === "rapidOcr") {
-        const recognized = await ocrViaRapidOcrCli(imageBase64, prefs)
-        const res = await translateWithChannel(recognized, undefined, generation)
+        const recognized = await ocrViaRapidOcrCli(
+          imageBase64,
+          prefs,
+          host.processes
+        )
+        const res = await translateWithChannel(
+          recognized,
+          undefined,
+          generation
+        )
         return { ...res, sourceText: recognized }
       }
     }
@@ -885,9 +1083,16 @@ export async function activate(host) {
     if (!fallbackText) {
       throw new Error("未在截图区域识别到文字。")
     }
-    const res = await translateWithChannel(fallbackText, undefined, generation)
+    const res = await translateWithChannel(
+      fallbackText,
+      undefined,
+      generation,
+      isScreenshot && prefs.ocrEngine === "vision"
+        ? "视觉识别失败，Windows OCR · "
+        : ""
+    )
     return isScreenshot ? { ...res, sourceText: fallbackText } : res
-  })
+  }
   if (stopTranslation) host.scope.onDispose(stopTranslation)
 
   return {
@@ -900,92 +1105,140 @@ export async function activate(host) {
         },
       },
       savePreferences: {
-        execute: async (input, _context, signal) => {
-          const current = await loadState()
-          const nextPrefs = normalizePrefs({
-            ...current.prefs,
-            ...input,
-          })
-          const nextSecrets = { ...current.secrets }
-          if (input.clearTencentSecretKey) {
-            nextSecrets.tencentSecretKey = ""
-          } else if (
-            typeof input.tencentSecretKey === "string" &&
-            input.tencentSecretKey.trim()
-          ) {
-            nextSecrets.tencentSecretKey = input.tencentSecretKey.trim()
-          }
-          if (input.clearOpenaiApiKey) {
-            nextSecrets.openaiApiKey = ""
-          } else if (
-            typeof input.openaiApiKey === "string" &&
-            input.openaiApiKey.trim()
-          ) {
-            nextSecrets.openaiApiKey = input.openaiApiKey.trim()
-          }
-
-          if (
-            nextPrefs.provider === "tencent" &&
-            (!nextPrefs.tencentSecretId || !nextSecrets.tencentSecretKey)
-          ) {
-            throw new Error("使用腾讯云翻译时，请填写 SecretId 和 SecretKey。")
-          }
-          if (nextPrefs.provider === "openAi" || nextPrefs.ocrEngine === "vision") {
-            let parsed
-            try {
-              parsed = new URL(nextPrefs.openaiBaseUrl)
-            } catch {
-              parsed = null
+        execute: (input, _context, signal) =>
+          serialize(async () => {
+            signal?.throwIfAborted()
+            const current = await readState()
+            if (
+              input.revision !== undefined &&
+              input.revision !== current.revision
+            )
+              throw new Error("配置已更新，请重新打开插件后再保存。")
+            const nextPrefs = normalizePrefs({
+              ...current.prefs,
+              ...input,
+            })
+            const origin = serviceOrigin(nextPrefs.openaiBaseUrl)
+            const nextSecrets = {
+              ...current.secrets,
+              openaiOrigin: origin,
+              revision: randomUUID(),
             }
-            if (!parsed || !["http:", "https:"].includes(parsed.protocol)) {
+            if (origin !== current.secrets.openaiOrigin)
+              nextSecrets.openaiApiKey = ""
+            if (input.clearTencentSecretKey) {
+              nextSecrets.tencentSecretKey = ""
+            } else if (
+              typeof input.tencentSecretKey === "string" &&
+              input.tencentSecretKey.trim()
+            ) {
+              nextSecrets.tencentSecretKey = input.tencentSecretKey.trim()
+            }
+            if (!origin && input.openaiApiKey?.trim())
+              throw new Error("请先填写有效的服务地址。")
+            if (input.clearOpenaiApiKey) {
+              nextSecrets.openaiApiKey = ""
+            } else if (
+              typeof input.openaiApiKey === "string" &&
+              input.openaiApiKey.trim()
+            ) {
+              nextSecrets.openaiApiKey = input.openaiApiKey.trim()
+            }
+
+            if (
+              nextPrefs.provider === "tencent" &&
+              (!nextPrefs.tencentSecretId || !nextSecrets.tencentSecretKey)
+            ) {
               throw new Error(
-                "请输入有效的 OpenAI 兼容接口地址（如 https://api.deepseek.com/v1）。"
+                "使用腾讯云翻译时，请填写 SecretId 和 SecretKey。"
               )
             }
-            if (!nextSecrets.openaiApiKey) {
-              throw new Error("使用大模型翻译时，请填写 API Key。")
+            if (
+              nextPrefs.provider === "openAi" ||
+              nextPrefs.ocrEngine === "vision"
+            ) {
+              let parsed
+              try {
+                parsed = new URL(nextPrefs.openaiBaseUrl)
+              } catch {
+                parsed = null
+              }
+              if (!parsed || !origin) {
+                throw new Error(
+                  "请输入有效的 OpenAI 兼容接口地址（如 https://api.deepseek.com/v1）。"
+                )
+              }
+              if (!nextSecrets.openaiApiKey) {
+                throw new Error("使用大模型翻译时，请填写 API Key。")
+              }
+              if (
+                !nextPrefs.openaiModel &&
+                (nextPrefs.provider === "openAi" || !nextPrefs.visionModel)
+              ) {
+                throw new Error("使用大模型翻译时，请填写模型名称。")
+              }
             }
-            if (!nextPrefs.openaiModel && (nextPrefs.provider === "openAi" || !nextPrefs.visionModel)) {
-              throw new Error("使用大模型翻译时，请填写模型名称。")
+            if (nextPrefs.provider === "deeplx") {
+              let parsed
+              try {
+                parsed = new URL(nextPrefs.deeplxUrl)
+              } catch {
+                parsed = null
+              }
+              if (!parsed || !["http:", "https:"].includes(parsed.protocol)) {
+                throw new Error("请输入有效的 DeepLX 接口地址（http/https）。")
+              }
             }
-          }
-          if (nextPrefs.provider === "deeplx") {
-            let parsed
-            try {
-              parsed = new URL(nextPrefs.deeplxUrl)
-            } catch {
-              parsed = null
+            if (nextPrefs.ocrEngine === "umiOcr") {
+              let parsed
+              try {
+                parsed = new URL(nextPrefs.ocrHttpUrl)
+              } catch {
+                parsed = null
+              }
+              if (!parsed || !["http:", "https:"].includes(parsed.protocol)) {
+                throw new Error(
+                  "请输入有效的 Umi-OCR / RapidOCR HTTP 接口地址（http/https）。"
+                )
+              }
             }
-            if (!parsed || !["http:", "https:"].includes(parsed.protocol)) {
-              throw new Error("请输入有效的 DeepLX 接口地址（http/https）。")
-            }
-          }
-          if (nextPrefs.ocrEngine === "umiOcr") {
-            let parsed
-            try {
-              parsed = new URL(nextPrefs.ocrHttpUrl)
-            } catch {
-              parsed = null
-            }
-            if (!parsed || !["http:", "https:"].includes(parsed.protocol)) {
+            if (
+              nextPrefs.ocrEngine === "rapidOcr" &&
+              !nextPrefs.rapidOcrCliPath
+            ) {
               throw new Error(
-                "请输入有效的 Umi-OCR / RapidOCR HTTP 接口地址（http/https）。"
+                "使用 RapidOCR 本地命令行时，请填写可执行文件路径。"
               )
             }
-          }
-          if (nextPrefs.ocrEngine === "rapidOcr" && !nextPrefs.rapidOcrCliPath) {
-            throw new Error("使用 RapidOCR 本地命令行时，请填写可执行文件路径。")
-          }
 
-          historyGeneration++
-          cache.clear()
-          await host.storage.writeJson(PREFS_FILE, nextPrefs)
-          await host.secrets.setGroup(SECRET_GROUP, nextSecrets, { signal })
-          return formatPublicState(nextPrefs, nextSecrets)
-        },
+            signal?.throwIfAborted()
+            await host.secrets.setGroup(
+              SECRET_GROUP,
+              {
+                pendingRevision: nextSecrets.revision,
+                pending: JSON.stringify(nextSecrets),
+                previous: JSON.stringify(current.secrets),
+              },
+              { signal }
+            )
+            try {
+              await host.storage.writeJson(
+                PREFS_FILE,
+                { ...nextPrefs, revision: nextSecrets.revision },
+                { signal }
+              )
+            } finally {
+              const committed = await readState()
+              if (committed.revision === nextSecrets.revision) {
+                historyGeneration++
+                cache.clear()
+              }
+            }
+            return formatPublicState(nextPrefs, nextSecrets)
+          }),
       },
       testTranslate: {
-        execute: async (input) => {
+        execute: async (input, _context, signal) => {
           const sample =
             typeof input?.text === "string" && input.text.trim()
               ? input.text.trim()
@@ -995,27 +1248,40 @@ export async function activate(host) {
             VALID_TARGET_LANGS.includes(input.targetLang)
               ? input.targetLang
               : undefined
-          return await translateWithChannel(sample, targetLang)
+          return requests.run(
+            { signal, fresh: true, revision: input?.revision },
+            () => translateWithChannel(sample, targetLang)
+          )
         },
       },
       getHistory: {
         execute: async () => {
           await historyQueue
           const list = await host.storage.readJson(HISTORY_FILE, [])
-          return { items: Array.isArray(list) ? list : [] }
+          if (!Array.isArray(list))
+            throw new Error("历史记录格式错误，已保留原文件。")
+          return { items: list.slice(0, MAX_HISTORY), warning: historyWarning }
         },
       },
       clearHistory: {
         execute: async () => {
           historyGeneration++
           cache.clear()
-          await queueHistory(() => host.storage.writeJson(HISTORY_FILE, []))
+          await queueHistory(async () => {
+            await host.storage.writeJson(HISTORY_FILE, [])
+            historyWarning = ""
+          })
           return { ok: true }
         },
       },
     },
     async close() {
       stopTranslation?.()
+      active?.controller.abort()
+      await stateQueue
+      cache.clear()
+      cooldowns.clear()
+      edgeTokenCache = { token: "", expiresAt: 0 }
       historyGeneration++
       await historyQueue
     },

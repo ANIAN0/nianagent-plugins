@@ -1,7 +1,7 @@
 {
   "name": "selection-translate",
   "displayName": "划词翻译",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "description": "在任意应用选中文字（默认 Alt+1）或截图 OCR（默认 Alt+2）快速查看译文。支持免 API 免费直连、腾讯云机器翻译与 OpenAI 兼容大模型。",
   "type": "module",
@@ -37,9 +37,9 @@
       ]
     },
     "schemaVersion": 2,
-    "minHostVersion": "0.3.17",
+    "minHostVersion": "0.3.20",
     "name": "划词翻译",
-    "version": "0.2.0",
+    "version": "0.3.0",
     "ui": {
       "summary": "选中文字（Alt+1）或截图 OCR（Alt+2）快速翻译，支持免 API 免费直连、腾讯云翻译与大模型。",
       "icon": "languages",
@@ -50,7 +50,7 @@
     "dependencies": [],
     "compatibility": {
       "webSdk": "^2.0.0",
-      "backend": "^0.2.0"
+      "backend": "^0.3.0"
     }
   }
 }
