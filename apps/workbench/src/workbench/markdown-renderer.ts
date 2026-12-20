@@ -1,3 +1,4 @@
+import { localLinkAttributes } from "../local-link.mjs"
 import { Marked } from "marked"
 export const escapeHtml = (text: string) =>
   text
@@ -33,6 +34,8 @@ const renderer = (images: boolean) =>
       },
       link(token) {
         const text = this.parser.parseInline(token.tokens ?? [])
+        const local = images && localLinkAttributes(token.href)
+        if (local) return `<a ${local}>${text}</a>`
         const href = safeCommentUrl(token.href)
         if (href === null) return `<a>${text}</a>`
         const external = /^https?:\/\//i.test(href)

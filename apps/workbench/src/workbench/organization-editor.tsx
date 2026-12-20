@@ -157,11 +157,11 @@ export function OrganizationEditor({
                 placeholder="输入名称…"
                 value={name}
                 maxLength={64}
-                disabled={saving}
+                disabled={saving || Boolean(item?.archivedAt)}
                 onChange={(event) => setName(event.target.value)}
               />
             </div>
-            {projectId && (
+            {projectId && !item?.archivedAt && (
               <div className="flex flex-col gap-1.5">
                 <span className="text-xs font-medium text-muted-foreground">
                   父目录
@@ -177,6 +177,7 @@ export function OrganizationEditor({
                         (directory) =>
                           directory.projectId === projectId &&
                           !directory.archivedAt &&
+                          !directory.ancestorArchived &&
                           !descendant(directory)
                       )
                       .map((directory) => ({
@@ -195,6 +196,7 @@ export function OrganizationEditor({
                         (directory) =>
                           directory.projectId === projectId &&
                           !directory.archivedAt &&
+                          !directory.ancestorArchived &&
                           !descendant(directory)
                       )
                       .map((directory) => (
@@ -233,7 +235,11 @@ export function OrganizationEditor({
             >
               取消
             </Button>
-            <Button size="sm" type="submit" disabled={saving || !name.trim()}>
+            <Button
+              size="sm"
+              type="submit"
+              disabled={saving || Boolean(item?.archivedAt) || !name.trim()}
+            >
               {saving ? "保存中…" : "保存"}
             </Button>
           </DialogFooter>

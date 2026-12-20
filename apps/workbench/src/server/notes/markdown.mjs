@@ -3,6 +3,7 @@
 // - 投影 = 渲染后 DOM 的文本内容（行内格式剥离、实体还原、原始 HTML 以源码文本呈现）
 // - 偏移一律 Unicode 码点；DOM/Range 侧由 UI 经 cpToUtf16 转换（Q04）
 // - URL 净化：仅 http/https/mailto、data:image 与相对路径；危险协议拒绝渲染属性（Q07）
+import { localLinkAttributes } from "../../local-link.mjs"
 import { Marked } from "marked"
 import { parseEntities } from "parse-entities"
 import { readFile, readdir } from "node:fs/promises"
@@ -45,6 +46,8 @@ const readingMarked = new Marked({
     },
     link(token) {
       const text = this.parser.parseInline(token.tokens ?? [])
+      const local = localLinkAttributes(token.href)
+      if (local) return `<a ${local}>${text}</a>`
       const href = safeUrl(token.href)
       if (href === null) return `<a>${text}</a>`
       return `<a href="${escapeHtml(href)}">${text}</a>`

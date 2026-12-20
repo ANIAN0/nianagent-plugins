@@ -24,8 +24,13 @@ import {
 import { Maximize2, MessageSquare, Minimize2, Pencil, X } from "lucide-react"
 import { Button } from "@/ui/button"
 import type { ReaderProps } from "../reader-registry"
-import { boardFitOptions, useBoardViewport } from "../use-board-viewport"
+import {
+  boardFitOptions,
+  boardReaderLabels,
+  useBoardViewport,
+} from "../use-board-viewport"
 import type { BoardCanvas } from "../v2-api"
+import { NoteAssetContext } from "../markdown-html"
 import { CommentMarkdown } from "../comment-markdown"
 import {
   buildEdgeMarkers,
@@ -345,6 +350,7 @@ function BoardFlow({
 
   return (
     <ReactFlow
+      ariaLabelConfig={boardReaderLabels}
       nodes={nodes}
       edges={edges}
       onNodesChange={onNodesChange}
@@ -450,23 +456,25 @@ export function BoardReader({
           : "relative h-full min-h-0 min-w-0 flex-1 bg-background"
       }
     >
-      <ReactFlowProvider>
-        <BoardFlow
-          canvas={canvas}
-          commentStats={commentStats}
-          onSelectObject={setSelected}
-          focusRequest={focusRequest}
-          onReport={onReport}
-          canvasVersionId={version.versionId}
-          compact={compact}
-        />
-      </ReactFlowProvider>
+      <NoteAssetContext.Provider value={version}>
+        <ReactFlowProvider>
+          <BoardFlow
+            canvas={canvas}
+            commentStats={commentStats}
+            onSelectObject={setSelected}
+            focusRequest={focusRequest}
+            onReport={onReport}
+            canvasVersionId={version.versionId}
+            compact={compact}
+          />
+        </ReactFlowProvider>
+      </NoteAssetContext.Provider>
 
       {selected && onTargetSelect && (
         <div
           role="toolbar"
           aria-label="白板对象操作"
-          className="absolute top-14 sm:top-3 left-3 z-10 flex max-w-[min(420px,calc(100%-24px))] sm:max-w-[min(420px,calc(100%-192px))] items-center gap-2 rounded-lg border bg-popover/95 px-2.5 py-1.5 shadow-lg backdrop-blur-xs"
+          className="absolute top-14 left-3 z-10 flex max-w-[min(420px,calc(100%-24px))] items-center gap-2 rounded-lg border bg-popover/95 px-2.5 py-1.5 shadow-lg backdrop-blur-xs sm:top-3 sm:max-w-[min(420px,calc(100%-192px))]"
         >
           <span className="min-w-0 flex-1 truncate text-xs font-medium text-foreground">
             {selected.title}

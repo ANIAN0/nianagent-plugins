@@ -32,6 +32,7 @@ export async function POST(request: Request) {
   }
   try {
     const content = await runtime.store.readVersionContent(versionId)
+    runtime.store.assertRevision(versionId, session.revision)
     const manifest = content.reading.manifest
     if (content.kind !== "ui" || !manifest) {
       return previewError(
@@ -41,7 +42,7 @@ export async function POST(request: Request) {
       )
     }
     const count = runtime.previewInventories.capture(
-      versionId,
+      versionId + ":" + session.revision,
       manifest,
       page,
       elements

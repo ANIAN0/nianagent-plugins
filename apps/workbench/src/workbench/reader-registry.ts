@@ -7,7 +7,7 @@ import { UiReader } from "./readers/ui"
 import type { BoardCanvas, V2Block, V2Thread } from "./v2-api"
 
 export type ReaderVersion = {
-  revision?: string
+  revision: string
   versionId: string
   sequence: number
   kind: string

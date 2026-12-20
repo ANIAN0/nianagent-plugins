@@ -5,6 +5,7 @@
 // - Dagre 自动排版（「整理布局」一键整理，支持 Ctrl+Z 撤销）
 // - 画布内浮动属性条（消除选中节点/连线时的画布高度跳动）
 // - 视口中心新建节点、保留 JSON Canvas 扩展字段、保存前同步未失焦内联文本
+import { useBackup } from "../use-editor-draft-guard"
 import { Textarea as TextareaPrimitive } from "@ui-sdk/react/textarea"
 import { Input as InputPrimitive } from "@ui-sdk/react/input"
 import { Button as ButtonPrimitive } from "@ui-sdk/react/button"
@@ -41,7 +42,11 @@ import {
 } from "lucide-react"
 import { Button } from "@/ui/button"
 import { Input } from "@/ui/input"
-import { boardFitOptions, useBoardViewport } from "../use-board-viewport"
+import {
+  boardEditorLabels,
+  boardFitOptions,
+  useBoardViewport,
+} from "../use-board-viewport"
 import type { BoardCanvas } from "../v2-api"
 import { CommentMarkdown } from "../comment-markdown"
 import {
@@ -441,12 +446,16 @@ const canvasSignature = (nodes: FlowNode[], edges: FlowEdge[]): string =>
   })
 
 function BoardEditorInner({
+  draftStorageKey,
+  revision,
   initialCanvas,
   saving,
   onDirtyChange,
   onSave,
   onCancel,
 }: {
+  draftStorageKey: string
+  revision: string
   initialCanvas: BoardCanvas
   saving: boolean
   onDirtyChange?: (dirty: boolean) => void
@@ -471,6 +480,7 @@ function BoardEditorInner({
   // 撤销/重做历史栈（统一在“一次编辑完成且产生实际变化”时提交一条记录）
   const nodesRef = useRef(nodes)
   const edgesRef = useRef(edges)
+  const [live, setLive] = useState<{ id: string; label: string } | null>(null)
   const liveDraftRef = useRef<{ id: string; label: string } | null>(null)
 
   useEffect(() => {
@@ -534,6 +544,7 @@ function BoardEditorInner({
     ]
     historyRef.current = { past: nextPast, future: nextFuture }
     liveDraftRef.current = null
+    setLive(null)
     setNodes(previous.nodes)
     setEdges(previous.edges)
     setEditingNodeId(null)
@@ -552,6 +563,7 @@ function BoardEditorInner({
     const nextFuture = future.slice(1)
     historyRef.current = { past: nextPast, future: nextFuture }
     liveDraftRef.current = null
+    setLive(null)
     setNodes(next.nodes)
     setEdges(next.edges)
     setEditingNodeId(null)
@@ -560,12 +572,14 @@ function BoardEditorInner({
 
   const handleDraftChange = useCallback((nodeId: string, label: string) => {
     liveDraftRef.current = { id: nodeId, label }
+    setLive(liveDraftRef.current)
   }, [])
 
   const commitNodeLabel = useCallback(
     (nodeId: string, label: string) => {
       if (liveDraftRef.current?.id === nodeId) {
         liveDraftRef.current = null
+        setLive(null)
       }
       const target = nodesRef.current.find((node) => node.id === nodeId)
       const currentLabel = (target?.data as EditableNodeData)?.label ?? ""
@@ -582,6 +596,7 @@ function BoardEditorInner({
 
   const handleStopEdit = useCallback(() => {
     liveDraftRef.current = null
+    setLive(null)
     setEditingNodeId(null)
   }, [])
 
@@ -769,6 +784,7 @@ function BoardEditorInner({
       setSelectedNodeId(null)
       if (editingNodeId === selectedNodeId) {
         liveDraftRef.current = null
+        setLive(null)
         setEditingNodeId(null)
       }
     } else if (selectedEdgeId) {
@@ -784,8 +800,32 @@ function BoardEditorInner({
     setEdges,
   ])
 
+  const [restored, markRestored] = useState(false)
+  const dirty =
+    restored || historyCounts.past > 0 || summary.trim() !== "" || Boolean(live)
+  const snapshot = useMemo(
+    () =>
+      toCanvasExport(
+        live
+          ? nodes.map((n) =>
+              n.id === live.id
+                ? { ...n, data: { ...n.data, label: live.label } }
+                : n
+            )
+          : nodes,
+        edges
+      ),
+    [nodes, edges, live]
+  )
+  const { candidate, choose, status } = useBackup(
+    draftStorageKey,
+    revision,
+    dirty,
+    snapshot,
+    summary
+  )
   const handleSave = useCallback(() => {
-    if (saving || nodesRef.current.length === 0) return
+    if (candidate || saving || nodesRef.current.length === 0) return
     // 若用户正在就地编辑某个节点且未先失焦，将最新输入合并后再导出
     const pendingDraft = liveDraftRef.current
     const finalNodes = pendingDraft
@@ -795,10 +835,15 @@ function BoardEditorInner({
             : node
         )
       : nodesRef.current
+    if (pendingDraft) {
+      setNodes(finalNodes)
+      markRestored(true)
+    }
     liveDraftRef.current = null
+    setLive(null)
     setEditingNodeId(null)
     void onSave(toCanvasExport(finalNodes, edgesRef.current), summary.trim())
-  }, [saving, onSave, summary])
+  }, [saving, onSave, summary, candidate])
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -852,7 +897,6 @@ function BoardEditorInner({
 
   const canUndo = historyCounts.past > 0
   const canRedo = historyCounts.future > 0
-  const dirty = canUndo || summary.trim() !== ""
 
   useEffect(() => {
     onDirtyChange?.(dirty)
@@ -864,6 +908,41 @@ function BoardEditorInner({
     }
   }, [onDirtyChange])
 
+  if (candidate)
+    return (
+      <section className="min-h-0 overflow-auto p-4 text-sm">
+        <p>
+          发现未保存的白板 · {new Date(candidate.updatedAt).toLocaleString()}{" "}
+          {candidate.revision !== revision && "工作稿已更新，请对照后合并。"}
+        </p>
+        <div className="flex gap-2">
+          <ButtonPrimitive
+            onClick={() => {
+              pushHistory(nodes, edges)
+              setNodes(toFlowNodes(candidate.content))
+              setEdges(toFlowEdges(candidate.content))
+              setSummary(candidate.summary)
+              markRestored(true)
+              choose(true)
+            }}
+          >
+            恢复到编辑器
+          </ButtonPrimitive>
+          <ButtonPrimitive onClick={() => choose(false)}>
+            丢弃草稿
+          </ButtonPrimitive>
+          <ButtonPrimitive onClick={onCancel}>返回阅读</ButtonPrimitive>
+        </div>
+        <div className="grid gap-2 md:grid-cols-2">
+          {[candidate.content, initialCanvas].map((item, i) => (
+            <pre className="break-all whitespace-pre-wrap" key={i}>
+              {i ? "当前工作稿" : "本地草稿"}
+              {JSON.stringify(item, null, 2)}
+            </pre>
+          ))}
+        </div>
+      </section>
+    )
   return (
     <div
       className={
@@ -872,6 +951,11 @@ function BoardEditorInner({
           : "flex min-h-0 flex-1 flex-col bg-background"
       }
     >
+      {status && (
+        <p role="status" className="px-4 text-xs">
+          {status}
+        </p>
+      )}
       <div className="flex flex-wrap items-center gap-2 border-b bg-card px-4 py-2">
         <Button
           type="button"
@@ -1182,6 +1266,7 @@ function BoardEditorInner({
         )}
 
         <ReactFlow
+          ariaLabelConfig={boardEditorLabels}
           nodes={renderedNodes}
           edges={edges}
           onNodesChange={onNodesChange}
@@ -1242,6 +1327,8 @@ function BoardEditorInner({
 }
 
 export function BoardEditor(props: {
+  draftStorageKey: string
+  revision: string
   initialCanvas: BoardCanvas
   saving: boolean
   onDirtyChange?: (dirty: boolean) => void

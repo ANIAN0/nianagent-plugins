@@ -560,6 +560,12 @@ export const NavigationSidebar = memo(function NavigationSidebar(
                   .map((directory) => (
                     <Button
                       key={directory.id}
+                      disabled={directory.ancestorArchived}
+                      title={
+                        directory.ancestorArchived
+                          ? "请先恢复上级目录或项目"
+                          : undefined
+                      }
                       variant="ghost"
                       size="sm"
                       className="h-7 w-full justify-start px-3 text-[13px] text-muted-foreground"
@@ -647,12 +653,17 @@ function DraftRow(
     }
   }
   const projectDirs = props.directories.filter(
-    (directory) =>
-      directory.projectId === draft.projectId && !directory.archivedAt
+    (item) =>
+      item.projectId === draft.projectId &&
+      !item.archivedAt &&
+      !item.ancestorArchived
   )
-  const parentArchived =
-    props.archivedDrafts.some((item) => item.id === draft.id) &&
-    !draft.archivedAt
+  const directory = props.directories.find(
+    (item) => item.id === draft.directoryId
+  )
+  const parentArchived = Boolean(
+    directory?.archivedAt || directory?.ancestorArchived
+  )
   const isArchived = Boolean(draft.archivedAt) || parentArchived
 
   const active = props.draftId === draft.id
@@ -710,6 +721,7 @@ function DraftRow(
               </DropdownMenuItem>
             )}
             <DropdownMenuItem
+              disabled={isArchived}
               onClick={() => {
                 setTitle(draft.title)
                 setRenaming(true)
@@ -717,7 +729,7 @@ function DraftRow(
             >
               改名
             </DropdownMenuItem>
-            {projectDirs.length > 1 && (
+            {!isArchived && projectDirs.length > 1 && (
               <DropdownMenuSub>
                 <DropdownMenuSubTrigger>移动至</DropdownMenuSubTrigger>
                 <DropdownMenuSubContent>
@@ -812,7 +824,7 @@ function DraftRow(
           </DialogHeader>
           <p className="text-sm leading-relaxed text-muted-foreground">
             确定永久删除「{draft.title}
-            」？该草稿的所有版本与讨论将被彻底清除，无法恢复。
+            」？该笔记的工作稿、历史版本、回收站内容与讨论将被彻底清除，无法恢复。
           </p>
           <DialogFooter>
             <Button

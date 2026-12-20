@@ -24,32 +24,27 @@ const request = async <T>(
       { cause }
     )
   })
-  if (!response.ok)
-    throw new Error(
-      (value as { error?: string }).error || `请求失败（${response.status}）`
+  if (!response.ok) {
+    const failure = value as { error?: string; code?: string }
+    throw Object.assign(
+      new Error(failure.error || "请求失败（" + response.status + "）"),
+      { code: failure.code }
     )
+  }
   return value as T
 }
 
 /** 客户端请求键：每次待提交操作生成一次并随输入保存，响应丢失后原样重试不重复提交。 */
 export const newRequestKey = () => globalThis.crypto.randomUUID()
 
-/** 版本内资源：读取后转换为 blob URL。 */
-export const loadAssetUrl = async (
-  versionId: string,
-  path: string,
-  signal?: AbortSignal
-): Promise<string> => {
-  const response = await fetch(
-    `/api/v2/asset?versionId=${encodeURIComponent(versionId)}&path=${encodeURIComponent(path)}`,
-    { signal }
-  )
-  if (!response.ok) throw new Error(`资源读取失败（${response.status}）`)
-  return URL.createObjectURL(await response.blob())
+// Authenticated by the workbench session cookie. Never put credentials in URLs.
+export function assetUrl(versionId: string, revision: string, path: string) {
+  return "/api/v2/asset?" + new URLSearchParams({ versionId, revision, path })
 }
 
 export type V2Project = { id: string; name: string; archivedAt: string | null }
 export type V2Directory = {
+  ancestorArchived?: boolean
   id: string
   projectId: string
   parentId: string | null
@@ -146,13 +141,15 @@ export type V2VersionItem = {
   artifactId: string
   id: string
   sequence: number
+  deletedAt?: string | null
   summary: string | null
   actorId: string
   createdAt: string
 }
 // SelectItemText 对组合节点会回退到 value（内部 ID），选项始终传纯文本。
 export function versionOptionLabel(item: V2VersionItem) {
-  const summary = item.summary?.trim()
+  if (!item.sequence) return versionLabel(0)
+  const summary = item.summary?.trim().replace(/\s+/g, " ")
   return [versionLabel(item.sequence), summary].filter(Boolean).join(" · ")
 }
 
@@ -214,8 +211,8 @@ export type V2Reply = {
   createdAt: string
 }
 export type V2Compare = {
-  left: { versionId: string; sequence: number }
-  right: { versionId: string; sequence: number }
+  left: { versionId: string; revision: string; sequence: number }
+  right: { versionId: string; revision: string; sequence: number }
   kind: string
   hunks?: {
     type: "same" | "insert" | "delete" | "replace"
@@ -411,7 +408,24 @@ export const v2Api = {
     input: { archived?: boolean; cursor?: string } = {},
     signal?: AbortSignal
   ) => request<V2Page<V2Draft>>("list_drafts", input, signal),
-  listVersions: (draftId: string, cursor?: number, signal?: AbortSignal) =>
+  setVersionDeleted: (input: {
+    draftId: string
+    versionId: string
+    deleted: boolean
+    requestKey: string
+  }) =>
+    request<{
+      versionId: string
+      sequence: number
+      deleted: boolean
+      replayed: boolean
+    }>("set_version_deleted", input),
+  listVersions: (
+    draftId: string,
+    cursor?: number,
+    signal?: AbortSignal,
+    deleted = false
+  ) =>
     request<
       Omit<V2Page<V2VersionItem>, "nextCursor"> & {
         nextCursor: number | null
@@ -419,7 +433,11 @@ export const v2Api = {
       }
     >(
       "list_versions",
-      { draftId, ...(cursor !== undefined ? { cursor } : {}) },
+      {
+        draftId,
+        ...(deleted ? { deleted } : {}),
+        ...(cursor !== undefined ? { cursor } : {}),
+      },
       signal
     ),
   readVersion: (
@@ -448,6 +466,7 @@ export const v2Api = {
     ),
   createThread: (
     input: {
+      revision: string
       versionId: string
       target: Record<string, unknown>
       body: string
@@ -523,10 +542,10 @@ export const v2Api = {
       { draftId, leftVersionId, rightVersionId },
       signal
     ),
-  openPreview: (versionId: string, signal?: AbortSignal) =>
+  openPreview: (versionId: string, revision: string, signal?: AbortSignal) =>
     request<{ sessionUrl: string; sid: string }>(
       "preview/open",
-      { versionId },
+      { versionId, revision },
       signal
     ),
   /** AC09：释放预览会话（归属校验：sid+versionId）；未知 sid 幂等。 */

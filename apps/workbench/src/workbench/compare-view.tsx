@@ -1,5 +1,6 @@
 "use client"
 
+import { MarkdownHtml } from "./markdown-html"
 import { versionOptionLabel, versionLabel } from "./v2-api"
 import type { RefObject } from "react"
 import { Button } from "@/ui/button"
@@ -8,7 +9,6 @@ import { inlineTextDiff, type CompareRow } from "./diff-utils"
 import {
   markdownReaderStyles,
   pruneStructuralWhitespace,
-  renderAssets,
   useMarkdownHighlights,
 } from "./readers/markdown"
 import { BoardReader } from "./readers/board"
@@ -86,6 +86,7 @@ function InlineDiffStrip({
 }
 
 export function CompareView(props: {
+  readOnly?: boolean
   compare: CompareState
   versions: V2VersionItem[]
   rows: CompareRow[]
@@ -139,11 +140,6 @@ export function CompareView(props: {
     label: versionOptionLabel(item),
   }))
 
-  // AC17-三轮：比较侧块渲染与阅读器同一结构空白修剪，划选经同一 spans 映射
-  const pruneRef = (element: HTMLDivElement | null) => {
-    if (element) pruneStructuralWhitespace(element)
-  }
-
   const column = (side: "left" | "right") => {
     const ref = side === "left" ? props.leftRef : props.rightRef
     const threads = side === "left" ? props.leftThreads : props.rightThreads
@@ -193,6 +189,7 @@ export function CompareView(props: {
           <Button
             variant="outline"
             size="sm"
+            disabled={props.readOnly}
             onClick={() => props.onCommentDocument(side)}
           >
             整篇评论
@@ -200,6 +197,7 @@ export function CompareView(props: {
         </div>
         <div
           ref={ref}
+          data-image-gallery=""
           className={`min-h-0 flex-1 rounded border bg-card ${
             isBoard || compare.left.kind === "ui"
               ? "overflow-hidden"
@@ -210,8 +208,10 @@ export function CompareView(props: {
           {compare.left.kind === "ui" ? (
             <div className="flex h-full min-h-96 flex-col">
               <UiReader
+                key={compare[side].revision}
                 version={{
                   versionId: compare[side].versionId,
+                  revision: compare[side].revision,
                   sequence: compare[side].sequence,
                   kind: "ui",
                   manifest: compare[side].manifest,
@@ -219,7 +219,11 @@ export function CompareView(props: {
                 threads={threads}
                 containerRef={ref}
                 onSelect={() => props.onSelect(side)}
-                onTargetSelect={(target) => props.onTargetSelect(side, target)}
+                onTargetSelect={
+                  props.readOnly
+                    ? undefined
+                    : (target) => props.onTargetSelect(side, target)
+                }
                 compact
               />
             </div>
@@ -228,6 +232,7 @@ export function CompareView(props: {
               <BoardReader
                 version={{
                   versionId: compare[side].versionId,
+                  revision: compare[side].revision,
                   sequence: compare[side].sequence,
                   kind: "board",
                   canvas: compare[side].canvas,
@@ -235,7 +240,11 @@ export function CompareView(props: {
                 threads={threads}
                 containerRef={ref}
                 onSelect={() => props.onSelect(side)}
-                onTargetSelect={(target) => props.onTargetSelect(side, target)}
+                onTargetSelect={
+                  props.readOnly
+                    ? undefined
+                    : (target) => props.onTargetSelect(side, target)
+                }
                 compact
               />
             </div>
@@ -258,14 +267,15 @@ export function CompareView(props: {
                 >
                   {block ? (
                     <>
-                      <div
-                        ref={pruneRef}
+                      <MarkdownHtml
+                        versionId={currentVersionId}
+                        revision={compare[side].revision}
+                        allowLocal
+                        prepare={pruneStructuralWhitespace}
                         className="v2-block mb-1"
                         data-block={block.index}
                         data-block-kind={block.type}
-                        dangerouslySetInnerHTML={{
-                          __html: renderAssets(block.html),
-                        }}
+                        html={block.html}
                       />
                       {side === "right" &&
                         row.status === "changed" &&
@@ -296,6 +306,7 @@ export function CompareView(props: {
           ) : (
             threads.map((thread) => (
               <ThreadCard
+                readOnly={props.readOnly}
                 key={thread.id}
                 thread={thread}
                 detail={props.details[thread.id]}
@@ -430,7 +441,7 @@ export function CompareView(props: {
           )}
         </div>
       )}
-      {props.pending && (
+      {!props.readOnly && props.pending && (
         <CommentComposer
           title={
             (props.pending.target.kind === "document"

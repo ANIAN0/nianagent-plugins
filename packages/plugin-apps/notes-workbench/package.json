@@ -487,6 +487,10 @@
                   "description": "版本标识",
                   "minLength": 1
                 },
+                "revision": {
+                  "type": "string",
+                  "description": "read_document 返回的修订"
+                },
                 "path": {
                   "type": "string",
                   "description": "包内资源路径",
@@ -501,6 +505,7 @@
               },
               "required": [
                 "versionId",
+                "revision",
                 "path"
               ],
               "additionalProperties": false
@@ -791,7 +796,7 @@
           },
           {
             "name": "manage_comment",
-            "description": "发评论用 create，回复用 reply。解决或重开只传 action 和 commentId。仅可修改、删除自己的内容。",
+            "description": "发评论用 create 并传入原文 revision，回复用 reply。解决或重开只传 action 和 commentId。仅可修改、删除自己的内容。",
             "effect": "write",
             "inputSchema": {
               "type": "object",
@@ -824,6 +829,12 @@
                 "versionId": {
                   "type": "string",
                   "description": "read_document 或 list_versions 返回的版本 ID",
+                  "minLength": 1,
+                  "maxLength": 64
+                },
+                "revision": {
+                  "type": "string",
+                  "description": "create 时必填，读取文档或定位目标返回的 revision",
                   "minLength": 1,
                   "maxLength": 64
                 },

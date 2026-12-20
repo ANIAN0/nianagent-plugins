@@ -25,6 +25,7 @@ type PreviewModule = typeof import("./notes/preview.mjs")
 type PreviewManifest = { routes: Record<string, string> }
 
 type NotesStore = {
+  assertRevision: (versionId: string, revision: string) => void
   open: () => Promise<void>
   readAsset: (versionId: string, path: string) => Promise<Buffer>
   readVersionContent: (versionId: string) => Promise<{

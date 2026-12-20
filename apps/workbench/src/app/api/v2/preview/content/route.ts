@@ -21,8 +21,7 @@ export async function GET(request: Request) {
     port
   )
   const path = request.headers.get(previewPathHeader)
-  if (!sid || !path)
-    return missing()
+  if (!sid || !path) return missing()
 
   try {
     const pathKind = classifyPreviewPath(path)
@@ -42,6 +41,7 @@ export async function GET(request: Request) {
       })
     }
 
+    store.assertRevision(session.versionId, session.revision)
     const content = await store.readVersionContent(session.versionId)
     const routes = content.reading.manifest?.routes
     if (content.kind !== "ui" || !routes) return missing()
@@ -49,6 +49,7 @@ export async function GET(request: Request) {
     const file = entry ?? decodeURIComponent(path.slice(1))
     if (!file) return missing()
     const bytes = await store.readAsset(session.versionId, file)
+    store.assertRevision(session.versionId, session.revision)
     if (entry && /\.html?$/i.test(file)) {
       return new Response(
         preview.injectBridge(bytes.toString("utf8"), previewBridgePath, port),

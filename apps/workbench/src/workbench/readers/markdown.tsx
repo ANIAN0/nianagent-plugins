@@ -2,18 +2,11 @@
 
 // Markdown 阅读器（T06/T09 呈现层）：渲染冻结块投影、锚点高亮、授权图片资源。
 // 定位/评论提交由工作台壳负责；本组件只消费 ReaderProps 契约。
+import { MarkdownHtml } from "../markdown-html"
 import { useEffect, useMemo, useRef, useState, type RefObject } from "react"
 import { ListTree } from "lucide-react"
 import { Button } from "@/ui/button"
 import type { ReaderProps } from "../reader-registry"
-
-/** 相对资源路径改写为授权加载标记；外链/数据图保持原样。 */
-export const renderAssets = (html: string) =>
-  html.replace(/(src)="([^"]+)"/g, (match, attr, src) =>
-    /^(https?:|data:)/i.test(src)
-      ? match
-      : `${attr}="" data-asset="${src.replace(/^\.?\//, "")}"`
-  )
 
 type MarkdownAnchor =
   | {
@@ -45,9 +38,7 @@ const utf16Offset = (text: string, codepoints: number) => {
   return text.length
 }
 
-/** AC17-二轮：结构空白修剪——移除容器首/尾的仅空白文本节点（marked 块输出的
- * 块间换行），递归处理 ul/blockquote/table 等嵌套边界，使 DOM 文本与冻结投影
- * 逐字一致；不触碰元素、属性与非边界空白（列表项间换行属投影内容，保留）。 */
+// 仅移除块级结构引入的换行，保留行内元素之间的空格。
 const normalizedTextNodes = new WeakSet<Text>()
 export const pruneStructuralWhitespace = (element: HTMLElement) => {
   const containers = new Set([
@@ -78,6 +69,7 @@ export const pruneStructuralWhitespace = (element: HTMLElement) => {
         if (
           parent instanceof HTMLElement &&
           containers.has(parent.tagName) &&
+          child.data.includes("\n") &&
           !/\S/.test(child.data)
         ) {
           child.remove()
@@ -98,26 +90,58 @@ export const pruneStructuralWhitespace = (element: HTMLElement) => {
 
 export type ProjectionSpan = { node: Text; start: number; length: number }
 
-/** AC17-三轮：按块类型构建「DOM 文本节点 → 投影码点偏移」有序映射。
- * - 普通块：修剪后 DOM 文本顺序即投影文本；
- * - 表格块：行内单元格之间 " | "（3 码点）、行之间换行（1 码点），与冻结投影
- *   cells.join(" | ")/rows.join("\n") 的构造完全一致——表格不再被排除；
- * 返回 spans、重建投影文本与总长；调用方以块冻结文本校验不变量。 */
-export function buildProjectionSpans(
-  element: HTMLElement,
-  kind: string
-): { spans: ProjectionSpan[]; text: string; length: number } {
+type Edge = "start" | "end"
+
+// 只校正排版空白。按码点顺序双向映射，重复引文也保留原位置。
+function alignText(rendered: string, frozen: string) {
+  if (rendered === frozen) {
+    const identity = (offset: number) => offset
+    return { toFrozen: identity, toRendered: identity }
+  }
+  const left = [...rendered]
+  const right = [...frozen]
+  const forward: number[] = []
+  const backward: number[] = []
+  const space = /^[ \t\r\n\u00a0]$/
+  let i = 0,
+    j = 0
+  while (i < left.length || j < right.length) {
+    if (left[i] === right[j]) {
+      forward[i] = j
+      backward[j] = i
+      i++
+      j++
+    } else if (i < left.length && space.test(left[i])) i++
+    else if (j < right.length && space.test(right[j])) j++
+    else return null
+  }
+  // 左端取下一个匹配字符，右端取上一个匹配字符之后。
+  const map =
+    (positions: number[], from: number, to: number) =>
+    (offset: number, edge: Edge) => {
+      if (edge === "start") {
+        while (offset < from && positions[offset] === undefined) offset++
+        return positions[offset] ?? to
+      }
+      while (offset > 0 && positions[offset - 1] === undefined) offset--
+      return offset ? positions[offset - 1] + 1 : 0
+    }
+  return {
+    toFrozen: map(forward, left.length, right.length),
+    toRendered: map(backward, right.length, left.length),
+  }
+}
+
+export function buildProjectionSpans(element: HTMLElement, frozen: string) {
   const spans: ProjectionSpan[] = []
   const parts: string[] = []
-  // AC17-四轮：span.start/length 与定位/截取统一码点单位（此前 start 用 UTF-16、
-  // length 用码点——emoji 前内容会使后续 span 全部偏移）。text 重建仍为 UTF-16
-  // 字符串，仅用于与冻结文本全等比较。
+  // DOM 的 Range 使用 UTF-16，正文和中间映射统一按 Unicode 码点计数。
   let cpStart = 0
-  const pushText = (node: Node) => {
-    const text = (node as Text).data
+  const pushText = (node: Text) => {
+    const text = node.data
     const cps = [...text].length
     if (cps === 0) return
-    spans.push({ node: node as Text, start: cpStart, length: cps })
+    spans.push({ node, start: cpStart, length: cps })
     parts.push(text)
     cpStart += cps
   }
@@ -140,8 +164,19 @@ export function buildProjectionSpans(
       return
     }
     if (node.tagName === "INPUT") return
-    const children = Array.from(node.childNodes)
-    if (node.tagName === "UL" || node.tagName === "OL") {
+    const children = Array.from(node.childNodes).filter(
+      (child) =>
+        !(child instanceof HTMLElement && child.hasAttribute("data-diagram"))
+    )
+    if (node instanceof HTMLTableElement) {
+      Array.from(node.rows).forEach((row, rowIndex) => {
+        if (rowIndex) separator("\n")
+        Array.from(row.cells).forEach((cell, cellIndex) => {
+          if (cellIndex) separator(" | ")
+          visit(cell)
+        })
+      })
+    } else if (node.tagName === "UL" || node.tagName === "OL") {
       const items = Array.from(node.children).filter(
         (child) => child.tagName === "LI"
       )
@@ -161,7 +196,9 @@ export function buildProjectionSpans(
         if (
           hasContent &&
           child instanceof HTMLElement &&
-          ["UL", "OL", "P", "PRE", "BLOCKQUOTE"].includes(child.tagName)
+          ["UL", "OL", "P", "PRE", "BLOCKQUOTE", "TABLE"].includes(
+            child.tagName
+          )
         )
           separator(" ")
         const before = cpStart
@@ -172,33 +209,25 @@ export function buildProjectionSpans(
       children.forEach(visit)
     }
   }
-  if (kind === "table") {
-    const rows = Array.from(element.querySelectorAll("tr"))
-    rows.forEach((row, rowIndex) => {
-      if (rowIndex) separator("\n")
-      Array.from(row.children).forEach((cell, cellIndex) => {
-        if (cellIndex) separator(" | ")
-        visit(cell)
-      })
-    })
-  } else visit(element)
-  const text = parts.join("")
-  const length = cpStart
-  return { spans, text, length }
+  visit(element)
+  const alignment = alignText(parts.join(""), frozen)
+  return alignment && { spans, ...alignment }
 }
 
 /** 定位：UTF-16 节点偏移 → 投影码点偏移；节点不在映射内返回 null（不猜测）。 */
 export function projectionOffsetFor(
   spans: ProjectionSpan[],
   node: Node,
-  utf16: number
+  utf16: number,
+  edge: Edge
 ): number | null {
   const span = spans.find((item) => item.node === node)
   if (!span) {
     // 双击行尾或跨元素选择时，Range 端点可以是元素的子节点索引。
     // 按实际 DOM 边界排序映射，不能把合法元素端点误报为冻结内容损坏。
     if (
-      node.nodeType !== Node.ELEMENT_NODE ||
+      (node.nodeType !== Node.ELEMENT_NODE &&
+        !(node instanceof Text && !node.length)) ||
       utf16 < 0 ||
       utf16 > node.childNodes.length ||
       spans.length === 0
@@ -207,11 +236,13 @@ export function projectionOffsetFor(
     const boundary = document.createRange()
     boundary.setStart(node, utf16)
     boundary.collapse(true)
+    let previous = 0
     for (const item of spans) {
-      if (boundary.comparePoint(item.node, 0) >= 0) return item.start
+      if (boundary.comparePoint(item.node, 0) >= 0)
+        return edge === "start" ? item.start : previous
+      previous = item.start + item.length
     }
-    const last = spans[spans.length - 1]
-    return last.start + last.length
+    return previous
   }
   const text = (node as Text).data
   return span.start + [...text.slice(0, utf16)].length
@@ -290,17 +321,25 @@ export function useMarkdownHighlights(
     )
     if (anchors.length === 0) return
     const ranges: Range[] = []
+    const projections = new Map<
+      number,
+      ReturnType<typeof buildProjectionSpans>
+    >()
     const collect = (blockIndex: number, startCp: number, endCp: number) => {
-      const element = root.querySelector<HTMLElement>(
-        `[data-block="${blockIndex}"]`
-      )
-      if (!element) return
-      const frozen = blocks.find((block) => block.index === blockIndex)?.text
-      if (frozen === undefined) return
-      const kind = element.dataset.blockKind ?? "markdown"
-      const { spans, text, length } = buildProjectionSpans(element, kind)
-      // 投影不变量守护：重建投影与冻结文本不一致时放弃该块高亮（不猜测映射）
-      if (text !== frozen || length !== [...frozen].length) return
+      if (!projections.has(blockIndex)) {
+        const element = root.querySelector<HTMLElement>(
+          '[data-block="' + blockIndex + '"]'
+        )
+        const frozen = blocks.find((block) => block.index === blockIndex)?.text
+        if (!element || frozen === undefined) return
+        projections.set(blockIndex, buildProjectionSpans(element, frozen))
+      }
+      const projection = projections.get(blockIndex)
+      if (!projection) return
+      const { spans, toRendered } = projection
+      startCp = toRendered(startCp, "start")
+      endCp = toRendered(endCp, "end")
+      if (endCp <= startCp) return
       for (const span of spans) {
         const spanEnd = span.start + span.length
         if (spanEnd <= startCp || span.start >= endCp) continue
@@ -331,9 +370,6 @@ export function MarkdownReader({
 }: ReaderProps) {
   const rootRef = useRef<HTMLDivElement | null>(null)
   const [tocOpen, setTocOpen] = useState(false)
-  const pruneRef = (element: HTMLDivElement | null) => {
-    if (element) pruneStructuralWhitespace(element)
-  }
   // AC17：高亮按冻结投影偏移映射（block.start/end 为码点偏移），不再对原始 HTML 按
   // quote 正则替换——重复词、富文本、emoji、跨块与重叠意见均按偏移精确定位，
   // 且经 CSS Custom Highlight 呈现，不改写 DOM 属性。
@@ -375,15 +411,20 @@ export function MarkdownReader({
         const node = selection.anchorNode
         const block = node.parentElement?.closest<HTMLElement>("[data-block]")
         if (!block || node.nodeType !== Node.TEXT_NODE) return
-        const projection = buildProjectionSpans(
-          block,
-          block.dataset.blockKind ?? "markdown"
+        const frozen = blocks.find(
+          (item) => item.index === Number(block.dataset.block)
         )
-        const span = projection.spans.find((item) => item.node === node)
-        if (!span) return
-        const offset =
-          span.start +
-          [...(node.textContent ?? "").slice(0, selection.anchorOffset)].length
+        if (!frozen) return
+        const projection = buildProjectionSpans(block, frozen.text)
+        if (!projection) return
+        const point = projectionOffsetFor(
+          projection.spans,
+          node,
+          selection.anchorOffset,
+          "start"
+        )
+        if (point === null) return
+        const offset = projection.toFrozen(point, "start")
         const match = threads.find(
           (thread) =>
             thread.status === "open" &&
@@ -447,15 +488,22 @@ export function MarkdownReader({
           )}
         </div>
       )}
-      <div ref={rootRef} className="mx-auto max-w-3xl pb-20">
+      <div
+        ref={rootRef}
+        data-image-gallery=""
+        className="mx-auto max-w-3xl pb-20"
+      >
         {blocks.map((block) => (
-          <div
+          <MarkdownHtml
             key={block.index}
-            ref={pruneRef}
+            versionId={version.versionId}
+            revision={version.revision}
+            allowLocal
+            prepare={pruneStructuralWhitespace}
             className="v2-block mb-3"
             data-block={block.index}
             data-block-kind={block.type}
-            dangerouslySetInnerHTML={{ __html: renderAssets(block.html) }}
+            html={block.html}
           />
         ))}
       </div>

@@ -3,6 +3,7 @@
 // 工作台 v2 协作视图（唯一产品入口，Q01/Q02）：
 // 项目/目录/草稿导航 → 版本阅读（冻结块投影 + 锚点高亮 + 授权图片）→ 划选评论/整篇评论 →
 // 回复与状态 → 版本比较与两版分别评论。未提交评论在切换版本与失败重试时保留。
+import { loadVersions, VersionManager } from "./version-manager"
 import { Alert, AlertAction, AlertDescription } from "@/ui/alert"
 import { Button } from "@/ui/button"
 import {
@@ -17,10 +18,6 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuSub,
-  DropdownMenuSubContent,
-  DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "@/ui/dropdown-menu"
 import { WorkbenchEmptyState, WorkbenchShell } from "@/ui/workbench-shell"
@@ -28,7 +25,6 @@ import {
   AlertCircle,
   MessageSquare,
   ArrowLeft,
-  GitCompareArrows,
   PanelLeft,
   Copy,
   MoreHorizontal,
@@ -41,10 +37,8 @@ import {
 } from "lucide-react"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import {
-  loadAssetUrl,
   newRequestKey,
   v2Api,
-  versionOptionLabel,
   versionLabel,
   v2Message,
   type ConsensusStatus,
@@ -87,6 +81,8 @@ import {
 } from "./thread-panel"
 import {
   buildLocalDraftKey,
+  clearBackup,
+  useSessionDraft,
   useBeforeUnloadGuard,
 } from "./use-editor-draft-guard"
 
@@ -118,21 +114,6 @@ const collectAll = async <T,>(
     const page = await fetchPage(cursor)
     items.push(...page.items)
     cursor = page.nextCursor ?? undefined
-  } while (cursor !== undefined)
-  return items
-}
-
-/** AC19：版本列表全量（游标为数字序号）。 */
-const collectAllVersions = async (
-  draftId: string
-): Promise<V2VersionItem[]> => {
-  const items: V2VersionItem[] = []
-  let cursor: number | undefined
-  do {
-    const page = await v2Api.listVersions(draftId, cursor)
-    if (cursor === undefined && page.workingCopy) items.push(page.workingCopy)
-    items.push(...page.items)
-    cursor = typeof page.nextCursor === "number" ? page.nextCursor : undefined
   } while (cursor !== undefined)
   return items
 }
@@ -170,13 +151,23 @@ export function V2Workspace() {
   const [details, setDetails] = useState<Record<string, ThreadDetail>>({})
   const [reviewRevision, setReviewRevision] = useState(0)
   const [compare, setCompare] = useState<CompareState | null>(null)
-  const [pending, setPending] = useState<PendingComment | null>(null)
+  const [comments, setComments, commentIssue] = useSessionDraft<
+    Record<string, PendingComment | null>
+  >("notes:comments", {})
+  const pending = draftId ? (comments[draftId] ?? null) : null
+  const setPending = (next: React.SetStateAction<PendingComment | null>) => {
+    if (draftId)
+      setComments((old) => ({
+        ...old,
+        [draftId]:
+          typeof next === "function" ? next(old[draftId] ?? null) : next,
+      }))
+  }
   // AC19：回复草稿携带 requestKey——响应丢失重试复用同键，不重复提交
-  const [replyDrafts, setReplyDrafts] = useState<
-    Record<string, { body: string; requestKey: string }>
-  >({})
+  const [replyDrafts, setReplyDrafts, replyIssue] = useSessionDraft<
+    Record<string, { draftId: string | null; body: string; requestKey: string }>
+  >("notes:replies", {})
   const [archivedDrafts, setArchivedDrafts] = useState<V2Draft[]>([])
-  const [, setCompareWith] = useState<string>("")
   // AC19-二轮：跳转定位目标（白板对象/页面+元素描述）；由 jumpToThread 设置，Reader 消费
   // AC19-七轮：定位请求由父层创建并持有（requestId 身份）；成功/失败/取消均按身份消费，
   // 比较进入、手动换版、换草稿时撤销 pending——阅读器重挂载不会复活已终态请求。
@@ -189,6 +180,7 @@ export function V2Workspace() {
   const [autoNotice, setAutoNotice] = useState("")
   const [selectionConfirm, setSelectionConfirm] = useState<{
     scope: PendingComment["scope"]
+    revision: string
     target: Record<string, unknown>
     quoteText: string
     copied?: boolean
@@ -209,7 +201,6 @@ export function V2Workspace() {
   const readerRef = useRef<HTMLDivElement>(null)
   const leftRef = useRef<HTMLDivElement>(null)
   const rightRef = useRef<HTMLDivElement>(null)
-  const assetUrlsRef = useRef<string[]>([])
   const navigationRevision = useRef(0)
   const organizationQueryRevision = useRef(0)
   const syncCursor = useRef<number | null>(null)
@@ -229,7 +220,8 @@ export function V2Workspace() {
   const draftDirectory = draft
     ? (directories.find((item) => item.id === draft.directoryId) ?? null)
     : null
-  const viewingHead = !version || version.versionId === versions[0]?.id
+  const archived = archivedDrafts.some((item) => item.id === draftId)
+  const viewingHead = !version || version.sequence === 0
   const referenceVersion = compare ? compare.right : version
   const referenceParams =
     draft && referenceVersion && (compare || referenceVersion.sequence > 0)
@@ -281,7 +273,18 @@ export function V2Workspace() {
   const [navigationOpen, setNavigationOpen] = useState(false)
   const [editingContent, setEditingContent] = useState(false)
   const [editorDirty, setEditorDirty] = useState(false)
-  useBeforeUnloadGuard(editingContent && editorDirty)
+  const hasReplies = Object.values(replyDrafts).some((x) => x.body.trim())
+  useBeforeUnloadGuard(
+    (editingContent && editorDirty) ||
+      hasReplies ||
+      Object.values(comments).some((x) => x?.body.trim())
+  )
+  const [conflict, setConflict] = useState<{
+    latest: NonNullable<typeof version>
+    local: string
+  } | null>(null)
+  const [mergeBase, setMergeBase] = useState<string | null>(null)
+  const [freshEditor, resetEditor] = useState(0)
   const pendingSave = useRef<{
     signature: string
     requestKey: string
@@ -377,11 +380,31 @@ export function V2Workspace() {
         ).then((pages) => pages.flat())
       )
     )
+    const folders = directoryPages.flat()
+    const byId = new Map(folders.map((dir) => [dir.id, dir]))
+    const archivedProjects = new Set(
+      projectItems.filter((item) => item.archivedAt).map((item) => item.id)
+    )
+    function ancestorArchived(dir: V2Directory) {
+      if (archivedProjects.has(dir.projectId)) return true
+      let parent = dir.parentId
+      const seen = new Set<string>()
+      while (parent) {
+        const item = byId.get(parent)
+        if (!item || item.archivedAt || seen.has(parent)) return true
+        seen.add(parent)
+        parent = item.parentId
+      }
+      return false
+    }
     return {
       projects: projectItems,
       drafts: draftItems,
       archivedDrafts: archivedItems,
-      directories: directoryPages.flat(),
+      directories: folders.map((dir) => ({
+        ...dir,
+        ancestorArchived: ancestorArchived(dir),
+      })),
     }
   }, [])
 
@@ -428,7 +451,10 @@ export function V2Workspace() {
         }
         setDraftId(target)
         const [versionItems, threadPage] = await Promise.all([
-          collectAllVersions(target),
+          loadVersions(target, false, [
+            linkedVersion,
+            params.get("compare") ?? undefined,
+          ]),
           v2Api.listThreads(target),
         ])
         setVersions(versionItems)
@@ -440,8 +466,19 @@ export function V2Workspace() {
         })
         setReviewRevision(threadPage.reviewRevision)
         if (versionItems.length > 0)
-          await loadVersion(target, linkedVersion ?? versionItems[0]?.id)
-        if (linkedVersion && params.get("compare")) {
+          if (
+            linkedVersion &&
+            !versionItems.some((item) => item.id === linkedVersion)
+          ) {
+            setError(
+              "指定版本不存在或已移入回收站。请返回工作稿后从版本管理中恢复。"
+            )
+          } else await loadVersion(target, linkedVersion ?? versionItems[0]?.id)
+        if (
+          linkedVersion &&
+          versionItems.some((item) => item.id === linkedVersion) &&
+          params.get("compare")
+        ) {
           const compareResult = await v2Api.compare(
             target,
             params.get("compare")!,
@@ -451,6 +488,11 @@ export function V2Workspace() {
             v2Api.readVersion(target, compareResult.left.versionId),
             v2Api.readVersion(target, compareResult.right.versionId),
           ])
+          if (
+            compareResult.left.revision !== leftVersion.revision ||
+            compareResult.right.revision !== rightVersion.revision
+          )
+            throw new Error("比较期间正文已变化，请重新比较。")
           syncLocation(target, linkedVersion, params.get("compare")!)
           setCompare({
             left: {
@@ -494,7 +536,10 @@ export function V2Workspace() {
       setContentLoading(true)
       try {
         const [versionItems] = await Promise.all([
-          collectAllVersions(targetDraftId),
+          loadVersions(targetDraftId, false, [
+            versionId,
+            threadQuery.current.versionId,
+          ]),
           refreshThreads(targetDraftId, revision),
         ])
         if (revision !== navigationRevision.current) return
@@ -551,59 +596,6 @@ export function V2Workspace() {
     }
   }, [threads]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  // 图片：授权 fetch → blob URL（token 不进入 URL）；阅读区与比较两侧共用
-  useEffect(() => {
-    const containers = [
-      readerRef.current,
-      leftRef.current,
-      rightRef.current,
-    ].filter(Boolean) as HTMLElement[]
-    if (containers.length === 0) return
-    const images = containers.flatMap((container) =>
-      Array.from(
-        container.querySelectorAll<HTMLImageElement>("img[data-asset]")
-      )
-    )
-    if (images.length === 0) return
-    let cancelled = false
-    ;(async () => {
-      // 比较模式下图片归属各自侧版本；阅读模式归属当前版本
-      const sideOf = (image: HTMLImageElement) =>
-        leftRef.current?.contains(image)
-          ? compare?.left.versionId
-          : rightRef.current?.contains(image)
-            ? compare?.right.versionId
-            : version?.versionId
-      for (const image of images) {
-        const path = image.getAttribute("data-asset") ?? ""
-        const ownerVersionId = sideOf(image)
-        if (!ownerVersionId) continue
-        try {
-          const url = await loadAssetUrl(ownerVersionId, path)
-          if (cancelled) {
-            URL.revokeObjectURL(url)
-            return
-          }
-          assetUrlsRef.current.push(url)
-          image.src = url
-          image.removeAttribute("data-asset")
-        } catch {
-          image.setAttribute("alt", `资源缺失：${path}`)
-        }
-      }
-    })()
-    return () => {
-      cancelled = true
-    }
-  }, [version, compare])
-
-  useEffect(
-    () => () => {
-      for (const url of assetUrlsRef.current.splice(0)) URL.revokeObjectURL(url)
-    },
-    []
-  )
-
   // AC19-七轮：定位结果按请求身份消费（身份不符/已终态忽略）；失败显式呈现
   const reportFocus = (
     requestId: string,
@@ -642,9 +634,7 @@ export function V2Workspace() {
     [threads, version, viewingHead]
   )
 
-  // 划选评论：从选区反推块与码点范围；跨块生成有序 segments（阅读区与比较两侧共用）
-  // 划选评论：从选区经投影 spans 反推块与码点范围；跨块生成有序 segments
-  //（阅读区与比较两侧共用；表格块经行/列分隔符映射，不再被排除——AC17-三轮）
+  // 阅读与对比页共用相同的选区映射。引文和前后文始终从当前版本原文截取。
   const selectionTarget = (
     container: HTMLElement | null,
     sideBlocks: V2Block[]
@@ -672,40 +662,46 @@ export function V2Workspace() {
       prefix: string
       suffix: string
     }[] = []
-    const frozenCps = new Map<number, string[]>()
     for (const element of blocks) {
       if (!range.intersectsNode(element)) continue
-      const kind = element.dataset.blockKind ?? "markdown"
       const blockIndex = Number(element.dataset.block)
       const frozen = sideBlocks.find((block) => block.index === blockIndex)
       if (!frozen) return null
-      const { spans, text, length } = buildProjectionSpans(element, kind)
-      // 投影不变量：重建投影必须与冻结文本逐字一致，不一致显式失败（不猜测）
-      if (text !== frozen.text || length !== [...frozen.text].length) {
-        setError("该段落内容与冻结投影不一致，无法创建定位评论。")
-        return null
-      }
-      frozenCps.set(blockIndex, [...frozen.text])
-      // AC17-四轮：范围与各块求交——端点在本块内取实际偏移，否则取块边界
-      //（跨块中间块覆盖全文）；此前以整条 Range 的两端查每块 spans，
-      // 跨块时另一端必为 null 而被拒绝。
       const startInside = element.contains(range.startContainer)
       const endInside = element.contains(range.endContainer)
-      const startCp = startInside
-        ? projectionOffsetFor(spans, range.startContainer, range.startOffset)
-        : 0
-      const endCp = endInside
-        ? projectionOffsetFor(spans, range.endContainer, range.endOffset)
-        : length
-      if ((startInside && startCp === null) || (endInside && endCp === null)) {
-        setError("该段落内容与冻结投影不一致，无法创建定位评论。")
+      // 浏览器有时将选区结束点放在下一段开头，空交集不参与校验。
+      if (startInside || endInside) {
+        const overlap = range.cloneRange()
+        if (!startInside) overlap.setStart(element, 0)
+        if (!endInside) overlap.setEnd(element, element.childNodes.length)
+        if (!overlap.toString().trim()) continue
+      }
+      if (element.querySelector("pre[hidden] > code.language-mermaid")) continue
+      const projection = buildProjectionSpans(element, frozen.text)
+      if (!projection) {
+        setError("所选区域与当前版本的正文不同，请刷新后重新选择。")
         return null
       }
-      const start = Math.min(startCp ?? 0, endCp ?? length)
-      const end = Math.max(startCp ?? 0, endCp ?? length)
+      const { spans, toFrozen } = projection
+      const cps = [...frozen.text]
+      const from = startInside
+        ? projectionOffsetFor(
+            spans,
+            range.startContainer,
+            range.startOffset,
+            "start"
+          )
+        : null
+      const to = endInside
+        ? projectionOffsetFor(spans, range.endContainer, range.endOffset, "end")
+        : null
+      if ((startInside && from === null) || (endInside && to === null)) {
+        setError("无法识别选区边界，请从正文文字开始和结束划选。")
+        return null
+      }
+      const start = from === null ? 0 : toFrozen(from, "start")
+      const end = to === null ? cps.length : toFrozen(to, "end")
       if (end <= start) continue
-      // 码点单位截取（String.slice 是 UTF-16——emoji 代理对会被截断，AC17-四轮）
-      const cps = frozenCps.get(blockIndex) ?? []
       const exact = cps.slice(start, end).join("")
       if (!exact.trim()) continue
       const prefix = cps.slice(Math.max(0, start - 16), start).join("")
@@ -753,7 +749,15 @@ export function V2Workspace() {
       window.innerWidth - 88
     )
     const y = rect.top > 56 ? rect.top - 10 : rect.bottom + 42
-    setSelectionConfirm({ scope, target, quoteText, x, y })
+    setSelectionConfirm({
+      scope,
+      revision:
+        (scope === "reading" ? version : compare?.[scope])?.revision ?? "",
+      target,
+      quoteText,
+      x,
+      y,
+    })
   }
 
   useEffect(() => {
@@ -792,6 +796,13 @@ export function V2Workspace() {
     overrideTarget?: Record<string, unknown>,
     options?: { versionId?: string }
   ) => {
+    if (archived) {
+      setError("归档笔记只读，请先恢复。")
+      return
+    }
+    const targetRevision = (scope === "reading" ? version : compare?.[scope])
+      ?.revision
+    if (!targetRevision) return
     const targetVersionId =
       options?.versionId ??
       (scope === "left"
@@ -830,14 +841,16 @@ export function V2Workspace() {
       setError("")
       setPending((prev) =>
         prev &&
+        prev.revision === targetRevision &&
         prev.versionId === targetVersionId &&
         JSON.stringify(prev.target) === JSON.stringify(target)
           ? { ...prev, scope }
           : {
               versionId: targetVersionId,
+              revision: targetRevision,
               sequence: targetSequence ?? 0,
               target,
-              body: "",
+              body: prev?.body ?? "",
               requestKey: newRequestKey(),
               scope,
             }
@@ -852,7 +865,7 @@ export function V2Workspace() {
     ) {
       setConfirmState({
         title: "更换评论目标",
-        description: "当前评论尚未提交，更换目标将丢弃已有输入。",
+        description: "将保留已输入的评论正文，改为关联新目标。",
         confirmLabel: "确定更换",
         destructive: true,
         onConfirm: applyTarget,
@@ -869,6 +882,7 @@ export function V2Workspace() {
     try {
       await v2Api.createThread({
         versionId: pending.versionId,
+        revision: pending.revision,
         target: pending.target,
         body: pending.body,
         requestKey: pending.requestKey,
@@ -1060,6 +1074,7 @@ export function V2Workspace() {
       setDrafts(navigationTree.drafts)
       setArchivedDrafts(navigationTree.archivedDrafts)
       setDirectories(navigationTree.directories)
+      return navigationTree
     } catch (err) {
       if (revision !== organizationQueryRevision.current) return
       throw err
@@ -1099,15 +1114,13 @@ export function V2Workspace() {
         if (syncCursor.current === null) {
           const baseline = await v2Api.syncVersion(controller.signal)
           if (controller.signal.aborted) return
-          syncCursor.current = baseline.version
-        }
-        result = await v2Api.waitForChanges(
-          syncCursor.current,
-          controller.signal
-        )
+          result = baseline
+        } else
+          result = await v2Api.waitForChanges(
+            syncCursor.current,
+            controller.signal
+          )
         if (controller.signal.aborted) return
-        setSyncIssue("")
-        retryDelay = 2000
       } catch (cause) {
         if (controller.signal.aborted) return
         setSyncIssue(`实时同步已断开：${v2Message(cause)}`)
@@ -1117,88 +1130,116 @@ export function V2Workspace() {
         return
       }
 
-      if (result.version !== syncCursor.current) {
-        syncCursor.current = result.version
-        try {
+      try {
+        if (result.version !== syncCursor.current) {
           const snap = liveStateRef.current
-          // 优先更新当前草稿版本与讨论，不等待全量组织树刷新完成
-          const navPromise = reloadNavigation()
-          if (snap.draftId) {
-            const revision = navigationRevision.current
-            const [latestVersions, threadPage] = await Promise.all([
-              collectAllVersions(snap.draftId),
-              v2Api.listThreads(snap.draftId, threadQuery.current),
-            ])
-            if (
-              controller.signal.aborted ||
-              revision !== navigationRevision.current
+          const revision = navigationRevision.current
+          const tree = await reloadNavigation()
+          if (
+            !tree ||
+            revision !== navigationRevision.current ||
+            controller.signal.aborted
+          ) {
+            if (!controller.signal.aborted)
+              timer = setTimeout(() => void poll(), 500)
+            return
+          }
+          const id = snap.draftId
+          if (id) {
+            const meta = [...tree.drafts, ...tree.archivedDrafts].find(
+              (d) => d.id === id
             )
-              return
-            setVersions(latestVersions)
-            if (threadPage.reviewRevision !== snap.reviewRevision) {
-              setDetails((previous) => {
-                const next = { ...previous }
-                for (const item of threadPage.items) delete next[item.id]
-                return next
-              })
-              setThreads(threadPage.items)
-              setThreadAuthors(threadPage.authorActors)
-              setThreadPages({
-                complete: threadPage.complete,
-                nextCursor: threadPage.nextCursor,
-              })
-              setReviewRevision(threadPage.reviewRevision)
-            }
-            const newest = latestVersions[0]
-            const prevNewest = snap.versions[0]
-            const wasViewingLatest =
-              !snap.version ||
-              !prevNewest ||
-              snap.version.versionId === prevNewest.id
-            const comparingWork =
-              snap.compare &&
-              [snap.compare.left, snap.compare.right].some(
-                (side) =>
-                  side.versionId === newest?.id &&
-                  side.revision !== newest?.artifactId
+            if (!meta) {
+              setError("该笔记已被删除。请保留本地草稿。")
+            } else {
+              const pins = [
+                snap.version?.versionId,
+                snap.compare?.left.versionId,
+                snap.compare?.right.versionId,
+                threadQuery.current.versionId,
+              ]
+              const latest = await loadVersions(
+                id,
+                false,
+                pins,
+                controller.signal,
+                Math.max(50, snap.versions.length - 1)
               )
-            if (comparingWork) setStaleNotice(true)
-            if (
-              newest &&
-              wasViewingLatest &&
-              (newest.id !== snap.version?.versionId ||
-                newest.artifactId !== snap.version?.revision ||
-                newest.sequence !== snap.version?.sequence)
-            ) {
-              if (!snap.editingContent && !snap.compare && wasViewingLatest) {
-                await loadVersion(snap.draftId, newest.id, revision)
-                if (
-                  !controller.signal.aborted &&
-                  revision === navigationRevision.current
+              if (
+                revision !== navigationRevision.current ||
+                controller.signal.aborted
+              ) {
+                if (!controller.signal.aborted)
+                  timer = setTimeout(() => void poll(), 500)
+                return
+              }
+              setVersions(latest)
+              const visible = new Set(latest.map((item) => item.id))
+              const invalid =
+                threadQuery.current.versionId &&
+                !visible.has(threadQuery.current.versionId) &&
+                pins[3] === threadQuery.current.versionId
+              if (invalid) {
+                threadQuery.current = {}
+                setThreadFilters({})
+              }
+              if (invalid || meta.reviewRevision !== snap.reviewRevision)
+                await refreshThreads(id, revision)
+              const head = latest[0]
+              const current = liveStateRef.current
+              if (
+                head &&
+                revision === navigationRevision.current &&
+                !controller.signal.aborted &&
+                current.draftId === id
+              ) {
+                const removed = current.compare
+                  ? [current.compare.left, current.compare.right].some(
+                      (side) => !visible.has(side.versionId)
+                    )
+                  : current.version && !visible.has(current.version.versionId)
+                if (removed && !current.editingContent) {
+                  setCompare(null)
+                  setFocusRequest(null)
+                  await loadVersion(id, head.id, revision)
+                  flashNotice("查看的版本已移入回收站，已返回工作稿。")
+                } else if (current.compare) {
+                  if (
+                    [current.compare.left, current.compare.right].some(
+                      (side) =>
+                        side.versionId === head.id &&
+                        side.revision !== head.artifactId
+                    )
+                  )
+                    setStaleNotice(true)
+                } else if (
+                  (!current.version || current.version.sequence === 0) &&
+                  current.version?.revision !== head.artifactId
                 ) {
-                  setStaleNotice(false)
-                  flashNotice(`已自动更新至 ${versionLabel(newest.sequence)}`)
+                  if (current.editingContent) setStaleNotice(true)
+                  else await loadVersion(id, head.id, revision)
                 }
-              } else {
-                setStaleNotice(true)
               }
             }
           }
-          await navPromise
-        } catch (cause) {
-          if (controller.signal.aborted) return
-          setError(v2Message(cause))
+          syncCursor.current = result.version
         }
+        setSyncIssue("")
+        retryDelay = 2000
+        if (!controller.signal.aborted) void poll()
+      } catch (cause) {
+        if (controller.signal.aborted) return
+        setSyncIssue("更新未完成，当前内容可能过期。" + v2Message(cause))
+        timer = setTimeout(() => void poll(), retryDelay)
+        retryDelay = Math.min(retryDelay * 2, 30000)
       }
-
-      if (!controller.signal.aborted) void poll()
     }
     void poll()
     return () => {
       controller.abort()
       if (timer) clearTimeout(timer)
     }
-  }, [loading, reloadNavigation, loadVersion, flashNotice])
+  }, [loading, reloadNavigation, loadVersion, flashNotice, refreshThreads])
 
   const patchDraft = useCallback(
     async (
@@ -1246,22 +1287,29 @@ export function V2Workspace() {
     [flashNotice]
   )
 
-  const saveSnapshot = async () => {
-    if (!draft || !version || publishing) return
-    const revision = navigationRevision.current
-    setPublishing(true)
+  async function quickSnapshot() {
+    if (!draft || !version || version.sequence || archived || publishing) return
+    const rev = navigationRevision.current
+    const input = {
+      draftId: draft.id,
+      baseRevision: version.revision,
+      snapshot: true,
+    }
+    const signature = JSON.stringify(input)
+    const requestKey =
+      pendingSave.current?.signature === signature
+        ? pendingSave.current.requestKey
+        : newRequestKey()
+    pendingSave.current = { signature, requestKey }
     try {
-      const result = await v2Api.saveDocument({
-        draftId: draft.id,
-        baseRevision: version.revision,
-        snapshot: true,
-        requestKey: newRequestKey(),
-      })
-      if (revision !== navigationRevision.current) return
-      await reloadDraft(draft.id)
+      setPublishing(true)
+      const result = await v2Api.saveDocument({ ...input, requestKey })
+      if (rev !== navigationRevision.current) return
+      pendingSave.current = null
       flashNotice("已留存 " + versionLabel(result.sequence))
-    } catch (err) {
-      if (revision === navigationRevision.current) setError(v2Message(err))
+      await reloadDraft(draft.id)
+    } catch (e) {
+      setError(v2Message(e))
     } finally {
       setPublishing(false)
     }
@@ -1277,12 +1325,15 @@ export function V2Workspace() {
         return false
       if (
         version &&
+        !mergeBase &&
         !payload.summary &&
         ((payload.markdown !== undefined &&
           payload.markdown === version.rawMarkdown) ||
           (payload.canvas !== undefined &&
             JSON.stringify(payload.canvas) === JSON.stringify(version.canvas)))
       ) {
+        clearBackup(draft.id, draft.kind)
+        setConflict(null)
         setEditingContent(false)
         setEditorDirty(false)
         return true
@@ -1290,7 +1341,7 @@ export function V2Workspace() {
       const revision = navigationRevision.current
       const input = {
         draftId: draft.id,
-        baseRevision: version?.revision ?? "empty",
+        baseRevision: mergeBase ?? version?.revision ?? "empty",
         ...(payload.markdown !== undefined
           ? { markdown: payload.markdown }
           : {}),
@@ -1306,12 +1357,16 @@ export function V2Workspace() {
       setPublishing(true)
       setError("")
       try {
+        if (archived) throw new Error("归档后不能保存，请先恢复。")
         const result = await v2Api.saveDocument({ ...input, requestKey })
+        clearBackup(draft.id, draft.kind)
         if (revision !== navigationRevision.current) return true
         pendingSave.current = null
+        setConflict(null)
+        setMergeBase(null)
         setEditorDirty(false)
         setEditingContent(false)
-        const versionItems = await collectAllVersions(draft.id)
+        const versionItems = await loadVersions(draft.id)
         if (revision !== navigationRevision.current) return true
         setVersions(versionItems)
         await loadVersion(draft.id, result.versionId, revision)
@@ -1322,13 +1377,30 @@ export function V2Workspace() {
           setError("工作稿已保存，请刷新以读取最新内容。")
           return true
         }
-        if (revision === navigationRevision.current) setError(v2Message(err))
+        if (revision === navigationRevision.current) {
+          setError(v2Message(err))
+          if (
+            err instanceof Error &&
+            "code" in err &&
+            err.code === "version_conflict"
+          ) {
+            const latest = await v2Api
+              .readVersion(draft.id, undefined)
+              .catch(() => null)
+            if (latest && revision === navigationRevision.current)
+              setConflict({
+                latest,
+                local:
+                  payload.markdown ?? JSON.stringify(payload.canvas, null, 2),
+              })
+          }
+        }
       } finally {
         setPublishing(false)
       }
       return false
     },
-    [draft, version, loadVersion, reloadNavigation]
+    [draft, version, loadVersion, reloadNavigation, mergeBase, archived]
   )
 
   const applySelectDraft = useCallback(
@@ -1357,9 +1429,9 @@ export function V2Workspace() {
       setThreadPages({ complete: true, nextCursor: null })
       setVersion(null)
       setCompare(null)
-      setPending(null)
+      setMergeBase(null)
+      setConflict(null)
       setSelectionConfirm(null)
-      setCompareWith("")
       setFocusRequest(null)
       if (next) {
         const loaded = reloadDraft(next)
@@ -1381,14 +1453,20 @@ export function V2Workspace() {
         confirmLabel: "放弃修改",
         destructive: true,
         onConfirm: () => {
+          if (draft && (draft.kind === "markdown" || draft.kind === "board"))
+            clearBackup(draft.id, draft.kind)
+          setMergeBase(null)
+          setConflict(null)
           setEditingContent(false)
           setEditorDirty(false)
         },
       })
       return
     }
+    setConflict(null)
+    setMergeBase(null)
     setEditingContent(false)
-  }, [editorDirty])
+  }, [editorDirty, draft])
 
   const selectDraft = useCallback(
     (next: string | null, startEditing = false) => {
@@ -1399,7 +1477,7 @@ export function V2Workspace() {
           description:
             editingContent && editorDirty
               ? "当前修改尚未保存，确定切换文档？"
-              : "当前评论尚未提交，切换草稿将丢弃已有输入。",
+              : "当前评论尚未提交，将保留在此标签页中。",
           confirmLabel: "确定切换",
           destructive: true,
           onConfirm: () => applySelectDraft(next, startEditing),
@@ -1415,8 +1493,34 @@ export function V2Workspace() {
     async (targetDraftId: string, requestKey: string) => {
       setError("")
       try {
+        if (
+          (targetDraftId === draftId && editorDirty) ||
+          comments[targetDraftId]?.body.trim() ||
+          Object.values(replyDrafts).some(
+            (item) => item.draftId === targetDraftId && item.body.trim()
+          )
+        ) {
+          if (
+            !window.confirm(
+              "存在未保存的编辑、评论或回复。永久删除后无法继续提交这篇笔记的草稿，确定删除？"
+            )
+          )
+            return false
+        }
         await v2Api.deleteDraft({ draftId: targetDraftId, requestKey })
-        if (draftId === targetDraftId) selectDraft(null)
+        setReplyDrafts((old) =>
+          Object.fromEntries(
+            Object.entries(old).filter(
+              ([, item]) => item.draftId !== targetDraftId
+            )
+          )
+        )
+        setComments((old) => {
+          const next = { ...old }
+          delete next[targetDraftId]
+          return next
+        })
+        if (draftId === targetDraftId) applySelectDraft(null)
         await reloadNavigation()
         flashNotice("草稿已永久删除")
         return true
@@ -1425,7 +1529,17 @@ export function V2Workspace() {
         return false
       }
     },
-    [draftId, selectDraft, reloadNavigation, flashNotice]
+    [
+      draftId,
+      applySelectDraft,
+      reloadNavigation,
+      flashNotice,
+      editorDirty,
+      comments,
+      replyDrafts,
+      setReplyDrafts,
+      setComments,
+    ]
   )
 
   const loadCompare = async (leftVersionId: string, rightVersionId: string) => {
@@ -1446,13 +1560,20 @@ export function V2Workspace() {
             }
           : prev
       )
-      const [result, leftVersion, rightVersion] = await Promise.all([
+      const [result, leftVersion, rightVersion, all] = await Promise.all([
         v2Api.compare(draftId, leftVersionId, rightVersionId),
         v2Api.readVersion(draftId, leftVersionId),
         v2Api.readVersion(draftId, rightVersionId),
+        loadVersions(draftId, false, [], undefined, Infinity),
         refreshThreads(draftId, revision),
       ])
       if (revision !== navigationRevision.current) return
+      if (
+        result.left.revision !== leftVersion.revision ||
+        result.right.revision !== rightVersion.revision
+      )
+        throw new Error("比较期间正文已变化，请重新比较。")
+      setVersions(all)
       syncLocation(draftId, rightVersionId, leftVersionId)
       setStaleNotice(false)
       setCompare({
@@ -1593,7 +1714,9 @@ export function V2Workspace() {
   const folders = soleProject
     ? directories.filter(
         (directory) =>
-          !directory.archivedAt && directory.projectId === soleProject.id
+          !directory.archivedAt &&
+          !directory.ancestorArchived &&
+          directory.projectId === soleProject.id
       )
     : []
   const sidebar = (
@@ -1614,7 +1737,9 @@ export function V2Workspace() {
       onPatchDraft={patchDraft}
       onDeleteDraft={deleteDraft}
       onCopyDraftLink={copyDraftLink}
-      onRefresh={reloadNavigation}
+      onRefresh={async () => {
+        await reloadNavigation()
+      }}
       onCreateDraft={(directoryId, projectId) =>
         setCreateDraftTarget({ directoryId, projectId })
       }
@@ -1709,6 +1834,7 @@ export function V2Workspace() {
             <Select
               disabled={
                 contentLoading ||
+                archived ||
                 publishing ||
                 version.revision !== versions[0]?.artifactId
               }
@@ -1750,55 +1876,34 @@ export function V2Workspace() {
               </SelectContent>
             </Select>
           )}
-          {draft &&
-            version &&
-            versions.length > 0 &&
-            !compare &&
-            !editingContent && (
-              <Select
-                disabled={publishing || contentLoading}
-                value={version.versionId}
-                items={versions.map((item) => ({
-                  value: item.id,
-                  label: versionOptionLabel(item),
-                }))}
-                onValueChange={(nextVersionId) => {
-                  setCompare(null)
-                  setFocusRequest((prev) =>
-                    prev && prev.status === "pending"
-                      ? {
-                          ...prev,
-                          status: "cancelled",
-                          message: "手动切换版本，定位请求已撤销。",
-                        }
-                      : prev
-                  )
-                  if (draftId)
-                    void loadVersion(draftId, nextVersionId).catch((err) =>
-                      setError(v2Message(err))
-                    )
-                }}
-              >
-                <SelectTrigger
-                  aria-label="当前版本"
-                  variant="ghost"
-                  className="text-xs max-sm:gap-1 max-sm:px-1"
-                >
-                  <span>{versionLabel(version.sequence)}</span>
-                </SelectTrigger>
-                <SelectContent>
-                  {versions.map((item) => (
-                    <SelectItem
-                      key={item.id}
-                      value={item.id}
-                      className="max-w-[min(20rem,80vw)] [overflow-wrap:anywhere]"
-                    >
-                      {versionOptionLabel(item)}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            )}
+          {draft && version && !compare && !editingContent && (
+            <VersionManager
+              onVersions={setVersions}
+              key={draft.id}
+              draftId={draft.id}
+              current={version}
+              versions={versions}
+              disabled={publishing || contentLoading}
+              archived={archived}
+              onView={(id) => {
+                setFocusRequest(null)
+                void reloadDraft(draft.id, id)
+              }}
+              onCompare={(left, right) => void loadCompare(left, right)}
+              onChange={(message, removed) => {
+                flashNotice(message)
+                if (removed && removed === threadQuery.current.versionId) {
+                  threadQuery.current = {}
+                  setThreadFilters({})
+                }
+                if (removed === version.versionId) setFocusRequest(null)
+                void reloadDraft(
+                  draft.id,
+                  removed === version.versionId ? undefined : version.versionId
+                )
+              }}
+            />
+          )}
           {draft && version && !compare && !editingContent && (
             <div className="ml-1 flex items-center border-l pl-1 max-sm:ml-0">
               <Button
@@ -1833,11 +1938,12 @@ export function V2Workspace() {
               className="text-xs"
               onClick={() => void reloadDraft(draft.id)}
             >
-              返回当前稿
+              返回工作稿
             </Button>
           )}
           {draft &&
             viewingHead &&
+            !archived &&
             !publishing &&
             version &&
             (draft.kind === "markdown" || draft.kind === "board") &&
@@ -1867,130 +1973,105 @@ export function V2Workspace() {
               返回阅读
             </Button>
           )}
-          {draft &&
-            ((!editingContent &&
-              !compare &&
-              version &&
-              (versions.length >= 2 || version.sequence === 0)) ||
-              markdownLinkText ||
-              referenceText) && (
-              <DropdownMenu>
-                <DropdownMenuTrigger
-                  render={
-                    <Button
-                      type="button"
-                      size="icon"
-                      variant="ghost"
-                      aria-label="更多草稿操作"
-                      title="更多草稿操作"
-                    />
-                  }
-                >
-                  <MoreHorizontal className="size-4" />
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="end">
-                  {version?.sequence === 0 && !compare && !editingContent && (
-                    <DropdownMenuItem
-                      disabled={publishing}
-                      onClick={() => void saveSnapshot()}
-                    >
-                      留存历史版本
-                    </DropdownMenuItem>
-                  )}
-                  {version &&
-                    versions.length >= 2 &&
-                    !compare &&
-                    !editingContent && (
-                      <>
-                        <DropdownMenuItem
-                          onClick={() =>
-                            void loadCompare(versions[1].id, versions[0].id)
-                          }
-                        >
-                          <GitCompareArrows className="size-4" />
-                          比较最近两版
-                        </DropdownMenuItem>
-                        <DropdownMenuSub>
-                          <DropdownMenuSubTrigger>
-                            对比指定版本
-                          </DropdownMenuSubTrigger>
-                          <DropdownMenuSubContent>
-                            {versions
-                              .filter((item) => item.id !== version.versionId)
-                              .map((item) => (
-                                <DropdownMenuItem
-                                  key={item.id}
-                                  onClick={() => {
-                                    setCompareWith(item.id)
-                                    void loadCompare(item.id, version.versionId)
-                                  }}
-                                >
-                                  {versionLabel(item.sequence)}
-                                  {item.summary && (
-                                    <span className="ml-2 inline-block max-w-52 truncate align-bottom text-muted-foreground">
-                                      {item.summary}
-                                    </span>
-                                  )}
-                                </DropdownMenuItem>
-                              ))}
-                          </DropdownMenuSubContent>
-                        </DropdownMenuSub>
-                        <DropdownMenuSeparator />
-                      </>
+          {draft && (markdownLinkText || referenceText) && (
+            <DropdownMenu>
+              <DropdownMenuTrigger
+                render={
+                  <Button
+                    type="button"
+                    size="icon"
+                    variant="ghost"
+                    aria-label="更多草稿操作"
+                    title="更多草稿操作"
+                  />
+                }
+              >
+                <MoreHorizontal className="size-4" />
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                {version && !editingContent && !compare && (
+                  <>
+                    {viewingHead && !archived && (
+                      <DropdownMenuItem
+                        disabled={publishing || contentLoading}
+                        onClick={() => void quickSnapshot()}
+                      >
+                        留存历史版本
+                      </DropdownMenuItem>
                     )}
-                  {markdownLinkText && (
-                    <DropdownMenuItem
-                      onClick={async () => {
-                        const revision = navigationRevision.current
-                        try {
-                          await navigator.clipboard.writeText(markdownLinkText)
-                          if (revision === navigationRevision.current) {
-                            setCopiedLink(markdownLinkText)
-                            flashNotice(`已复制链接：${draft?.title ?? ""}`)
-                          }
-                        } catch {
-                          if (revision === navigationRevision.current)
-                            setError(
-                              "无法写入剪贴板，请允许浏览器访问剪贴板后重试。"
-                            )
+                    {versions[1] && (
+                      <DropdownMenuItem
+                        onClick={() =>
+                          void loadCompare(versions[1].id, versions[0].id)
                         }
-                      }}
-                    >
-                      {copiedLink === markdownLinkText ? (
-                        <Check className="size-4" />
-                      ) : (
-                        <Link2 className="size-4" />
-                      )}
-                      {copiedLink === markdownLinkText
-                        ? "已复制链接"
-                        : "复制链接"}
-                    </DropdownMenuItem>
-                  )}
-                  {referenceText && (
-                    <DropdownMenuItem
-                      onClick={async () => {
-                        const revision = navigationRevision.current
-                        try {
-                          await navigator.clipboard.writeText(referenceText)
-                          if (revision === navigationRevision.current)
-                            setCopiedReference(referenceText)
-                        } catch {
-                          if (revision === navigationRevision.current)
-                            setError(
-                              "无法写入剪贴板，请允许浏览器访问剪贴板后重试。"
-                            )
+                      >
+                        比较工作稿与最近版本
+                      </DropdownMenuItem>
+                    )}
+                    {versions[2] && (
+                      <DropdownMenuItem
+                        onClick={() =>
+                          void loadCompare(versions[2].id, versions[1].id)
                         }
-                      }}
-                    >
-                      <Copy className="size-4" />
-                      {copiedReference === referenceText
-                        ? "已复制引用"
-                        : "复制引用 JSON"}
-                    </DropdownMenuItem>
-                  )}
-                </DropdownMenuContent>
-              </DropdownMenu>
-            )}
+                      >
+                        比较最近两个历史版本
+                      </DropdownMenuItem>
+                    )}
+                  </>
+                )}
+                {markdownLinkText && (
+                  <DropdownMenuItem
+                    onClick={async () => {
+                      const revision = navigationRevision.current
+                      try {
+                        await navigator.clipboard.writeText(markdownLinkText)
+                        if (revision === navigationRevision.current) {
+                          setCopiedLink(markdownLinkText)
+                          flashNotice(`已复制链接：${draft?.title ?? ""}`)
+                        }
+                      } catch {
+                        if (revision === navigationRevision.current)
+                          setError(
+                            "无法写入剪贴板，请允许浏览器访问剪贴板后重试。"
+                          )
+                      }
+                    }}
+                  >
+                    {copiedLink === markdownLinkText ? (
+                      <Check className="size-4" />
+                    ) : (
+                      <Link2 className="size-4" />
+                    )}
+                    {copiedLink === markdownLinkText
+                      ? "已复制链接"
+                      : "复制链接"}
+                  </DropdownMenuItem>
+                )}
+                {referenceText && (
+                  <DropdownMenuItem
+                    onClick={async () => {
+                      const revision = navigationRevision.current
+                      try {
+                        await navigator.clipboard.writeText(referenceText)
+                        if (revision === navigationRevision.current)
+                          setCopiedReference(referenceText)
+                      } catch {
+                        if (revision === navigationRevision.current)
+                          setError(
+                            "无法写入剪贴板，请允许浏览器访问剪贴板后重试。"
+                          )
+                      }
+                    }}
+                  >
+                    <Copy className="size-4" />
+                    {copiedReference === referenceText
+                      ? "已复制引用"
+                      : "复制引用 JSON"}
+                  </DropdownMenuItem>
+                )}
+              </DropdownMenuContent>
+            </DropdownMenu>
+          )}
         </>
       }
     >
@@ -1998,7 +2079,9 @@ export function V2Workspace() {
         <OrganizationEditor
           action={creation}
           directories={directories}
-          onRefresh={reloadNavigation}
+          onRefresh={async () => {
+            await reloadNavigation()
+          }}
           onClose={() => setCreation(null)}
         />
       )}
@@ -2011,6 +2094,86 @@ export function V2Workspace() {
         </div>
       )}
       <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-auto">
+        {archived && (
+          <p role="status" className="border-b px-4 py-2 text-xs">
+            已归档 · 只读。恢复后可继续编辑和讨论。
+          </p>
+        )}
+        {(commentIssue || replyIssue) && (
+          <p role="alert">评论暂存失败，请在离开前复制输入内容。</p>
+        )}
+        {editingContent && staleNotice && (
+          <p className="px-4 py-2 text-xs" role="status">
+            工作稿已更新。本地修改已保留，保存时将检查冲突。
+          </p>
+        )}
+        {conflict && editingContent && draft && (
+          <section className="max-h-[45vh] shrink-0 overflow-auto border-b p-3 text-sm">
+            <p role="alert">
+              保存冲突。对照最新内容，在编辑器中合并。采用本地内容也需再次保存。
+            </p>
+            <div className="grid grid-cols-2 gap-3">
+              <pre className="break-all whitespace-pre-wrap">
+                冲突时的本地修改
+                <hr />
+                {conflict.local}
+              </pre>
+              <pre className="break-all whitespace-pre-wrap">
+                最新工作稿
+                <hr />
+                {conflict.latest.rawMarkdown ??
+                  JSON.stringify(conflict.latest.canvas, null, 2)}
+              </pre>
+            </div>
+            <div className="sticky bottom-0 flex flex-wrap gap-2 bg-background py-2">
+              <Button
+                disabled={
+                  archived ||
+                  publishing ||
+                  mergeBase === conflict.latest.revision
+                }
+                onClick={() => {
+                  setMergeBase(conflict.latest.revision)
+                  setStaleNotice(false)
+                  setError("")
+                }}
+              >
+                {mergeBase === conflict.latest.revision
+                  ? "合并后请再次保存"
+                  : "保留本地内容，手动合并"}
+              </Button>
+              <Button
+                variant="outline"
+                onClick={() => {
+                  if (!window.confirm("确定放弃本地修改并载入最新工作稿？"))
+                    return
+                  clearBackup(
+                    draft.id,
+                    draft.kind === "board" ? "board" : "markdown"
+                  )
+                  setVersion(conflict.latest)
+                  setConflict(null)
+                  setMergeBase(null)
+                  resetEditor((n) => n + 1)
+                  setStaleNotice(false)
+                  setError("")
+                }}
+              >
+                采用最新内容
+              </Button>
+            </div>
+          </section>
+        )}
+        {pending &&
+          versions.some(
+            (item) =>
+              item.id === pending.versionId &&
+              item.artifactId !== pending.revision
+          ) && (
+            <p className="border-b p-2 text-xs" role="alert">
+              评论原文已变化，请重新选择目标。输入的评论将保留。
+            </p>
+          )}
         {syncIssue && (
           <p
             role="status"
@@ -2104,19 +2267,15 @@ export function V2Workspace() {
           (draft.kind === "markdown" || draft.kind === "board") ? (
           draft.kind === "markdown" ? (
             <MarkdownEditor
-              key={version?.versionId ?? "empty-md"}
+              versionId={version?.versionId}
+              revision={version?.revision ?? "empty"}
+              key={draft.id + freshEditor}
               initialMarkdown={
                 version?.rawMarkdown ??
                 version?.blocks.map((block) => block.text).join("\n\n") ??
                 `# ${draft.title}\n\n`
               }
-              draftStorageKey={buildLocalDraftKey(
-                draft.id,
-                version?.sequence === 0
-                  ? version.versionId + ":" + version.revision
-                  : version?.versionId,
-                "markdown"
-              )}
+              draftStorageKey={buildLocalDraftKey(draft.id, "markdown")}
               saving={publishing}
               onDirtyChange={setEditorDirty}
               onSave={(markdown, summary) =>
@@ -2126,7 +2285,9 @@ export function V2Workspace() {
             />
           ) : (
             <BoardEditor
-              key={version?.versionId ?? "empty-board"}
+              key={draft.id + freshEditor}
+              revision={version?.revision ?? "empty"}
+              draftStorageKey={buildLocalDraftKey(draft.id, "board")}
               initialCanvas={
                 version?.canvas ?? {
                   nodes: [
@@ -2153,6 +2314,7 @@ export function V2Workspace() {
           )
         ) : compare ? (
           <CompareView
+            readOnly={archived}
             compare={compare}
             versions={versions}
             rows={
@@ -2207,6 +2369,7 @@ export function V2Workspace() {
                 ...prev,
                 // 修改正文代表新请求；原文未变的失败重试沿用原键。
                 [threadId]: {
+                  draftId,
                   body,
                   requestKey:
                     prev[threadId]?.body === body
@@ -2249,7 +2412,17 @@ export function V2Workspace() {
                               ? "等待 Agent 导入界面"
                               : "暂无正文"}
                       </p>
+                      {!contentLoading && versions.length > 0 && (
+                        <Button
+                          onClick={() => {
+                            void reloadDraft(draft.id)
+                          }}
+                        >
+                          返回工作稿
+                        </Button>
+                      )}
                       {!contentLoading &&
+                        !archived &&
                         versions.length === 0 &&
                         (draft.kind === "markdown" ||
                           draft.kind === "board") && (
@@ -2286,11 +2459,15 @@ export function V2Workspace() {
                     }}
                     // AC01：普通阅读模式的白板节点/边与 UI 元素评论接线——目标绑定当前阅读
                     // 版本身份（beginComment 在点击时刻取 version?.versionId 固化到 pending）
-                    onTargetSelect={(target) => beginComment("reading", target)}
+                    onTargetSelect={
+                      archived
+                        ? undefined
+                        : (target) => beginComment("reading", target)
+                    }
                     focusRequest={focusRequest}
                     onReport={reportFocus}
                     onEdit={
-                      draft.kind === "board" && viewingHead
+                      !archived && draft.kind === "board" && viewingHead
                         ? () => setEditingContent(true)
                         : undefined
                     }
@@ -2299,6 +2476,20 @@ export function V2Workspace() {
               })()}
             </div>
             <ThreadPanel
+              readOnly={archived}
+              onOpenFilters={() => {
+                if (!draftId || versions.length < 50) return
+                const revision = navigationRevision.current
+                void loadVersions(draftId, false, [], undefined, Infinity)
+                  .then((items) => {
+                    if (revision === navigationRevision.current)
+                      setVersions(items)
+                  })
+                  .catch((err) => {
+                    if (revision === navigationRevision.current)
+                      setError(v2Message(err))
+                  })
+              }}
               composing={Boolean(pending)}
               currentVersionId={version?.versionId}
               className={
@@ -2309,7 +2500,7 @@ export function V2Workspace() {
               filters={threadFilters}
               authors={threadAuthors}
               canCommentDocument={Boolean(
-                draft && version && !compare && !editingContent
+                !archived && draft && version && !compare && !editingContent
               )}
               onCommentDocument={() =>
                 beginComment("reading", { kind: "document" })
@@ -2333,6 +2524,7 @@ export function V2Workspace() {
                   ...prev,
                   // 修改正文代表新请求；原文未变的失败重试沿用原键。
                   [threadId]: {
+                    draftId,
                     body,
                     requestKey:
                       prev[threadId]?.body === body
@@ -2406,9 +2598,20 @@ export function V2Workspace() {
               variant="ghost"
               className="px-2 text-xs font-medium"
               onMouseDown={(event) => event.preventDefault()}
+              disabled={archived}
               onClick={() => {
                 const picked = selectionConfirm
                 setSelectionConfirm(null)
+                if (
+                  picked.revision !==
+                  (picked.scope === "reading"
+                    ? version
+                    : compare?.[picked.scope]
+                  )?.revision
+                ) {
+                  setError("正文已变化，请重新选择。")
+                  return
+                }
                 beginComment(picked.scope, picked.target)
               }}
             >
@@ -2417,7 +2620,7 @@ export function V2Workspace() {
             </Button>
           </div>
         )}
-        {pending && !compare && (
+        {!archived && pending && !compare && (
           <CommentComposer
             title={
               pending.target.kind === "document"

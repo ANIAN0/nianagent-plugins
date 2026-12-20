@@ -174,7 +174,7 @@ export function UiReader({
       })
     }
     v2Api
-      .openPreview(versionId)
+      .openPreview(versionId, version.revision)
       .then((result) => {
         if (!isNotesPreviewSessionId(result.sid)) {
           throw new Error("预览会话回执无效。")
@@ -212,7 +212,7 @@ export function UiReader({
       cancelled = true
       if (sid) close(sid)
     }
-  }, [version.versionId, attempt])
+  }, [version.versionId, version.revision, attempt])
 
   useEffect(() => {
     if (!sessionUrl) return
@@ -362,7 +362,9 @@ export function UiReader({
       if (data?.type !== "moon-preview-target" || modeRef.current !== "comment")
         return
       const target = (data?.target ?? null) as
-        Record<string, unknown> | null | undefined
+        | Record<string, unknown>
+        | null
+        | undefined
       if (
         !target ||
         typeof target !== "object" ||
@@ -382,7 +384,10 @@ export function UiReader({
 
   const presetWidth = VIEWPORT_WIDTHS[viewport]
   const error =
-    current?.error || (status === "failed" ? "预览未能连接，请重试。" : "")
+    current?.error ||
+    (status === "failed"
+      ? "会话已创建，但页面通信超时。请重试，若仍失败请检查页面资源、脚本和 HTML 结构。"
+      : "")
 
   return (
     <div
@@ -393,7 +398,7 @@ export function UiReader({
       }
     >
       <div className="flex flex-wrap items-center justify-between gap-2 border-b bg-card px-4 py-2 text-sm">
-        <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2 max-sm:contents">
+        <div className="flex max-w-full min-w-0 flex-wrap items-center gap-2 max-sm:contents">
           <ToggleGroup
             type="single"
             size="sm"
@@ -415,7 +420,7 @@ export function UiReader({
               <SelectTrigger
                 size="sm"
                 aria-label="预览页面路由"
-                className="min-w-28 max-w-full flex-1 basis-28 font-mono text-xs sm:max-w-64"
+                className="max-w-full min-w-28 flex-1 basis-28 font-mono text-xs sm:max-w-64"
                 title={page || routes[0]}
               >
                 <span className="min-w-0 truncate">
@@ -502,7 +507,9 @@ export function UiReader({
           <Alert className="border-destructive/40 bg-destructive/5 text-destructive">
             <AlertTitle>预览加载异常</AlertTitle>
             <AlertDescription className="flex flex-wrap items-center justify-between gap-2">
-              <span>{error}</span>
+              <span className="min-w-0 flex-1 basis-48 wrap-anywhere">
+                {error}
+              </span>
               <Button
                 type="button"
                 variant="outline"

@@ -73,6 +73,7 @@ export const anchorTitle = (anchor: V2Anchor) => {
 
 /** 待提交评论：body 与 requestKey 绑定保存；切换版本/提交失败不丢弃，重试复用同一 requestKey。 */
 export type PendingComment = {
+  revision: string
   versionId: string
   sequence: number
   target: Record<string, unknown>
@@ -96,9 +97,11 @@ export type ConfirmDialogRequest = {
 }
 
 export function ThreadPanel(props: {
+  readOnly?: boolean
   className?: string
   currentVersionId?: string
   composing?: boolean
+  onOpenFilters?: () => void
   filters: V2ThreadFilter
   authors: string[]
   canCommentDocument?: boolean
@@ -176,7 +179,10 @@ export function ThreadPanel(props: {
             size="icon-sm"
             aria-label="筛选评论"
             aria-expanded={filtersOpen}
-            onClick={() => setFiltersOpen((open) => !open)}
+            onClick={() => {
+              if (!filtersOpen) props.onOpenFilters?.()
+              setFiltersOpen((open) => !open)
+            }}
           >
             <SlidersHorizontal className="size-4" />
           </Button>
@@ -300,6 +306,7 @@ export function ThreadPanel(props: {
       )}
       {open.map((thread) => (
         <ThreadCard
+          readOnly={props.readOnly}
           key={thread.id}
           thread={thread}
           detail={props.details[thread.id]}
@@ -335,6 +342,7 @@ export function ThreadPanel(props: {
           {showResolved &&
             resolved.map((thread) => (
               <ThreadCard
+                readOnly={props.readOnly}
                 key={thread.id}
                 thread={thread}
                 detail={props.details[thread.id]}
@@ -369,6 +377,7 @@ export function ThreadPanel(props: {
 }
 
 export function ThreadCard(props: {
+  readOnly?: boolean
   thread: V2Thread
   detail?: ThreadDetail
   versions: V2VersionItem[]
@@ -468,62 +477,64 @@ export function ThreadCard(props: {
   const first = props.detail?.replies[0]
   const canJump =
     props.onJump && ["markdown", "board", "ui"].includes(thread.anchor.kind)
-  const menu = (reply?: V2Reply, root = false) => (
-    <DropdownMenu>
-      <DropdownMenuTrigger
-        render={
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-sm"
-            aria-label={root ? "讨论操作" : "回复操作"}
-          />
-        }
-      >
-        <MoreHorizontal className="size-4" />
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="end">
-        {reply && (
-          <DropdownMenuItem
-            disabled={Boolean(busyReplyId || editingReplyId)}
-            onClick={() => {
-              setEditingReplyId(reply.id)
-              setEditingBody(reply.body)
-            }}
-          >
-            <Pencil />
-            {root ? "编辑评论" : "编辑回复"}
-          </DropdownMenuItem>
-        )}
-        {reply && (
-          <DropdownMenuItem
-            variant="destructive"
-            disabled={Boolean(busyReplyId || deletingThread)}
-            onClick={() => removeReply(reply.id)}
-          >
-            <Trash2 />
-            {root ? "仅删除这条评论" : "删除回复"}
-          </DropdownMenuItem>
-        )}
-        {root && reply && <DropdownMenuSeparator />}
-        {root && (
-          <DropdownMenuItem
-            variant="destructive"
-            disabled={Boolean(busyReplyId || deletingThread)}
-            onClick={removeThread}
-          >
-            <Trash2 />
-            删除整条讨论
-          </DropdownMenuItem>
-        )}
-      </DropdownMenuContent>
-    </DropdownMenu>
-  )
+  const menu = (reply?: V2Reply, root = false) =>
+    props.readOnly ? null : (
+      <DropdownMenu>
+        <DropdownMenuTrigger
+          render={
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-sm"
+              aria-label={root ? "讨论操作" : "回复操作"}
+            />
+          }
+        >
+          <MoreHorizontal className="size-4" />
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end">
+          {reply && (
+            <DropdownMenuItem
+              disabled={Boolean(busyReplyId || editingReplyId)}
+              onClick={() => {
+                setEditingReplyId(reply.id)
+                setEditingBody(reply.body)
+              }}
+            >
+              <Pencil />
+              {root ? "编辑评论" : "编辑回复"}
+            </DropdownMenuItem>
+          )}
+          {reply && (
+            <DropdownMenuItem
+              variant="destructive"
+              disabled={Boolean(busyReplyId || deletingThread)}
+              onClick={() => removeReply(reply.id)}
+            >
+              <Trash2 />
+              {root ? "仅删除这条评论" : "删除回复"}
+            </DropdownMenuItem>
+          )}
+          {root && reply && <DropdownMenuSeparator />}
+          {root && (
+            <DropdownMenuItem
+              variant="destructive"
+              disabled={Boolean(busyReplyId || deletingThread)}
+              onClick={removeThread}
+            >
+              <Trash2 />
+              删除整条讨论
+            </DropdownMenuItem>
+          )}
+        </DropdownMenuContent>
+      </DropdownMenu>
+    )
   return (
     <div
       id={"discussion-" + thread.id}
+      data-image-gallery=""
       tabIndex={-1}
-      className="focus:bg-muted/70 focus:outline-none mb-4 border-b border-border/60 pb-4 text-sm [overflow-wrap:anywhere] last:border-0"
+      className="mb-4 border-b border-border/60 pb-4 text-sm [overflow-wrap:anywhere] last:border-0 focus:bg-muted/70 focus:outline-none"
     >
       <div className="flex items-center justify-between gap-2">
         <span className="min-w-0 truncate font-medium">
@@ -542,7 +553,7 @@ export function ThreadCard(props: {
             type="button"
             size="sm"
             variant="ghost"
-            disabled={sending || deletingThread}
+            disabled={props.readOnly || sending || deletingThread}
             onClick={() => void props.onToggle(thread)}
           >
             {thread.status === "open" ? (
@@ -576,14 +587,22 @@ export function ThreadCard(props: {
       )}
       {!props.detail &&
         (thread.body ? (
-          <CommentMarkdown content={thread.body} className="mt-2" />
+          <CommentMarkdown
+            versionId={thread.versionId}
+            revision={
+              thread.createdRevision ??
+              props.versions.find((v) => v.id === thread.versionId)?.artifactId
+            }
+            content={thread.body}
+            className="mt-2"
+          />
         ) : (
           <p role="status" className="text-xs text-muted-foreground">
             正在读取评论…
           </p>
         ))}
       {(props.detail?.replies ?? []).map((reply, index) => {
-        const isEditing = editingReplyId === reply.id
+        const isEditing = !props.readOnly && editingReplyId === reply.id
         const isBusy = busyReplyId === reply.id
         return (
           <div key={reply.id} className={index > 0 ? "mt-3 border-l pl-3" : ""}>
@@ -643,7 +662,16 @@ export function ThreadCard(props: {
                 </div>
               </div>
             ) : (
-              <CommentMarkdown content={reply.body} className="mt-1" />
+              <CommentMarkdown
+                versionId={thread.versionId}
+                revision={
+                  thread.createdRevision ??
+                  props.versions.find((v) => v.id === thread.versionId)
+                    ?.artifactId
+                }
+                content={reply.body}
+                className="mt-1"
+              />
             )}
             {reply.relatedVersionId && (
               <span className="text-xs text-blue-700 dark:text-blue-400">
@@ -668,7 +696,7 @@ export function ThreadCard(props: {
           加载更多回复
         </Button>
       )}
-      {thread.status === "open" && !replying && (
+      {!props.readOnly && thread.status === "open" && !replying && (
         <Button
           size="sm"
           variant="ghost"
@@ -678,7 +706,7 @@ export function ThreadCard(props: {
           {props.replyDraft ? "继续回复" : "回复"}
         </Button>
       )}
-      {thread.status === "open" && replying && (
+      {!props.readOnly && thread.status === "open" && replying && (
         <div className="mt-3 flex flex-col gap-2">
           <Textarea
             className="max-h-56 min-h-24 w-full resize-y text-sm leading-relaxed"
@@ -773,7 +801,7 @@ export function CommentComposer(props: {
     >
       <CommentDialogContent
         initialFocus="textarea"
-        className="fixed bottom-4 left-1/2 z-50 w-[min(560px,calc(100vw-32px))] -translate-x-1/2 rounded-xl border bg-card p-4 shadow-xl max-h-[calc(100dvh-32px)] overflow-auto xl:right-[27px] xl:left-auto xl:w-[320px] xl:translate-x-0"
+        className="fixed bottom-4 left-1/2 z-50 max-h-[calc(100dvh-32px)] w-[min(560px,calc(100vw-32px))] -translate-x-1/2 overflow-auto rounded-xl border bg-card p-4 shadow-xl xl:right-[27px] xl:left-auto xl:w-[320px] xl:translate-x-0"
         onKeyDown={(event) => {
           if (submitting) return
           if (

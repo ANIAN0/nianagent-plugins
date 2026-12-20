@@ -1,5 +1,6 @@
 "use client"
 
+import { MarkdownHtml } from "../markdown-html"
 import {
   useCallback,
   useEffect,
@@ -34,19 +35,8 @@ import { Input } from "@/ui/input"
 import { WorkbenchSegmented } from "@/ui/workbench-shell"
 import { renderCommentMarkdown } from "../markdown-renderer"
 import { markdownReaderStyles } from "../readers/markdown"
-import {
-  clearLocalDraft,
-  readLocalDraft,
-  writeLocalDraft,
-} from "../use-editor-draft-guard"
-
+import { useBackup } from "../use-editor-draft-guard"
 type EditorMode = "edit" | "split" | "preview"
-
-type LocalMarkdownDraft = {
-  content: string
-  summary: string
-  updatedAt: number
-}
 
 const markdownHighlightStyle = HighlightStyle.define([
   {
@@ -326,6 +316,8 @@ const FORMAT_TOOLS: FormatTool[] = [
 ]
 
 export function MarkdownEditor({
+  revision,
+  versionId,
   initialMarkdown,
   draftStorageKey,
   saving,
@@ -333,8 +325,10 @@ export function MarkdownEditor({
   onSave,
   onCancel,
 }: {
+  revision?: string
+  versionId?: string
   initialMarkdown: string
-  draftStorageKey?: string
+  draftStorageKey: string
   saving: boolean
   onDirtyChange?: (dirty: boolean) => void
   onSave: (markdown: string, summary: string) => Promise<boolean>
@@ -355,27 +349,17 @@ export function MarkdownEditor({
     return () => query.removeEventListener("change", update)
   }, [])
   const mode = preferredMode ?? (wide ? "split" : "edit")
-  const [recoverableDraft, setRecoverableDraft] =
-    useState<LocalMarkdownDraft | null>(() => {
-      if (!draftStorageKey) return null
-      const cached = readLocalDraft<LocalMarkdownDraft>(draftStorageKey)
-      if (
-        cached &&
-        typeof cached.content === "string" &&
-        typeof cached.summary === "string" &&
-        (cached.content !== initialMarkdown || Boolean(cached.summary?.trim()))
-      ) {
-        return cached
-      }
-      return null
-    })
-
+  const dirty = content !== initialMarkdown || summary.trim() !== ""
+  const {
+    candidate: recoverableDraft,
+    choose,
+    status,
+  } = useBackup(draftStorageKey, revision ?? "empty", dirty, content, summary)
   const viewRef = useRef<EditorView | null>(null)
   const previewRef = useRef<HTMLDivElement>(null)
   const syncingScrollRef = useRef<"editor" | "preview" | null>(null)
 
   const readOnly = saving || Boolean(recoverableDraft)
-  const dirty = content !== initialMarkdown || summary.trim() !== ""
 
   useEffect(() => {
     onDirtyChange?.(dirty)
@@ -387,28 +371,10 @@ export function MarkdownEditor({
     }
   }, [onDirtyChange])
 
-  // 自动暂存到本地，避免意外关闭丢稿
-  useEffect(() => {
-    if (!draftStorageKey || recoverableDraft) return
-    if (!dirty) {
-      clearLocalDraft(draftStorageKey)
-      return
-    }
-    const timer = window.setTimeout(() => {
-      writeLocalDraft<LocalMarkdownDraft>(draftStorageKey, {
-        content,
-        summary,
-        updatedAt: Date.now(),
-      })
-    }, 500)
-    return () => window.clearTimeout(timer)
-  }, [draftStorageKey, content, summary, dirty, recoverableDraft])
-
   const handleSave = useCallback(async () => {
     if (readOnly || !content.trim()) return
-    if (!(await onSave(content, summary.trim()))) return
-    if (draftStorageKey) clearLocalDraft(draftStorageKey)
-  }, [readOnly, content, summary, onSave, draftStorageKey])
+    await onSave(content, summary.trim())
+  }, [readOnly, content, summary, onSave])
 
   // Ctrl/Cmd + S 快捷保存
   useEffect(() => {
@@ -522,12 +488,36 @@ export function MarkdownEditor({
         </div>
       )}
 
+      {status && (
+        <p role="status" className="px-4 text-xs">
+          {status}
+        </p>
+      )}
       {recoverableDraft && (
         <div
           role="status"
           className="flex flex-wrap items-center justify-between gap-2 border-b bg-amber-500/10 px-4 py-1.5 text-xs text-amber-800 dark:text-amber-300"
         >
-          <span>检测到上次未保存的本地草稿，是否恢复？</span>
+          <details className="min-w-0 flex-1">
+            <summary>
+              {recoverableDraft.revision !== revision
+                ? "工作稿已变化，请对照后恢复到编辑器，再合并保存。"
+                : "发现未保存内容，查看草稿"}{" "}
+              · {new Date(recoverableDraft.updatedAt).toLocaleString()}
+            </summary>
+            <div className="grid max-h-60 overflow-auto break-all whitespace-pre-wrap md:grid-cols-2">
+              <div>
+                本地草稿
+                <hr />
+                {recoverableDraft.content}
+              </div>
+              <div>
+                当前正文
+                <hr />
+                {initialMarkdown}
+              </div>
+            </div>
+          </details>
           <div className="flex items-center gap-1.5">
             <Button
               type="button"
@@ -536,7 +526,7 @@ export function MarkdownEditor({
               onClick={() => {
                 setContent(recoverableDraft.content)
                 setSummary(recoverableDraft.summary ?? "")
-                setRecoverableDraft(null)
+                choose(true)
               }}
             >
               恢复草稿
@@ -546,8 +536,7 @@ export function MarkdownEditor({
               variant="ghost"
               size="xs"
               onClick={() => {
-                if (draftStorageKey) clearLocalDraft(draftStorageKey)
-                setRecoverableDraft(null)
+                choose(false)
               }}
             >
               丢弃
@@ -592,12 +581,18 @@ export function MarkdownEditor({
         {mode !== "edit" && (
           <div
             ref={previewRef}
+            data-image-gallery=""
             onScroll={mode === "split" ? handlePreviewScroll : undefined}
             className="min-h-0 flex-1 overflow-auto bg-card px-8 py-6"
           >
             <div className="v2-block mx-auto max-w-3xl pb-12">
               {content.trim() ? (
-                <div dangerouslySetInnerHTML={{ __html: previewHtml }} />
+                <MarkdownHtml
+                  allowLocal
+                  revision={revision}
+                  html={previewHtml}
+                  versionId={versionId}
+                />
               ) : (
                 <p className="text-sm text-muted-foreground">暂无预览内容</p>
               )}

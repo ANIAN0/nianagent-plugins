@@ -479,7 +479,8 @@ export class WorkbenchStore {
         if (
           probe.prepare("PRAGMA application_id").get().application_id ===
             APPLICATION_ID &&
-          probe.prepare("PRAGMA user_version").get().user_version === USER_VERSION &&
+          probe.prepare("PRAGMA user_version").get().user_version ===
+            USER_VERSION &&
           probe.prepare("PRAGMA quick_check").get().quick_check === "ok"
         )
           dirs.push(name)
@@ -678,6 +679,8 @@ export class WorkbenchStore {
           .prepare("SELECT id, name, archived_at FROM projects WHERE id = ?")
           .get(projectId)
         if (!current) throw new WorkbenchError("not_found", "项目不存在。")
+        if (current.archived_at && !(archived === false && name === undefined))
+          throw new WorkbenchError("archived", "请先恢复项目。")
         const nextName = name ?? current.name
         const nextArchived =
           archived === undefined
@@ -717,6 +720,7 @@ export class WorkbenchStore {
           )
             throw new WorkbenchError("not_found", "项目不存在或已归档。")
           if (parentId != null) {
+            this.assertDirectoryWritable(parentId)
             const parent = this.db
               .prepare(
                 "SELECT id, project_id FROM directories WHERE id = ? AND archived_at IS NULL"
@@ -816,6 +820,11 @@ export class WorkbenchStore {
             .get(directoryId)
           if (!current) throw new WorkbenchError("not_found", "目录不存在。")
           const nextName = name ?? current.name
+          this.assertDirectoryWritable(
+            directoryId,
+            archived === false && name === undefined && parentId === undefined
+          )
+          if (parentId) this.assertDirectoryWritable(parentId)
           const nextParentId =
             parentId === undefined ? current.parent_id : parentId
           const nextArchived =
@@ -916,7 +925,32 @@ export class WorkbenchStore {
   }
 
   // 调用方持有写事务，文档与首份正文共同提交。
+  directoryArchive(directoryId, ignoreSelf = false) {
+    return this.db
+      .prepare(`WITH RECURSIVE up(id,parent_id,project_id,archived_at) AS (
+     SELECT id,parent_id,project_id,archived_at FROM directories WHERE id=?
+     UNION SELECT d.id,d.parent_id,d.project_id,d.archived_at FROM directories d JOIN up ON d.id=up.parent_id)
+     SELECT coalesce(p.archived_at,case when up.id<>? then up.archived_at end) AS stamp
+     FROM up JOIN projects p ON p.id=up.project_id WHERE stamp IS NOT NULL LIMIT 1`)
+      .get(directoryId, ignoreSelf ? directoryId : "")?.stamp
+  }
+  assertDirectoryWritable(id, ignoreSelf = false) {
+    if (this.directoryArchive(id, ignoreSelf))
+      throw new WorkbenchError("archived", "所属项目或目录已归档，请先恢复。")
+  }
+  assertWritable(id) {
+    if (this.draft(id).archivedAt)
+      throw new WorkbenchError("archived", "归档笔记只读，请先恢复。")
+  }
+  assertRevision(versionId, revision) {
+    if (!revision || this.version(versionId).artifactId !== revision)
+      throw new WorkbenchError(
+        "version_conflict",
+        "正文已更新，请刷新后重新定位或读取。"
+      )
+  }
   insertDraft(id, directoryId, kind, title, actorId, requestKey) {
+    this.assertDirectoryWritable(directoryId)
     assertId(directoryId, "目录标识")
     assertKind(kind)
     assertText(title, "草稿标题", 120)
@@ -1024,6 +1058,18 @@ export class WorkbenchStore {
           )
           .get(draftId)
         if (!current) throw new WorkbenchError("not_found", "草稿不存在。")
+        this.assertDirectoryWritable(current.directory_id)
+        if (
+          current.archived_at &&
+          !(
+            archived === false &&
+            title === undefined &&
+            directoryId === undefined &&
+            consensusStatus === undefined
+          )
+        )
+          throw new WorkbenchError("archived", "请先恢复笔记。")
+        if (directoryId) this.assertDirectoryWritable(directoryId)
         const nextTitle = title ?? current.title
         const nextDirectoryId = directoryId ?? current.directory_id
         const nextConsensusStatus = consensusStatus ?? current.consensus_status
@@ -1104,6 +1150,7 @@ export class WorkbenchStore {
       )
       .get(id)
     if (!row) throw new WorkbenchError("not_found", "草稿不存在。")
+    row.archivedAt ||= this.directoryArchive(row.directoryId) ?? null
     return row
   }
 
@@ -2109,7 +2156,7 @@ export class WorkbenchStore {
     throw new WorkbenchError("invalid_anchor", "定位快照无效。")
   }
 
-  createThread(versionId, anchor, body, requestKey, actor) {
+  createThread(versionId, anchor, body, requestKey, actor, revision) {
     assertId(versionId, "版本标识")
     assertText(body, "评论正文", 8000)
     assertText(requestKey, "requestKey", 128)
@@ -2123,8 +2170,11 @@ export class WorkbenchStore {
       "create_thread",
       actor,
       versionId,
-      { versionId, anchor: normalized, body, requestKey },
+      { versionId, revision, anchor: normalized, body, requestKey },
       () => {
+        this.assertWritable(version.draftId)
+        this.assertRevision(versionId, revision)
+
         const stamp = now()
         this.db
           .prepare(
@@ -2190,6 +2240,8 @@ export class WorkbenchStore {
         requestKey,
       },
       () => {
+        this.assertWritable(thread.draft_id)
+
         const replyId = randomUUID()
         this.db
           .prepare(
@@ -2244,6 +2296,8 @@ export class WorkbenchStore {
       replyId,
       { replyId, body, requestKey },
       () => {
+        this.assertWritable(row.draftId)
+
         this.db
           .prepare("UPDATE replies SET body = ? WHERE id = ?")
           .run(body, replyId)
@@ -2285,6 +2339,8 @@ export class WorkbenchStore {
       replyId,
       { replyId, requestKey },
       () => {
+        this.assertWritable(row.draftId)
+
         this.db.prepare("DELETE FROM replies WHERE id = ?").run(replyId)
         const remaining = this.db
           .prepare("SELECT COUNT(*) AS count FROM replies WHERE thread_id = ?")
@@ -2333,6 +2389,8 @@ export class WorkbenchStore {
       threadId,
       { threadId, requestKey },
       () => {
+        this.assertWritable(thread.draftId)
+
         const deletedReplies = this.db
           .prepare("SELECT COUNT(*) AS count FROM replies WHERE thread_id = ?")
           .get(threadId).count
@@ -2365,23 +2423,6 @@ export class WorkbenchStore {
       requestKey,
     })
     if (previous) return { ...previous, replayed: true }
-    const draft = this.db
-      .prepare(
-        `SELECT d.id, d.archived_at AS archivedAt,
-                dir.archived_at AS dirArchivedAt,
-                p.archived_at AS projectArchivedAt
-         FROM drafts d
-         JOIN directories dir ON dir.id = d.directory_id
-         JOIN projects p ON p.id = dir.project_id
-         WHERE d.id = ?`
-      )
-      .get(draftId)
-    if (!draft) throw new WorkbenchError("not_found", "草稿不存在。")
-    if (!draft.archivedAt && !draft.dirArchivedAt && !draft.projectArchivedAt)
-      throw new WorkbenchError(
-        "validation_failed",
-        "仅已归档草稿支持永久删除，请先归档。"
-      )
     const artifactIds = []
     const receipt = this.writeReceipt(
       "delete_draft",
@@ -2389,6 +2430,11 @@ export class WorkbenchStore {
       draftId,
       { draftId, requestKey },
       () => {
+        if (!this.draft(draftId).archivedAt)
+          throw new WorkbenchError(
+            "validation_failed",
+            "仅已归档草稿支持永久删除，请先归档。"
+          )
         const versions = this.db
           .prepare(
             "SELECT id, artifact_id AS artifactId FROM versions WHERE draft_id = ?"
@@ -2450,6 +2496,8 @@ export class WorkbenchStore {
       threadId,
       { threadId, status, requestKey },
       () => {
+        this.assertWritable(thread.draft_id)
+
         if (thread.status === status)
           return { threadId, status, changed: false }
         const stamp = now()

@@ -572,7 +572,10 @@ export function createV2Service(
       async (input, context) => {
         const { actorId, isUser } = actor(context)
         if (!isUser)
-          throw new WorkbenchError("identity_denied", "仅用户可删除或恢复版本。")
+          throw new WorkbenchError(
+            "identity_denied",
+            "仅用户可删除或恢复版本。"
+          )
         return store.setVersionDeleted(input, actorId)
       }
     ),
@@ -580,7 +583,7 @@ export function createV2Service(
       const deleted = input.deleted === true
       return {
         ...store.listVersions(input.draftId, input.cursor, 50, deleted),
-        workingCopy: deleted ? null : store.head(input.draftId) ?? null,
+        workingCopy: deleted ? null : (store.head(input.draftId) ?? null),
       }
     }),
     v2_read_version: wrap(noteOperations.v2_read_version, async (input) => {
@@ -648,10 +651,15 @@ export function createV2Service(
       )
     }),
     v2_list_targets: wrap(noteOperations.v2_list_targets, async (input) => {
-      const result = await store.listTargets(input.versionId, input.cursor)
+      const revision = store.version(input.versionId).artifactId
+      const result = {
+        ...(await store.listTargets(input.versionId, input.cursor)),
+        revision,
+      }
+      store.assertRevision(input.versionId, revision)
       if (result.kind !== "ui") return result
       // AC22-二轮：合并运行时元素清单（UiReader 采集→宿主缓存→本工具消费）
-      const dynamic = inventory?.forVersion?.(input.versionId)
+      const dynamic = inventory?.forVersion?.(input.versionId + ":" + revision)
       return {
         ...result,
         items: result.items.map((item) => ({
@@ -666,9 +674,16 @@ export function createV2Service(
         note: "elements 为最近一次用户预览采集的运行时元素清单（tag/id/text/rect）；无采集记录时经 read_document 与 read_asset 获取页面源码。",
       }
     }),
-    v2_read_asset: wrap(noteOperations.v2_read_asset, async (input) =>
-      store.readAssetChunk(input.versionId, input.path, input.offset ?? 0)
-    ),
+    v2_read_asset: wrap(noteOperations.v2_read_asset, async (input) => {
+      store.assertRevision(input.versionId, input.revision)
+      const result = await store.readAssetChunk(
+        input.versionId,
+        input.path,
+        input.offset ?? 0
+      )
+      store.assertRevision(input.versionId, input.revision)
+      return result
+    }),
     v2_compare_versions: wrap(
       noteOperations.v2_compare_versions,
       async (input) => {
@@ -703,9 +718,14 @@ export function createV2Service(
             "两侧版本类型不同，无法比较。"
           )
         const base = {
-          left: { versionId: leftVersion.id, sequence: leftVersion.sequence },
+          left: {
+            versionId: leftVersion.id,
+            revision: leftVersion.artifactId,
+            sequence: leftVersion.sequence,
+          },
           right: {
             versionId: rightVersion.id,
+            revision: rightVersion.artifactId,
             sequence: rightVersion.sequence,
           },
           kind: left.kind,
@@ -775,7 +795,8 @@ export function createV2Service(
       noteOperations.v2_create_thread,
       async (input, context) => {
         const { actorId } = actor(context)
-        const revision = store.version(input.versionId).artifactId
+        const revision = input.revision
+        store.assertRevision(input.versionId, revision)
         let data = null
         if (
           input.target?.kind !== "document" &&
@@ -910,7 +931,8 @@ export function createV2Service(
           anchor,
           input.body,
           input.requestKey,
-          actorId
+          actorId,
+          revision
         )
         log(
           "create_thread",

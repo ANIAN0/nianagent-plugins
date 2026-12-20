@@ -525,6 +525,7 @@ export const noteOperations = {
       value: obj(
         {
           versionId: str("实际版本标识"),
+          revision: str("目标所在正文修订"),
           draftId: str("草稿标识"),
           kind: str("版本产物类型", { enum: ["markdown", "board", "ui"] }),
           items: listOf(
@@ -539,7 +540,15 @@ export const noteOperations = {
           dynamicCaptured: int("ui：已采集页数"),
           note: str("采集说明"),
         },
-        ["versionId", "draftId", "kind", "items", "complete", "nextCursor"]
+        [
+          "versionId",
+          "revision",
+          "draftId",
+          "kind",
+          "items",
+          "complete",
+          "nextCursor",
+        ]
       ),
     }),
     effect:
@@ -551,10 +560,11 @@ export const noteOperations = {
     input: obj(
       {
         versionId: str("版本标识", { minLength: 1 }),
+        revision: str("read_document 返回的修订"),
         path: str("包内资源路径", { minLength: 1, maxLength: 512 }),
         offset: int("分片偏移；可空", { minimum: 0 }),
       },
-      ["versionId", "path"]
+      ["versionId", "revision", "path"]
     ),
     output: obj({
       value: obj({
@@ -581,8 +591,16 @@ export const noteOperations = {
     }),
     output: obj({
       value: obj({
-        left: obj({ versionId: str("版本"), sequence: int("序号") }),
-        right: obj({ versionId: str("版本"), sequence: int("序号") }),
+        left: obj({
+          versionId: str("版本"),
+          revision: str("正文修订"),
+          sequence: int("序号"),
+        }),
+        right: obj({
+          versionId: str("版本"),
+          revision: str("正文修订"),
+          sequence: int("序号"),
+        }),
         kind: str("内容类型"),
         hunks: {
           type: "array",
@@ -607,6 +625,7 @@ export const noteOperations = {
     input: obj(
       {
         versionId: str("版本标识", { minLength: 1 }),
+        revision: str("选择评论目标时的正文修订"),
         target: {
           type: "object",
           description:
@@ -663,7 +682,7 @@ export const noteOperations = {
         body: str("评论正文", { maxLength: 8000 }),
         requestKey: str("请求键（幂等）", { minLength: 1, maxLength: 128 }),
       },
-      ["versionId", "target", "body", "requestKey"]
+      ["versionId", "revision", "target", "body", "requestKey"]
     ),
     output: obj({
       value: obj({
@@ -993,9 +1012,11 @@ async function manageComment({ action, ...input }, call, requestKey) {
       versionId,
       body,
       target = { kind: "document" },
-    } = fields(input, ["versionId", "body"], ["target"])
+      revision,
+    } = fields(input, ["versionId", "revision", "body"], ["target"])
     const { threadId, ...result } = await call("v2_create_thread", {
       versionId,
+      revision,
       body,
       target,
       requestKey,
@@ -1261,7 +1282,7 @@ export const noteTools = [
     "read_asset",
     "按 read_document 的文件路径读取附件。返回 Base64，续读传 nextOffset。",
     noteOperations.v2_read_asset.input.properties,
-    ["versionId", "path"],
+    ["versionId", "revision", "path"],
     (input, call) => call("v2_read_asset", input)
   ),
   tool(
@@ -1314,7 +1335,7 @@ export const noteTools = [
   ),
   tool(
     "manage_comment",
-    "发评论用 create，回复用 reply。解决或重开只传 action 和 commentId。仅可修改、删除自己的内容。",
+    "发评论用 create 并传入原文 revision，回复用 reply。解决或重开只传 action 和 commentId。仅可修改、删除自己的内容。",
     {
       action: choice(
         "操作",
@@ -1329,6 +1350,7 @@ export const noteTools = [
       commentId: id("评论 ID"),
       replyId: id("回复 ID"),
       versionId,
+      revision: id("create 时必填，读取文档或定位目标返回的 revision"),
       body: str("评论或回复正文", { minLength: 1, maxLength: 8000 }),
       target: {
         type: "object",

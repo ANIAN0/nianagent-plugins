@@ -3,10 +3,11 @@
 import { useState } from "react"
 import { Button } from "@/ui/button"
 import { CodeMirrorMarkdownSurface } from "./editors/markdown-editor"
+import { MarkdownHtml } from "./markdown-html"
 import { renderCommentMarkdown } from "./markdown-renderer"
 
 export function MarkdownPreview({ text }: { text: string }) {
-  return <div dangerouslySetInnerHTML={{ __html: renderCommentMarkdown(text) }} />
+  return <MarkdownHtml html={renderCommentMarkdown(text)} />
 }
 
 export function MarkdownEditor({

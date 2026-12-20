@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect } from "react"
+import { useEffect, useState, useRef } from "react"
 
 /** 编辑态未保存离开提醒：阻止误关或刷新标签页丢失内容。 */
 export function useBeforeUnloadGuard(dirty: boolean) {
@@ -15,39 +15,135 @@ export function useBeforeUnloadGuard(dirty: boolean) {
   }, [dirty])
 }
 
-export function buildLocalDraftKey(
-  draftId: string,
-  versionId: string | undefined,
-  kind: "markdown" | "board"
+let writer = ""
+export function buildLocalDraftKey(id: string, kind: "markdown" | "board") {
+  return "moon-notes-draft:" + kind + ":" + id + ":"
+}
+
+export type Backup<T> = {
+  content: T
+  summary: string
+  revision: string
+  updatedAt: number
+}
+export function useBackup<T>(
+  prefix: string,
+  revision: string,
+  dirty: boolean,
+  content: T,
+  summary: string
 ) {
-  return `moon-notes-draft:${kind}:${draftId}:${versionId ?? "initial"}`
-}
-
-export function readLocalDraft<T>(key: string): T | null {
-  if (typeof window === "undefined") return null
-  try {
-    const raw = window.localStorage.getItem(key)
-    if (!raw) return null
-    return JSON.parse(raw) as T
-  } catch {
-    return null
+  const [key] = useState(() => prefix + (writer ||= crypto.randomUUID()))
+  const [saved, setSaved] = useState<boolean | null>(null)
+  const [copies, setCopies] = useState(() => {
+    const list: { key: string; data: Backup<T> }[] = []
+    try {
+      for (const name of Object.keys(localStorage)) {
+        if (!name.startsWith(prefix)) continue
+        try {
+          const data = JSON.parse(localStorage.getItem(name) ?? "null")
+          if (
+            typeof data?.summary !== "string" ||
+            typeof data.revision !== "string" ||
+            !Number.isFinite(data.updatedAt)
+          )
+            continue
+          if (
+            typeof content === "string"
+              ? typeof data.content !== "string"
+              : !Array.isArray(data.content?.nodes) ||
+                !Array.isArray(data.content?.edges)
+          )
+            continue
+          list.push({ key: name, data })
+        } catch {
+          continue
+        }
+      }
+    } catch {}
+    return list.sort((a, b) => b.data.updatedAt - a.data.updatedAt)
+  })
+  const candidate = copies[0]
+  const adopted = useRef<typeof candidate | undefined>(undefined)
+  function remove(copy: typeof candidate) {
+    try {
+      if (
+        copy &&
+        JSON.parse(localStorage.getItem(copy.key) ?? "null")?.updatedAt ===
+          copy.data.updatedAt
+      )
+        localStorage.removeItem(copy.key)
+    } catch {
+      setSaved(false)
+    }
+  }
+  function choose(restore: boolean) {
+    if (restore) {
+      adopted.current = candidate
+      setCopies([])
+    } else {
+      remove(candidate)
+      setCopies((items) => items.slice(1))
+    }
+  }
+  useEffect(() => {
+    if (candidate) return
+    try {
+      if (!dirty) {
+        localStorage.removeItem(key)
+        setSaved(null)
+        return
+      }
+      localStorage.setItem(
+        key,
+        JSON.stringify({ content, summary, revision, updatedAt: Date.now() })
+      )
+      if (adopted.current && adopted.current.key !== key)
+        remove(adopted.current)
+      adopted.current = undefined
+      setSaved(true)
+    } catch {
+      setSaved(false)
+    }
+  }, [key, candidate, revision, dirty, content, summary])
+  return {
+    candidate: candidate?.data,
+    choose,
+    status:
+      saved === false
+        ? "本地暂存失败，请勿关闭页面"
+        : saved
+          ? "已暂存到本地，尚未保存工作稿"
+          : "",
   }
 }
-
-export function writeLocalDraft<T>(key: string, value: T): void {
-  if (typeof window === "undefined") return
+export function clearBackup(id: string, kind: "markdown" | "board") {
   try {
-    window.localStorage.setItem(key, JSON.stringify(value))
-  } catch {
-    // 忽略容量或隐私模式限制
-  }
+    localStorage.removeItem(buildLocalDraftKey(id, kind) + writer)
+  } catch {}
 }
 
-export function clearLocalDraft(key: string): void {
-  if (typeof window === "undefined") return
-  try {
-    window.localStorage.removeItem(key)
-  } catch {
-    // ignore
-  }
+export function useSessionDraft<T>(name: string, empty: T) {
+  const [state, set] = useState<T>(empty)
+  const [failed, fail] = useState(false)
+  const [loaded, ready] = useState(false)
+  useEffect(() => {
+    try {
+      const saved = sessionStorage.getItem(name)
+      if (saved) set(JSON.parse(saved))
+    } catch {
+      fail(true)
+    }
+    ready(true)
+  }, [name])
+  useEffect(() => {
+    if (!loaded) return
+    try {
+      sessionStorage.setItem(name, JSON.stringify(state))
+      fail(false)
+    } catch {
+      fail(true)
+    }
+  }, [name, state, loaded])
+  return [state, set, failed] as const
 }

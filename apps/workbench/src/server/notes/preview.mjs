@@ -45,12 +45,12 @@ export const previewHeaders = (httpPort) => ({
  * 上限仅在泄漏场景兜底，超限明确拒绝（不自动挤掉在用会话）。 */
 export class PreviewSessions {
   constructor() {
-    /** @type {Map<string, {versionId: string, createdAt: number, lastUsed: number}>} */
+    /** @type {Map<string, {versionId: string, revision:string, createdAt: number, lastUsed: number}>} */
     this.map = new Map()
   }
 
   /** @param {string} versionId */
-  open(versionId) {
+  open(versionId, revision) {
     const now = Date.now()
     for (const [sid, session] of this.map)
       if (now - session.lastUsed > SESSION_TTL_MS) this.map.delete(sid)
@@ -63,7 +63,7 @@ export class PreviewSessions {
     for (let attempt = 0; attempt < 8; attempt++) {
       const sid = randomBytes(16).toString("hex")
       if (this.map.has(sid)) continue
-      this.map.set(sid, { versionId, createdAt: now, lastUsed: now })
+      this.map.set(sid, { versionId, revision, createdAt: now, lastUsed: now })
       return sid
     }
     throw Object.assign(new Error("无法分配独立预览会话，请重试。"), {
