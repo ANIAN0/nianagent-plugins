@@ -20,6 +20,8 @@ const preferencesOutputSchema = {
   properties: {
     provider: { type: "string", enum: PROVIDERS },
     targetLang: { type: "string", enum: TARGET_LANGS },
+    revision: { type: "string" },
+    visionFallback: { type: "boolean" },
     saveHistory: { type: "boolean" },
     fallbackToFree: { type: "boolean" },
     tencentSecretId: { type: "string" },
@@ -43,6 +45,8 @@ const preferencesOutputSchema = {
     "provider",
     "targetLang",
     "fallbackToFree",
+    "revision",
+    "visionFallback",
     "saveHistory",
     "tencentSecretId",
     "tencentSecretKeyMasked",
@@ -81,6 +85,8 @@ export const operations = {
       properties: {
         provider: { type: "string", enum: PROVIDERS },
         targetLang: { type: "string", enum: TARGET_LANGS },
+        revision: { type: "string" },
+        visionFallback: { type: "boolean" },
         saveHistory: { type: "boolean" },
         fallbackToFree: { type: "boolean" },
         tencentSecretId: { type: "string" },
@@ -111,6 +117,7 @@ export const operations = {
       type: "object",
       properties: {
         text: { type: "string" },
+        revision: { type: "string" },
         targetLang: { type: "string" },
       },
       additionalProperties: false,
@@ -136,9 +143,23 @@ export const operations = {
     output: {
       type: "object",
       properties: {
+        warning: { type: "string" },
         items: {
           type: "array",
-          items: { type: "object" },
+          items: {
+            type: "object",
+            properties: {
+              id: { type: "string" },
+              source: { type: "string" },
+              translated: { type: "string" },
+              channel: { type: "string" },
+              langLabel: { type: "string" },
+              targetCode: { type: "string" },
+              createdAt: { type: "number" },
+            },
+            required: ["id", "source", "translated", "channel", "langLabel", "createdAt"],
+            additionalProperties: false,
+          },
         },
       },
       required: ["items"],

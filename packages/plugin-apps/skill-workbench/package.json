@@ -3108,7 +3108,7 @@
           },
           {
             "name": "read_skill_blocks",
-            "description": "读取指定 Skill 的结构化段落列表（每段含 blockId、顺序、标题、正文与评估状态）及附属文件列表。",
+            "description": "读取指定 Skill 的结构化段落列表（每段含 blockId、顺序、标题、正文与评估状态）及附属文件列表。写入时传回 skill.revision，冲突后重新核对。",
             "effect": "read",
             "inputSchema": {
               "type": "object",
@@ -3116,6 +3116,15 @@
                 "skillId": {
                   "type": "string",
                   "description": "Skill ID"
+                },
+                "assetPath": {
+                  "type": "string",
+                  "description": "按需读取指定附属文件正文"
+                },
+                "historyOffset": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "description": "历史分页，首次传 0，后续传 nextOffset"
                 }
               },
               "required": [
@@ -3149,7 +3158,7 @@
           },
           {
             "name": "compare_versions",
-            "description": "对比 Skill 两个版本（0 表示当前草稿）之间的段落增删改与顺序变化。",
+            "description": "对比 Skill 两个版本（0 表示当前草稿）之间的段落与附属文件变化。历史按范围分页。",
             "effect": "read",
             "inputSchema": {
               "type": "object",
@@ -3165,6 +3174,11 @@
                 "toVersion": {
                   "type": "integer",
                   "minimum": 0
+                },
+                "offset": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "description": "变更记录分页偏移量"
                 }
               },
               "required": [
@@ -3272,12 +3286,17 @@
                 "reason": {
                   "type": "string",
                   "description": "新增此段落的原因"
+                },
+                "revision": {
+                  "type": "string",
+                  "description": "读取时返回的 skill.revision，冲突时重新读取并核对后提交"
                 }
               },
               "required": [
                 "skillId",
                 "content",
-                "reason"
+                "reason",
+                "revision"
               ],
               "additionalProperties": false
             }
@@ -3308,12 +3327,17 @@
                 "reason": {
                   "type": "string",
                   "description": "本次修改原因"
+                },
+                "revision": {
+                  "type": "string",
+                  "description": "读取时返回的 skill.revision，冲突时重新读取并核对后提交"
                 }
               },
               "required": [
                 "skillId",
                 "blockId",
-                "reason"
+                "reason",
+                "revision"
               ],
               "additionalProperties": false
             }
@@ -3336,12 +3360,17 @@
                 "reason": {
                   "type": "string",
                   "description": "删除原因"
+                },
+                "revision": {
+                  "type": "string",
+                  "description": "读取时返回的 skill.revision，冲突时重新读取并核对后提交"
                 }
               },
               "required": [
                 "skillId",
                 "blockId",
-                "reason"
+                "reason",
+                "revision"
               ],
               "additionalProperties": false
             }
@@ -3367,12 +3396,17 @@
                 "reason": {
                   "type": "string",
                   "description": "调整顺序的原因"
+                },
+                "revision": {
+                  "type": "string",
+                  "description": "读取时返回的 skill.revision，冲突时重新读取并核对后提交"
                 }
               },
               "required": [
                 "skillId",
                 "orderedBlockIds",
-                "reason"
+                "reason",
+                "revision"
               ],
               "additionalProperties": false
             }
@@ -3399,13 +3433,18 @@
                 "reason": {
                   "type": "string",
                   "description": "写入或修改原因"
+                },
+                "revision": {
+                  "type": "string",
+                  "description": "读取时返回的 skill.revision，冲突时重新读取并核对后提交"
                 }
               },
               "required": [
                 "skillId",
                 "relPath",
                 "content",
-                "reason"
+                "reason",
+                "revision"
               ],
               "additionalProperties": false
             }
@@ -3424,11 +3463,16 @@
                 "summary": {
                   "type": "string",
                   "description": "版本发布说明"
+                },
+                "revision": {
+                  "type": "string",
+                  "description": "读取时返回的 skill.revision，冲突时重新读取并核对后提交"
                 }
               },
               "required": [
                 "skillId",
-                "summary"
+                "summary",
+                "revision"
               ],
               "additionalProperties": false
             }
