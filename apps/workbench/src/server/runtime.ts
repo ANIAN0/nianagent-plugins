@@ -2,7 +2,7 @@ import { openNotesDomain } from "./notes/domain.mjs"
 import { PreviewInventory } from "./notes/preview-inventory.mjs"
 import * as preview from "./notes/preview.mjs"
 import { validatePluginValue } from "./validate"
-import { mkdir } from "node:fs/promises"
+import { USER_VERSION } from "./notes/schema.mjs"
 import { join } from "node:path"
 import { getSharedCore, newTraceId } from "./core"
 
@@ -68,7 +68,7 @@ const globalForRuntime = globalThis as unknown as {
 
 async function createRuntime(): Promise<WorkbenchRuntime> {
   const core = getSharedCore()
-  await mkdir(join(core.dataDirs.notes, "v2"), { recursive: true })
+  const directory = join(core.dataDirs.notes, `v${USER_VERSION}`)
 
   let dataVersion = Date.now()
   const waiters = new Set<() => void>()
@@ -81,7 +81,7 @@ async function createRuntime(): Promise<WorkbenchRuntime> {
   const previewSessions = new preview.PreviewSessions()
   const baseUrl = `http://127.0.0.1:${core.port}/`
 
-  const { store, v2 } = await openNotesDomain(join(core.dataDirs.notes, "v2"), {
+  const { store, v2 } = await openNotesDomain(directory, {
     event: () => {},
     baseUrl,
     logger: { append: () => {} },

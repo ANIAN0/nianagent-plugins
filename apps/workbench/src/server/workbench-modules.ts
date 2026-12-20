@@ -44,7 +44,7 @@ export function isPluginRpcPath(path: string) {
 type PluginConfig = {
   development?: Record<string, { inactive?: boolean; dataDirectory?: string }>
   aliases?: Record<string, string>
-  entries?: Record<string, { enabled?: boolean; configuration?: string }>
+  entries?: Record<string, { enabled?: boolean; configuration?: string; revision?: number }>
 }
 
 export function connectionConfig() {
@@ -102,6 +102,8 @@ export async function businessSettings(plugin: string) {
   const id = config?.aliases?.[plugin] ?? plugin
   return {
     directory: dataDirectory(file, config, id),
+    managed: !!managed,
+    revision: config?.entries?.[id]?.revision,
     configuration: JSON.parse(config?.entries?.[id]?.configuration ?? "{}"),
   }
 }

@@ -1,6 +1,6 @@
 import { watchFile } from "node:fs"
 import { mkdir } from "node:fs/promises"
-import { enabledModules } from "./workbench-modules"
+import { connectionConfig, developmentEndpoint, enabledModules } from "./workbench-modules"
 import { join } from "node:path"
 import { NextResponse } from "next/server"
 import { getSharedCore, matchesWorkbenchProcess } from "./core"
@@ -35,7 +35,8 @@ async function createSessionsRuntime(): Promise<SessionsRuntime> {
   const dataDir = core.dataDirs.sessions
   await mkdir(dataDir, { recursive: true })
 
-  const initialEnabled = process.env.MOON_WORKBENCH_PLUGIN_CONFIG
+  const configFile = connectionConfig()
+  const initialEnabled = configFile
     ? (await enabledModules()).some(module => module.id === "sessions")
     : process.env.MOON_SESSIONS_MODULE_ENABLED !== "0"
   const gate = new SessionPolicyGate(dataDir, initialEnabled)
@@ -47,7 +48,6 @@ async function createSessionsRuntime(): Promise<SessionsRuntime> {
     gate,
     moonConversationsDir: core.moonConversationsDir,
   })
-  const configFile = process.env.MOON_WORKBENCH_PLUGIN_CONFIG
   let configured = initialEnabled
   let paused = false
   function updateGate(enabled: boolean) {
@@ -81,9 +81,12 @@ async function createSessionsRuntime(): Promise<SessionsRuntime> {
   }
   await indexer.start()
   // The worker can stay cold while a page, index scan or overlay long poll is active.
-  if (configFile) watchFile(configFile, { interval: 250, persistent: false }, () => {
-    void Promise.resolve(pendingRefresh).catch(() => {}).then(refreshModuleState).catch(() => {})
-  })
+  for (const file of [configFile, developmentEndpoint()]) {
+    if (!file) continue
+    watchFile(file, { interval: 250, persistent: false }, () => {
+      void Promise.resolve(pendingRefresh).catch(() => {}).then(refreshModuleState).catch(() => {})
+    })
+  }
 
   const reader = new LayeredSessionReader({
     store,

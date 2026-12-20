@@ -1,0 +1,208 @@
+import Ajv from "ajv"
+import { join } from "node:path"
+import { watchFile } from "node:fs"
+import { mkdir } from "node:fs/promises"
+import { createPluginStorage } from "@moon/workbench-shared/plugin-storage.mjs"
+import { createProjectRegistry } from "@moon/workbench-shared/project-registry.mjs"
+import { readWorkspaceDocument } from "@moon/workbench-shared/workspace-document.mjs"
+import { getSharedCore, workbenchDataRoot } from "./core"
+import {
+  activePluginConfig,
+  businessSettings,
+  connectionConfig,
+  developmentEndpoint,
+  workbenchIsUpdating,
+} from "./workbench-modules"
+import { createTasks, execGit } from "./git-tasks.mjs"
+
+// Both the desktop tool adapters and the HTTP API use the same domain code.
+const loaders = new Map([
+  ["board", () => import("../../../../packages/plugin-apps/board/host.mjs")],
+  [
+    "git-repos",
+    () => import("../../../../packages/plugin-apps/git-repos/host.mjs"),
+  ],
+  [
+    "agents-md",
+    () => import("../../../../packages/plugin-apps/agents-md/host.mjs"),
+  ],
+  [
+    "project-manager",
+    () => import("../../../../packages/plugin-apps/project-manager/host.mjs"),
+  ],
+])
+const ajv = new Ajv({ ownProperties: true, strict: false })
+const instances = (globalThis.__moonBusinessInstances ??= new Map())
+const problem = (message, status) =>
+  Object.assign(new Error(message), { status })
+
+async function activate(id, directory, configuration) {
+  const projectDataRoot = getSharedCore().projectDataRoot ?? workbenchDataRoot()
+  await mkdir(directory, { recursive: true })
+  const { storage } = createPluginStorage(directory)
+  const projects = createProjectRegistry(projectDataRoot, {
+    list: async () =>
+      (await readWorkspaceDocument(
+        join(projectDataRoot, "workspaces.json")
+      )) ?? { items: [] },
+  })
+  const domain = await loaders.get(id)()
+  let closed = false
+  const application = await domain.activate({
+    directory,
+    configuration,
+    storage,
+    projects,
+    scope: {
+      guard() {
+        if (closed) throw problem("应用已停止。", 409)
+      },
+    },
+    processes: { exec: execGit },
+    tasks: createTasks(),
+    async dispatch(method, target, signal) {
+      if (
+        method !== "pluginCall" ||
+        !["agents-md", "skill-workbench"].includes(target.id)
+      )
+        throw problem("不支持的跨应用操作。", 403)
+      const input = JSON.parse(target.payload)
+      let result
+      if (target.id === "skill-workbench") {
+        await businessSettings(target.id)
+        const { management } = await import("./skill-management/management.mjs")
+        result = await management.execute(target.operation, input, signal)
+      } else {
+        result = await execute(target.id, target.operation, input, signal)
+      }
+      return { payload: JSON.stringify(result) }
+    },
+  })
+  return {
+    operations: application.operations,
+    storage,
+    close() {
+      closed = true
+      return application.close?.()
+    },
+  }
+}
+
+// Serialize activation and disposal per application, including configuration
+// changes that arrive while an old instance is still starting.
+const pending = (globalThis.__moonBusinessPending ??= new Map())
+function instance(id, refreshOnly = false) {
+  const next = (pending.get(id) ?? Promise.resolve()).catch(() => {}).then(async () => {
+    const old = instances.get(id)
+    if (!old && refreshOnly) return
+    let settings
+    try {
+      settings = await businessSettings(id)
+    } catch (error) {
+      instances.delete(id)
+      await old?.app.close()
+      throw error
+    }
+    const key = JSON.stringify(settings)
+    if (old?.key === key) return old.app
+    instances.delete(id)
+    await old?.app.close()
+    if (refreshOnly) return
+    const app = await activate(id, settings.directory, settings.configuration)
+    instances.set(id, { key, app })
+    return app
+  })
+  pending.set(id, next)
+  return next.finally(() => {
+    if (pending.get(id) === next) pending.delete(id)
+  })
+}
+
+if (!globalThis.__moonBusinessWatching) {
+  globalThis.__moonBusinessWatching = true
+  for (const file of [connectionConfig(), developmentEndpoint()]) {
+    if (!file) continue
+    watchFile(file, { interval: 250, persistent: false }, () => {
+      for (const id of new Set([...instances.keys(), ...pending.keys()])) {
+        void instance(id, true).catch((error) => {
+          if (error.status !== 404) console.error("工作台应用释放失败", id, error)
+        })
+      }
+    })
+  }
+}
+
+async function execute(id, operation, input, signal) {
+  if (await workbenchIsUpdating()) throw problem("工作台正在更新。", 503)
+  const { operations, storage } = await instance(id)
+  const spec = Object.hasOwn(operations, operation) && operations[operation]
+  if (!spec || spec.toolOnly) throw problem("未知的应用操作。", 404)
+  if (!ajv.validate(spec.input, input))
+    throw problem("操作参数与接口契约不符。", 400)
+  if (id === "project-manager" && operation === "applyChange") {
+    const preview = await storage.readJson(
+      join("previews", input.previewId + ".json"),
+      null
+    )
+    if (["mcp", "cleanup"].includes(preview?.kind))
+      throw problem("MCP 配置需要连接 Moon 桌面端。", 424)
+  }
+  signal.throwIfAborted()
+  return spec.execute(input, { signal }, signal)
+}
+
+const desktop = new Set([
+  "chooseDirectory",
+  "projectTrust",
+  "verifyMcp",
+  "readDefinition",
+  "listDefinitions",
+  "listMoonMcps",
+  "saveDefinition",
+  "inheritedMcp",
+  "importMcp",
+])
+
+export function businessRoute(id) {
+  return async function POST(request, context) {
+    const { operation } = await context.params
+    const origin = request.headers.get("origin")
+    if (
+      !origin ||
+      origin !== "http://" + request.headers.get("host") ||
+      request.headers.get("content-type")?.split(";")[0] !== "application/json"
+    )
+      return Response.json(
+        { error: "仅允许工作台同源 JSON 请求。" },
+        { status: 403 }
+      )
+    try {
+      const input = await request.json()
+      const requiresDesktop =
+        (id === "git-repos" && operation === "pickDirectory") ||
+        (id === "project-manager" &&
+          (desktop.has(operation) ||
+            (operation === "previewChange" &&
+              input?.change?.kind?.startsWith("mcp."))))
+      if (requiresDesktop) throw problem("此操作需要连接 Moon 桌面端。", 424)
+      const data = await execute(id, operation, input, request.signal)
+      return Response.json(data, { headers: { "cache-control": "no-store" } })
+    } catch (error) {
+      const status =
+        Number.isInteger(error.status) &&
+        error.status >= 400 &&
+        error.status <= 599
+          ? error.status
+          : error instanceof SyntaxError
+            ? 400
+            : 500
+      return Response.json(
+        {
+          error: error.message || "工作台操作失败。",
+          desktop: status === 424 && !!(await activePluginConfig()),
+        },
+        { status }
+      )
+    }
+  }
+}

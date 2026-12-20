@@ -25,7 +25,19 @@ const PATTERNS = [
   },
 ];
 
-/** 对任意错误文本/摘要做出口脱敏；非字符串原样返回（结构化调用方自行处理）。 */
+/**
+ * 对任意错误文本/摘要做出口脱敏；非字符串原样返回（结构化调用方自行处理）。
+ * @overload
+ * @param {string} text
+ * @returns {string}
+ */
+/**
+ * @template T
+ * @overload
+ * @param {T} text
+ * @returns {T | string}
+ */
+/** @param {unknown} text */
 export function redactSensitive(text) {
   if (typeof text !== "string" || text === "") return text;
   let out = text;

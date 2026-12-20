@@ -1,9 +1,10 @@
 // @ts-check
 // S2a 工作台核心域存储（正式模块，S0c 契约 v1 + Q15 局部修订）：
-// - 数据根 <host.directory>/v2/：workbench.db + staging/ + artifacts/ + backups/ + recovery/
+// - 数据根 <host.directory>/v4/：workbench.db + staging/ + artifacts/ + backups/ + recovery/
 // - 发布协议：staging → 清单核对（无哈希）→ 派生冻结表示 → 逐文件 sync → 同卷改名封存 → 登记 sealed → 短事务建版本 + CAS
 // - 重放核对先于 base CAS；request_key 全局唯一且完整输入签名（含 actor）；线程固定创建时版本并持久化锚点快照
 // - 身份：actor 由调用方上下文传入（MCP=认证解析，UI=local-user），本模块不解析凭据
+import { USER_VERSION } from "./schema.mjs"
 import { DatabaseSync, backup as sqliteBackup } from "node:sqlite"
 import {
   copyFile,
@@ -34,7 +35,17 @@ import {
 export { WorkbenchError }
 
 const APPLICATION_ID = 0x4d4f4e42 // "MONB"
-const USER_VERSION = 3
+// Immutable content can be referenced by both the working copy and snapshots.
+const versionSchema = `
+      CREATE TABLE IF NOT EXISTS versions (
+        id TEXT PRIMARY KEY, draft_id TEXT NOT NULL REFERENCES drafts(id), sequence INTEGER NOT NULL,
+        artifact_id TEXT NOT NULL REFERENCES artifacts(id), base_sequence INTEGER NOT NULL,
+        actor_id TEXT NOT NULL, request_key TEXT NOT NULL UNIQUE, summary TEXT,
+        created_at TEXT NOT NULL, deleted_at TEXT, UNIQUE(draft_id, sequence)
+      );
+      CREATE INDEX IF NOT EXISTS version_artifacts ON versions(artifact_id);
+`
+
 const DB_NAME = "workbench.db"
 const BACKUP_KEEP = 7
 const MAX_DIFF_CELLS = 4_000_000
@@ -227,7 +238,7 @@ export class WorkbenchStore {
         .get().user_version
       if (applicationId === 0 && userVersion === 0) {
         if (existingSize === null) {
-          this.createSchema()
+          this.tx(() => this.createSchema())
         } else {
           throw new WorkbenchError(
             "storage_failure",
@@ -239,37 +250,17 @@ export class WorkbenchStore {
           "storage_failure",
           "工作台库标识不符，原文件保留。"
         )
-      } else if (userVersion === 1) {
-        this.migrateV1ToV2()
-        this.migrateV2ToV3()
-      } else if (userVersion === 2) {
-        this.migrateV2ToV3()
       } else if (userVersion !== USER_VERSION) {
         throw new WorkbenchError(
           "storage_failure",
           `工作台库版本 ${userVersion} 无法识别，原文件保留。`
         )
       }
-      // 早期 v3 库缺少草稿共识字段；同版数据库按实际结构补齐。
-      this.tx(() => {
-        const threadColumns = this.db
-          .prepare("PRAGMA table_info(threads)")
-          .all()
-        if (!threadColumns.some((column) => column.name === "created_revision"))
-          this.db.exec("ALTER TABLE threads ADD COLUMN created_revision TEXT")
-        if (
-          !threadColumns.some((column) => column.name === "resolved_revision")
-        )
-          this.db.exec("ALTER TABLE threads ADD COLUMN resolved_revision TEXT")
-        const columns = this.db.prepare("PRAGMA table_info(drafts)").all()
-        if (!columns.some((column) => column.name === "consensus_status"))
-          this.db.exec(
-            "ALTER TABLE drafts ADD COLUMN consensus_status TEXT NOT NULL DEFAULT 'discussing'"
-          )
-      })
-      this.db.exec(`CREATE TABLE IF NOT EXISTS retired_working_artifacts (
-        id TEXT PRIMARY KEY REFERENCES artifacts(id) ON DELETE CASCADE
-      )`)
+      // Reads and mutations share the same visibility rule. Draft removal still
+      // addresses all underlying rows, including comments in the recycle bin.
+      this.db.exec(`CREATE TEMP VIEW active_threads AS
+        SELECT t.* FROM threads t JOIN versions v ON v.id = t.version_id
+        WHERE v.deleted_at IS NULL`)
       // 健康检查通过才允许启动并创建备份；坏库不轮转好恢复点（Q08）
       const check = this.db.prepare("PRAGMA quick_check").get()
       if (!check || check.quick_check !== "ok")
@@ -328,18 +319,16 @@ export class WorkbenchStore {
         state TEXT NOT NULL CHECK(state IN ('staged','sealed')), file_count INTEGER NOT NULL,
         total_bytes INTEGER NOT NULL, imported_by TEXT NOT NULL, created_at TEXT NOT NULL
       );
-      CREATE TABLE IF NOT EXISTS versions (
-        id TEXT PRIMARY KEY, draft_id TEXT NOT NULL REFERENCES drafts(id), sequence INTEGER NOT NULL,
-        artifact_id TEXT NOT NULL UNIQUE REFERENCES artifacts(id), base_sequence INTEGER NOT NULL,
-        actor_id TEXT NOT NULL, request_key TEXT NOT NULL UNIQUE, summary TEXT,
-        created_at TEXT NOT NULL, UNIQUE(draft_id, sequence)
+      ${versionSchema}
+      CREATE TABLE IF NOT EXISTS retired_working_artifacts (
+        id TEXT PRIMARY KEY REFERENCES artifacts(id) ON DELETE CASCADE
       );
       CREATE TABLE IF NOT EXISTS threads (
         id TEXT PRIMARY KEY, draft_id TEXT NOT NULL REFERENCES drafts(id),
         version_id TEXT NOT NULL REFERENCES versions(id), author_actor TEXT NOT NULL,
         anchor TEXT NOT NULL,
         status TEXT NOT NULL CHECK(status IN ('open','resolved')), created_at TEXT NOT NULL,
-        resolved_at TEXT, resolved_by TEXT
+        resolved_at TEXT, resolved_by TEXT, created_revision TEXT, resolved_revision TEXT
       );
       CREATE TABLE IF NOT EXISTS replies (
         id TEXT PRIMARY KEY, thread_id TEXT NOT NULL REFERENCES threads(id),
@@ -353,242 +342,6 @@ export class WorkbenchStore {
         request_key TEXT NOT NULL UNIQUE, created_at TEXT NOT NULL
       );
     `)
-  }
-
-  /** v1 → v2 迁移：补齐锚点、导入者与请求身份列；历史线程锚点不可恢复，回填 unresolved 显式标注（不伪造）。 */
-  migrateV1ToV2() {
-    this.tx(() => {
-      const addColumn = (table, ddl) => {
-        const columns = this.db
-          .prepare(`PRAGMA table_info(${table})`)
-          .all()
-          .map((row) => row.name)
-        if (!columns.includes(ddl.split(" ")[0]))
-          this.db.exec(`ALTER TABLE ${table} ADD COLUMN ${ddl};`)
-      }
-      addColumn("projects", "actor_id TEXT NOT NULL DEFAULT 'legacy-import'")
-      addColumn("projects", "request_key TEXT")
-      addColumn("directories", "actor_id TEXT NOT NULL DEFAULT 'legacy-import'")
-      addColumn("directories", "request_key TEXT")
-      addColumn("drafts", "actor_id TEXT NOT NULL DEFAULT 'legacy-import'")
-      addColumn("drafts", "request_key TEXT")
-      addColumn(
-        "artifacts",
-        "imported_by TEXT NOT NULL DEFAULT 'legacy-import'"
-      )
-      addColumn("threads", "anchor TEXT")
-      addColumn("status_events", "request_key TEXT")
-      this.db.exec(
-        "UPDATE projects SET request_key = 'migrated:' || id WHERE request_key IS NULL"
-      )
-      this.db.exec(
-        "UPDATE directories SET request_key = 'migrated:' || id WHERE request_key IS NULL"
-      )
-      this.db.exec(
-        "UPDATE drafts SET request_key = 'migrated:' || id WHERE request_key IS NULL"
-      )
-      this.db.exec(
-        `UPDATE threads SET anchor = '{"kind":"unresolved"}' WHERE anchor IS NULL`
-      )
-      this.db.exec(
-        "CREATE UNIQUE INDEX IF NOT EXISTS projects_request_key_uq ON projects(request_key)"
-      )
-      this.db.exec(
-        "CREATE UNIQUE INDEX IF NOT EXISTS directories_request_key_uq ON directories(request_key)"
-      )
-      this.db.exec(
-        "CREATE UNIQUE INDEX IF NOT EXISTS drafts_request_key_uq ON drafts(request_key)"
-      )
-      this.db.exec(
-        "CREATE UNIQUE INDEX IF NOT EXISTS status_events_request_key_uq ON status_events(request_key)"
-      )
-      this.db.exec(`PRAGMA user_version = ${USER_VERSION};`)
-    })
-  }
-
-  /** v2 → v3 迁移（AC06）：新增统一写回执表，并从既有实体行/事件行回填原始请求身份
-   * 与原结果（签名按各操作原始输入字段构造），历史键重放语义与新增写完全一致。 */
-  migrateV2ToV3() {
-    this.tx(() => {
-      this.db.exec(`
-        CREATE TABLE IF NOT EXISTS write_receipts (
-          request_key TEXT PRIMARY KEY,
-          operation TEXT NOT NULL,
-          actor_id TEXT NOT NULL,
-          target_id TEXT NOT NULL,
-          input_sig TEXT NOT NULL,
-          result TEXT NOT NULL,
-          created_at TEXT NOT NULL
-        );
-      `)
-      const put = (operation, actorId, targetId, input, result, createdAt) => {
-        if (!input.requestKey) return
-        this.db
-          .prepare(
-            "INSERT OR IGNORE INTO write_receipts (request_key, operation, actor_id, target_id, input_sig, result, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)"
-          )
-          .run(
-            input.requestKey,
-            operation,
-            actorId,
-            targetId,
-            canonical(input),
-            JSON.stringify(result),
-            createdAt
-          )
-      }
-      for (const row of this.db
-        .prepare(
-          "SELECT id, name, actor_id, request_key, created_at FROM projects"
-        )
-        .all())
-        if (row.request_key)
-          put(
-            "create_project",
-            row.actor_id,
-            row.id,
-            { name: row.name, requestKey: row.request_key },
-            { id: row.id, name: row.name },
-            row.created_at
-          )
-      for (const row of this.db
-        .prepare(
-          "SELECT id, project_id, parent_id, name, actor_id, request_key, created_at FROM directories"
-        )
-        .all())
-        if (row.request_key)
-          put(
-            "create_directory",
-            row.actor_id,
-            row.id,
-            {
-              projectId: row.project_id,
-              parentId: row.parent_id ?? null,
-              name: row.name,
-              requestKey: row.request_key,
-            },
-            {
-              id: row.id,
-              projectId: row.project_id,
-              parentId: row.parent_id ?? null,
-              name: row.name,
-            },
-            row.created_at
-          )
-      for (const row of this.db
-        .prepare(
-          "SELECT id, directory_id, kind, title, actor_id, request_key, created_at FROM drafts"
-        )
-        .all())
-        if (row.request_key)
-          put(
-            "create_draft",
-            row.actor_id,
-            row.id,
-            {
-              directoryId: row.directory_id,
-              kind: row.kind,
-              title: row.title,
-              requestKey: row.request_key,
-            },
-            {
-              id: row.id,
-              directoryId: row.directory_id,
-              kind: row.kind,
-              title: row.title,
-            },
-            row.created_at
-          )
-      for (const row of this.db
-        .prepare(
-          "SELECT id, draft_id, sequence, base_sequence, artifact_id, actor_id, request_key, summary, created_at FROM versions"
-        )
-        .all())
-        if (row.request_key)
-          put(
-            "publish_version",
-            row.actor_id,
-            row.id,
-            {
-              draftId: row.draft_id,
-              baseSequence: row.base_sequence,
-              artifactId: row.artifact_id,
-              summary: row.summary ?? null,
-              requestKey: row.request_key,
-            },
-            {
-              versionId: row.id,
-              sequence: row.sequence,
-              artifactId: row.artifact_id,
-            },
-            row.created_at
-          )
-      for (const row of this.db
-        .prepare(
-          "SELECT r.id, r.thread_id, r.author_actor, r.body, r.related_version_id, r.request_key, r.created_at, t.version_id AS thread_version_id, t.anchor AS thread_anchor FROM replies r JOIN threads t ON t.id = r.thread_id"
-        )
-        .all()) {
-        if (!row.request_key) continue
-        let anchor
-        try {
-          anchor = JSON.parse(row.thread_anchor ?? "null")
-        } catch {
-          // 损坏锚点回填为 corrupt 语义（与读取侧一致），签名不含内容
-          anchor = { kind: "corrupt" }
-        }
-        const firstReplyId = this.db
-          .prepare(
-            "SELECT id FROM replies WHERE thread_id = ? ORDER BY created_at, id LIMIT 1"
-          )
-          .get(row.thread_id)?.id
-        if (row.id === firstReplyId)
-          put(
-            "create_thread",
-            row.author_actor,
-            row.thread_id,
-            {
-              versionId: row.thread_version_id,
-              anchor,
-              body: row.body,
-              requestKey: row.request_key,
-            },
-            { threadId: row.thread_id, replyId: row.id, anchor },
-            row.created_at
-          )
-        else
-          put(
-            "add_reply",
-            row.author_actor,
-            row.thread_id,
-            {
-              threadId: row.thread_id,
-              body: row.body,
-              relatedVersionId: row.related_version_id ?? null,
-              requestKey: row.request_key,
-            },
-            { replyId: row.id },
-            row.created_at
-          )
-      }
-      for (const row of this.db
-        .prepare(
-          "SELECT thread_id, actor_id, to_status, request_key, created_at FROM status_events WHERE request_key IS NOT NULL"
-        )
-        .all())
-        put(
-          "set_thread_status",
-          row.actor_id,
-          row.thread_id,
-          {
-            threadId: row.thread_id,
-            status: row.to_status,
-            requestKey: row.request_key,
-          },
-          { threadId: row.thread_id, status: row.to_status, changed: true },
-          row.created_at
-        )
-      this.db.exec(`PRAGMA user_version = ${USER_VERSION};`)
-    })
   }
 
   /** AC06：统一写请求身份。同键+同作者+同输入签名 → 返回保存的原结果（replayed:true，
@@ -726,6 +479,7 @@ export class WorkbenchStore {
         if (
           probe.prepare("PRAGMA application_id").get().application_id ===
             APPLICATION_ID &&
+          probe.prepare("PRAGMA user_version").get().user_version === USER_VERSION &&
           probe.prepare("PRAGMA quick_check").get().quick_check === "ok"
         )
           dirs.push(name)
@@ -1310,7 +1064,8 @@ export class WorkbenchStore {
               "metadata_revision_conflict",
               "请刷新工作稿再确认共识。"
             )
-          this.freezeHead(draftId, "已达成共识")
+          if (!this.head(draftId))
+            throw new WorkbenchError("validation_failed", "请先保存工作稿。")
         }
         this.db
           .prepare(
@@ -1482,38 +1237,87 @@ export class WorkbenchStore {
   }
 
   // sequence=0 是唯一可写槽位，正序号始终是不可变快照。
-  // 快照留存时原位封存，下一次保存才分配新槽位，旧链接及讨论外键保持有效。
+  // 历史快照共享不可变产物，保存工作稿只替换工作稿指针。
   head(draftId) {
     assertId(draftId, "草稿标识")
     return this.db
       .prepare(
         `SELECT id, draft_id AS draftId, sequence, artifact_id AS artifactId,
               actor_id AS actorId, summary, created_at AS createdAt
-       FROM versions WHERE draft_id = ? ORDER BY (sequence = 0) DESC, sequence DESC LIMIT 1`
+       FROM versions WHERE draft_id = ? AND sequence = 0`
       )
       .get(draftId)
   }
 
-  freezeHead(draftId, summary) {
+  // Called only inside an explicit snapshot or legacy explicit publish transaction.
+  createSnapshot(draftId, actorId, requestKey, summary) {
     const head = this.head(draftId)
     if (!head) throw new WorkbenchError("validation_failed", "请先保存工作稿。")
-    if (head.sequence > 0) return head.sequence
     const sequence = this.db
       .prepare(
         "SELECT MAX(sequence) + 1 AS next FROM versions WHERE draft_id = ?"
       )
       .get(draftId).next
+    const versionId = randomUUID()
     this.db
       .prepare(
-        "UPDATE versions SET sequence = ?, summary = COALESCE(?, summary), created_at = ? WHERE id = ?"
+        `
+      INSERT INTO versions (id,draft_id,sequence,artifact_id,base_sequence,actor_id,request_key,summary,created_at)
+      VALUES (?,?,?,?,?,?,?,?,?)
+    `
       )
-      .run(sequence, summary ?? null, now(), head.id)
+      .run(
+        versionId,
+        draftId,
+        sequence,
+        head.artifactId,
+        sequence - 1,
+        actorId,
+        requestKey,
+        summary?.trim() || null,
+        now()
+      )
     this.db
       .prepare(
         "UPDATE drafts SET review_revision = review_revision + 1 WHERE id = ?"
       )
       .run(draftId)
-    return sequence
+    return { versionId, sequence, revision: head.artifactId }
+  }
+
+  setVersionDeleted(input, actorId) {
+    const { draftId, versionId, deleted } = input
+    assertId(draftId, "草稿标识")
+    assertId(versionId, "版本标识")
+    return this.writeReceipt(
+      "set_version_deleted",
+      actorId,
+      versionId,
+      input,
+      () => {
+        const row = this.db
+          .prepare(
+            "SELECT sequence, deleted_at FROM versions WHERE draft_id = ? AND id = ?"
+          )
+          .get(draftId, versionId)
+        if (!row) throw new WorkbenchError("not_found", "版本不存在。")
+        if (!row.sequence)
+          throw new WorkbenchError("validation_failed", "不能删除工作稿。")
+        if (this.draft(draftId).archivedAt)
+          throw new WorkbenchError("archived", "文档已归档。")
+        if (Boolean(row.deleted_at) !== deleted) {
+          this.db
+            .prepare("UPDATE versions SET deleted_at = ? WHERE id = ?")
+            .run(deleted ? now() : null, versionId)
+          this.db
+            .prepare(
+              "UPDATE drafts SET review_revision = review_revision + 1 WHERE id = ?"
+            )
+            .run(draftId)
+        }
+        return { versionId, sequence: row.sequence, deleted }
+      }
+    )
   }
 
   saveDocument(input, actorId, artifactId) {
@@ -1537,21 +1341,24 @@ export class WorkbenchStore {
           "version_conflict",
           "工作稿已修改，请重新读取并合并修改。"
         )
-      if (input.snapshot) {
-        const sequence = this.freezeHead(draftId, summary)
-        return { versionId: head.id, revision: head.artifactId, sequence }
-      }
+      if (input.snapshot === true)
+        return this.createSnapshot(draftId, actorId, requestKey, summary)
       const artifact = this.db
         .prepare("SELECT kind, state FROM artifacts WHERE id = ?")
         .get(artifactId)
       if (artifact?.state !== "sealed" || artifact.kind !== draft.kind)
         throw new WorkbenchError("validation_failed", "工作稿内容类型不符。")
-      const working = head?.sequence === 0
-      const versionId = working ? head.id : randomUUID()
-      if (working) {
+      const versionId = head?.id ?? randomUUID()
+      if (head) {
         this.db
-          .prepare("INSERT INTO retired_working_artifacts (id) VALUES (?)")
-          .run(head.artifactId)
+          .prepare(
+            `
+          INSERT OR IGNORE INTO retired_working_artifacts (id)
+          SELECT ? WHERE NOT EXISTS (
+            SELECT 1 FROM versions WHERE artifact_id = ? AND sequence > 0
+          )`
+          )
+          .run(head.artifactId, head.artifactId)
         this.db
           .prepare(
             `UPDATE versions SET artifact_id = ?, actor_id = ?, request_key = ?, summary = ?, created_at = ?
@@ -1575,7 +1382,7 @@ export class WorkbenchStore {
             versionId,
             draftId,
             artifactId,
-            head?.sequence ?? 0,
+            0,
             actorId,
             requestKey,
             summary ?? null,
@@ -1658,7 +1465,15 @@ export class WorkbenchStore {
             "validation_failed",
             "产物类型与草稿类型不符。"
           )
-        if (this.head(draftId)?.sequence === 0)
+        const working = this.head(draftId)
+        if (
+          working &&
+          !this.db
+            .prepare(
+              "SELECT 1 FROM versions WHERE draft_id = ? AND sequence = ? AND artifact_id = ? AND deleted_at IS NULL AND sequence > 0"
+            )
+            .get(draftId, baseSequence, working.artifactId)
+        )
           throw new WorkbenchError(
             "version_conflict",
             "存在未留存的工作稿，请先读取工作稿并使用 revision 保存或留存。"
@@ -1675,26 +1490,36 @@ export class WorkbenchStore {
             "version_conflict",
             `baseSequence 过期：当前 ${latest}，请求 ${baseSequence}`
           )
-        const sequence = latest + 1
-        const versionId = randomUUID()
+        // Legacy explicit publish also keeps an independent working copy.
         this.db
           .prepare(
-            "INSERT INTO versions (id, draft_id, sequence, artifact_id, base_sequence, actor_id, request_key, summary, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)"
+            `
+          INSERT INTO versions (id,draft_id,sequence,artifact_id,base_sequence,actor_id,request_key,created_at)
+          VALUES (?,?,0,?,?,?,?,?)
+          ON CONFLICT(draft_id,sequence) DO UPDATE SET
+            artifact_id=excluded.artifact_id, base_sequence=excluded.base_sequence,
+            actor_id=excluded.actor_id, request_key=excluded.request_key,
+            summary=NULL, created_at=excluded.created_at
+        `
           )
           .run(
-            versionId,
+            randomUUID(),
             draftId,
-            sequence,
             artifactId,
-            baseSequence,
+            latest,
             actorId,
-            requestKey,
-            summary ?? null,
+            randomUUID(),
             now()
           )
+        const { versionId, sequence } = this.createSnapshot(
+          draftId,
+          actorId,
+          requestKey,
+          summary
+        )
         this.db
           .prepare(
-            "UPDATE drafts SET consensus_status = 'discussing', metadata_revision = metadata_revision + 1, review_revision = review_revision + 1, updated_at = ? WHERE id = ?"
+            "UPDATE drafts SET consensus_status = 'discussing', metadata_revision = metadata_revision + 1, updated_at = ? WHERE id = ?"
           )
           .run(now(), draftId)
         return { versionId, sequence, artifactId }
@@ -1754,21 +1579,20 @@ export class WorkbenchStore {
 
   // ---- 版本读取 / 比较 ----
 
-  listVersions(draftId, cursor, limit = 50) {
+  listVersions(draftId, cursor, limit = 50, deleted = false) {
     assertId(draftId, "草稿标识")
     const seq = cursor === undefined || cursor === null ? null : Number(cursor)
-    const rows =
-      seq === null
-        ? this.db
-            .prepare(
-              "SELECT id, sequence, artifact_id AS artifactId, actor_id AS actorId, summary, created_at AS createdAt FROM versions WHERE draft_id = ? AND sequence > 0 ORDER BY sequence DESC LIMIT ?"
-            )
-            .all(draftId, limit + 1)
-        : this.db
-            .prepare(
-              "SELECT id, sequence, artifact_id AS artifactId, actor_id AS actorId, summary, created_at AS createdAt FROM versions WHERE draft_id = ? AND sequence > 0 AND sequence < ? ORDER BY sequence DESC LIMIT ?"
-            )
-            .all(draftId, seq, limit + 1)
+    const rows = this.db
+      .prepare(
+        `
+      SELECT id, sequence, artifact_id AS artifactId, actor_id AS actorId, summary,
+             created_at AS createdAt, deleted_at AS deletedAt
+      FROM versions WHERE draft_id = ? AND sequence > 0
+        AND (deleted_at IS NOT NULL) = ? AND (? IS NULL OR sequence < ?)
+      ORDER BY sequence DESC LIMIT ?
+    `
+      )
+      .all(draftId, Number(deleted), seq, seq, limit + 1)
     const complete = rows.length <= limit
     const items = complete ? rows : rows.slice(0, limit)
     return {
@@ -1782,10 +1606,14 @@ export class WorkbenchStore {
     assertId(id, "版本标识")
     const row = this.db
       .prepare(
-        "SELECT id, draft_id AS draftId, sequence, artifact_id AS artifactId, base_sequence AS baseSequence, actor_id AS actorId, summary, created_at AS createdAt FROM versions WHERE id = ?"
+        "SELECT id, draft_id AS draftId, sequence, artifact_id AS artifactId, base_sequence AS baseSequence, actor_id AS actorId, summary, created_at AS createdAt FROM versions WHERE id = ? AND deleted_at IS NULL"
       )
       .get(id)
-    if (!row) throw new WorkbenchError("not_found", "版本不存在。")
+    if (!row)
+      throw new WorkbenchError(
+        "not_found",
+        "版本不存在或已移入回收站，请从工作稿的版本管理中恢复。"
+      )
     return row
   }
 
@@ -2035,7 +1863,7 @@ export class WorkbenchStore {
   versionArtifactPath(versionId) {
     return this.db
       .prepare(
-        "SELECT a.path FROM artifacts a JOIN versions v ON v.artifact_id = a.id WHERE v.id = ?"
+        "SELECT a.path FROM artifacts a JOIN versions v ON v.artifact_id = a.id WHERE v.id = ? AND v.deleted_at IS NULL"
       )
       .get(versionId)?.path
   }
@@ -2341,7 +2169,7 @@ export class WorkbenchStore {
     assertText(actor, "actor", 64)
     const thread = this.db
       .prepare(
-        "SELECT id, draft_id, author_actor, status FROM threads WHERE id = ?"
+        "SELECT id, draft_id, author_actor, status FROM active_threads WHERE id = ?"
       )
       .get(threadId)
     if (!thread) throw new WorkbenchError("not_found", "线程不存在。")
@@ -2400,7 +2228,7 @@ export class WorkbenchStore {
     const row = this.db
       .prepare(
         `SELECT r.id, r.thread_id AS threadId, r.author_actor AS authorActor, t.draft_id AS draftId
-         FROM replies r JOIN threads t ON t.id = r.thread_id
+         FROM replies r JOIN active_threads t ON t.id = r.thread_id
          WHERE r.id = ?`
       )
       .get(replyId)
@@ -2441,7 +2269,7 @@ export class WorkbenchStore {
     const row = this.db
       .prepare(
         `SELECT r.id, r.thread_id AS threadId, r.author_actor AS authorActor, t.draft_id AS draftId
-         FROM replies r JOIN threads t ON t.id = r.thread_id
+         FROM replies r JOIN active_threads t ON t.id = r.thread_id
          WHERE r.id = ?`
       )
       .get(replyId)
@@ -2490,7 +2318,7 @@ export class WorkbenchStore {
     if (previous) return { ...previous, replayed: true }
     const thread = this.db
       .prepare(
-        "SELECT id, draft_id AS draftId, author_actor AS authorActor FROM threads WHERE id = ?"
+        "SELECT id, draft_id AS draftId, author_actor AS authorActor FROM active_threads WHERE id = ?"
       )
       .get(threadId)
     if (!thread) throw new WorkbenchError("not_found", "讨论线程不存在。")
@@ -2578,11 +2406,9 @@ export class WorkbenchStore {
         this.db.prepare("DELETE FROM threads WHERE draft_id = ?").run(draftId)
         this.db.prepare("DELETE FROM versions WHERE draft_id = ?").run(draftId)
         this.db.prepare("DELETE FROM drafts WHERE id = ?").run(draftId)
-        for (const v of versions) {
-          artifactIds.push(v.artifactId)
-          this.db
-            .prepare("DELETE FROM artifacts WHERE id = ?")
-            .run(v.artifactId)
+        for (const artifactId of new Set(versions.map((v) => v.artifactId))) {
+          artifactIds.push(artifactId)
+          this.db.prepare("DELETE FROM artifacts WHERE id = ?").run(artifactId)
         }
         return {
           draftId,
@@ -2613,12 +2439,11 @@ export class WorkbenchStore {
     assertText(requestKey, "requestKey", 128)
     const thread = this.db
       .prepare(
-        "SELECT id, draft_id, author_actor, status FROM threads WHERE id = ?"
+        "SELECT id, draft_id, author_actor, status FROM active_threads WHERE id = ?"
       )
       .get(threadId)
     if (!thread) throw new WorkbenchError("not_found", "线程不存在。")
     // AC06：回执先于状态判定——无状态变化（no-op）同样留痕；历史 status_events
-    // 行已在 v3 迁移回填为 write_receipts，统一由回执重放。
     return this.writeReceipt(
       "set_thread_status",
       actor,
@@ -2656,7 +2481,7 @@ export class WorkbenchStore {
           )
         this.db
           .prepare(
-            "UPDATE drafts SET review_revision = review_revision + 1 WHERE id = (SELECT draft_id FROM threads WHERE id = ?)"
+            "UPDATE drafts SET review_revision = review_revision + 1 WHERE id = (SELECT draft_id FROM active_threads WHERE id = ?)"
           )
           .run(threadId)
         return { threadId, status, changed: true }
@@ -2706,7 +2531,7 @@ export class WorkbenchStore {
                 t.created_at AS createdAt, t.resolved_at AS resolvedAt, t.resolved_by AS resolvedBy, t.created_revision AS createdRevision, t.resolved_revision AS resolvedRevision,
                 (SELECT COUNT(*) FROM replies r WHERE r.thread_id = t.id) AS replyCount,
                 (SELECT body FROM replies r WHERE r.thread_id = t.id ORDER BY created_at, id LIMIT 1) AS body
-         FROM threads t WHERE t.draft_id = ?
+         FROM active_threads t WHERE t.draft_id = ?
            AND (? IS NULL OR t.version_id = ?)
            AND (? IS NULL OR t.status = ?)
            AND (? IS NULL OR t.author_actor = ? OR EXISTS (
@@ -2735,8 +2560,8 @@ export class WorkbenchStore {
       })),
       authorActors: this.db
         .prepare(
-          `SELECT author_actor AS actor FROM threads WHERE draft_id = ?
-        UNION SELECT r.author_actor AS actor FROM replies r JOIN threads t ON t.id = r.thread_id WHERE t.draft_id = ?
+          `SELECT author_actor AS actor FROM active_threads WHERE draft_id = ?
+        UNION SELECT r.author_actor AS actor FROM replies r JOIN active_threads t ON t.id = r.thread_id WHERE t.draft_id = ?
         ORDER BY actor`
         )
         .all(draftId, draftId)
@@ -2753,7 +2578,7 @@ export class WorkbenchStore {
     assertId(threadId, "线程标识")
     const threadRow = this.db
       .prepare(
-        "SELECT id, draft_id AS draftId, version_id AS versionId, author_actor AS authorActor, anchor, status, created_at AS createdAt, resolved_at AS resolvedAt, resolved_by AS resolvedBy, created_revision AS createdRevision, resolved_revision AS resolvedRevision FROM threads WHERE id = ?"
+        "SELECT id, draft_id AS draftId, version_id AS versionId, author_actor AS authorActor, anchor, status, created_at AS createdAt, resolved_at AS resolvedAt, resolved_by AS resolvedBy, created_revision AS createdRevision, resolved_revision AS resolvedRevision FROM active_threads WHERE id = ?"
       )
       .get(threadId)
     if (!threadRow) throw new WorkbenchError("not_found", "线程不存在。")

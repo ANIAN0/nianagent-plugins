@@ -49,7 +49,7 @@ const requireActor = (context) => {
 const versionOpenUrl = (baseUrl, draftId, versionId, compareVersionId) => {
   const params = new URLSearchParams({ draft: draftId, version: versionId })
   if (compareVersionId) params.set("compare", compareVersionId)
-  return `${baseUrl}#v2?${params.toString()}`
+  return `${baseUrl}notes#v2?${params.toString()}`
 }
 
 export function createV2Service(
@@ -567,11 +567,20 @@ export function createV2Service(
         }
       }
     ),
+    v2_set_version_deleted: wrap(
+      noteOperations.v2_set_version_deleted,
+      async (input, context) => {
+        const { actorId, isUser } = actor(context)
+        if (!isUser)
+          throw new WorkbenchError("identity_denied", "仅用户可删除或恢复版本。")
+        return store.setVersionDeleted(input, actorId)
+      }
+    ),
     v2_list_versions: wrap(noteOperations.v2_list_versions, async (input) => {
-      const head = store.head(input.draftId)
+      const deleted = input.deleted === true
       return {
-        ...store.listVersions(input.draftId, input.cursor),
-        workingCopy: head?.sequence === 0 ? head : null,
+        ...store.listVersions(input.draftId, input.cursor, 50, deleted),
+        workingCopy: deleted ? null : store.head(input.draftId) ?? null,
       }
     }),
     v2_read_version: wrap(noteOperations.v2_read_version, async (input) => {

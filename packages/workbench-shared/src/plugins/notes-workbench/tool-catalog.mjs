@@ -420,11 +420,31 @@ export const noteOperations = {
     effect:
       "写入：将工作台内编辑的文档/白板封装为不可变产物并发布新版本；base 过期明确冲突。",
   },
+  v2_set_version_deleted: {
+    title: "删除或恢复历史版本",
+    owner: "workbench",
+    input: obj({
+      draftId: documentFields.draftId,
+      versionId: str("历史版本 ID", { minLength: 1 }),
+      deleted: bool("true 移入回收站，false 恢复原版本"),
+      requestKey: requestKeySchema(),
+    }),
+    output: obj({
+      value: obj({
+        versionId: str("历史版本 ID"),
+        sequence: int("原版本号"),
+        deleted: bool("是否已删除"),
+        replayed: bool("是否重放"),
+      }),
+    }),
+    effect: "写入：移动历史版本及其讨论到回收站或恢复，工作稿不变。",
+  },
   v2_list_versions: {
     title: "列出草稿版本",
     owner: "workbench",
     input: obj(
       {
+        deleted: bool("只列出已删除的历史版本"),
         draftId: str("草稿标识", { minLength: 1 }),
         cursor: int("分页游标；可空", { minimum: 0 }),
       },
@@ -435,7 +455,7 @@ export const noteOperations = {
         items: listOf("版本"),
         workingCopy: {
           type: ["object", "null"],
-          description: "当前未留存的工作稿",
+          description: "当前工作稿",
         },
         complete: bool("本页是否完整"),
         nextCursor: {
@@ -834,7 +854,7 @@ export const noteOperations = {
       value: obj({
         draftId: str("草稿标识"),
         versionId: str("实际版本标识"),
-        sequence: int("版本序号", { minimum: 1 }),
+        sequence: int("版本序号，0 表示工作稿", { minimum: 0 }),
         title: str("草稿标题"),
         compareVersionId: {
           type: ["string", "null"],
@@ -1201,11 +1221,11 @@ export const noteTools = [
   ),
   tool(
     "create_version",
-    "仅在需要留存时将当前工作稿封存为历史快照，返回版本链接。",
+    "仅在用户明确要求创建版本时留存工作稿快照，返回版本链接。普通编辑和确认共识不建版。",
     {
       documentId,
       baseRevision,
-      summary,
+      summary: str("版本说明（可选）", { maxLength: 2000 }),
     },
     ["documentId", "baseRevision"],
     async ({ documentId: draftId, ...args }, call, requestKey) =>

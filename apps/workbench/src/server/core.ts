@@ -6,7 +6,7 @@ import { workbenchPort } from "./workbench-port"
 export function repoRoot(): string {
   if (process.env.MOON_REPO_ROOT) return resolve(process.env.MOON_REPO_ROOT)
   const cwd = process.cwd()
-  if (cwd.endsWith("workbench") || cwd.endsWith("notes-workbench")) {
+  if (basename(cwd) === "workbench") {
     return resolve(cwd, "../..")
   }
   return cwd
@@ -19,27 +19,15 @@ export function workbenchDataRoot() {
 export function getSharedCore() {
   const root = workbenchDataRoot()
   const dirs = workbenchDirectories(join(root, "plugins"))
-  // 原单模块命令传入的目录只属于被指定的模块。
-  const legacy = process.env.MOON_WORKBENCH_DATA_DIR
-  const legacySkills = process.env.MOON_WORKBENCH_APP === "skills"
-  const skillOverride = process.env.MOON_SKILLS_DATA_DIR || (legacySkills && legacy)
-  const skillPath = skillOverride ? resolve(skillOverride) : dirs.skills
+  const skillPath = resolve(process.env.MOON_SKILLS_DATA_DIR || dirs.skills)
   const conventional = basename(skillPath) === "skill-workbench" && basename(dirname(skillPath)) === "plugins"
   return {
     port: workbenchPort(),
     projectDataRoot: process.env.MOON_PROJECT_DATA_DIR || process.env.MOON_DATA_DIR ||
       (conventional ? dirname(dirname(skillPath)) : undefined),
     dataDirs: {
-      notes: resolve(
-        process.env.MOON_NOTES_DATA_DIR ||
-          (!legacySkills && legacy) ||
-          dirs.notes
-      ),
-      skills: resolve(
-        process.env.MOON_SKILLS_DATA_DIR ||
-          (legacySkills && legacy) ||
-          dirs.skills
-      ),
+      notes: resolve(process.env.MOON_NOTES_DATA_DIR || dirs.notes),
+      skills: skillPath,
       sessions: resolve(process.env.MOON_SESSIONS_DATA_DIR || dirs.sessions),
     },
     moonConversationsDir: resolve(

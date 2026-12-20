@@ -1,6 +1,7 @@
 import { spawnSync } from "node:child_process";
-import { cp, lstat, mkdir, mkdtemp, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
-import { basename, dirname, extname, join, relative, resolve, sep } from "node:path";
+import { cp, lstat, mkdir, mkdtemp, realpath, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { USER_VERSION } from "./src/server/notes/schema.mjs";
 import { portableLauncher, portableServerFiles } from "./portable-launcher.mjs";
 
 const app = import.meta.dirname;
@@ -30,6 +31,11 @@ const verifyOnly = process.argv.includes("--verify-only");
 const inputPaths = [
   "apps/workbench",
   "packages/workbench-shared",
+  "packages/plugin-app-kit",
+  "packages/plugin-apps/board",
+  "packages/plugin-apps/agents-md",
+  "packages/plugin-apps/project-manager",
+  "packages/plugin-apps/git-repos",
   "pnpm-workspace.yaml",
   "pnpm-lock.yaml",
 ];
@@ -56,10 +62,32 @@ try {
   const payload = join(stage, "payload");
   const runtime = join(payload, "app");
   await mkdir(runtime, { recursive: true });
+  // Materialize Next's external package aliases without creating Windows junctions.
+  const repository = await realpath(root);
+  const expanded = [];
+  async function includeCompiled(name) {
+    if (name === join(compiled, ".next/server/route-cache")) return false;
+    if (!(await lstat(name)).isSymbolicLink()) return true;
+    const alias = relative(compiled, name).split(sep).join("/");
+    const match = alias.match(/\/node_modules\/(@vercel\/board|playwright-core)-[a-f0-9]+$/);
+    if (match && !expanded.some(parent => name.startsWith(parent + sep))) {
+      const target = await realpath(name);
+      const path = relative(repository, target);
+      const parts = path.split(sep);
+      if (!isAbsolute(path) && parts[0] !== ".." && parts.includes("node_modules") &&
+          parts.slice(parts.lastIndexOf("node_modules")).join("/") === "node_modules/" + match[1] &&
+          (await lstat(target)).isDirectory()) {
+        expanded.push(name);
+        return true;
+      }
+    }
+    throw new Error(`工作台构建包含未授权的依赖链接：${alias}`);
+  }
   for (const path of ["server.js", "package.json", ".next"]) {
     await cp(join(compiled, path), join(runtime, path), {
       recursive: true,
-      filter: (name) => name !== join(compiled, ".next/server/route-cache"),
+      dereference: true,
+      filter: includeCompiled,
     });
   }
   const launcher = join(runtime, "server.js");
@@ -117,7 +145,8 @@ try {
       if (basename(path) === "node_modules") return true;
       const file = key(path);
       // Native loaders can resolve companion libraries outside the JS trace.
-      return traced.has(file) ||
+      // Chromium launch resolves registry, protocol and driver files dynamically.
+      return file === "playwright-core" || file.startsWith("playwright-core" + sep) || traced.has(file) ||
         (nativeDirectories.has(dirname(file)) && /\.(dll|dylib|so)(\.\d+)*$/i.test(file));
     },
   });
@@ -134,9 +163,9 @@ try {
       moon: {
         ...sourceManifest,
         buildId,
-        dataSchemaVersion: 3,
-        writableDataRange: [3, 3],
-        readableDataRange: [3, 3],
+        dataSchemaVersion: USER_VERSION,
+        writableDataRange: [USER_VERSION, USER_VERSION],
+        readableDataRange: [USER_VERSION, USER_VERSION],
         services: { workbench: { protocol: 1, entry: "app/server.js" } },
       },
     };
