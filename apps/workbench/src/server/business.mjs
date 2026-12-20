@@ -17,7 +17,7 @@ import { createTasks, execGit } from "./git-tasks.mjs"
 
 // Both the desktop tool adapters and the HTTP API use the same domain code.
 const loaders = new Map([
-  ["board", () => import("../../../../packages/plugin-apps/board/host.mjs")],
+  ["board", () => import("./board.mjs")],
   [
     "git-repos",
     () => import("../../../../packages/plugin-apps/git-repos/host.mjs"),
@@ -36,7 +36,8 @@ const instances = (globalThis.__moonBusinessInstances ??= new Map())
 const problem = (message, status) =>
   Object.assign(new Error(message), { status })
 
-async function activate(id, directory, configuration) {
+async function activate(id, settings) {
+  const { directory, configuration } = settings
   const projectDataRoot = getSharedCore().projectDataRoot ?? workbenchDataRoot()
   await mkdir(directory, { recursive: true })
   const { storage } = createPluginStorage(directory)
@@ -50,6 +51,7 @@ async function activate(id, directory, configuration) {
   let closed = false
   const application = await domain.activate({
     directory,
+    settings,
     configuration,
     storage,
     projects,
@@ -98,6 +100,8 @@ function instance(id, refreshOnly = false) {
     let settings
     try {
       settings = await businessSettings(id)
+      const domain = await loaders.get(id)()
+      if (domain.resolveSettings) settings = await domain.resolveSettings(settings)
     } catch (error) {
       instances.delete(id)
       await old?.app.close()
@@ -108,7 +112,7 @@ function instance(id, refreshOnly = false) {
     instances.delete(id)
     await old?.app.close()
     if (refreshOnly) return
-    const app = await activate(id, settings.directory, settings.configuration)
+    const app = await activate(id, settings)
     instances.set(id, { key, app })
     return app
   })

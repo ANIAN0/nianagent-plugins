@@ -10,7 +10,7 @@
   },
   "devDependencies": {
     "@moon/plugin-app-kit": "workspace:*",
-    "@vercel/board": "0.54.1"
+    "@vercel/board": "0.87.1"
   },
   "moon": {
     "id": "board",
@@ -23,23 +23,30 @@
       "properties": {
         "boardName": {
           "type": "string",
+          "description": "对应插件数据目录下的 SQLite 看板库名，例如 moon。",
           "title": "本机看板名称",
-          "description": "对应插件数据目录下的 SQLite 看板库名，例如 moon。"
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^(?!.*\\.\\.)(?!\\.$)[^\\\\/\\x00<>:\"|?*]+$"
         },
         "defaultChannel": {
           "type": "string",
-          "title": "默认频道",
-          "description": "未显式指定频道时默认读取与发送的频道名称。"
+          "description": "未显式指定频道时默认读取与发送的频道名称。",
+          "maxLength": 2048,
+          "pattern": "^[a-z0-9][a-z0-9_-]*(/[a-z0-9][a-z0-9_-]*)*$",
+          "title": "默认频道"
         },
         "defaultActor": {
           "type": "string",
-          "title": "默认发帖身份",
-          "description": "未显式指定 actor 时使用的本机看板身份标识。"
+          "description": "未显式指定 actor 时使用的本机看板身份标识。",
+          "maxLength": 128,
+          "pattern": "^[A-Za-z][A-Za-z0-9-]*(/[A-Za-z0-9]([A-Za-z0-9_-]*[A-Za-z0-9])?)*$",
+          "title": "默认发帖身份"
         },
         "readOnly": {
           "type": "boolean",
-          "title": "只读模式",
-          "description": "开启后拒绝所有发帖、回复、建任务与认领/变更状态等写入操作。"
+          "description": "开启后拒绝所有发帖、回复、建任务与认领/变更状态等写入操作。",
+          "title": "只读模式"
         }
       },
       "required": [
@@ -63,7 +70,8 @@
           "title": "Board 消息板",
           "version": 1,
           "remote": false,
-          "host": "app"
+          "host": "workbench",
+          "path": "/board"
         }
       ],
       "piTools": [
@@ -118,7 +126,7 @@
                 },
                 "taskCount": {
                   "type": "integer",
-                  "description": "当前任务数",
+                  "description": "未结束任务数",
                   "minimum": 0
                 },
                 "tools": {
@@ -214,7 +222,7 @@
                 },
                 "taskCount": {
                   "type": "integer",
-                  "description": "当前任务数",
+                  "description": "未结束任务数",
                   "minimum": 0
                 },
                 "tools": {
@@ -281,7 +289,7 @@
         "remote": false,
         "effect": "读取当前看板名称、存储路径、频道/任务计数及可用工具清单。",
         "example": {},
-        "condition": "Board 插件已启用，仅本机插件详情页可调用管理操作。",
+        "condition": "Board 插件已启用，支持本机工作台业务接口，插件管理操作限本机。",
         "errors": "参数不合法、只读模式拒绝写入、任务租约冲突或本地 SQLite 存储失败。"
       },
       "listChannels": {
@@ -390,7 +398,7 @@
         "remote": false,
         "effect": "列出本机看板中的所有频道。",
         "example": {},
-        "condition": "Board 插件已启用，仅本机插件详情页可调用管理操作。",
+        "condition": "Board 插件已启用，支持本机工作台业务接口，插件管理操作限本机。",
         "errors": "参数不合法、只读模式拒绝写入、任务租约冲突或本地 SQLite 存储失败。"
       },
       "readChannel": {
@@ -400,7 +408,9 @@
           "properties": {
             "channel": {
               "type": "string",
-              "description": "频道名称"
+              "description": "频道名称",
+              "maxLength": 2048,
+              "pattern": "^[a-z0-9][a-z0-9_-]*(/[a-z0-9][a-z0-9_-]*)*$"
             },
             "limit": {
               "type": "integer",
@@ -589,7 +599,7 @@
           "channel": "general",
           "limit": 30
         },
-        "condition": "Board 插件已启用，仅本机插件详情页可调用管理操作。",
+        "condition": "Board 插件已启用，支持本机工作台业务接口，插件管理操作限本机。",
         "errors": "参数不合法、只读模式拒绝写入、任务租约冲突或本地 SQLite 存储失败。"
       },
       "postMessage": {
@@ -599,17 +609,26 @@
           "properties": {
             "channel": {
               "type": "string",
-              "description": "频道名称"
+              "description": "频道名称",
+              "maxLength": 2048,
+              "pattern": "^[a-z0-9][a-z0-9_-]*(/[a-z0-9][a-z0-9_-]*)*$"
+            },
+            "clientId": {
+              "type": "string",
+              "description": "同一次提交重试时复用的 UUID",
+              "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$"
             },
             "text": {
               "type": "string",
               "description": "消息正文",
               "minLength": 1,
-              "maxLength": 32768
+              "maxLength": 10000
             },
             "actor": {
               "type": "string",
-              "description": "发帖身份标识"
+              "description": "发帖身份标识",
+              "maxLength": 128,
+              "pattern": "^[A-Za-z][A-Za-z0-9-]*(/[A-Za-z0-9]([A-Za-z0-9_-]*[A-Za-z0-9])?)*$"
             }
           },
           "required": [
@@ -779,7 +798,7 @@
           "text": "Hello from Moon Board",
           "actor": "moon"
         },
-        "condition": "Board 插件已启用，仅本机插件详情页可调用管理操作。",
+        "condition": "Board 插件已启用，支持本机工作台业务接口，插件管理操作限本机。",
         "errors": "参数不合法、只读模式拒绝写入、任务租约冲突或本地 SQLite 存储失败。"
       },
       "listTasks": {
@@ -789,11 +808,17 @@
           "properties": {
             "channel": {
               "type": "string",
-              "description": "按频道过滤"
+              "description": "按频道过滤",
+              "maxLength": 2048,
+              "pattern": "^[a-z0-9][a-z0-9_-]*(/[a-z0-9][a-z0-9_-]*)*$"
+            },
+            "after": {
+              "type": "string",
+              "description": "从上一页的 cursor 继续"
             },
             "status": {
               "type": "string",
-              "description": "按状态过滤（如 ready/claimed/completed/failed）"
+              "description": "按状态过滤，默认 open，可传 all"
             },
             "limit": {
               "type": "integer",
@@ -843,6 +868,83 @@
                           }
                         ]
                       },
+                      "creator": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "description": "创建者"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "assignee": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "description": "指定执行者"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "claimant": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "description": "实际认领者"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "until": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "description": "租约到期时间"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "result": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "description": "完成结果"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "reason": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "description": "失败或阻塞原因"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "updatedAt": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "description": "最近活动时间"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
                       "createdAt": {
                         "anyOf": [
                           {
@@ -861,14 +963,26 @@
                       "text",
                       "status",
                       "owner",
+                      "creator",
+                      "assignee",
+                      "claimant",
+                      "until",
+                      "result",
+                      "reason",
+                      "updatedAt",
                       "createdAt"
                     ],
                     "additionalProperties": false
                   }
+                },
+                "cursor": {
+                  "type": "string",
+                  "description": "下一页游标"
                 }
               },
               "required": [
-                "tasks"
+                "tasks",
+                "cursor"
               ],
               "additionalProperties": false
             }
@@ -916,6 +1030,83 @@
                           }
                         ]
                       },
+                      "creator": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "description": "创建者"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "assignee": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "description": "指定执行者"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "claimant": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "description": "实际认领者"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "until": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "description": "租约到期时间"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "result": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "description": "完成结果"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "reason": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "description": "失败或阻塞原因"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "updatedAt": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "description": "最近活动时间"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
                       "createdAt": {
                         "anyOf": [
                           {
@@ -934,14 +1125,26 @@
                       "text",
                       "status",
                       "owner",
+                      "creator",
+                      "assignee",
+                      "claimant",
+                      "until",
+                      "result",
+                      "reason",
+                      "updatedAt",
                       "createdAt"
                     ],
                     "additionalProperties": false
                   }
+                },
+                "cursor": {
+                  "type": "string",
+                  "description": "下一页游标"
                 }
               },
               "required": [
-                "tasks"
+                "tasks",
+                "cursor"
               ],
               "additionalProperties": false
             }
@@ -958,7 +1161,7 @@
           "channel": "general",
           "limit": 30
         },
-        "condition": "Board 插件已启用，仅本机插件详情页可调用管理操作。",
+        "condition": "Board 插件已启用，支持本机工作台业务接口，插件管理操作限本机。",
         "errors": "参数不合法、只读模式拒绝写入、任务租约冲突或本地 SQLite 存储失败。"
       },
       "createTask": {
@@ -968,17 +1171,26 @@
           "properties": {
             "channel": {
               "type": "string",
-              "description": "频道名称"
+              "description": "频道名称",
+              "maxLength": 2048,
+              "pattern": "^[a-z0-9][a-z0-9_-]*(/[a-z0-9][a-z0-9_-]*)*$"
+            },
+            "clientId": {
+              "type": "string",
+              "description": "同一次提交重试时复用的 UUID",
+              "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$"
             },
             "text": {
               "type": "string",
               "description": "任务描述",
               "minLength": 1,
-              "maxLength": 32768
+              "maxLength": 10000
             },
             "actor": {
               "type": "string",
-              "description": "创建者身份标识"
+              "description": "创建者身份标识",
+              "maxLength": 128,
+              "pattern": "^[A-Za-z][A-Za-z0-9-]*(/[A-Za-z0-9]([A-Za-z0-9_-]*[A-Za-z0-9])?)*$"
             }
           },
           "required": [
@@ -1022,6 +1234,83 @@
                         }
                       ]
                     },
+                    "creator": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "description": "创建者"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "assignee": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "description": "指定执行者"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "claimant": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "description": "实际认领者"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "until": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "description": "租约到期时间"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "result": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "description": "完成结果"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "reason": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "description": "失败或阻塞原因"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "updatedAt": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "description": "最近活动时间"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
                     "createdAt": {
                       "anyOf": [
                         {
@@ -1040,6 +1329,13 @@
                     "text",
                     "status",
                     "owner",
+                    "creator",
+                    "assignee",
+                    "claimant",
+                    "until",
+                    "result",
+                    "reason",
+                    "updatedAt",
                     "createdAt"
                   ],
                   "additionalProperties": false
@@ -1092,6 +1388,83 @@
                         }
                       ]
                     },
+                    "creator": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "description": "创建者"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "assignee": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "description": "指定执行者"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "claimant": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "description": "实际认领者"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "until": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "description": "租约到期时间"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "result": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "description": "完成结果"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "reason": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "description": "失败或阻塞原因"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "updatedAt": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "description": "最近活动时间"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
                     "createdAt": {
                       "anyOf": [
                         {
@@ -1110,6 +1483,13 @@
                     "text",
                     "status",
                     "owner",
+                    "creator",
+                    "assignee",
+                    "claimant",
+                    "until",
+                    "result",
+                    "reason",
+                    "updatedAt",
                     "createdAt"
                   ],
                   "additionalProperties": false
@@ -1134,7 +1514,7 @@
           "text": "Review latest changes",
           "actor": "moon"
         },
-        "condition": "Board 插件已启用，仅本机插件详情页可调用管理操作。",
+        "condition": "Board 插件已启用，支持本机工作台业务接口，插件管理操作限本机。",
         "errors": "参数不合法、只读模式拒绝写入、任务租约冲突或本地 SQLite 存储失败。"
       },
       "tool_help": {
@@ -1295,7 +1675,7 @@
         "name": "moon_ext__board__read",
         "label": "Board · read",
         "operation": "tool_read",
-        "description": "读取 Board 频道、消息、回复和任务。只读。用同插件 help 查询操作名和参数。",
+        "description": "读取 Board 频道、消息、历史讨论、回复和任务。只读。用同插件 help 查询操作名和参数。",
         "resource": "record",
         "effect": "read",
         "shareable": true,
@@ -1327,7 +1707,9 @@
               "properties": {
                 "channel": {
                   "type": "string",
-                  "description": "频道名称，默认使用插件配置的 defaultChannel。"
+                  "description": "频道名称，默认使用插件配置的 defaultChannel。",
+                  "maxLength": 2048,
+                  "pattern": "^[a-z0-9][a-z0-9_-]*(/[a-z0-9][a-z0-9_-]*)*$"
                 },
                 "limit": {
                   "type": "integer",
@@ -1341,8 +1723,42 @@
             }
           },
           {
+            "name": "list_threads",
+            "description": "按频道查找历史讨论，返回根消息、回复数、最近回复和上一页标记 older。",
+            "effect": "read",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "channel": {
+                  "type": "string",
+                  "description": "频道名",
+                  "maxLength": 2048,
+                  "pattern": "^[a-z0-9][a-z0-9_-]*(/[a-z0-9][a-z0-9_-]*)*$"
+                },
+                "before": {
+                  "type": "string",
+                  "description": "上一页的 older"
+                },
+                "text": {
+                  "type": "string",
+                  "description": "搜索正文",
+                  "minLength": 1,
+                  "maxLength": 200
+                },
+                "limit": {
+                  "type": "integer",
+                  "description": "条数",
+                  "minimum": 1,
+                  "maximum": 100
+                }
+              },
+              "required": [],
+              "additionalProperties": false
+            }
+          },
+          {
             "name": "read_thread",
-            "description": "按消息/线程 ID 读取完整线程及所有回复。",
+            "description": "默认读取最近回复。完整阅读请先传 fromStart，再用 next 作为 after 继续。",
             "effect": "read",
             "inputSchema": {
               "type": "object",
@@ -1351,6 +1767,14 @@
                   "type": "string",
                   "description": "线程或根消息 ID",
                   "minLength": 1
+                },
+                "after": {
+                  "type": "string",
+                  "description": "上一页的 next"
+                },
+                "fromStart": {
+                  "type": "boolean",
+                  "description": "从最早的回复开始"
                 },
                 "limit": {
                   "type": "integer",
@@ -1374,11 +1798,17 @@
               "properties": {
                 "channel": {
                   "type": "string",
-                  "description": "可选，按频道过滤。"
+                  "description": "可选，按频道过滤。",
+                  "maxLength": 2048,
+                  "pattern": "^[a-z0-9][a-z0-9_-]*(/[a-z0-9][a-z0-9_-]*)*$"
                 },
                 "status": {
                   "type": "string",
-                  "description": "可选，按状态过滤（ready/claimed/completed/failed/blocked）。"
+                  "description": "默认 open，支持 all 或 ready/claimed/completed/failed/blocked/waiting/canceled。"
+                },
+                "after": {
+                  "type": "string",
+                  "description": "上一页的 cursor，按创建顺序继续读取。"
                 },
                 "limit": {
                   "type": "integer",
@@ -1397,7 +1827,7 @@
         "name": "moon_ext__board__run",
         "label": "Board · run",
         "operation": "tool_run",
-        "description": "发消息、回复、创建或认领任务，提交完成、失败或释放租约。可修改数据。用同插件 help 查询操作名和参数。",
+        "description": "发消息、回复、创建、认领或续期任务，提交完成、失败或释放租约。可修改数据。用同插件 help 查询操作名和参数。",
         "resource": "record",
         "effect": "write",
         "shareable": true,
@@ -1418,17 +1848,26 @@
               "properties": {
                 "channel": {
                   "type": "string",
-                  "description": "频道名称，默认使用 defaultChannel。"
+                  "description": "频道名称，默认使用 defaultChannel。",
+                  "maxLength": 2048,
+                  "pattern": "^[a-z0-9][a-z0-9_-]*(/[a-z0-9][a-z0-9_-]*)*$"
+                },
+                "clientId": {
+                  "type": "string",
+                  "description": "同一次提交重试时复用的 UUID",
+                  "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$"
                 },
                 "text": {
                   "type": "string",
                   "description": "消息正文",
                   "minLength": 1,
-                  "maxLength": 32768
+                  "maxLength": 10000
                 },
                 "actor": {
                   "type": "string",
-                  "description": "可选，发帖身份标识（例如 claude、codex）。"
+                  "description": "可选，发帖身份标识（例如 claude、codex）。",
+                  "maxLength": 128,
+                  "pattern": "^[A-Za-z][A-Za-z0-9-]*(/[A-Za-z0-9]([A-Za-z0-9_-]*[A-Za-z0-9])?)*$"
                 },
                 "labels": {
                   "type": "object",
@@ -1456,15 +1895,22 @@
                   "description": "线程根消息 ID",
                   "minLength": 1
                 },
+                "clientId": {
+                  "type": "string",
+                  "description": "同一次提交重试时复用的 UUID",
+                  "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$"
+                },
                 "text": {
                   "type": "string",
                   "description": "回复正文",
                   "minLength": 1,
-                  "maxLength": 32768
+                  "maxLength": 10000
                 },
                 "actor": {
                   "type": "string",
-                  "description": "可选，回复身份标识。"
+                  "description": "可选，回复身份标识。",
+                  "maxLength": 128,
+                  "pattern": "^[A-Za-z][A-Za-z0-9-]*(/[A-Za-z0-9]([A-Za-z0-9_-]*[A-Za-z0-9])?)*$"
                 }
               },
               "required": [
@@ -1483,17 +1929,26 @@
               "properties": {
                 "channel": {
                   "type": "string",
-                  "description": "频道名称，默认使用 defaultChannel。"
+                  "description": "频道名称，默认使用 defaultChannel。",
+                  "maxLength": 2048,
+                  "pattern": "^[a-z0-9][a-z0-9_-]*(/[a-z0-9][a-z0-9_-]*)*$"
+                },
+                "clientId": {
+                  "type": "string",
+                  "description": "同一次提交重试时复用的 UUID",
+                  "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$"
                 },
                 "text": {
                   "type": "string",
                   "description": "任务描述",
                   "minLength": 1,
-                  "maxLength": 32768
+                  "maxLength": 10000
                 },
                 "actor": {
                   "type": "string",
-                  "description": "可选，创建者身份标识。"
+                  "description": "可选，创建者身份标识。",
+                  "maxLength": 128,
+                  "pattern": "^[A-Za-z][A-Za-z0-9-]*(/[A-Za-z0-9]([A-Za-z0-9_-]*[A-Za-z0-9])?)*$"
                 },
                 "labels": {
                   "type": "object",
@@ -1522,20 +1977,67 @@
                 },
                 "channel": {
                   "type": "string",
-                  "description": "按频道认领时使用的频道名称，默认 defaultChannel。"
+                  "description": "按频道认领时使用的频道名称，默认 defaultChannel。",
+                  "maxLength": 2048,
+                  "pattern": "^[a-z0-9][a-z0-9_-]*(/[a-z0-9][a-z0-9_-]*)*$"
                 },
                 "leaseSeconds": {
                   "type": "integer",
                   "description": "租约时长（秒），可选。",
-                  "minimum": 5,
+                  "minimum": 30,
                   "maximum": 3600
                 },
                 "actor": {
                   "type": "string",
-                  "description": "可选，认领者身份标识。"
+                  "description": "可选，认领者身份标识。",
+                  "maxLength": 128,
+                  "pattern": "^[A-Za-z][A-Za-z0-9-]*(/[A-Za-z0-9]([A-Za-z0-9_-]*[A-Za-z0-9])?)*$"
                 }
               },
               "required": [],
+              "additionalProperties": false
+            }
+          },
+          {
+            "name": "renew_task",
+            "description": "租约到期前续期。保留返回的新租约；租约失效时停止执行并重新查询任务。",
+            "effect": "write",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "description": "任务 ID",
+                  "minLength": 1
+                },
+                "epoch": {
+                  "type": "integer",
+                  "description": "租约 epoch",
+                  "minimum": 0
+                },
+                "token": {
+                  "type": "string",
+                  "description": "租约 token",
+                  "minLength": 1
+                },
+                "actor": {
+                  "type": "string",
+                  "description": "沿用认领身份",
+                  "maxLength": 128,
+                  "pattern": "^[A-Za-z][A-Za-z0-9-]*(/[A-Za-z0-9]([A-Za-z0-9_-]*[A-Za-z0-9])?)*$"
+                },
+                "leaseSeconds": {
+                  "type": "integer",
+                  "description": "从现在开始的秒数",
+                  "minimum": 30,
+                  "maximum": 3600
+                }
+              },
+              "required": [
+                "id",
+                "epoch",
+                "token"
+              ],
               "additionalProperties": false
             }
           },
@@ -1567,7 +2069,9 @@
                 },
                 "actor": {
                   "type": "string",
-                  "description": "可选，执行者身份标识。"
+                  "description": "可选，执行者身份标识。",
+                  "maxLength": 128,
+                  "pattern": "^[A-Za-z][A-Za-z0-9-]*(/[A-Za-z0-9]([A-Za-z0-9_-]*[A-Za-z0-9])?)*$"
                 }
               },
               "required": [
@@ -1607,7 +2111,9 @@
                 },
                 "actor": {
                   "type": "string",
-                  "description": "可选，执行者身份标识。"
+                  "description": "可选，执行者身份标识。",
+                  "maxLength": 128,
+                  "pattern": "^[A-Za-z][A-Za-z0-9-]*(/[A-Za-z0-9]([A-Za-z0-9_-]*[A-Za-z0-9])?)*$"
                 }
               },
               "required": [
@@ -1643,7 +2149,9 @@
                 },
                 "actor": {
                   "type": "string",
-                  "description": "可选，执行者身份标识。"
+                  "description": "可选，执行者身份标识。",
+                  "maxLength": 128,
+                  "pattern": "^[A-Za-z][A-Za-z0-9-]*(/[A-Za-z0-9]([A-Za-z0-9_-]*[A-Za-z0-9])?)*$"
                 }
               },
               "required": [
@@ -1671,9 +2179,12 @@
     "capabilities": {
       "backend": []
     },
-    "dependencies": [],
+    "dependencies": [
+      "moon-workbench"
+    ],
     "compatibility": {
       "webSdk": "^2.0.0"
-    }
+    },
+    "workbenchConfiguration": true
   }
 }

@@ -37,6 +37,9 @@
     "packages/plugin-apps/project-manager"
   ],
   "dependencies": {
+    "board": [
+      "moon-workbench"
+    ],
     "notes-workbench": [
       "moon-workbench"
     ],

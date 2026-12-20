@@ -3,6 +3,7 @@ export const READ_ONLY_TOOLS = new Set([
   "list_channels",
   "read_channel",
   "read_thread",
+  "list_threads",
   "list_tasks",
 ]);
 
@@ -19,7 +20,7 @@ export const str = (description, extra = {}) => ({
   description,
   ...extra,
 });
-const bool = (description) => ({ type: "boolean", description });
+const bool = (description, extra = {}) => ({ type: "boolean", description, ...extra });
 export const int = (description, minimum = 0, maximum) => ({
   type: "integer",
   description,
@@ -41,6 +42,38 @@ const channelItem = object({
   messageCount: nullable(int("消息数量", 0)),
 });
 
+export const clientId = str("同一次提交重试时复用的 UUID", {
+  pattern: "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$",
+});
+export const channelName = (description, extra = {}) =>
+  str(description, {
+    maxLength: 2048,
+    pattern: "^[a-z0-9][a-z0-9_-]*(/[a-z0-9][a-z0-9_-]*)*$",
+    ...extra,
+  });
+export const actorName = (description, extra = {}) =>
+  str(description, {
+    maxLength: 128,
+    pattern: "^[A-Za-z][A-Za-z0-9-]*(/[A-Za-z0-9]([A-Za-z0-9_-]*[A-Za-z0-9])?)*$",
+    ...extra,
+  });
+export const settingsSchema = object({
+  boardName: str("对应插件数据目录下的 SQLite 看板库名，例如 moon。", {
+    title: "本机看板名称",
+    minLength: 1,
+    maxLength: 64,
+    pattern: '^(?!.*\\.\\.)(?!\\.$)[^\\\\/\\x00<>:"|?*]+$',
+  }),
+  defaultChannel: channelName("未显式指定频道时默认读取与发送的频道名称。", {
+    title: "默认频道",
+  }),
+  defaultActor: actorName("未显式指定 actor 时使用的本机看板身份标识。", {
+    title: "默认发帖身份",
+  }),
+  readOnly: bool("开启后拒绝所有发帖、回复、建任务与认领/变更状态等写入操作。", {
+    title: "只读模式",
+  }),
+});
 const messageItem = object({
   id: str("消息 ID"),
   channel: str("所属频道"),
@@ -56,6 +89,13 @@ const taskItem = object({
   text: str("任务内容"),
   status: str("任务状态"),
   owner: nullable(str("认领或指派身份")),
+  creator: nullable(str("创建者")),
+  assignee: nullable(str("指定执行者")),
+  claimant: nullable(str("实际认领者")),
+  until: nullable(str("租约到期时间")),
+  result: nullable(str("完成结果")),
+  reason: nullable(str("失败或阻塞原因")),
+  updatedAt: nullable(str("最近活动时间")),
   createdAt: nullable(str("创建时间")),
 });
 
@@ -66,7 +106,7 @@ export const boardStatus = object({
   storageDir: str("SQLite 存储目录"),
   readOnly: bool("是否处于只读模式"),
   channelCount: int("当前频道数", 0),
-  taskCount: int("当前任务数", 0),
+  taskCount: int("未结束任务数", 0),
   tools: { type: "array", items: toolItem, maxItems: 64 },
 });
 
@@ -79,7 +119,7 @@ const operation = (title, input, value, effect, example = {}) => ({
   remote: false,
   effect,
   example,
-  condition: "Board 插件已启用，仅本机插件详情页可调用管理操作。",
+  condition: "Board 插件已启用，支持本机工作台业务接口，插件管理操作限本机。",
   errors: "参数不合法、只读模式拒绝写入、任务租约冲突或本地 SQLite 存储失败。",
 });
 
@@ -107,7 +147,7 @@ export const boardOperations = {
     "读取指定频道消息",
     object(
       {
-        channel: str("频道名称"),
+        channel: channelName("频道名称"),
         limit: int("最多返回条数", 1, 100),
       },
       [],
@@ -123,9 +163,10 @@ export const boardOperations = {
     "向指定频道发布消息",
     object(
       {
-        channel: str("频道名称"),
-        text: str("消息正文", { minLength: 1, maxLength: 32768 }),
-        actor: str("发帖身份标识"),
+        channel: channelName("频道名称"),
+        clientId,
+        text: str("消息正文", { minLength: 1, maxLength: 10000 }),
+        actor: actorName("发帖身份标识"),
       },
       ["text"],
     ),
@@ -137,13 +178,14 @@ export const boardOperations = {
     "列出看板任务",
     object(
       {
-        channel: str("按频道过滤"),
-        status: str("按状态过滤（如 ready/claimed/completed/failed）"),
+        channel: channelName("按频道过滤"),
+        after: str("从上一页的 cursor 继续"),
+        status: str("按状态过滤，默认 open，可传 all"),
         limit: int("最多返回条数", 1, 100),
       },
       [],
     ),
-    object({ tasks: { type: "array", items: taskItem } }),
+    object({ tasks: { type: "array", items: taskItem }, cursor: str("下一页游标") }),
     "列出本机看板中的任务列表。",
     { channel: "general", limit: 30 },
   ),
@@ -151,9 +193,10 @@ export const boardOperations = {
     "创建看板任务",
     object(
       {
-        channel: str("频道名称"),
-        text: str("任务描述", { minLength: 1, maxLength: 32768 }),
-        actor: str("创建者身份标识"),
+        channel: channelName("频道名称"),
+        clientId,
+        text: str("任务描述", { minLength: 1, maxLength: 10000 }),
+        actor: actorName("创建者身份标识"),
       },
       ["text"],
     ),

@@ -17,7 +17,7 @@ function normalizeName(raw, fallback) {
   return value || fallback;
 }
 
-function validateBoardName(raw) {
+export function validateBoardName(raw) {
   const name = normalizeName(raw, "moon");
   if (
     name.length > 64 ||
@@ -64,24 +64,22 @@ function summarizeTask(item) {
       : item.task && typeof item.task === "object" && "id" in item.task
         ? item.task
         : item;
-  const meta = msg.task && typeof msg.task === "object" ? msg.task : null;
+  const meta = msg.task ?? {};
+  const claim = meta.claim && Date.parse(meta.claim.until) > Date.now() ? meta.claim : null;
   return {
-    id: String(msg.id ?? ""),
-    channel: String(msg.channel ?? ""),
-    text: String(msg.text ?? ""),
-    status: String(meta?.state ?? msg.state ?? msg.status ?? "ready"),
-    owner: meta?.claim?.actor
-      ? String(meta.claim.actor)
-      : meta?.claim?.by?.handle
-        ? String(meta.claim.by.handle)
-        : meta?.for
-          ? String(meta.for)
-          : msg.author?.handle
-            ? String(msg.author.handle)
-            : msg.by?.handle
-              ? String(msg.by.handle)
-              : null,
-    createdAt: msg.at ? String(msg.at) : msg.createdAt ? String(msg.createdAt) : null,
+    id: String(msg.id),
+    channel: msg.channel,
+    text: msg.text,
+    status: meta.state === "claimed" && !claim ? "ready" : (meta.state ?? "ready"),
+    creator: msg.author?.handle ?? meta.by ?? null,
+    owner: claim?.actor ?? meta.for ?? null,
+    assignee: meta.for ?? null,
+    claimant: claim?.actor ?? null,
+    until: claim?.until ?? null,
+    result: meta.result ?? null,
+    reason: meta.blocked?.reason ?? meta.reason ?? null,
+    createdAt: msg.createdAt ?? null,
+    updatedAt: item.last?.createdAt ?? msg.createdAt ?? null,
   };
 }
 
@@ -118,12 +116,13 @@ export async function activate(host) {
   };
 
   const listChannelsData = async () => {
-    const result = await rootHandle.channels();
-    const items = Array.isArray(result)
-      ? result
-      : Array.isArray(result?.channels)
-        ? result.channels
-        : [];
+    const items = [];
+    let after;
+    do {
+      const page = await rootHandle.channels({ after, limit: 500 });
+      items.push(...page.channels);
+      after = page.next;
+    } while (after);
     return items.map((ch) => ({
       name: typeof ch === "string" ? ch : String(ch?.path ?? ch?.name ?? ch?.channel ?? ""),
       messageCount:
@@ -148,19 +147,34 @@ export async function activate(host) {
     };
   };
 
-  const listTasksData = async ({ channel, status, limit = 30 } = {}) => {
+  const listTasksData = async ({ channel, status, after, limit = 30 } = {}) => {
     const state = status ? String(status).trim() : "";
     const query = {
       ...(channel ? { channel: String(channel).trim() } : {}),
       ...(state ? { state } : {}),
+      after,
       limit,
     };
     const res = await rootHandle.tasks.list(query);
     const raw = Array.isArray(res) ? res : Array.isArray(res?.tasks) ? res.tasks : [];
     return {
       tasks: raw.map(summarizeTask).filter(Boolean),
+      cursor: res.cursor,
     };
   };
+
+  // SDK pages tasks oldest first. Fetch full pages only when an exact count or sorted snapshot is needed.
+  async function allTasks(status, signal) {
+    const tasks = [];
+    let after;
+    for (;;) {
+      assertActive(signal);
+      const page = await listTasksData({ status, after, limit: 200 });
+      tasks.push(...page.tasks);
+      if (page.tasks.length < 200 || page.cursor === after) return tasks;
+      after = page.cursor;
+    }
+  }
 
   const postMessageData = async (input, action = "post_message") => {
     assertWritable();
@@ -170,6 +184,7 @@ export async function activate(host) {
     const handle = actorHandle(input?.actor);
     const created = await handle.post(channel, {
       text,
+      ...(input.clientId ? { id: input.clientId } : {}),
       ...(input?.labels ? { labels: input.labels } : {}),
     });
     host.emit?.("board-changed", { action, channel });
@@ -184,6 +199,7 @@ export async function activate(host) {
     const handle = actorHandle(input?.actor);
     const created = await handle.tasks.create(channel, {
       text,
+      ...(input.clientId ? { id: input.clientId } : {}),
       ...(input?.labels ? { labels: input.labels } : {}),
     });
     host.emit?.("board-changed", { action, channel });
@@ -193,31 +209,51 @@ export async function activate(host) {
   const runners = {
     list_channels: async () => ({ channels: await listChannelsData() }),
     read_channel: async (input) => readChannelData(input?.channel, input?.limit ?? 30),
-    read_thread: async (input) => {
-      const res = await rootHandle.thread(String(input.threadId), {
-        limit: input?.limit ?? 50,
+    list_threads: async ({ channel, text, limit = 30, before }) => {
+      const page = await rootHandle.threads({
+        channel: normalizeName(channel, config.defaultChannel),
+        text,
+        limit,
+        before,
       });
-      const rawReplies = Array.isArray(res?.replies)
-        ? res.replies
-        : Array.isArray(res?.messages)
-          ? res.messages
-          : [];
       return {
-        root: summarizeMessage(res?.message ?? res?.root ?? res),
-        messages: rawReplies.map(summarizeMessage).filter(Boolean),
+        threads: page.threads.map(({ message, replies, last }) => ({
+          root: summarizeMessage(message),
+          replies,
+          last: summarizeMessage(last),
+        })),
+        older: page.older ?? null,
       };
     },
-    list_tasks: async (input) =>
-      listTasksData({
-        channel: input?.channel,
-        status: input?.status,
-        limit: input?.limit ?? 30,
-      }),
+    read_thread: async ({ threadId, after, fromStart, limit = 50 }) => {
+      const page = await rootHandle.thread(threadId, {
+        after: after ?? (fromStart ? threadId : undefined),
+        limit: limit + 1,
+      });
+      const more = page.replies.length > limit;
+      const forward = Boolean(after || fromStart);
+      const messages = (forward ? page.replies.slice(0, limit) : page.replies.slice(-limit)).map(
+        summarizeMessage,
+      );
+      return {
+        root: summarizeMessage(page.message),
+        messages,
+        task: page.message.task ? summarizeTask(page.message) : null,
+        next: forward && more ? messages.at(-1).id : null,
+        hasEarlier: !forward && more,
+      };
+    },
+    list_tasks: listTasksData,
     post_message: (input) => postMessageData(input, "post_message"),
     reply_thread: async (input) => {
       assertWritable();
       const handle = actorHandle(input?.actor);
-      const created = await handle.reply(String(input.threadId), String(input.text));
+      const text = input.text.trim();
+      if (!text) throw new Error("回复不能为空。");
+      const created = await handle.reply(input.threadId, {
+        text,
+        ...(input.clientId ? { id: input.clientId } : {}),
+      });
       host.emit?.("board-changed", {
         action: "reply_thread",
         threadId: String(input.threadId),
@@ -249,6 +285,15 @@ export async function activate(host) {
           token: claimed.token,
           until: claimed.until,
         },
+      };
+    },
+    renew_task: async ({ id, epoch, token, actor, leaseSeconds }) => {
+      assertWritable();
+      const renewed = await actorHandle(actor).tasks.held(id, { epoch, token }).renew(leaseSeconds);
+      host.emit?.("board-changed", { action: "renew_task", taskId: id });
+      return {
+        task: summarizeTask(renewed.task),
+        lease: { id, epoch: renewed.epoch, token: renewed.token, until: renewed.until },
       };
     },
     complete_task: async (input) => {
@@ -300,10 +345,7 @@ export async function activate(host) {
   const toolDefinitions = toolSpecifications.map((spec) => ({ ...spec, run: runners[spec.name] }));
 
   const buildStatus = async () => {
-    const [channels, tasksRes] = await Promise.all([
-      listChannelsData(),
-      listTasksData({ limit: 100 }),
-    ]);
+    const [channels, tasksRes] = await Promise.all([listChannelsData(), allTasks("open")]);
     return {
       boardName: config.boardName,
       defaultChannel: config.defaultChannel,
@@ -311,7 +353,7 @@ export async function activate(host) {
       storageDir,
       readOnly: config.readOnly,
       channelCount: channels.length,
-      taskCount: tasksRes.tasks.length,
+      taskCount: tasksRes.length,
       tools: agentTools.describeTools(config.readOnly),
     };
   };
@@ -340,6 +382,10 @@ export async function activate(host) {
             const result = await tool.run(input || {});
             return formatToolResult(result);
           } catch (error) {
+            if (error.code === "claim_lost")
+              return formatToolError(
+                "claim_lost：租约已失效，请停止执行并重新查询任务状态，勿重复提交。",
+              );
             return formatToolError(error);
           }
         },
@@ -357,6 +403,16 @@ export async function activate(host) {
   });
 
   return {
+    // Only the local workbench adapter consumes these helpers. Worker exports stay manifest-bound.
+    boardView: {
+      rootHandle,
+      config,
+      storageDir,
+      runners,
+      allTasks,
+      listChannelsData,
+      readChannelData,
+    },
     tools,
     sharedTools,
     operations: {
@@ -372,6 +428,7 @@ export async function activate(host) {
         listTasksData({
           channel: input?.channel,
           status: input?.status,
+          after: input?.after,
           limit: input?.limit ?? 30,
         }),
       ),

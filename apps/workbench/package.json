@@ -22,6 +22,7 @@
     "@moon/workbench-shared": "workspace:*",
     "@ui-sdk/core": "0.1.0-beta.16",
     "@ui-sdk/react": "0.1.0-beta.16",
+    "@vercel/board": "0.87.1",
     "@xyflow/react": "^12.12.1",
     "ajv": "8.20.0",
     "class-variance-authority": "^0.7.1",
