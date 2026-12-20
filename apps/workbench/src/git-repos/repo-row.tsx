@@ -175,7 +175,6 @@ export function RepoRow({
               </DropdownMenuGroup>
               <DropdownMenuSeparator />
               <DropdownMenuItem
-                disabled={!!task?.running}
                 className="text-destructive focus:text-destructive"
                 onClick={() => onRemove(repo)}
               >

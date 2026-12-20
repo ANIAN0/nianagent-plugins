@@ -497,11 +497,17 @@ export async function activate(host) {
         const repo = await store.getRepo(input, signal);
         const key = pathKey(repo.path);
         const task = tasks.get(key);
-        if (task?.view.repoId === input.id) {
-          if (task.view.running) task.handle.cancel();
-          tasks.delete(key);
-        }
+        if (task?.view.repoId === input.id && task.view.running && task.view.cancellable)
+          task.handle.cancel();
         const res = await store.removeRepo({ id: input.id }, signal);
+        if (task?.view.repoId === input.id) {
+          // Keep tracking an in-flight fast-forward until Git finishes writing.
+          const forget = () => {
+            if (tasks.get(key) === task) tasks.delete(key);
+          };
+          if (task.view.running) void task.handle.done.then(forget, forget);
+          else forget();
+        }
         await notifyChanged("repo-removed", signal);
         return res;
       }),

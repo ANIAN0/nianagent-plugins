@@ -355,7 +355,7 @@ export function CloneRepoDialog({
         <DialogHeader>
           <DialogTitle>克隆 Git 仓库</DialogTitle>
           <DialogDescription>
-            支持 GitHub 简写以及各 Git 服务的 HTTPS 和 SSH 地址，克隆后自动登记。
+            支持 GitHub 简写以及各 Git 服务的 HTTP、HTTPS 和 SSH 地址，克隆后自动登记。
           </DialogDescription>
         </DialogHeader>
         <div className="flex flex-col gap-3">
@@ -368,7 +368,7 @@ export function CloneRepoDialog({
               className="h-8 font-mono text-xs"
               value={repo}
               disabled={pending}
-              placeholder="owner/repo 或 HTTPS / SSH 地址"
+              placeholder="owner/repo 或 HTTP / HTTPS / SSH 地址"
               onChange={(e) => setRepo(e.target.value)}
             />
           </div>

@@ -2,6 +2,7 @@ import {
   mkdir,
   realpath,
   rm,
+  rmdir,
   writeFile,
   readFile,
   readdir,
@@ -33,7 +34,7 @@ export async function exportSkillSnapshot(baseDir, slug, compiledMd, assets) {
   })
   return withAcquiredLock(release, async (committed) => {
     const prefix = ".moon-export-" + slug + "-"
-    // Clean up any leftover staging/backup directories from an interrupted export.
+    // An interrupted rename may have left the only original in the workspace.
     for (const entry of await readdir(parent, { withFileTypes: true })) {
       if (
         !entry.isDirectory() ||
@@ -41,9 +42,16 @@ export async function exportSkillSnapshot(baseDir, slug, compiledMd, assets) {
         entry.name.length !== prefix.length + 6
       )
         continue
-      await rm(join(parent, entry.name), { recursive: true, force: true }).catch(
-        () => {}
-      )
+      const leftover = join(parent, entry.name)
+      const original = join(leftover, "original")
+      if (await inspect(original)) {
+        // Never replace a newer export or discard a backup retained for recovery.
+        if (await inspect(skillDir)) continue
+        await rename(original, skillDir)
+      }
+      // Only remove our staging tree. Leave unrelated contents untouched.
+      await rm(join(leftover, "new"), { recursive: true, force: true }).catch(() => {})
+      await rmdir(leftover).catch(() => {})
     }
     const work = await mkdtemp(join(parent, prefix))
     const stage = join(work, "new"),

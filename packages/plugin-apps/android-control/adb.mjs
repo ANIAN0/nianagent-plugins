@@ -457,7 +457,7 @@ export function createAdbClient({ run, runBinary, getAdbPath, cleanDeviceFile })
     }
   };
 
-  const pullFile = async (serial, remotePath, localPath, signal, override) => {
+  const pullFile = async (serial, remotePath, localPath, signal, override = false) => {
     const size = await remoteSize(serial, remotePath, signal);
     await mkdir(dirname(localPath), { recursive: true });
     const temp = join(dirname(localPath), ".moon-" + randomUUID() + ".part");

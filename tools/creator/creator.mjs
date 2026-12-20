@@ -19,6 +19,7 @@ async function main() {
     chromium,
     replace: args.includes("--replace"),
   })
+  for (const item of items) if (item.warning) console.warn(item.warning)
   console.log(JSON.stringify(items))
 }
 main().catch((error) => {

@@ -71,6 +71,7 @@ export function Editor({
   const [duplicates, reportDuplicates] = useState(0)
   const { fields: f, photos, outputs, kind } = item
   useLocalPhotos(photos, outputs)
+  const savedOutputs = new Set(initial.outputs.map((photo) => photo.src))
   const run = kind === "run",
     snapshot = run || kind === "recipe"
   const linked = items.filter(
@@ -165,7 +166,7 @@ export function Editor({
           inert={busy}
           className="grid min-h-0 gap-5 overflow-y-auto p-5 [overflow-wrap:anywhere]"
         >
-          {!snapshot && (
+          {(!snapshot || run) && (
             <Field title="名称">
               <Input
                 value={item.name}
@@ -393,7 +394,7 @@ export function Editor({
                       >
                         <Picture photo={p} className="object-contain" />
                       </button>
-                      {i < initial.outputs.length ? (
+                      {savedOutputs.has(p.src) && (
                         <div className="flex flex-wrap gap-1">
                           <Button
                             disabled={dirty}
@@ -449,20 +450,21 @@ export function Editor({
                             </Button>
                           )}
                         </div>
-                      ) : (
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          onClick={() =>
-                            set({
-                              ...item,
-                              outputs: outputs.filter((_, j) => j !== i),
-                            })
-                          }
-                        >
-                          移除待保存图片
-                        </Button>
                       )}
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() =>
+                          set({
+                            ...item,
+                            outputs: outputs.filter((_, j) => j !== i),
+                          })
+                        }
+                      >
+                        {savedOutputs.has(p.src)
+                          ? "从任务移除"
+                          : "移除待保存图片"}
+                      </Button>
                     </div>
                   ))}
                 </div>

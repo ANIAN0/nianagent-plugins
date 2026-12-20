@@ -3,7 +3,7 @@ import { join } from "node:path"
 import { hash, resource, identity } from "./resources.mjs"
 import { acquire, publish, recover } from "./batch.mjs"
 const origin = "https://creator.invalid"
-async function render(dir, stage, chromium, signal, sources) {
+async function render(dir, stage, chromium, signal, sources, warnings) {
   signal?.throwIfAborted()
   const browser = await chromium.launch(
     process.env.CREATOR_BROWSER
@@ -125,9 +125,7 @@ async function render(dir, stage, chromium, signal, sources) {
       if (!width || !height)
         throw new Error("第 " + (i + 1) + " 页尺寸异常。")
       if (overflow)
-        console.warn(
-          "[creator-workbench] 第 " + (i + 1) + " 页检测到内容溢出，继续导出。"
-        )
+        warnings.set(i, "第 " + (i + 1) + " 页内容超出画面，部分内容可能被裁切。")
       const name = String(i + 1).padStart(2, "0") + ".png"
       const png = await card
         .screenshot({ animations: "disabled", timeout: 15000 })
@@ -172,9 +170,10 @@ export async function exportImages({
     stage = await mkdtemp(join(dir, ".creator-stage-"))
     workspace = await identity(stage)
     const sources = new Map()
-    const items = await render(dir, stage, chromium, signal, sources)
+    const warnings = new Map()
+    const items = await render(dir, stage, chromium, signal, sources, warnings)
     items[0].sources = Object.fromEntries(sources)
-    return await publish(dir, stage, items, replace, async () => {
+    const images = await publish(dir, stage, items, replace, async () => {
       signal.throwIfAborted()
       if ((await identity(dir)) !== initial) throw new Error("作品目录已替换。")
       for (const [name, digest] of sources) {
@@ -186,6 +185,10 @@ export async function exportImages({
       await beforePublish()
       signal.throwIfAborted()
     })
+    return images.map((image, index) => ({
+      ...image,
+      ...(warnings.has(index) && { warning: warnings.get(index) }),
+    }))
   } catch (e) {
     retain = e.retain
     if (!retain && signal.aborted)

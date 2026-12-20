@@ -537,13 +537,29 @@ export async function commit(
       continue
     }
     if (item.kind === "run") {
-      const kept = old?.outputs.length ?? 0
-      const previousOutputs = item.outputs.slice(0, kept)
-      const seen = new Set(previousOutputs.map((p) => checksum(p.src)))
-      for (const p of item.outputs.slice(kept)) {
+      const prior = new Set(old?.outputs.map((p) => p.src))
+      const retained = item.outputs.filter((p) => prior.has(p.src))
+      const seen = new Set(retained.map((p) => checksum(p.src)))
+      for (const p of item.outputs) {
+        if (prior.has(p.src)) continue
         if (seen.has(checksum(p.src)))
           throw new Problem("该任务已有相同的成片，请移除重复图片", 409)
         seen.add(checksum(p.src))
+      }
+      const added = item.outputs.length > retained.length
+      const removed = retained.length < (old?.outputs.length ?? 0)
+      if (old && (added || removed)) {
+        const meta = { ...old.meta, ...item.meta }
+        const kept = new Set(retained.map((p) => p.src))
+        for (const src of prior) if (!kept.has(src)) delete meta["pick." + src]
+        if (added) meta.reviewFrom = String(retained.length)
+        else delete meta.reviewFrom
+        const selected = retained.some((p) => meta["pick." + p.src] === "正式成片")
+        if (selected || (!removed && old.meta?.state === "已完成"))
+          meta.state = "已完成"
+        else if (!item.outputs.length) meta.state = "待执行"
+        else meta.state = item.outputs.length < Number(item.fields.count) ? "部分完成" : "待选片"
+        item.meta = meta
       }
     }
     if (old && old.kind !== item.kind) throw new Problem("不能更改类型")
@@ -575,24 +591,6 @@ export async function commit(
           )
         )
           throw new Problem("前序图片关联不正确", 409)
-      }
-    }
-    if (
-      item.kind === "run" &&
-      item.outputs.length > (old?.outputs.length || 0) &&
-      old
-    ) {
-      item.meta = {
-        ...old.meta,
-        ...item.meta,
-        reviewFrom: String(old.outputs.length),
-        state:
-          old.outputs.some((p) => old.meta?.["pick." + p.src] === "正式成片") ||
-          old.meta?.state === "已完成"
-            ? "已完成"
-            : item.outputs.length < Number(item.fields.count)
-              ? "部分完成"
-              : "待选片",
       }
     }
     const link = db.prepare("INSERT OR IGNORE INTO links VALUES(?,?)")

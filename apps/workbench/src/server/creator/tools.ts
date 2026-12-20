@@ -206,7 +206,9 @@ export async function exportCreator(
           fail(409, "空间或 HTML 已更改，已取消本批次，请重新读取。")
       },
     })
-    return { rootId: root.rootId, path, images }
+    const warnings: string[] = []
+    for (const image of images) if (image.warning) warnings.push(image.warning)
+    return { rootId: root.rootId, path, images, ...(warnings.length > 0 && { warnings }) }
   } catch (error) {
     if (error instanceof Error && "retain" in error) fail(409, error.message)
     if (signal.aborted)

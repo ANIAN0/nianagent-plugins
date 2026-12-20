@@ -12,6 +12,7 @@ import {
 import { join, resolve, relative, isAbsolute, sep } from "node:path"
 import { DatabaseSync } from "node:sqlite"
 import { resolveApplication } from "../applications"
+import { shareImport } from "./share-import.mjs"
 import { businessSettings } from "../workbench-modules"
 
 export class Problem extends Error {
@@ -284,16 +285,8 @@ export function ref(a: Stored): Ref {
     sha256: a.sha256,
   }
 }
-// The CLI fingerprints the full input, including source paths. Keep the
-// original missing set and staging directory across partial retries. Use short
-// SQLite transactions so external CLI import calls never hold a DB lock.
-async function stageImport(
-  base: string,
-  s: Settings,
-  pending: Map<string, FileData>,
-  found: Map<string, Asset>
-) {
-  const key = digest(
+function importKey(s: Settings, pending: Map<string, FileData>) {
+  return digest(
     Buffer.from(
       JSON.stringify([
         s.library,
@@ -308,6 +301,17 @@ async function stageImport(
       ])
     )
   )
+}
+
+// The CLI fingerprints the full input, including source paths. Keep the
+// original missing set and staging directory across partial retries. Use short
+// SQLite transactions so external CLI import calls never hold a DB lock.
+async function stageImport(
+  base: string,
+  key: string,
+  pending: Map<string, FileData>,
+  found: Map<string, Asset>
+) {
   const dbPath = join(base, "imports.sqlite")
   let id: string
   let hashes: string[]
@@ -392,9 +396,16 @@ async function stageImport(
 
 type FileData = { bytes: Buffer; mime: string; folder?: string }
 export async function uploadMany(s: Settings, pending: Map<string, FileData>) {
+  if (!pending.size || !s.library) return importFiles(s, pending)
+  const key = importKey(s, pending)
+  const base = join(s.directory, "staging")
+  return shareImport(base, key, () => importFiles(s, pending, key))
+}
+
+async function importFiles(s: Settings, pending: Map<string, FileData>, key?: string) {
   const out = new Map<string, Asset>()
   if (!pending.size) return out
-  const managed = !!s.library
+  const managed = !!key
   if (managed) {
     // Resolve content across the whole library before staging anything for import.
     const hashes = [...pending.keys()]
@@ -423,7 +434,7 @@ export async function uploadMany(s: Settings, pending: Map<string, FileData>) {
   }
   const base = join(s.directory, managed ? "staging" : "files")
   await mkdir(base, { recursive: true })
-  const stage = managed ? await stageImport(base, s, pending, out) : undefined
+  const stage = key ? await stageImport(base, key, pending, out) : undefined
   if (managed && !stage) return out
   const dir = stage?.dir ?? base
   const staged: string[] = []
