@@ -1,3 +1,4 @@
+import { emitWorkbenchNotice } from "@moon/plugin-app-kit/workbench-notice.mjs"
 import { createInterface } from "node:readline"
 import { mkdirSync, readFileSync, rmSync } from "node:fs"
 import { join } from "node:path"
@@ -88,16 +89,27 @@ export async function activate(host) {
               const data = JSON.parse(event)
               if (Number.isInteger(data.activeJobs))
                 host.reportActivity?.(data.activeJobs)
-              if (data.delivery && data.message) {
+              if (data.delivery && data.state) {
                 const platform = {
                   xhs: "小红书",
                   douyin: "抖音",
                   wechat: "公众号",
                 }[data.platform]
-                host.emit("workbench.notice", {
+                emitWorkbenchNotice(host, {
+                  revision: data.revision,
+                  restored: data.restored === true,
+                  resolved: data.resolved === true,
                   pageId: "social",
                   target: "publishing." + data.delivery,
-                  message: (platform ?? "发布中心") + " · " + data.message,
+                  message: data.resolved ? "" : (platform ?? "发布中心") + " · " + ({
+                    failed: "发布未完成，请查看原因",
+                    needs_review: "请核对平台上的发布结果",
+                    missed: "已错过发布时间，请处理",
+                    manual: "请前往创作后台发布并回填链接",
+                    submitted: "已提交，请核对发布结果",
+                    prepared: "填写检查已完成，请核对",
+                    awaiting_qr: "等待管理员扫码",
+                  }[data.state] ?? "有一条发布记录待处理"),
                 })
               }
             } catch {

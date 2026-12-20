@@ -91,8 +91,18 @@ function DeliveryRow({
     if (targeted && row.current) {
       row.current.open = true
       row.current.scrollIntoView({ block: "center" })
+      const acknowledge = () => {
+        if (document.hidden || !row.current?.open) return
+        document.removeEventListener("visibilitychange", acknowledge)
+        void post("/deliveries/" + encodeURIComponent(p.id) + "/viewed", {
+          expectedRevision: p.revision,
+        }).catch(() => notifyToast("已定位发布记录，未确认提醒回执。请刷新后核对。"))
+      }
+      document.addEventListener("visibilitychange", acknowledge)
+      acknowledge()
+      return () => document.removeEventListener("visibilitychange", acknowledge)
     }
-  }, [targeted])
+  }, [targeted, p.id])
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState("")
   const [link, setLink] = useState("")

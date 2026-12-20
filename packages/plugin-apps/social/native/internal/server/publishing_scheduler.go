@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -20,6 +21,15 @@ func (s *Server) startPublishing(ctx context.Context) {
 	rt.messages = map[string]string{}
 	rt.wake = make(chan struct{}, 1)
 	go func() {
+		if os.Getenv("MOON_SOCIAL_SCOPED") == "1" {
+			if items, err := s.store.PendingPublicationNotices(ctx); err == nil {
+				for i := range items {
+					publishNotice(&items[i], true, false)
+				}
+			} else {
+				fmt.Fprintln(os.Stderr, "无法恢复发布提醒")
+			}
+		}
 		s.restorePublishers(ctx)
 		ticker := time.NewTicker(10 * time.Second)
 		defer ticker.Stop()
@@ -96,15 +106,20 @@ func (s *Server) advanceDelivery(ctx context.Context, p *core.Publication, state
 	if err := s.store.AdvancePublication(ctx, p, state, msg); err != nil {
 		return err
 	}
-	if os.Getenv("MOON_SOCIAL_SCOPED") == "1" {
-		switch state {
-		case "failed", "needs_review", "missed", "manual", "submitted", "prepared", "awaiting_qr":
-		default:
-			return nil
-		}
-		_ = json.NewEncoder(os.Stdout).Encode(map[string]string{"delivery": p.ID, "state": state, "message": msg, "platform": p.Platform})
-	}
+	publishNotice(p, false, false)
 	return nil
+}
+
+func publishNotice(p *core.Publication, restored, resolved bool) {
+	if os.Getenv("MOON_SOCIAL_SCOPED") != "1" {
+		return
+	}
+	switch p.State {
+	case "failed", "needs_review", "missed", "manual", "submitted", "prepared", "awaiting_qr":
+	default:
+		resolved = true
+	}
+	_ = json.NewEncoder(os.Stdout).Encode(map[string]any{"delivery": p.ID, "revision": p.Revision, "state": p.State, "platform": p.Platform, "resolved": resolved, "restored": restored})
 }
 
 // Only unclaimed jobs can expire. A slow browser or hash never invalidates

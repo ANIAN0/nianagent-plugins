@@ -423,8 +423,10 @@ export async function createOverlayGateway(host) {
   return {
     status: () => state,
     async hotkey(action) {
-      if (!connection?.initialized) throw new Error("浮窗正在重连，请稍后重试。")
-      await post(connection, { type: "event", stream: "hotkey", data: { action } })
+      const target = connection
+      if (!target?.initialized) throw new Error("浮窗正在重连，请稍后重试。")
+      await post(target, { type: "event", stream: "hotkey", data: { action } })
+      if(target!==connection) throw new Error("浮窗连接已变化，操作结果未确认，请检查当前状态。")
     },
     panelVisibility(visible) {
       if (connection?.ready) void post(connection, { type: "event", stream: "panel.visibility", data: { visible } })
@@ -471,12 +473,14 @@ export async function createOverlayGateway(host) {
       const client = connection
       connection = undefined
       client?.pending.clear()
-      await Promise.all([
+      const results=await Promise.allSettled([
         client?.process.stop(),
         host.overlayPanel("destroy"),
         host.overlayPanel("typing.disable"),
         saving,
       ])
+      const errors=results.filter(r=>r.status==="rejected").map(r=>r.reason?.message || "浮窗资源释放未确认")
+      if(errors.length) throw new Error(errors.join("。"))
     },
   }
 }

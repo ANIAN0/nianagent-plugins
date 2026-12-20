@@ -32,6 +32,24 @@ func (s *Server) registerPublishing(mux *http.ServeMux) {
 		}
 		writeJSON(w, 200, map[string]int{"count": count})
 	}))
+	mux.HandleFunc("POST "+publishingPath+"/deliveries/{id}/viewed", s.auth(func(w http.ResponseWriter, r *http.Request) {
+		var in struct{ ExpectedRevision int }
+		if readPublication(r, &in) != nil || in.ExpectedRevision < 1 {
+			writeErr(w, badRequest("提醒版本无效"))
+			return
+		}
+		items, err := s.store.Publications(r.Context(), r.PathValue("id"), false)
+		if err != nil {
+			writeErr(w, err)
+			return
+		}
+		if len(items) != 1 || items[0].Revision != in.ExpectedRevision {
+			writeErr(w, conflict("发布记录已变化，请刷新"))
+			return
+		}
+		publishNotice(&items[0], false, true)
+		writeJSON(w, 200, map[string]bool{"viewed": true})
+	}))
 	mux.HandleFunc("POST "+publishingPath+"/changes", s.auth(s.listPlans))
 	mux.HandleFunc("GET "+publishingPath+"/plans", s.auth(s.listPlans))
 	mux.HandleFunc("POST "+publishingPath+"/works", s.auth(s.saveWork))
@@ -671,7 +689,7 @@ func (s *Server) controlDelivery(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, conflict("当前状态不支持该操作"))
 		return
 	}
-	if err := s.store.AdvancePublication(r.Context(), &p, state, msg); err != nil {
+	if err := s.advanceDelivery(r.Context(), &p, state, msg); err != nil {
 		writeErr(w, err)
 		return
 	}

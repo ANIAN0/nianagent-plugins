@@ -279,8 +279,11 @@ export async function activate(host) {
     }
   }
 
+  let lastIssue
   const reportFailure = error => {
     const message = error?.message || "浮窗操作失败，请重试。"
+    if(lastIssue?.message===message && Date.now()-lastIssue.at<4000) return
+    lastIssue={message,at:Date.now()}
     host.emit("action-error", { error: message })
     if (!panelSessionsActive) host.emit("desktop.error", message)
   }

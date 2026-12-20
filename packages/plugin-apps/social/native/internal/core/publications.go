@@ -253,6 +253,28 @@ func (s *Store) Publications(ctx context.Context, id string, dueOnly bool) ([]Pu
 	return items, rows.Err()
 }
 
+// Rehydrate outstanding notices without replaying delivery actions.
+func (s *Store) PendingPublicationNotices(ctx context.Context) ([]Publication, error) {
+	rows, err := s.db.QueryContext(ctx, "SELECT payload FROM publication_targets WHERE state IN ('manual','failed','missed','needs_review','submitted','prepared','awaiting_qr') ORDER BY due DESC,id LIMIT 128")
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Publication
+	for rows.Next() {
+		var raw string
+		if err := rows.Scan(&raw); err != nil {
+			return nil, err
+		}
+		var p Publication
+		if err := json.Unmarshal([]byte(raw), &p); err != nil {
+			return nil, err
+		}
+		items = append(items, p)
+	}
+	return items, rows.Err()
+}
+
 func (s *Store) PublicationAttention(ctx context.Context) (int, error) {
 	var count int
 	err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM publication_targets
