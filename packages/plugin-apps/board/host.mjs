@@ -1,3 +1,4 @@
+import { agentTools } from "./agent-tools.mjs";
 import { toolSpecifications } from "./tool-catalog.mjs";
 import { join } from "node:path";
 import { board } from "@vercel/board";
@@ -298,18 +299,6 @@ export async function activate(host) {
   };
   const toolDefinitions = toolSpecifications.map((spec) => ({ ...spec, run: runners[spec.name] }));
 
-  const buildToolsSummary = () =>
-    toolDefinitions.map((tool) => {
-      const readOnlyTool = READ_ONLY_TOOLS.has(tool.name);
-      return {
-        name: tool.name,
-        description: tool.description,
-        effect: readOnlyTool ? "read" : "write",
-        destructive: DESTRUCTIVE_TOOLS.has(tool.name),
-        enabled: readOnlyTool || !config.readOnly,
-      };
-    });
-
   const buildStatus = async () => {
     const [channels, tasksRes] = await Promise.all([
       listChannelsData(),
@@ -323,7 +312,7 @@ export async function activate(host) {
       readOnly: config.readOnly,
       channelCount: channels.length,
       taskCount: tasksRes.tasks.length,
-      tools: buildToolsSummary(),
+      tools: agentTools.describeTools(config.readOnly),
     };
   };
 

@@ -41,16 +41,9 @@
         "notes-page"
       ],
       "piTools": [
-        "moon_ext__notes-workbench__list_catalog",
-        "moon_ext__notes-workbench__manage_catalog",
-        "moon_ext__notes-workbench__read_document",
-        "moon_ext__notes-workbench__write_document",
-        "moon_ext__notes-workbench__list_versions",
-        "moon_ext__notes-workbench__create_version",
-        "moon_ext__notes-workbench__compare_versions",
-        "moon_ext__notes-workbench__read_asset",
-        "moon_ext__notes-workbench__list_comments",
-        "moon_ext__notes-workbench__manage_comment"
+        "moon_ext__notes-workbench__help",
+        "moon_ext__notes-workbench__read",
+        "moon_ext__notes-workbench__run"
       ]
     },
     "effects": [
@@ -173,42 +166,15 @@
         "condition": "笔记工作台插件已启用，仅本机插件页与 Pi 工具可操作；数据保存在插件数据目录。",
         "errors": "名称冲突、条目缺失、存储故障或服务已停止；不会静默重建数据。"
       },
-      "tool_list_catalog": {
+      "tool_help": {
         "input": {
           "type": "object",
           "properties": {
-            "target": {
+            "operation": {
               "type": "string",
-              "description": "查询对象",
-              "enum": [
-                "documents",
-                "projects",
-                "directories"
-              ]
-            },
-            "projectId": {
-              "type": "string",
-              "description": "所属项目 ID",
+              "description": "操作名。用本插件的 help 查看目录。",
               "minLength": 1,
-              "maxLength": 64
-            },
-            "kind": {
-              "type": "string",
-              "description": "文档类型",
-              "enum": [
-                "markdown",
-                "board",
-                "ui"
-              ]
-            },
-            "archived": {
-              "type": "boolean",
-              "description": "true 只查归档项"
-            },
-            "cursor": {
-              "type": "string",
-              "description": "下一页传上次的 nextCursor",
-              "maxLength": 256
+              "maxLength": 128
             }
           },
           "required": [],
@@ -241,640 +207,72 @@
         "readOnly": true,
         "toolOnly": true
       },
-      "tool_manage_catalog": {
+      "tool_read": {
         "input": {
           "type": "object",
           "properties": {
-            "action": {
+            "operation": {
               "type": "string",
-              "description": "操作",
-              "enum": [
-                "create_project",
-                "update_project",
-                "create_directory",
-                "update_directory"
-              ]
-            },
-            "projectId": {
-              "type": "string",
-              "description": "所属项目 ID",
-              "minLength": 1,
-              "maxLength": 64
-            },
-            "directoryId": {
-              "type": "string",
-              "description": "所属目录 ID",
-              "minLength": 1,
-              "maxLength": 64
-            },
-            "name": {
-              "type": "string",
-              "description": "名称",
-              "minLength": 1,
-              "maxLength": 64
-            },
-            "parentId": {
-              "type": [
-                "string",
-                "null"
-              ],
-              "description": "父目录 ID，null 移至根目录"
-            },
-            "archived": {
-              "type": "boolean",
-              "description": "true 归档，false 恢复"
-            },
-            "requestKey": {
-              "type": "string",
-              "description": "自动生成。需要安全重试时自行指定唯一键，同一次重试复用",
+              "description": "操作名。用本插件的 help 查看目录。",
               "minLength": 1,
               "maxLength": 128
-            }
-          },
-          "required": [
-            "action"
-          ],
-          "additionalProperties": false
-        },
-        "output": {
-          "type": "object",
-          "properties": {
-            "content": {
-              "type": "array",
-              "items": {
-                "type": "object"
-              }
             },
-            "details": {
-              "type": "object"
-            },
-            "structuredContent": {
-              "type": "object"
-            },
-            "isError": {
-              "type": "boolean"
-            }
-          },
-          "required": [
-            "content"
-          ],
-          "additionalProperties": false
-        },
-        "readOnly": false,
-        "toolOnly": true
-      },
-      "tool_read_document": {
-        "input": {
-          "type": "object",
-          "properties": {
-            "documentId": {
-              "type": "string",
-              "description": "文档 ID",
-              "minLength": 1,
-              "maxLength": 64
-            },
-            "versionId": {
-              "type": "string",
-              "description": "read_document 或 list_versions 返回的版本 ID",
-              "minLength": 1,
-              "maxLength": 64
-            },
-            "targets": {
-              "type": "boolean",
-              "description": "仅列定位目标，含 Markdown 块号、画布对象或 UI 元素"
-            },
-            "cursor": {
-              "type": "integer",
-              "description": "定位目标下一页游标",
-              "minimum": 0
-            }
-          },
-          "required": [
-            "documentId"
-          ],
-          "additionalProperties": false
-        },
-        "output": {
-          "type": "object",
-          "properties": {
-            "content": {
-              "type": "array",
-              "items": {
-                "type": "object"
-              }
-            },
-            "details": {
-              "type": "object"
-            },
-            "structuredContent": {
-              "type": "object"
-            },
-            "isError": {
-              "type": "boolean"
-            }
-          },
-          "required": [
-            "content"
-          ],
-          "additionalProperties": false
-        },
-        "readOnly": true,
-        "toolOnly": true
-      },
-      "tool_write_document": {
-        "input": {
-          "type": "object",
-          "properties": {
-            "action": {
-              "type": "string",
-              "description": "操作",
-              "enum": [
-                "create",
-                "edit",
-                "update_metadata"
-              ]
-            },
-            "documentId": {
-              "type": "string",
-              "description": "文档 ID",
-              "minLength": 1,
-              "maxLength": 64
-            },
-            "directoryId": {
-              "type": "string",
-              "description": "所属目录 ID",
-              "minLength": 1,
-              "maxLength": 64
-            },
-            "title": {
-              "type": "string",
-              "description": "文档标题",
-              "minLength": 1,
-              "maxLength": 120
-            },
-            "kind": {
-              "type": "string",
-              "description": "文档类型",
-              "enum": [
-                "markdown",
-                "board",
-                "ui"
-              ]
-            },
-            "baseRevision": {
-              "type": "string",
-              "description": "read_document 或上次保存返回的 revision，首次写入空文档传 empty",
-              "minLength": 1
-            },
-            "markdown": {
-              "type": "string",
-              "description": "Markdown 全文",
-              "maxLength": 2000000
-            },
-            "edits": {
-              "type": "array",
-              "minItems": 1,
-              "maxItems": 100,
-              "description": "按顺序精确替换 Markdown，每项原文必须唯一",
-              "items": {
-                "type": "object",
-                "properties": {
-                  "oldText": {
-                    "type": "string",
-                    "description": "原文",
-                    "minLength": 1
-                  },
-                  "newText": {
-                    "type": "string",
-                    "description": "替换内容，空串即删除"
-                  }
-                },
-                "required": [
-                  "oldText",
-                  "newText"
-                ],
-                "additionalProperties": false
-              }
-            },
-            "canvas": {
+            "args": {
               "type": "object",
-              "description": "完整画布，包含 nodes 和 edges"
+              "additionalProperties": true,
+              "description": "符合该操作 Schema 的参数对象，无参数时可省略。"
+            }
+          },
+          "required": [
+            "operation"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "content": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
             },
-            "sourceDir": {
+            "details": {
+              "type": "object"
+            },
+            "structuredContent": {
+              "type": "object"
+            },
+            "isError": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "content"
+          ],
+          "additionalProperties": false
+        },
+        "readOnly": true,
+        "toolOnly": true
+      },
+      "tool_run": {
+        "input": {
+          "type": "object",
+          "properties": {
+            "operation": {
               "type": "string",
-              "description": "完整内容包绝对路径，UI 包须含 preview.json",
-              "minLength": 1
-            },
-            "summary": {
-              "type": "string",
-              "description": "修改说明",
-              "maxLength": 2000
-            },
-            "archived": {
-              "type": "boolean",
-              "description": "true 归档，false 恢复"
-            },
-            "consensusStatus": {
-              "type": "string",
-              "description": "仅用户可确认共识",
-              "enum": [
-                "discussing",
-                "pending_confirm"
-              ]
-            },
-            "metadataRevision": {
-              "type": "integer",
-              "description": "list_catalog 返回的元数据修订号",
-              "minimum": 0
-            },
-            "requestKey": {
-              "type": "string",
-              "description": "自动生成。需要安全重试时自行指定唯一键，同一次重试复用",
+              "description": "操作名。用本插件的 help 查看目录。",
               "minLength": 1,
               "maxLength": 128
-            }
-          },
-          "required": [
-            "action"
-          ],
-          "additionalProperties": false
-        },
-        "output": {
-          "type": "object",
-          "properties": {
-            "content": {
-              "type": "array",
-              "items": {
-                "type": "object"
-              }
             },
-            "details": {
-              "type": "object"
-            },
-            "structuredContent": {
-              "type": "object"
-            },
-            "isError": {
-              "type": "boolean"
-            }
-          },
-          "required": [
-            "content"
-          ],
-          "additionalProperties": false
-        },
-        "readOnly": false,
-        "toolOnly": true
-      },
-      "tool_list_versions": {
-        "input": {
-          "type": "object",
-          "properties": {
-            "documentId": {
-              "type": "string",
-              "description": "文档 ID",
-              "minLength": 1,
-              "maxLength": 64
-            },
-            "cursor": {
-              "type": "integer",
-              "description": "下一页传 nextCursor",
-              "minimum": 0
-            }
-          },
-          "required": [
-            "documentId"
-          ],
-          "additionalProperties": false
-        },
-        "output": {
-          "type": "object",
-          "properties": {
-            "content": {
-              "type": "array",
-              "items": {
-                "type": "object"
-              }
-            },
-            "details": {
-              "type": "object"
-            },
-            "structuredContent": {
-              "type": "object"
-            },
-            "isError": {
-              "type": "boolean"
-            }
-          },
-          "required": [
-            "content"
-          ],
-          "additionalProperties": false
-        },
-        "readOnly": true,
-        "toolOnly": true
-      },
-      "tool_create_version": {
-        "input": {
-          "type": "object",
-          "properties": {
-            "documentId": {
-              "type": "string",
-              "description": "文档 ID",
-              "minLength": 1,
-              "maxLength": 64
-            },
-            "baseRevision": {
-              "type": "string",
-              "description": "read_document 或上次保存返回的 revision，首次写入空文档传 empty",
-              "minLength": 1
-            },
-            "summary": {
-              "type": "string",
-              "description": "修改说明",
-              "maxLength": 2000
-            },
-            "requestKey": {
-              "type": "string",
-              "description": "自动生成。需要安全重试时自行指定唯一键，同一次重试复用",
-              "minLength": 1,
-              "maxLength": 128
-            }
-          },
-          "required": [
-            "documentId",
-            "baseRevision"
-          ],
-          "additionalProperties": false
-        },
-        "output": {
-          "type": "object",
-          "properties": {
-            "content": {
-              "type": "array",
-              "items": {
-                "type": "object"
-              }
-            },
-            "details": {
-              "type": "object"
-            },
-            "structuredContent": {
-              "type": "object"
-            },
-            "isError": {
-              "type": "boolean"
-            }
-          },
-          "required": [
-            "content"
-          ],
-          "additionalProperties": false
-        },
-        "readOnly": false,
-        "toolOnly": true
-      },
-      "tool_compare_versions": {
-        "input": {
-          "type": "object",
-          "properties": {
-            "documentId": {
-              "type": "string",
-              "description": "文档 ID",
-              "minLength": 1,
-              "maxLength": 64
-            },
-            "leftVersionId": {
-              "type": "string",
-              "description": "旧版本 ID",
-              "minLength": 1,
-              "maxLength": 64
-            },
-            "rightVersionId": {
-              "type": "string",
-              "description": "新版本 ID",
-              "minLength": 1,
-              "maxLength": 64
-            }
-          },
-          "required": [
-            "documentId",
-            "leftVersionId",
-            "rightVersionId"
-          ],
-          "additionalProperties": false
-        },
-        "output": {
-          "type": "object",
-          "properties": {
-            "content": {
-              "type": "array",
-              "items": {
-                "type": "object"
-              }
-            },
-            "details": {
-              "type": "object"
-            },
-            "structuredContent": {
-              "type": "object"
-            },
-            "isError": {
-              "type": "boolean"
-            }
-          },
-          "required": [
-            "content"
-          ],
-          "additionalProperties": false
-        },
-        "readOnly": true,
-        "toolOnly": true
-      },
-      "tool_read_asset": {
-        "input": {
-          "type": "object",
-          "properties": {
-            "versionId": {
-              "type": "string",
-              "description": "版本标识",
-              "minLength": 1
-            },
-            "path": {
-              "type": "string",
-              "description": "包内资源路径",
-              "minLength": 1,
-              "maxLength": 512
-            },
-            "offset": {
-              "type": "integer",
-              "description": "分片偏移；可空",
-              "minimum": 0
-            }
-          },
-          "required": [
-            "versionId",
-            "path"
-          ],
-          "additionalProperties": false
-        },
-        "output": {
-          "type": "object",
-          "properties": {
-            "content": {
-              "type": "array",
-              "items": {
-                "type": "object"
-              }
-            },
-            "details": {
-              "type": "object"
-            },
-            "structuredContent": {
-              "type": "object"
-            },
-            "isError": {
-              "type": "boolean"
-            }
-          },
-          "required": [
-            "content"
-          ],
-          "additionalProperties": false
-        },
-        "readOnly": true,
-        "toolOnly": true
-      },
-      "tool_list_comments": {
-        "input": {
-          "type": "object",
-          "properties": {
-            "documentId": {
-              "type": "string",
-              "description": "文档 ID",
-              "minLength": 1,
-              "maxLength": 64
-            },
-            "commentId": {
-              "type": "string",
-              "description": "单条评论 ID",
-              "minLength": 1,
-              "maxLength": 64
-            },
-            "versionId": {
-              "type": "string",
-              "description": "read_document 或 list_versions 返回的版本 ID",
-              "minLength": 1,
-              "maxLength": 64
-            },
-            "status": {
-              "type": "string",
-              "description": "筛选状态",
-              "enum": [
-                "open",
-                "resolved"
-              ]
-            },
-            "authorActor": {
-              "type": "string",
-              "description": "按参与者筛选"
-            },
-            "cursor": {
-              "type": "string",
-              "description": "下一页传上次的 nextCursor",
-              "maxLength": 256
-            }
-          },
-          "required": [],
-          "additionalProperties": false
-        },
-        "output": {
-          "type": "object",
-          "properties": {
-            "content": {
-              "type": "array",
-              "items": {
-                "type": "object"
-              }
-            },
-            "details": {
-              "type": "object"
-            },
-            "structuredContent": {
-              "type": "object"
-            },
-            "isError": {
-              "type": "boolean"
-            }
-          },
-          "required": [
-            "content"
-          ],
-          "additionalProperties": false
-        },
-        "readOnly": true,
-        "toolOnly": true
-      },
-      "tool_manage_comment": {
-        "input": {
-          "type": "object",
-          "properties": {
-            "action": {
-              "type": "string",
-              "description": "操作",
-              "enum": [
-                "create",
-                "reply",
-                "resolve",
-                "reopen",
-                "edit_reply",
-                "delete_reply",
-                "delete"
-              ]
-            },
-            "commentId": {
-              "type": "string",
-              "description": "评论 ID",
-              "minLength": 1,
-              "maxLength": 64
-            },
-            "replyId": {
-              "type": "string",
-              "description": "回复 ID",
-              "minLength": 1,
-              "maxLength": 64
-            },
-            "versionId": {
-              "type": "string",
-              "description": "read_document 或 list_versions 返回的版本 ID",
-              "minLength": 1,
-              "maxLength": 64
-            },
-            "body": {
-              "type": "string",
-              "description": "评论或回复正文",
-              "minLength": 1,
-              "maxLength": 8000
-            },
-            "target": {
+            "args": {
               "type": "object",
-              "description": "默认整篇。Markdown 用 {block,exact,prefix?,suffix?} 或 {segments:[...]}，白板用 {kind:\"board\",objectId}，UI 用 {kind:\"ui\",page,tag}。"
-            },
-            "relatedVersionId": {
-              "type": "string",
-              "description": "回复关联的版本 ID",
-              "minLength": 1,
-              "maxLength": 64
-            },
-            "requestKey": {
-              "type": "string",
-              "description": "自动生成。需要安全重试时自行指定唯一键，同一次重试复用",
-              "minLength": 1,
-              "maxLength": 128
+              "additionalProperties": true,
+              "description": "符合该操作 Schema 的参数对象，无参数时可省略。"
             }
           },
           "required": [
-            "action"
+            "operation"
           ],
           "additionalProperties": false
         },
@@ -908,134 +306,557 @@
     },
     "piTools": [
       {
-        "name": "moon_ext__notes-workbench__list_catalog",
-        "label": "笔记工作台 · list_catalog",
-        "operation": "tool_list_catalog",
-        "description": "查找文档、项目或目录。默认列出未归档文档。",
+        "name": "moon_ext__notes-workbench__help",
+        "label": "笔记工作台 · help",
+        "operation": "tool_help",
+        "description": "项目文档、Markdown 笔记、画布、版本和评论。查询工作流与操作目录，传 operation 读取参数、效果和调用入口。",
         "resource": "record",
         "effect": "read",
         "shareable": true,
-        "sharedName": "list_catalog",
+        "sharedName": "help",
         "annotations": {
-          "readOnlyHint": true
+          "readOnlyHint": true,
+          "idempotentHint": true,
+          "openWorldHint": false
         }
       },
       {
-        "name": "moon_ext__notes-workbench__manage_catalog",
-        "label": "笔记工作台 · manage_catalog",
-        "operation": "tool_manage_catalog",
-        "description": "新建、改名、移动或归档项目和目录。文档操作用 write_document。",
+        "name": "moon_ext__notes-workbench__read",
+        "label": "笔记工作台 · read",
+        "operation": "tool_read",
+        "description": "查找笔记目录、读取文档与附件、比较版本和查看评论。只读。用同插件 help 查询操作名和参数。",
+        "resource": "record",
+        "effect": "read",
+        "shareable": true,
+        "sharedName": "read",
+        "annotations": {
+          "readOnlyHint": true,
+          "destructiveHint": false,
+          "idempotentHint": false,
+          "openWorldHint": true
+        },
+        "commands": [
+          {
+            "name": "list_catalog",
+            "description": "查找文档、项目或目录。默认列出未归档文档。",
+            "effect": "read",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "target": {
+                  "type": "string",
+                  "description": "查询对象",
+                  "enum": [
+                    "documents",
+                    "projects",
+                    "directories"
+                  ]
+                },
+                "projectId": {
+                  "type": "string",
+                  "description": "所属项目 ID",
+                  "minLength": 1,
+                  "maxLength": 64
+                },
+                "kind": {
+                  "type": "string",
+                  "description": "文档类型",
+                  "enum": [
+                    "markdown",
+                    "board",
+                    "ui"
+                  ]
+                },
+                "archived": {
+                  "type": "boolean",
+                  "description": "true 只查归档项"
+                },
+                "cursor": {
+                  "type": "string",
+                  "description": "下一页传上次的 nextCursor",
+                  "maxLength": 256
+                }
+              },
+              "required": [],
+              "additionalProperties": false
+            }
+          },
+          {
+            "name": "read_document",
+            "description": "读取当前正文、revision 和链接。查历史传 versionId，查可评论位置传 targets=true。",
+            "effect": "read",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "documentId": {
+                  "type": "string",
+                  "description": "文档 ID",
+                  "minLength": 1,
+                  "maxLength": 64
+                },
+                "versionId": {
+                  "type": "string",
+                  "description": "read_document 或 list_versions 返回的版本 ID",
+                  "minLength": 1,
+                  "maxLength": 64
+                },
+                "targets": {
+                  "type": "boolean",
+                  "description": "仅列定位目标，含 Markdown 块号、画布对象或 UI 元素"
+                },
+                "cursor": {
+                  "type": "integer",
+                  "description": "定位目标下一页游标",
+                  "minimum": 0
+                }
+              },
+              "required": [
+                "documentId"
+              ],
+              "additionalProperties": false
+            }
+          },
+          {
+            "name": "list_versions",
+            "description": "列出文档的历史快照及当前工作稿。",
+            "effect": "read",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "documentId": {
+                  "type": "string",
+                  "description": "文档 ID",
+                  "minLength": 1,
+                  "maxLength": 64
+                },
+                "cursor": {
+                  "type": "integer",
+                  "description": "下一页传 nextCursor",
+                  "minimum": 0
+                }
+              },
+              "required": [
+                "documentId"
+              ],
+              "additionalProperties": false
+            }
+          },
+          {
+            "name": "compare_versions",
+            "description": "比较同一文档的两个版本并返回对比链接。",
+            "effect": "read",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "documentId": {
+                  "type": "string",
+                  "description": "文档 ID",
+                  "minLength": 1,
+                  "maxLength": 64
+                },
+                "leftVersionId": {
+                  "type": "string",
+                  "description": "旧版本 ID",
+                  "minLength": 1,
+                  "maxLength": 64
+                },
+                "rightVersionId": {
+                  "type": "string",
+                  "description": "新版本 ID",
+                  "minLength": 1,
+                  "maxLength": 64
+                }
+              },
+              "required": [
+                "documentId",
+                "leftVersionId",
+                "rightVersionId"
+              ],
+              "additionalProperties": false
+            }
+          },
+          {
+            "name": "read_asset",
+            "description": "按 read_document 的文件路径读取附件。返回 Base64，续读传 nextOffset。",
+            "effect": "read",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "versionId": {
+                  "type": "string",
+                  "description": "版本标识",
+                  "minLength": 1
+                },
+                "path": {
+                  "type": "string",
+                  "description": "包内资源路径",
+                  "minLength": 1,
+                  "maxLength": 512
+                },
+                "offset": {
+                  "type": "integer",
+                  "description": "分片偏移；可空",
+                  "minimum": 0
+                }
+              },
+              "required": [
+                "versionId",
+                "path"
+              ],
+              "additionalProperties": false
+            }
+          },
+          {
+            "name": "list_comments",
+            "description": "传 documentId 列评论和引文，待办加 status=open。传 commentId 读取完整对话和回复 ID。",
+            "effect": "read",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "documentId": {
+                  "type": "string",
+                  "description": "文档 ID",
+                  "minLength": 1,
+                  "maxLength": 64
+                },
+                "commentId": {
+                  "type": "string",
+                  "description": "单条评论 ID",
+                  "minLength": 1,
+                  "maxLength": 64
+                },
+                "versionId": {
+                  "type": "string",
+                  "description": "read_document 或 list_versions 返回的版本 ID",
+                  "minLength": 1,
+                  "maxLength": 64
+                },
+                "status": {
+                  "type": "string",
+                  "description": "筛选状态",
+                  "enum": [
+                    "open",
+                    "resolved"
+                  ]
+                },
+                "authorActor": {
+                  "type": "string",
+                  "description": "按参与者筛选"
+                },
+                "cursor": {
+                  "type": "string",
+                  "description": "下一页传上次的 nextCursor",
+                  "maxLength": 256
+                }
+              },
+              "required": [],
+              "additionalProperties": false
+            }
+          }
+        ]
+      },
+      {
+        "name": "moon_ext__notes-workbench__run",
+        "label": "笔记工作台 · run",
+        "operation": "tool_run",
+        "description": "管理笔记目录、新建或修改文档、保存版本和处理评论。可修改数据。用同插件 help 查询操作名和参数。",
         "resource": "record",
         "effect": "write",
         "shareable": true,
-        "sharedName": "manage_catalog",
+        "sharedName": "run",
         "annotations": {
-          "readOnlyHint": false
-        }
-      },
-      {
-        "name": "moon_ext__notes-workbench__read_document",
-        "label": "笔记工作台 · read_document",
-        "operation": "tool_read_document",
-        "description": "读取当前正文、revision 和链接。查历史传 versionId，查可评论位置传 targets=true。",
-        "resource": "record",
-        "effect": "read",
-        "shareable": true,
-        "sharedName": "read_document",
-        "annotations": {
-          "readOnlyHint": true
-        }
-      },
-      {
-        "name": "moon_ext__notes-workbench__write_document",
-        "label": "笔记工作台 · write_document",
-        "operation": "tool_write_document",
-        "description": "create 用目录、标题和正文新建。edit 用 documentId、baseRevision 和内容保存工作稿，不新增版本。update_metadata 改属性或提交待确认。",
-        "resource": "record",
-        "effect": "write",
-        "shareable": true,
-        "sharedName": "write_document",
-        "annotations": {
-          "readOnlyHint": false
-        }
-      },
-      {
-        "name": "moon_ext__notes-workbench__list_versions",
-        "label": "笔记工作台 · list_versions",
-        "operation": "tool_list_versions",
-        "description": "列出文档的历史快照及当前工作稿。",
-        "resource": "record",
-        "effect": "read",
-        "shareable": true,
-        "sharedName": "list_versions",
-        "annotations": {
-          "readOnlyHint": true
-        }
-      },
-      {
-        "name": "moon_ext__notes-workbench__create_version",
-        "label": "笔记工作台 · create_version",
-        "operation": "tool_create_version",
-        "description": "仅在需要留存时将当前工作稿封存为历史快照，返回版本链接。",
-        "resource": "record",
-        "effect": "write",
-        "shareable": true,
-        "sharedName": "create_version",
-        "annotations": {
-          "readOnlyHint": false
-        }
-      },
-      {
-        "name": "moon_ext__notes-workbench__compare_versions",
-        "label": "笔记工作台 · compare_versions",
-        "operation": "tool_compare_versions",
-        "description": "比较同一文档的两个版本并返回对比链接。",
-        "resource": "record",
-        "effect": "read",
-        "shareable": true,
-        "sharedName": "compare_versions",
-        "annotations": {
-          "readOnlyHint": true
-        }
-      },
-      {
-        "name": "moon_ext__notes-workbench__read_asset",
-        "label": "笔记工作台 · read_asset",
-        "operation": "tool_read_asset",
-        "description": "按 read_document 的文件路径读取附件。返回 Base64，续读传 nextOffset。",
-        "resource": "record",
-        "effect": "read",
-        "shareable": true,
-        "sharedName": "read_asset",
-        "annotations": {
-          "readOnlyHint": true
-        }
-      },
-      {
-        "name": "moon_ext__notes-workbench__list_comments",
-        "label": "笔记工作台 · list_comments",
-        "operation": "tool_list_comments",
-        "description": "传 documentId 列评论和引文，待办加 status=open。传 commentId 读取完整对话和回复 ID。",
-        "resource": "record",
-        "effect": "read",
-        "shareable": true,
-        "sharedName": "list_comments",
-        "annotations": {
-          "readOnlyHint": true
-        }
-      },
-      {
-        "name": "moon_ext__notes-workbench__manage_comment",
-        "label": "笔记工作台 · manage_comment",
-        "operation": "tool_manage_comment",
-        "description": "发评论用 create，回复用 reply。解决或重开只传 action 和 commentId。仅可修改、删除自己的内容。",
-        "resource": "record",
-        "effect": "write",
-        "shareable": true,
-        "sharedName": "manage_comment",
-        "annotations": {
-          "readOnlyHint": false
-        }
+          "readOnlyHint": false,
+          "destructiveHint": true,
+          "idempotentHint": false,
+          "openWorldHint": true
+        },
+        "commands": [
+          {
+            "name": "manage_catalog",
+            "description": "新建、改名、移动或归档项目和目录。文档操作用 write_document。",
+            "effect": "write",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "action": {
+                  "type": "string",
+                  "description": "操作",
+                  "enum": [
+                    "create_project",
+                    "update_project",
+                    "create_directory",
+                    "update_directory"
+                  ]
+                },
+                "projectId": {
+                  "type": "string",
+                  "description": "所属项目 ID",
+                  "minLength": 1,
+                  "maxLength": 64
+                },
+                "directoryId": {
+                  "type": "string",
+                  "description": "所属目录 ID",
+                  "minLength": 1,
+                  "maxLength": 64
+                },
+                "name": {
+                  "type": "string",
+                  "description": "名称",
+                  "minLength": 1,
+                  "maxLength": 64
+                },
+                "parentId": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "父目录 ID，null 移至根目录"
+                },
+                "archived": {
+                  "type": "boolean",
+                  "description": "true 归档，false 恢复"
+                },
+                "requestKey": {
+                  "type": "string",
+                  "description": "自动生成。需要安全重试时自行指定唯一键，同一次重试复用",
+                  "minLength": 1,
+                  "maxLength": 128
+                }
+              },
+              "required": [
+                "action"
+              ],
+              "additionalProperties": false
+            }
+          },
+          {
+            "name": "write_document",
+            "description": "create 用目录、标题和正文新建。edit 用 documentId、baseRevision 和内容保存工作稿，不新增版本。update_metadata 改属性或提交待确认。",
+            "effect": "write",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "action": {
+                  "type": "string",
+                  "description": "操作",
+                  "enum": [
+                    "create",
+                    "edit",
+                    "update_metadata"
+                  ]
+                },
+                "documentId": {
+                  "type": "string",
+                  "description": "文档 ID",
+                  "minLength": 1,
+                  "maxLength": 64
+                },
+                "directoryId": {
+                  "type": "string",
+                  "description": "所属目录 ID",
+                  "minLength": 1,
+                  "maxLength": 64
+                },
+                "title": {
+                  "type": "string",
+                  "description": "文档标题",
+                  "minLength": 1,
+                  "maxLength": 120
+                },
+                "kind": {
+                  "type": "string",
+                  "description": "文档类型",
+                  "enum": [
+                    "markdown",
+                    "board",
+                    "ui"
+                  ]
+                },
+                "baseRevision": {
+                  "type": "string",
+                  "description": "read_document 或上次保存返回的 revision，首次写入空文档传 empty",
+                  "minLength": 1
+                },
+                "markdown": {
+                  "type": "string",
+                  "description": "Markdown 全文",
+                  "maxLength": 2000000
+                },
+                "edits": {
+                  "type": "array",
+                  "minItems": 1,
+                  "maxItems": 100,
+                  "description": "按顺序精确替换 Markdown，每项原文必须唯一",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "oldText": {
+                        "type": "string",
+                        "description": "原文",
+                        "minLength": 1
+                      },
+                      "newText": {
+                        "type": "string",
+                        "description": "替换内容，空串即删除"
+                      }
+                    },
+                    "required": [
+                      "oldText",
+                      "newText"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "canvas": {
+                  "type": "object",
+                  "description": "完整画布，包含 nodes 和 edges"
+                },
+                "sourceDir": {
+                  "type": "string",
+                  "description": "完整内容包绝对路径，UI 包须含 preview.json",
+                  "minLength": 1
+                },
+                "summary": {
+                  "type": "string",
+                  "description": "修改说明",
+                  "maxLength": 2000
+                },
+                "archived": {
+                  "type": "boolean",
+                  "description": "true 归档，false 恢复"
+                },
+                "consensusStatus": {
+                  "type": "string",
+                  "description": "仅用户可确认共识",
+                  "enum": [
+                    "discussing",
+                    "pending_confirm"
+                  ]
+                },
+                "metadataRevision": {
+                  "type": "integer",
+                  "description": "list_catalog 返回的元数据修订号",
+                  "minimum": 0
+                },
+                "requestKey": {
+                  "type": "string",
+                  "description": "自动生成。需要安全重试时自行指定唯一键，同一次重试复用",
+                  "minLength": 1,
+                  "maxLength": 128
+                }
+              },
+              "required": [
+                "action"
+              ],
+              "additionalProperties": false
+            }
+          },
+          {
+            "name": "create_version",
+            "description": "仅在用户明确要求创建版本时留存工作稿快照，返回版本链接。普通编辑和确认共识不建版。",
+            "effect": "write",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "documentId": {
+                  "type": "string",
+                  "description": "文档 ID",
+                  "minLength": 1,
+                  "maxLength": 64
+                },
+                "baseRevision": {
+                  "type": "string",
+                  "description": "read_document 或上次保存返回的 revision，首次写入空文档传 empty",
+                  "minLength": 1
+                },
+                "summary": {
+                  "type": "string",
+                  "description": "版本说明（可选）",
+                  "maxLength": 2000
+                },
+                "requestKey": {
+                  "type": "string",
+                  "description": "自动生成。需要安全重试时自行指定唯一键，同一次重试复用",
+                  "minLength": 1,
+                  "maxLength": 128
+                }
+              },
+              "required": [
+                "documentId",
+                "baseRevision"
+              ],
+              "additionalProperties": false
+            }
+          },
+          {
+            "name": "manage_comment",
+            "description": "发评论用 create，回复用 reply。解决或重开只传 action 和 commentId。仅可修改、删除自己的内容。",
+            "effect": "write",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "action": {
+                  "type": "string",
+                  "description": "操作",
+                  "enum": [
+                    "create",
+                    "reply",
+                    "resolve",
+                    "reopen",
+                    "edit_reply",
+                    "delete_reply",
+                    "delete"
+                  ]
+                },
+                "commentId": {
+                  "type": "string",
+                  "description": "评论 ID",
+                  "minLength": 1,
+                  "maxLength": 64
+                },
+                "replyId": {
+                  "type": "string",
+                  "description": "回复 ID",
+                  "minLength": 1,
+                  "maxLength": 64
+                },
+                "versionId": {
+                  "type": "string",
+                  "description": "read_document 或 list_versions 返回的版本 ID",
+                  "minLength": 1,
+                  "maxLength": 64
+                },
+                "body": {
+                  "type": "string",
+                  "description": "评论或回复正文",
+                  "minLength": 1,
+                  "maxLength": 8000
+                },
+                "target": {
+                  "type": "object",
+                  "description": "默认整篇。Markdown 用 {block,exact,prefix?,suffix?} 或 {segments:[...]}，白板用 {kind:\"board\",objectId}，UI 用 {kind:\"ui\",page,tag}。"
+                },
+                "relatedVersionId": {
+                  "type": "string",
+                  "description": "回复关联的版本 ID",
+                  "minLength": 1,
+                  "maxLength": 64
+                },
+                "requestKey": {
+                  "type": "string",
+                  "description": "自动生成。需要安全重试时自行指定唯一键，同一次重试复用",
+                  "minLength": 1,
+                  "maxLength": 128
+                }
+              },
+              "required": [
+                "action"
+              ],
+              "additionalProperties": false
+            }
+          }
+        ]
       }
     ],
     "schemaVersion": 2,

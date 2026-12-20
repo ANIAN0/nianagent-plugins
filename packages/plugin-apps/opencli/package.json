@@ -48,6 +48,7 @@
         }
       ],
       "piTools": [
+        "opencli_help",
         "opencli",
         "run"
       ]
@@ -1649,6 +1650,48 @@
         "condition": "OpenCLI 应用插件已启用；操作复用官方全局安装和 Browser Bridge，管理只由本机主动触发。后台与浏览器环境配置由宿主管理。",
         "errors": "返回实际安装、连接、任务占用或资源释放失败原因；管理中断后读取 status 核对，未自动重做。"
       },
+      "tool_opencli_help": {
+        "input": {
+          "type": "object",
+          "properties": {
+            "topic": {
+              "type": "string",
+              "enum": [
+                "list",
+                "browser",
+                "cli"
+              ]
+            }
+          },
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "content": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            },
+            "details": {
+              "type": "object"
+            },
+            "structuredContent": {
+              "type": "object"
+            },
+            "isError": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "content"
+          ],
+          "additionalProperties": false
+        },
+        "readOnly": true,
+        "toolOnly": true
+      },
       "tool_opencli": {
         "input": {
           "type": "object",
@@ -1742,13 +1785,124 @@
         },
         "readOnly": false,
         "toolOnly": true
+      },
+      "openPage": {
+        "title": "打开受控网页",
+        "scope": "global",
+        "remote": false,
+        "actionOnly": true,
+        "action": {
+          "major": 1,
+          "title": "打开受控网页",
+          "resource": "browser",
+          "effect": "launch",
+          "unattended": true
+        },
+        "input": {
+          "type": "object",
+          "properties": {
+            "url": {
+              "type": "string",
+              "title": "网页地址",
+              "minLength": 1,
+              "fixed": true
+            }
+          },
+          "required": [
+            "url"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "page": {
+              "type": "string",
+              "title": "页面引用",
+              "minLength": 1
+            }
+          },
+          "required": [
+            "page"
+          ],
+          "additionalProperties": false
+        },
+        "timeoutMs": 90000
+      },
+      "fillField": {
+        "title": "填写网页输入框",
+        "scope": "global",
+        "remote": false,
+        "actionOnly": true,
+        "action": {
+          "major": 1,
+          "title": "填写网页输入框",
+          "resource": "browser",
+          "effect": "write",
+          "unattended": true
+        },
+        "input": {
+          "type": "object",
+          "properties": {
+            "page": {
+              "type": "string",
+              "title": "页面引用", "fromOperation": "openPage",
+              "minLength": 1
+            },
+            "label": {
+              "type": "string",
+              "title": "标签、占位文字或名称",
+              "minLength": 1,
+              "fixed": true
+            },
+            "text": {
+              "type": "string",
+              "title": "填写内容",
+              "minLength": 1
+            }
+          },
+          "required": [
+            "page",
+            "label",
+            "text"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "filled": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "filled"
+          ],
+          "additionalProperties": false
+        },
+        "timeoutMs": 90000
       }
     },
     "piTools": [
       {
+        "name": "opencli_help",
+        "label": "OpenCLI 使用指南",
+        "description": "发现 OpenCLI 网站命令和浏览器自动化用法。无参数查看指南，topic 选 list、browser 或 cli 获取原生帮助。",
+        "annotations": {
+          "readOnlyHint": true,
+          "destructiveHint": false,
+          "openWorldHint": true
+        },
+        "resource": "browser",
+        "shareable": true,
+        "sharedName": "help",
+        "effect": "read",
+        "operation": "tool_opencli_help"
+      },
+      {
         "name": "opencli",
         "label": "OpenCLI",
-        "description": "调用官方OpenCLI网站命令与浏览器操作，可读取、下载、点击、填表、执行脚本或关闭页面，具有写入影响。用list发现命令，用具体命令--help读取参数。Moon为内部聊天注入原生session与已配置profile；浏览器参数为browser <command>，保留--tab。安装和后台管理从插件详情操作。",
+        "description": "调用官方OpenCLI网站命令与浏览器操作，可读取、下载、点击、填表、执行脚本或关闭页面，具有写入影响。用 opencli_help 发现命令，用具体命令 --help 读取参数。Moon为内部聊天注入原生session与已配置profile；浏览器参数为browser <command>，保留--tab。安装和后台管理从插件详情操作。",
         "annotations": {
           "readOnlyHint": false
         },
@@ -1758,7 +1912,7 @@
       },
       {
         "name": "run",
-        "description": "运行官方 OpenCLI 原生 argv。可读取、下载，也可点击、填表、执行脚本、打开或关闭网站页面，具有写入影响；客户端自行审批。浏览器命令使用 browser <command> --session <name>，保留原生 --tab；用具体命令 --help 核对参数。外部调用自行选择原生 session，Moon 不注入、不创建业务上下文、不在断连或停用时关闭外部页面。profile 沿用插件配置。全局安装、后台和连接管理在 Moon 插件详情。",
+        "description": "运行官方 OpenCLI 原生 argv。可读取、下载，也可点击、填表、执行脚本、打开或关闭网站页面，具有写入影响；客户端自行审批。浏览器命令使用 browser <command> --session <name>，保留原生 --tab；先用同插件 help 发现命令，用具体命令 --help 核对参数。外部调用自行选择原生 session，Moon 不注入、不创建业务上下文、不在断连或停用时关闭外部页面。profile 沿用插件配置。全局安装、后台和连接管理在 Moon 插件详情。",
         "annotations": {
           "readOnlyHint": false,
           "destructiveHint": true,

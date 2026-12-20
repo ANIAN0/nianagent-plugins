@@ -1,3 +1,4 @@
+import { agentTools } from "./agent-tools.mjs";
 import { toolSpecifications, READ_ONLY_TOOLS, DESTRUCTIVE_TOOLS } from "./tool-catalog.mjs";
 import {
   createToolRegistry,
@@ -134,16 +135,7 @@ export async function activate(host) {
     rootPrefix: config.rootPrefix,
     readOnly: config.readOnly,
     connection: { ...connection },
-    tools: toolSpecs.map((spec) => {
-      const readOnly = READ_ONLY_TOOLS.has(spec.name);
-      return {
-        name: spec.name,
-        description: spec.description,
-        effect: readOnly ? "read" : "write",
-        destructive: DESTRUCTIVE_TOOLS.has(spec.name),
-        enabled: readOnly || !config.readOnly,
-      };
-    }),
+    tools: agentTools.describeTools(config.readOnly),
   });
 
   const businessState = () => {

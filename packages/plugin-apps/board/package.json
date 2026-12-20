@@ -67,17 +67,9 @@
         }
       ],
       "piTools": [
-        "moon_ext__board__list_channels",
-        "moon_ext__board__read_channel",
-        "moon_ext__board__read_thread",
-        "moon_ext__board__list_tasks",
-        "moon_ext__board__post_message",
-        "moon_ext__board__reply_thread",
-        "moon_ext__board__create_task",
-        "moon_ext__board__claim_task",
-        "moon_ext__board__complete_task",
-        "moon_ext__board__fail_task",
-        "moon_ext__board__release_task"
+        "moon_ext__board__help",
+        "moon_ext__board__read",
+        "moon_ext__board__run"
       ]
     },
     "effects": [
@@ -1145,210 +1137,65 @@
         "condition": "Board 插件已启用，仅本机插件详情页可调用管理操作。",
         "errors": "参数不合法、只读模式拒绝写入、任务租约冲突或本地 SQLite 存储失败。"
       },
-      "tool_list_channels": {
-        "input": {
-          "type": "object",
-          "properties": {},
-          "required": [],
-          "additionalProperties": false
-        },
-        "output": {
-          "type": "object",
-          "properties": {
-            "content": {
-              "type": "array",
-              "items": {
-                "type": "object"
-              }
-            },
-            "details": {
-              "type": "object"
-            },
-            "structuredContent": {
-              "type": "object"
-            },
-            "isError": {
-              "type": "boolean"
-            }
-          },
-          "required": [
-            "content"
-          ],
-          "additionalProperties": false
-        },
-        "readOnly": true,
-        "toolOnly": true
-      },
-      "tool_read_channel": {
+      "tool_help": {
         "input": {
           "type": "object",
           "properties": {
-            "channel": {
+            "operation": {
               "type": "string",
-              "description": "频道名称，默认使用插件配置的 defaultChannel。"
-            },
-            "limit": {
-              "type": "integer",
-              "description": "最多返回条数（1-100），默认 30。",
-              "minimum": 1,
-              "maximum": 100
-            }
-          },
-          "required": [],
-          "additionalProperties": false
-        },
-        "output": {
-          "type": "object",
-          "properties": {
-            "content": {
-              "type": "array",
-              "items": {
-                "type": "object"
-              }
-            },
-            "details": {
-              "type": "object"
-            },
-            "structuredContent": {
-              "type": "object"
-            },
-            "isError": {
-              "type": "boolean"
-            }
-          },
-          "required": [
-            "content"
-          ],
-          "additionalProperties": false
-        },
-        "readOnly": true,
-        "toolOnly": true
-      },
-      "tool_read_thread": {
-        "input": {
-          "type": "object",
-          "properties": {
-            "threadId": {
-              "type": "string",
-              "description": "线程或根消息 ID",
-              "minLength": 1
-            },
-            "limit": {
-              "type": "integer",
-              "description": "最多返回回复条数（1-100），默认 50。",
-              "minimum": 1,
-              "maximum": 100
-            }
-          },
-          "required": [
-            "threadId"
-          ],
-          "additionalProperties": false
-        },
-        "output": {
-          "type": "object",
-          "properties": {
-            "content": {
-              "type": "array",
-              "items": {
-                "type": "object"
-              }
-            },
-            "details": {
-              "type": "object"
-            },
-            "structuredContent": {
-              "type": "object"
-            },
-            "isError": {
-              "type": "boolean"
-            }
-          },
-          "required": [
-            "content"
-          ],
-          "additionalProperties": false
-        },
-        "readOnly": true,
-        "toolOnly": true
-      },
-      "tool_list_tasks": {
-        "input": {
-          "type": "object",
-          "properties": {
-            "channel": {
-              "type": "string",
-              "description": "可选，按频道过滤。"
-            },
-            "status": {
-              "type": "string",
-              "description": "可选，按状态过滤（ready/claimed/completed/failed/blocked）。"
-            },
-            "limit": {
-              "type": "integer",
-              "description": "最多返回条数（1-100），默认 30。",
-              "minimum": 1,
-              "maximum": 100
-            }
-          },
-          "required": [],
-          "additionalProperties": false
-        },
-        "output": {
-          "type": "object",
-          "properties": {
-            "content": {
-              "type": "array",
-              "items": {
-                "type": "object"
-              }
-            },
-            "details": {
-              "type": "object"
-            },
-            "structuredContent": {
-              "type": "object"
-            },
-            "isError": {
-              "type": "boolean"
-            }
-          },
-          "required": [
-            "content"
-          ],
-          "additionalProperties": false
-        },
-        "readOnly": true,
-        "toolOnly": true
-      },
-      "tool_post_message": {
-        "input": {
-          "type": "object",
-          "properties": {
-            "channel": {
-              "type": "string",
-              "description": "频道名称，默认使用 defaultChannel。"
-            },
-            "text": {
-              "type": "string",
-              "description": "消息正文",
+              "description": "操作名。用本插件的 help 查看目录。",
               "minLength": 1,
-              "maxLength": 32768
+              "maxLength": 128
+            }
+          },
+          "required": [],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "content": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
             },
-            "actor": {
+            "details": {
+              "type": "object"
+            },
+            "structuredContent": {
+              "type": "object"
+            },
+            "isError": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "content"
+          ],
+          "additionalProperties": false
+        },
+        "readOnly": true,
+        "toolOnly": true
+      },
+      "tool_read": {
+        "input": {
+          "type": "object",
+          "properties": {
+            "operation": {
               "type": "string",
-              "description": "可选，发帖身份标识（例如 claude、codex）。"
+              "description": "操作名。用本插件的 help 查看目录。",
+              "minLength": 1,
+              "maxLength": 128
             },
-            "labels": {
+            "args": {
               "type": "object",
-              "description": "可选标签键值对。",
-              "additionalProperties": {
-                "type": "string"
-              }
+              "additionalProperties": true,
+              "description": "符合该操作 Schema 的参数对象，无参数时可省略。"
             }
           },
           "required": [
-            "text"
+            "operation"
           ],
           "additionalProperties": false
         },
@@ -1376,327 +1223,27 @@
           ],
           "additionalProperties": false
         },
-        "readOnly": false,
+        "readOnly": true,
         "toolOnly": true
       },
-      "tool_reply_thread": {
+      "tool_run": {
         "input": {
           "type": "object",
           "properties": {
-            "threadId": {
+            "operation": {
               "type": "string",
-              "description": "线程根消息 ID",
-              "minLength": 1
-            },
-            "text": {
-              "type": "string",
-              "description": "回复正文",
+              "description": "操作名。用本插件的 help 查看目录。",
               "minLength": 1,
-              "maxLength": 32768
+              "maxLength": 128
             },
-            "actor": {
-              "type": "string",
-              "description": "可选，回复身份标识。"
-            }
-          },
-          "required": [
-            "threadId",
-            "text"
-          ],
-          "additionalProperties": false
-        },
-        "output": {
-          "type": "object",
-          "properties": {
-            "content": {
-              "type": "array",
-              "items": {
-                "type": "object"
-              }
-            },
-            "details": {
-              "type": "object"
-            },
-            "structuredContent": {
-              "type": "object"
-            },
-            "isError": {
-              "type": "boolean"
-            }
-          },
-          "required": [
-            "content"
-          ],
-          "additionalProperties": false
-        },
-        "readOnly": false,
-        "toolOnly": true
-      },
-      "tool_create_task": {
-        "input": {
-          "type": "object",
-          "properties": {
-            "channel": {
-              "type": "string",
-              "description": "频道名称，默认使用 defaultChannel。"
-            },
-            "text": {
-              "type": "string",
-              "description": "任务描述",
-              "minLength": 1,
-              "maxLength": 32768
-            },
-            "actor": {
-              "type": "string",
-              "description": "可选，创建者身份标识。"
-            },
-            "labels": {
+            "args": {
               "type": "object",
-              "description": "可选标签键值对。",
-              "additionalProperties": {
-                "type": "string"
-              }
+              "additionalProperties": true,
+              "description": "符合该操作 Schema 的参数对象，无参数时可省略。"
             }
           },
           "required": [
-            "text"
-          ],
-          "additionalProperties": false
-        },
-        "output": {
-          "type": "object",
-          "properties": {
-            "content": {
-              "type": "array",
-              "items": {
-                "type": "object"
-              }
-            },
-            "details": {
-              "type": "object"
-            },
-            "structuredContent": {
-              "type": "object"
-            },
-            "isError": {
-              "type": "boolean"
-            }
-          },
-          "required": [
-            "content"
-          ],
-          "additionalProperties": false
-        },
-        "readOnly": false,
-        "toolOnly": true
-      },
-      "tool_claim_task": {
-        "input": {
-          "type": "object",
-          "properties": {
-            "taskId": {
-              "type": "string",
-              "description": "可选，指定认领的任务 ID；不传则按 channel 认领就绪任务。"
-            },
-            "channel": {
-              "type": "string",
-              "description": "按频道认领时使用的频道名称，默认 defaultChannel。"
-            },
-            "leaseSeconds": {
-              "type": "integer",
-              "description": "租约时长（秒），可选。",
-              "minimum": 5,
-              "maximum": 3600
-            },
-            "actor": {
-              "type": "string",
-              "description": "可选，认领者身份标识。"
-            }
-          },
-          "required": [],
-          "additionalProperties": false
-        },
-        "output": {
-          "type": "object",
-          "properties": {
-            "content": {
-              "type": "array",
-              "items": {
-                "type": "object"
-              }
-            },
-            "details": {
-              "type": "object"
-            },
-            "structuredContent": {
-              "type": "object"
-            },
-            "isError": {
-              "type": "boolean"
-            }
-          },
-          "required": [
-            "content"
-          ],
-          "additionalProperties": false
-        },
-        "readOnly": false,
-        "toolOnly": true
-      },
-      "tool_complete_task": {
-        "input": {
-          "type": "object",
-          "properties": {
-            "id": {
-              "type": "string",
-              "description": "任务 ID",
-              "minLength": 1
-            },
-            "epoch": {
-              "type": "integer",
-              "description": "租约 epoch",
-              "minimum": 0
-            },
-            "token": {
-              "type": "string",
-              "description": "租约 token",
-              "minLength": 1
-            },
-            "result": {
-              "type": "string",
-              "description": "可选，完成结果说明。"
-            },
-            "actor": {
-              "type": "string",
-              "description": "可选，执行者身份标识。"
-            }
-          },
-          "required": [
-            "id",
-            "epoch",
-            "token"
-          ],
-          "additionalProperties": false
-        },
-        "output": {
-          "type": "object",
-          "properties": {
-            "content": {
-              "type": "array",
-              "items": {
-                "type": "object"
-              }
-            },
-            "details": {
-              "type": "object"
-            },
-            "structuredContent": {
-              "type": "object"
-            },
-            "isError": {
-              "type": "boolean"
-            }
-          },
-          "required": [
-            "content"
-          ],
-          "additionalProperties": false
-        },
-        "readOnly": false,
-        "toolOnly": true
-      },
-      "tool_fail_task": {
-        "input": {
-          "type": "object",
-          "properties": {
-            "id": {
-              "type": "string",
-              "description": "任务 ID",
-              "minLength": 1
-            },
-            "epoch": {
-              "type": "integer",
-              "description": "租约 epoch",
-              "minimum": 0
-            },
-            "token": {
-              "type": "string",
-              "description": "租约 token",
-              "minLength": 1
-            },
-            "reason": {
-              "type": "string",
-              "description": "失败原因",
-              "minLength": 1
-            },
-            "actor": {
-              "type": "string",
-              "description": "可选，执行者身份标识。"
-            }
-          },
-          "required": [
-            "id",
-            "epoch",
-            "token",
-            "reason"
-          ],
-          "additionalProperties": false
-        },
-        "output": {
-          "type": "object",
-          "properties": {
-            "content": {
-              "type": "array",
-              "items": {
-                "type": "object"
-              }
-            },
-            "details": {
-              "type": "object"
-            },
-            "structuredContent": {
-              "type": "object"
-            },
-            "isError": {
-              "type": "boolean"
-            }
-          },
-          "required": [
-            "content"
-          ],
-          "additionalProperties": false
-        },
-        "readOnly": false,
-        "toolOnly": true
-      },
-      "tool_release_task": {
-        "input": {
-          "type": "object",
-          "properties": {
-            "id": {
-              "type": "string",
-              "description": "任务 ID",
-              "minLength": 1
-            },
-            "epoch": {
-              "type": "integer",
-              "description": "租约 epoch",
-              "minimum": 0
-            },
-            "token": {
-              "type": "string",
-              "description": "租约 token",
-              "minLength": 1
-            },
-            "actor": {
-              "type": "string",
-              "description": "可选，执行者身份标识。"
-            }
-          },
-          "required": [
-            "id",
-            "epoch",
-            "token"
+            "operation"
           ],
           "additionalProperties": false
         },
@@ -1730,180 +1277,385 @@
     },
     "piTools": [
       {
-        "name": "moon_ext__board__list_channels",
-        "label": "Board · list_channels",
-        "operation": "tool_list_channels",
-        "description": "列出本机 Board 消息板中的所有频道。",
+        "name": "moon_ext__board__help",
+        "label": "Board · help",
+        "operation": "tool_help",
+        "description": "本机消息板、频道、线程和协作任务。查询工作流与操作目录，传 operation 读取参数、效果和调用入口。",
         "resource": "record",
         "effect": "read",
         "shareable": true,
-        "sharedName": "list_channels",
+        "sharedName": "help",
         "annotations": {
           "readOnlyHint": true,
-          "destructiveHint": false,
           "idempotentHint": true,
           "openWorldHint": false
         }
       },
       {
-        "name": "moon_ext__board__read_channel",
-        "label": "Board · read_channel",
-        "operation": "tool_read_channel",
-        "description": "读取指定频道中的最近消息。",
+        "name": "moon_ext__board__read",
+        "label": "Board · read",
+        "operation": "tool_read",
+        "description": "读取 Board 频道、消息、回复和任务。只读。用同插件 help 查询操作名和参数。",
         "resource": "record",
         "effect": "read",
         "shareable": true,
-        "sharedName": "read_channel",
+        "sharedName": "read",
         "annotations": {
           "readOnlyHint": true,
           "destructiveHint": false,
           "idempotentHint": true,
           "openWorldHint": false
-        }
+        },
+        "commands": [
+          {
+            "name": "list_channels",
+            "description": "列出本机 Board 消息板中的所有频道。",
+            "effect": "read",
+            "inputSchema": {
+              "type": "object",
+              "properties": {},
+              "required": [],
+              "additionalProperties": false
+            }
+          },
+          {
+            "name": "read_channel",
+            "description": "读取指定频道中的最近消息。",
+            "effect": "read",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "channel": {
+                  "type": "string",
+                  "description": "频道名称，默认使用插件配置的 defaultChannel。"
+                },
+                "limit": {
+                  "type": "integer",
+                  "description": "最多返回条数（1-100），默认 30。",
+                  "minimum": 1,
+                  "maximum": 100
+                }
+              },
+              "required": [],
+              "additionalProperties": false
+            }
+          },
+          {
+            "name": "read_thread",
+            "description": "按消息/线程 ID 读取完整线程及所有回复。",
+            "effect": "read",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "threadId": {
+                  "type": "string",
+                  "description": "线程或根消息 ID",
+                  "minLength": 1
+                },
+                "limit": {
+                  "type": "integer",
+                  "description": "最多返回回复条数（1-100），默认 50。",
+                  "minimum": 1,
+                  "maximum": 100
+                }
+              },
+              "required": [
+                "threadId"
+              ],
+              "additionalProperties": false
+            }
+          },
+          {
+            "name": "list_tasks",
+            "description": "列出本机 Board 中的异步协作任务。",
+            "effect": "read",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "channel": {
+                  "type": "string",
+                  "description": "可选，按频道过滤。"
+                },
+                "status": {
+                  "type": "string",
+                  "description": "可选，按状态过滤（ready/claimed/completed/failed/blocked）。"
+                },
+                "limit": {
+                  "type": "integer",
+                  "description": "最多返回条数（1-100），默认 30。",
+                  "minimum": 1,
+                  "maximum": 100
+                }
+              },
+              "required": [],
+              "additionalProperties": false
+            }
+          }
+        ]
       },
       {
-        "name": "moon_ext__board__read_thread",
-        "label": "Board · read_thread",
-        "operation": "tool_read_thread",
-        "description": "按消息/线程 ID 读取完整线程及所有回复。",
-        "resource": "record",
-        "effect": "read",
-        "shareable": true,
-        "sharedName": "read_thread",
-        "annotations": {
-          "readOnlyHint": true,
-          "destructiveHint": false,
-          "idempotentHint": true,
-          "openWorldHint": false
-        }
-      },
-      {
-        "name": "moon_ext__board__list_tasks",
-        "label": "Board · list_tasks",
-        "operation": "tool_list_tasks",
-        "description": "列出本机 Board 中的异步协作任务。",
-        "resource": "record",
-        "effect": "read",
-        "shareable": true,
-        "sharedName": "list_tasks",
-        "annotations": {
-          "readOnlyHint": true,
-          "destructiveHint": false,
-          "idempotentHint": true,
-          "openWorldHint": false
-        }
-      },
-      {
-        "name": "moon_ext__board__post_message",
-        "label": "Board · post_message",
-        "operation": "tool_post_message",
-        "description": "在指定频道发布一条新消息。",
-        "resource": "record",
-        "effect": "write",
-        "shareable": true,
-        "sharedName": "post_message",
-        "annotations": {
-          "readOnlyHint": false,
-          "destructiveHint": false,
-          "idempotentHint": false,
-          "openWorldHint": false
-        }
-      },
-      {
-        "name": "moon_ext__board__reply_thread",
-        "label": "Board · reply_thread",
-        "operation": "tool_reply_thread",
-        "description": "在已有线程下发表回复。",
-        "resource": "record",
-        "effect": "write",
-        "shareable": true,
-        "sharedName": "reply_thread",
-        "annotations": {
-          "readOnlyHint": false,
-          "destructiveHint": false,
-          "idempotentHint": false,
-          "openWorldHint": false
-        }
-      },
-      {
-        "name": "moon_ext__board__create_task",
-        "label": "Board · create_task",
-        "operation": "tool_create_task",
-        "description": "在指定频道创建一条可被 Agent 租约认领的异步任务。",
-        "resource": "record",
-        "effect": "write",
-        "shareable": true,
-        "sharedName": "create_task",
-        "annotations": {
-          "readOnlyHint": false,
-          "destructiveHint": false,
-          "idempotentHint": false,
-          "openWorldHint": false
-        }
-      },
-      {
-        "name": "moon_ext__board__claim_task",
-        "label": "Board · claim_task",
-        "operation": "tool_claim_task",
-        "description": "认领指定任务 ID 或频道中最老的就绪任务，返回任务详情与租约凭据（epoch/token）。",
-        "resource": "record",
-        "effect": "write",
-        "shareable": true,
-        "sharedName": "claim_task",
-        "annotations": {
-          "readOnlyHint": false,
-          "destructiveHint": false,
-          "idempotentHint": false,
-          "openWorldHint": false
-        }
-      },
-      {
-        "name": "moon_ext__board__complete_task",
-        "label": "Board · complete_task",
-        "operation": "tool_complete_task",
-        "description": "凭租约凭据（id/epoch/token）将已认领任务标记为完成。",
+        "name": "moon_ext__board__run",
+        "label": "Board · run",
+        "operation": "tool_run",
+        "description": "发消息、回复、创建或认领任务，提交完成、失败或释放租约。可修改数据。用同插件 help 查询操作名和参数。",
         "resource": "record",
         "effect": "write",
         "shareable": true,
-        "sharedName": "complete_task",
-        "annotations": {
-          "readOnlyHint": false,
-          "destructiveHint": false,
-          "idempotentHint": false,
-          "openWorldHint": false
-        }
-      },
-      {
-        "name": "moon_ext__board__fail_task",
-        "label": "Board · fail_task",
-        "operation": "tool_fail_task",
-        "description": "凭租约凭据（id/epoch/token）将已认领任务标记为失败。",
-        "resource": "record",
-        "effect": "write",
-        "shareable": true,
-        "sharedName": "fail_task",
+        "sharedName": "run",
         "annotations": {
           "readOnlyHint": false,
           "destructiveHint": true,
           "idempotentHint": false,
           "openWorldHint": false
-        }
-      },
-      {
-        "name": "moon_ext__board__release_task",
-        "label": "Board · release_task",
-        "operation": "tool_release_task",
-        "description": "凭租约凭据（id/epoch/token）提前释放任务，使其回到就绪队列。",
-        "resource": "record",
-        "effect": "write",
-        "shareable": true,
-        "sharedName": "release_task",
-        "annotations": {
-          "readOnlyHint": false,
-          "destructiveHint": false,
-          "idempotentHint": false,
-          "openWorldHint": false
-        }
+        },
+        "commands": [
+          {
+            "name": "post_message",
+            "description": "在指定频道发布一条新消息。",
+            "effect": "write",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "channel": {
+                  "type": "string",
+                  "description": "频道名称，默认使用 defaultChannel。"
+                },
+                "text": {
+                  "type": "string",
+                  "description": "消息正文",
+                  "minLength": 1,
+                  "maxLength": 32768
+                },
+                "actor": {
+                  "type": "string",
+                  "description": "可选，发帖身份标识（例如 claude、codex）。"
+                },
+                "labels": {
+                  "type": "object",
+                  "description": "可选标签键值对。",
+                  "additionalProperties": {
+                    "type": "string"
+                  }
+                }
+              },
+              "required": [
+                "text"
+              ],
+              "additionalProperties": false
+            }
+          },
+          {
+            "name": "reply_thread",
+            "description": "在已有线程下发表回复。",
+            "effect": "write",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "threadId": {
+                  "type": "string",
+                  "description": "线程根消息 ID",
+                  "minLength": 1
+                },
+                "text": {
+                  "type": "string",
+                  "description": "回复正文",
+                  "minLength": 1,
+                  "maxLength": 32768
+                },
+                "actor": {
+                  "type": "string",
+                  "description": "可选，回复身份标识。"
+                }
+              },
+              "required": [
+                "threadId",
+                "text"
+              ],
+              "additionalProperties": false
+            }
+          },
+          {
+            "name": "create_task",
+            "description": "在指定频道创建一条可被 Agent 租约认领的异步任务。",
+            "effect": "write",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "channel": {
+                  "type": "string",
+                  "description": "频道名称，默认使用 defaultChannel。"
+                },
+                "text": {
+                  "type": "string",
+                  "description": "任务描述",
+                  "minLength": 1,
+                  "maxLength": 32768
+                },
+                "actor": {
+                  "type": "string",
+                  "description": "可选，创建者身份标识。"
+                },
+                "labels": {
+                  "type": "object",
+                  "description": "可选标签键值对。",
+                  "additionalProperties": {
+                    "type": "string"
+                  }
+                }
+              },
+              "required": [
+                "text"
+              ],
+              "additionalProperties": false
+            }
+          },
+          {
+            "name": "claim_task",
+            "description": "认领指定任务 ID 或频道中最老的就绪任务，返回任务详情与租约凭据（epoch/token）。",
+            "effect": "write",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "taskId": {
+                  "type": "string",
+                  "description": "可选，指定认领的任务 ID；不传则按 channel 认领就绪任务。"
+                },
+                "channel": {
+                  "type": "string",
+                  "description": "按频道认领时使用的频道名称，默认 defaultChannel。"
+                },
+                "leaseSeconds": {
+                  "type": "integer",
+                  "description": "租约时长（秒），可选。",
+                  "minimum": 5,
+                  "maximum": 3600
+                },
+                "actor": {
+                  "type": "string",
+                  "description": "可选，认领者身份标识。"
+                }
+              },
+              "required": [],
+              "additionalProperties": false
+            }
+          },
+          {
+            "name": "complete_task",
+            "description": "凭租约凭据（id/epoch/token）将已认领任务标记为完成。",
+            "effect": "write",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "description": "任务 ID",
+                  "minLength": 1
+                },
+                "epoch": {
+                  "type": "integer",
+                  "description": "租约 epoch",
+                  "minimum": 0
+                },
+                "token": {
+                  "type": "string",
+                  "description": "租约 token",
+                  "minLength": 1
+                },
+                "result": {
+                  "type": "string",
+                  "description": "可选，完成结果说明。"
+                },
+                "actor": {
+                  "type": "string",
+                  "description": "可选，执行者身份标识。"
+                }
+              },
+              "required": [
+                "id",
+                "epoch",
+                "token"
+              ],
+              "additionalProperties": false
+            }
+          },
+          {
+            "name": "fail_task",
+            "description": "凭租约凭据（id/epoch/token）将已认领任务标记为失败。",
+            "effect": "write",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "description": "任务 ID",
+                  "minLength": 1
+                },
+                "epoch": {
+                  "type": "integer",
+                  "description": "租约 epoch",
+                  "minimum": 0
+                },
+                "token": {
+                  "type": "string",
+                  "description": "租约 token",
+                  "minLength": 1
+                },
+                "reason": {
+                  "type": "string",
+                  "description": "失败原因",
+                  "minLength": 1
+                },
+                "actor": {
+                  "type": "string",
+                  "description": "可选，执行者身份标识。"
+                }
+              },
+              "required": [
+                "id",
+                "epoch",
+                "token",
+                "reason"
+              ],
+              "additionalProperties": false
+            }
+          },
+          {
+            "name": "release_task",
+            "description": "凭租约凭据（id/epoch/token）提前释放任务，使其回到就绪队列。",
+            "effect": "write",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "description": "任务 ID",
+                  "minLength": 1
+                },
+                "epoch": {
+                  "type": "integer",
+                  "description": "租约 epoch",
+                  "minimum": 0
+                },
+                "token": {
+                  "type": "string",
+                  "description": "租约 token",
+                  "minLength": 1
+                },
+                "actor": {
+                  "type": "string",
+                  "description": "可选，执行者身份标识。"
+                }
+              },
+              "required": [
+                "id",
+                "epoch",
+                "token"
+              ],
+              "additionalProperties": false
+            }
+          }
+        ],
+        "disabledWhenReadOnly": true
       }
     ],
     "schemaVersion": 2,

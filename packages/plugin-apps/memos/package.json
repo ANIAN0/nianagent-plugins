@@ -79,17 +79,10 @@
         }
       ],
       "piTools": [
-        "moon_ext__memos__list_memos",
-        "moon_ext__memos__search_memos",
-        "moon_ext__memos__get_memo",
-        "moon_ext__memos__list_comments",
-        "moon_ext__memos__list_attachments",
-        "moon_ext__memos__create_memo",
-        "moon_ext__memos__update_memo",
+        "moon_ext__memos__help",
+        "moon_ext__memos__read",
+        "moon_ext__memos__run",
         "moon_ext__memos__delete_memo",
-        "moon_ext__memos__create_comment",
-        "moon_ext__memos__upload_attachment",
-        "moon_ext__memos__download_attachment",
         "moon_ext__memos__delete_attachment"
       ]
     },
@@ -100,6 +93,46 @@
       "通过 Moon 对外 MCP 网关按用户授权共享语义工具"
     ],
     "operations": {
+      "createPrivateMemo": {
+        "title": "创建私密笔记",
+        "scope": "global",
+        "remote": false,
+        "actionOnly": true,
+        "action": {
+          "major": 1,
+          "title": "创建私密笔记",
+          "effect": "write",
+          "unattended": true
+        },
+        "input": {
+          "type": "object",
+          "properties": {
+            "content": {
+              "type": "string",
+              "title": "笔记内容",
+              "minLength": 1
+            }
+          },
+          "required": [
+            "content"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "title": "笔记标识",
+              "minLength": 1
+            }
+          },
+          "required": [
+            "name"
+          ],
+          "additionalProperties": false
+        }
+      },
       "status": {
         "title": "读取 Memos 插件状态与工具清单",
         "input": {
@@ -1089,215 +1122,15 @@
         "condition": "Memos 插件已启用，仅本机插件详情页可管理凭据与连通性。",
         "errors": "实例地址无效、凭据缺失或失效、版本无法识别、服务不可达、请求取消、超时或存储失败。"
       },
-      "tool_list_memos": {
+      "tool_help": {
         "input": {
           "type": "object",
           "properties": {
-            "pageSize": {
-              "type": "integer",
-              "description": "每页条数（1-100）",
-              "minimum": 1,
-              "maximum": 100
-            },
-            "pageToken": {
+            "operation": {
               "type": "string",
-              "description": "分页游标"
-            },
-            "filter": {
-              "type": "string",
-              "description": "Memos CEL 过滤表达式"
-            },
-            "sort": {
-              "type": "string",
-              "description": "排序方式"
-            }
-          },
-          "required": [],
-          "additionalProperties": false
-        },
-        "output": {
-          "type": "object",
-          "properties": {
-            "content": {
-              "type": "array",
-              "items": {
-                "type": "object"
-              }
-            },
-            "details": {
-              "type": "object"
-            },
-            "structuredContent": {
-              "type": "object"
-            },
-            "isError": {
-              "type": "boolean"
-            }
-          },
-          "required": [
-            "content"
-          ],
-          "additionalProperties": false
-        },
-        "readOnly": true,
-        "toolOnly": true
-      },
-      "tool_search_memos": {
-        "input": {
-          "type": "object",
-          "properties": {
-            "query": {
-              "type": "string",
-              "description": "搜索关键词",
+              "description": "操作名。用本插件的 help 查看目录。",
               "minLength": 1,
-              "maxLength": 500
-            },
-            "pageSize": {
-              "type": "integer",
-              "description": "最多返回条数（1-100）",
-              "minimum": 1,
-              "maximum": 100
-            }
-          },
-          "required": [
-            "query"
-          ],
-          "additionalProperties": false
-        },
-        "output": {
-          "type": "object",
-          "properties": {
-            "content": {
-              "type": "array",
-              "items": {
-                "type": "object"
-              }
-            },
-            "details": {
-              "type": "object"
-            },
-            "structuredContent": {
-              "type": "object"
-            },
-            "isError": {
-              "type": "boolean"
-            }
-          },
-          "required": [
-            "content"
-          ],
-          "additionalProperties": false
-        },
-        "readOnly": true,
-        "toolOnly": true
-      },
-      "tool_get_memo": {
-        "input": {
-          "type": "object",
-          "properties": {
-            "memoId": {
-              "type": "string",
-              "description": "备忘录 ID，如 123 或 memos/123",
-              "minLength": 1
-            }
-          },
-          "required": [
-            "memoId"
-          ],
-          "additionalProperties": false
-        },
-        "output": {
-          "type": "object",
-          "properties": {
-            "content": {
-              "type": "array",
-              "items": {
-                "type": "object"
-              }
-            },
-            "details": {
-              "type": "object"
-            },
-            "structuredContent": {
-              "type": "object"
-            },
-            "isError": {
-              "type": "boolean"
-            }
-          },
-          "required": [
-            "content"
-          ],
-          "additionalProperties": false
-        },
-        "readOnly": true,
-        "toolOnly": true
-      },
-      "tool_list_comments": {
-        "input": {
-          "type": "object",
-          "properties": {
-            "memoId": {
-              "type": "string",
-              "description": "备忘录 ID，如 123 或 memos/123",
-              "minLength": 1
-            },
-            "pageSize": {
-              "type": "integer",
-              "description": "首次请求设置每页条数（1-100）",
-              "minimum": 1,
-              "maximum": 100
-            },
-            "pageToken": {
-              "type": "string",
-              "description": "上一页返回的 nextPageToken"
-            }
-          },
-          "required": [
-            "memoId"
-          ],
-          "additionalProperties": false
-        },
-        "output": {
-          "type": "object",
-          "properties": {
-            "content": {
-              "type": "array",
-              "items": {
-                "type": "object"
-              }
-            },
-            "details": {
-              "type": "object"
-            },
-            "structuredContent": {
-              "type": "object"
-            },
-            "isError": {
-              "type": "boolean"
-            }
-          },
-          "required": [
-            "content"
-          ],
-          "additionalProperties": false
-        },
-        "readOnly": true,
-        "toolOnly": true
-      },
-      "tool_list_attachments": {
-        "input": {
-          "type": "object",
-          "properties": {
-            "pageSize": {
-              "type": "integer",
-              "description": "首次请求设置每页条数（1-100）",
-              "minimum": 1,
-              "maximum": 100
-            },
-            "pageToken": {
-              "type": "string",
-              "description": "上一页返回的 nextPageToken"
+              "maxLength": 128
             }
           },
           "required": [],
@@ -1330,35 +1163,24 @@
         "readOnly": true,
         "toolOnly": true
       },
-      "tool_create_memo": {
+      "tool_read": {
         "input": {
           "type": "object",
           "properties": {
-            "content": {
+            "operation": {
               "type": "string",
-              "description": "Markdown 备忘录正文",
-              "minLength": 1
+              "description": "操作名。用本插件的 help 查看目录。",
+              "minLength": 1,
+              "maxLength": 128
             },
-            "visibility": {
-              "type": "string",
-              "description": "可见性",
-              "enum": [
-                "PRIVATE",
-                "PROTECTED",
-                "PUBLIC"
-              ]
-            },
-            "tags": {
-              "type": "array",
-              "items": {
-                "type": "string",
-                "description": "标签名。Memos 从 Markdown 正文中的 #标签 提取标签，请使用 content。"
-              },
-              "maxItems": 32
+            "args": {
+              "type": "object",
+              "additionalProperties": true,
+              "description": "符合该操作 Schema 的参数对象，无参数时可省略。"
             }
           },
           "required": [
-            "content"
+            "operation"
           ],
           "additionalProperties": false
         },
@@ -1386,42 +1208,27 @@
           ],
           "additionalProperties": false
         },
-        "readOnly": false,
+        "readOnly": true,
         "toolOnly": true
       },
-      "tool_update_memo": {
+      "tool_run": {
         "input": {
           "type": "object",
           "properties": {
-            "memoId": {
+            "operation": {
               "type": "string",
-              "description": "备忘录 ID",
-              "minLength": 1
+              "description": "操作名。用本插件的 help 查看目录。",
+              "minLength": 1,
+              "maxLength": 128
             },
-            "content": {
-              "type": "string",
-              "description": "更新后的正文"
-            },
-            "visibility": {
-              "type": "string",
-              "description": "更新后的可见性",
-              "enum": [
-                "PRIVATE",
-                "PROTECTED",
-                "PUBLIC"
-              ]
-            },
-            "tags": {
-              "type": "array",
-              "items": {
-                "type": "string",
-                "description": "标签名。Memos 从 Markdown 正文中的 #标签 提取标签，请使用 content。"
-              },
-              "maxItems": 32
+            "args": {
+              "type": "object",
+              "additionalProperties": true,
+              "description": "符合该操作 Schema 的参数对象，无参数时可省略。"
             }
           },
           "required": [
-            "memoId"
+            "operation"
           ],
           "additionalProperties": false
         },
@@ -1464,144 +1271,6 @@
           },
           "required": [
             "memoId"
-          ],
-          "additionalProperties": false
-        },
-        "output": {
-          "type": "object",
-          "properties": {
-            "content": {
-              "type": "array",
-              "items": {
-                "type": "object"
-              }
-            },
-            "details": {
-              "type": "object"
-            },
-            "structuredContent": {
-              "type": "object"
-            },
-            "isError": {
-              "type": "boolean"
-            }
-          },
-          "required": [
-            "content"
-          ],
-          "additionalProperties": false
-        },
-        "readOnly": false,
-        "toolOnly": true
-      },
-      "tool_create_comment": {
-        "input": {
-          "type": "object",
-          "properties": {
-            "memoId": {
-              "type": "string",
-              "description": "备忘录 ID",
-              "minLength": 1
-            },
-            "content": {
-              "type": "string",
-              "description": "评论内容",
-              "minLength": 1
-            }
-          },
-          "required": [
-            "memoId",
-            "content"
-          ],
-          "additionalProperties": false
-        },
-        "output": {
-          "type": "object",
-          "properties": {
-            "content": {
-              "type": "array",
-              "items": {
-                "type": "object"
-              }
-            },
-            "details": {
-              "type": "object"
-            },
-            "structuredContent": {
-              "type": "object"
-            },
-            "isError": {
-              "type": "boolean"
-            }
-          },
-          "required": [
-            "content"
-          ],
-          "additionalProperties": false
-        },
-        "readOnly": false,
-        "toolOnly": true
-      },
-      "tool_upload_attachment": {
-        "input": {
-          "type": "object",
-          "properties": {
-            "localPath": {
-              "type": "string",
-              "description": "本机文件路径（会话内可相对工作区，外部调用需绝对路径）",
-              "minLength": 1
-            }
-          },
-          "required": [
-            "localPath"
-          ],
-          "additionalProperties": false
-        },
-        "output": {
-          "type": "object",
-          "properties": {
-            "content": {
-              "type": "array",
-              "items": {
-                "type": "object"
-              }
-            },
-            "details": {
-              "type": "object"
-            },
-            "structuredContent": {
-              "type": "object"
-            },
-            "isError": {
-              "type": "boolean"
-            }
-          },
-          "required": [
-            "content"
-          ],
-          "additionalProperties": false
-        },
-        "readOnly": false,
-        "toolOnly": true
-      },
-      "tool_download_attachment": {
-        "input": {
-          "type": "object",
-          "properties": {
-            "attachmentId": {
-              "type": "string",
-              "description": "附件 ID，如 123 或 attachments/123",
-              "minLength": 1
-            },
-            "localPath": {
-              "type": "string",
-              "description": "本机保存路径（会话内可相对工作区，外部调用需绝对路径）",
-              "minLength": 1
-            }
-          },
-          "required": [
-            "attachmentId",
-            "localPath"
           ],
           "additionalProperties": false
         },
@@ -1677,116 +1346,327 @@
     },
     "piTools": [
       {
-        "name": "moon_ext__memos__list_memos",
-        "label": "Memos · list_memos",
-        "operation": "tool_list_memos",
-        "description": "列出 Memos 备忘录，支持分页、过滤表达式与排序。",
+        "name": "moon_ext__memos__help",
+        "label": "Memos · help",
+        "operation": "tool_help",
+        "description": "Memos 碎片记录、备忘录、评论和附件。查询工作流与操作目录，传 operation 读取参数、效果和调用入口。",
         "resource": "record",
         "effect": "read",
         "shareable": true,
-        "sharedName": "list_memos",
+        "sharedName": "help",
+        "annotations": {
+          "readOnlyHint": true,
+          "idempotentHint": true,
+          "openWorldHint": false
+        }
+      },
+      {
+        "name": "moon_ext__memos__read",
+        "label": "Memos · read",
+        "operation": "tool_read",
+        "description": "搜索和阅读 Memos 备忘录、评论与附件列表。只读。用同插件 help 查询操作名和参数。",
+        "resource": "record",
+        "effect": "read",
+        "shareable": true,
+        "sharedName": "read",
         "annotations": {
           "readOnlyHint": true,
           "destructiveHint": false,
           "idempotentHint": true,
           "openWorldHint": true
-        }
+        },
+        "commands": [
+          {
+            "name": "list_memos",
+            "description": "列出 Memos 备忘录，支持分页、过滤表达式与排序。",
+            "effect": "read",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "pageSize": {
+                  "type": "integer",
+                  "description": "每页条数（1-100）",
+                  "minimum": 1,
+                  "maximum": 100
+                },
+                "pageToken": {
+                  "type": "string",
+                  "description": "分页游标"
+                },
+                "filter": {
+                  "type": "string",
+                  "description": "Memos CEL 过滤表达式"
+                },
+                "sort": {
+                  "type": "string",
+                  "description": "排序方式"
+                }
+              },
+              "required": [],
+              "additionalProperties": false
+            }
+          },
+          {
+            "name": "search_memos",
+            "description": "按关键词全文搜索 Memos 备忘录内容。",
+            "effect": "read",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "query": {
+                  "type": "string",
+                  "description": "搜索关键词",
+                  "minLength": 1,
+                  "maxLength": 500
+                },
+                "pageSize": {
+                  "type": "integer",
+                  "description": "最多返回条数（1-100）",
+                  "minimum": 1,
+                  "maximum": 100
+                }
+              },
+              "required": [
+                "query"
+              ],
+              "additionalProperties": false
+            }
+          },
+          {
+            "name": "get_memo",
+            "description": "按 ID 读取单条 Memos 备忘录详情。",
+            "effect": "read",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "memoId": {
+                  "type": "string",
+                  "description": "备忘录 ID，如 123 或 memos/123",
+                  "minLength": 1
+                }
+              },
+              "required": [
+                "memoId"
+              ],
+              "additionalProperties": false
+            }
+          },
+          {
+            "name": "list_comments",
+            "description": "按页列出指定备忘录的直接评论。若有 nextPageToken，使用同一 memoId 并将其原样作为 pageToken 继续读取。",
+            "effect": "read",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "memoId": {
+                  "type": "string",
+                  "description": "备忘录 ID，如 123 或 memos/123",
+                  "minLength": 1
+                },
+                "pageSize": {
+                  "type": "integer",
+                  "description": "首次请求设置每页条数（1-100）",
+                  "minimum": 1,
+                  "maximum": 100
+                },
+                "pageToken": {
+                  "type": "string",
+                  "description": "上一页返回的 nextPageToken"
+                }
+              },
+              "required": [
+                "memoId"
+              ],
+              "additionalProperties": false
+            }
+          },
+          {
+            "name": "list_attachments",
+            "description": "按页列出当前凭据可见的 Memos 附件。若有 nextPageToken，将其作为 pageToken 继续读取。",
+            "effect": "read",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "pageSize": {
+                  "type": "integer",
+                  "description": "首次请求设置每页条数（1-100）",
+                  "minimum": 1,
+                  "maximum": 100
+                },
+                "pageToken": {
+                  "type": "string",
+                  "description": "上一页返回的 nextPageToken"
+                }
+              },
+              "required": [],
+              "additionalProperties": false
+            }
+          }
+        ]
       },
       {
-        "name": "moon_ext__memos__search_memos",
-        "label": "Memos · search_memos",
-        "operation": "tool_search_memos",
-        "description": "按关键词全文搜索 Memos 备忘录内容。",
-        "resource": "record",
-        "effect": "read",
-        "shareable": true,
-        "sharedName": "search_memos",
-        "annotations": {
-          "readOnlyHint": true,
-          "destructiveHint": false,
-          "idempotentHint": true,
-          "openWorldHint": true
-        }
-      },
-      {
-        "name": "moon_ext__memos__get_memo",
-        "label": "Memos · get_memo",
-        "operation": "tool_get_memo",
-        "description": "按 ID 读取单条 Memos 备忘录详情。",
-        "resource": "record",
-        "effect": "read",
-        "shareable": true,
-        "sharedName": "get_memo",
-        "annotations": {
-          "readOnlyHint": true,
-          "destructiveHint": false,
-          "idempotentHint": true,
-          "openWorldHint": true
-        }
-      },
-      {
-        "name": "moon_ext__memos__list_comments",
-        "label": "Memos · list_comments",
-        "operation": "tool_list_comments",
-        "description": "按页列出指定备忘录的直接评论。若有 nextPageToken，使用同一 memoId 并将其原样作为 pageToken 继续读取。",
-        "resource": "record",
-        "effect": "read",
-        "shareable": true,
-        "sharedName": "list_comments",
-        "annotations": {
-          "readOnlyHint": true,
-          "destructiveHint": false,
-          "idempotentHint": true,
-          "openWorldHint": true
-        }
-      },
-      {
-        "name": "moon_ext__memos__list_attachments",
-        "label": "Memos · list_attachments",
-        "operation": "tool_list_attachments",
-        "description": "按页列出当前凭据可见的 Memos 附件。若有 nextPageToken，将其作为 pageToken 继续读取。",
-        "resource": "record",
-        "effect": "read",
-        "shareable": true,
-        "sharedName": "list_attachments",
-        "annotations": {
-          "readOnlyHint": true,
-          "destructiveHint": false,
-          "idempotentHint": true,
-          "openWorldHint": true
-        }
-      },
-      {
-        "name": "moon_ext__memos__create_memo",
-        "label": "Memos · create_memo",
-        "operation": "tool_create_memo",
-        "description": "创建一条新的 Memos 备忘录。",
+        "name": "moon_ext__memos__run",
+        "label": "Memos · run",
+        "operation": "tool_run",
+        "description": "创建或编辑 Memos 备忘录、修改可见性、发表评论、上传和下载附件。可修改数据。用同插件 help 查询操作名和参数。",
         "resource": "record",
         "effect": "write",
         "shareable": true,
-        "sharedName": "create_memo",
+        "sharedName": "run",
         "annotations": {
           "readOnlyHint": false,
           "destructiveHint": false,
           "idempotentHint": false,
           "openWorldHint": true
-        }
-      },
-      {
-        "name": "moon_ext__memos__update_memo",
-        "label": "Memos · update_memo",
-        "operation": "tool_update_memo",
-        "description": "更新已有 Memos 备忘录的正文或可见性。标签由正文中的 #标签 生成。",
-        "resource": "record",
-        "effect": "write",
-        "shareable": true,
-        "sharedName": "update_memo",
-        "annotations": {
-          "readOnlyHint": false,
-          "destructiveHint": false,
-          "idempotentHint": false,
-          "openWorldHint": true
-        }
+        },
+        "commands": [
+          {
+            "name": "create_memo",
+            "description": "创建一条新的 Memos 备忘录。",
+            "effect": "write",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "content": {
+                  "type": "string",
+                  "description": "Markdown 备忘录正文",
+                  "minLength": 1
+                },
+                "visibility": {
+                  "type": "string",
+                  "description": "可见性",
+                  "enum": [
+                    "PRIVATE",
+                    "PROTECTED",
+                    "PUBLIC"
+                  ]
+                },
+                "tags": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "description": "标签名。Memos 从 Markdown 正文中的 #标签 提取标签，请使用 content。"
+                  },
+                  "maxItems": 32
+                }
+              },
+              "required": [
+                "content"
+              ],
+              "additionalProperties": false
+            }
+          },
+          {
+            "name": "update_memo",
+            "description": "更新已有 Memos 备忘录的正文或可见性。标签由正文中的 #标签 生成。",
+            "effect": "write",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "memoId": {
+                  "type": "string",
+                  "description": "备忘录 ID",
+                  "minLength": 1
+                },
+                "content": {
+                  "type": "string",
+                  "description": "更新后的正文"
+                },
+                "visibility": {
+                  "type": "string",
+                  "description": "更新后的可见性",
+                  "enum": [
+                    "PRIVATE",
+                    "PROTECTED",
+                    "PUBLIC"
+                  ]
+                },
+                "tags": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "description": "标签名。Memos 从 Markdown 正文中的 #标签 提取标签，请使用 content。"
+                  },
+                  "maxItems": 32
+                }
+              },
+              "required": [
+                "memoId"
+              ],
+              "additionalProperties": false
+            }
+          },
+          {
+            "name": "create_comment",
+            "description": "在指定 Memos 备忘录下发表一条评论。",
+            "effect": "write",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "memoId": {
+                  "type": "string",
+                  "description": "备忘录 ID",
+                  "minLength": 1
+                },
+                "content": {
+                  "type": "string",
+                  "description": "评论内容",
+                  "minLength": 1
+                }
+              },
+              "required": [
+                "memoId",
+                "content"
+              ],
+              "additionalProperties": false
+            }
+          },
+          {
+            "name": "upload_attachment",
+            "description": "从本机路径上传文件为 Memos 附件。",
+            "effect": "write",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "localPath": {
+                  "type": "string",
+                  "description": "本机文件路径（会话内可相对工作区，外部调用需绝对路径）",
+                  "minLength": 1
+                }
+              },
+              "required": [
+                "localPath"
+              ],
+              "additionalProperties": false
+            }
+          },
+          {
+            "name": "download_attachment",
+            "description": "下载指定 Memos 附件到本机文件路径。",
+            "effect": "write",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "attachmentId": {
+                  "type": "string",
+                  "description": "附件 ID，如 123 或 attachments/123",
+                  "minLength": 1
+                },
+                "localPath": {
+                  "type": "string",
+                  "description": "本机保存路径（会话内可相对工作区，外部调用需绝对路径）",
+                  "minLength": 1
+                }
+              },
+              "required": [
+                "attachmentId",
+                "localPath"
+              ],
+              "additionalProperties": false
+            }
+          }
+        ],
+        "disabledWhenReadOnly": true
       },
       {
         "name": "moon_ext__memos__delete_memo",
@@ -1802,55 +1682,8 @@
           "destructiveHint": true,
           "idempotentHint": false,
           "openWorldHint": true
-        }
-      },
-      {
-        "name": "moon_ext__memos__create_comment",
-        "label": "Memos · create_comment",
-        "operation": "tool_create_comment",
-        "description": "在指定 Memos 备忘录下发表一条评论。",
-        "resource": "record",
-        "effect": "write",
-        "shareable": true,
-        "sharedName": "create_comment",
-        "annotations": {
-          "readOnlyHint": false,
-          "destructiveHint": false,
-          "idempotentHint": false,
-          "openWorldHint": true
-        }
-      },
-      {
-        "name": "moon_ext__memos__upload_attachment",
-        "label": "Memos · upload_attachment",
-        "operation": "tool_upload_attachment",
-        "description": "从本机路径上传文件为 Memos 附件。",
-        "resource": "record",
-        "effect": "write",
-        "shareable": true,
-        "sharedName": "upload_attachment",
-        "annotations": {
-          "readOnlyHint": false,
-          "destructiveHint": false,
-          "idempotentHint": false,
-          "openWorldHint": true
-        }
-      },
-      {
-        "name": "moon_ext__memos__download_attachment",
-        "label": "Memos · download_attachment",
-        "operation": "tool_download_attachment",
-        "description": "下载指定 Memos 附件到本机文件路径。",
-        "resource": "record",
-        "effect": "write",
-        "shareable": true,
-        "sharedName": "download_attachment",
-        "annotations": {
-          "readOnlyHint": false,
-          "destructiveHint": false,
-          "idempotentHint": false,
-          "openWorldHint": true
-        }
+        },
+        "disabledWhenReadOnly": true
       },
       {
         "name": "moon_ext__memos__delete_attachment",
@@ -1866,7 +1699,8 @@
           "destructiveHint": true,
           "idempotentHint": false,
           "openWorldHint": true
-        }
+        },
+        "disabledWhenReadOnly": true
       }
     ],
     "schemaVersion": 2,

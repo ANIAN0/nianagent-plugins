@@ -113,7 +113,11 @@ importers:
         specifier: ^5
         version: 5.9.3
 
-  packages/plugin-app-kit: {}
+  packages/plugin-app-kit:
+    dependencies:
+      ajv:
+        specifier: 8.20.0
+        version: 8.20.0
 
   packages/plugin-apps/agents-md:
     devDependencies:

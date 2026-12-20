@@ -38,24 +38,12 @@
         }
       ],
       "piTools": [
-        "moon_ext__skill-workbench__list_skills",
-        "moon_ext__skill-workbench__read_skill_blocks",
-        "moon_ext__skill-workbench__get_block_lineage",
-        "moon_ext__skill-workbench__compare_versions",
-        "moon_ext__skill-workbench__create_skill",
-        "moon_ext__skill-workbench__add_block",
-        "moon_ext__skill-workbench__update_block",
-        "moon_ext__skill-workbench__delete_block",
-        "moon_ext__skill-workbench__reorder_blocks",
-        "moon_ext__skill-workbench__upsert_asset",
-        "moon_ext__skill-workbench__publish_version",
-        "moon_ext__skill-workbench__list_library",
-        "moon_ext__skill-workbench__list_installations",
-        "moon_ext__skill-workbench__preview_import",
-        "moon_ext__skill-workbench__apply_import",
-        "moon_ext__skill-workbench__preview_project_install",
-        "moon_ext__skill-workbench__apply_project_install",
-        "moon_ext__skill-workbench__read_install_receipt"
+        "moon_ext__skill-workbench__help",
+        "moon_ext__skill-workbench__read",
+        "moon_ext__skill-workbench__run",
+        "moon_ext__skill-workbench__library_help",
+        "moon_ext__skill-workbench__library_read",
+        "moon_ext__skill-workbench__library_run"
       ]
     },
     "effects": [
@@ -2800,621 +2788,15 @@
         "condition": "本机工作台通过同源 HTTP 提供管理操作；Moon 项目管理与工具通过插件适配层调用。",
         "errors": "名称冲突、条目缺失、存储故障或服务已停止；不会静默重建数据。"
       },
-      "tool_list_skills": {
-        "input": {
-          "type": "object",
-          "properties": {},
-          "required": [],
-          "additionalProperties": false
-        },
-        "output": {
-          "type": "object",
-          "properties": {
-            "content": {
-              "type": "array",
-              "items": {
-                "type": "object"
-              }
-            },
-            "details": {
-              "type": "object"
-            },
-            "structuredContent": {
-              "type": "object"
-            },
-            "isError": {
-              "type": "boolean"
-            }
-          },
-          "required": [
-            "content"
-          ],
-          "additionalProperties": false
-        },
-        "readOnly": true,
-        "toolOnly": true
-      },
-      "tool_read_skill_blocks": {
+      "tool_help": {
         "input": {
           "type": "object",
           "properties": {
-            "skillId": {
+            "operation": {
               "type": "string",
-              "description": "Skill ID"
-            }
-          },
-          "required": [
-            "skillId"
-          ],
-          "additionalProperties": false
-        },
-        "output": {
-          "type": "object",
-          "properties": {
-            "content": {
-              "type": "array",
-              "items": {
-                "type": "object"
-              }
-            },
-            "details": {
-              "type": "object"
-            },
-            "structuredContent": {
-              "type": "object"
-            },
-            "isError": {
-              "type": "boolean"
-            }
-          },
-          "required": [
-            "content"
-          ],
-          "additionalProperties": false
-        },
-        "readOnly": true,
-        "toolOnly": true
-      },
-      "tool_get_block_lineage": {
-        "input": {
-          "type": "object",
-          "properties": {
-            "skillId": {
-              "type": "string",
-              "description": "Skill ID"
-            },
-            "blockId": {
-              "type": "string",
-              "description": "段落 ID"
-            }
-          },
-          "required": [
-            "skillId",
-            "blockId"
-          ],
-          "additionalProperties": false
-        },
-        "output": {
-          "type": "object",
-          "properties": {
-            "content": {
-              "type": "array",
-              "items": {
-                "type": "object"
-              }
-            },
-            "details": {
-              "type": "object"
-            },
-            "structuredContent": {
-              "type": "object"
-            },
-            "isError": {
-              "type": "boolean"
-            }
-          },
-          "required": [
-            "content"
-          ],
-          "additionalProperties": false
-        },
-        "readOnly": true,
-        "toolOnly": true
-      },
-      "tool_compare_versions": {
-        "input": {
-          "type": "object",
-          "properties": {
-            "skillId": {
-              "type": "string",
-              "description": "Skill ID"
-            },
-            "fromVersion": {
-              "type": "integer",
-              "minimum": 0
-            },
-            "toVersion": {
-              "type": "integer",
-              "minimum": 0
-            }
-          },
-          "required": [
-            "skillId",
-            "fromVersion",
-            "toVersion"
-          ],
-          "additionalProperties": false
-        },
-        "output": {
-          "type": "object",
-          "properties": {
-            "content": {
-              "type": "array",
-              "items": {
-                "type": "object"
-              }
-            },
-            "details": {
-              "type": "object"
-            },
-            "structuredContent": {
-              "type": "object"
-            },
-            "isError": {
-              "type": "boolean"
-            }
-          },
-          "required": [
-            "content"
-          ],
-          "additionalProperties": false
-        },
-        "readOnly": true,
-        "toolOnly": true
-      },
-      "tool_create_skill": {
-        "input": {
-          "type": "object",
-          "properties": {
-            "slug": {
-              "type": "string",
-              "description": "英文短标识，如 my-skill"
-            },
-            "name": {
-              "type": "string",
-              "description": "显示名称"
-            },
-            "description": {
-              "type": "string",
-              "description": "Skill 触发描述"
-            },
-            "reason": {
-              "type": "string",
-              "description": "创建原因"
-            },
-            "initialBlocks": {
-              "type": "array",
-              "items": {
-                "type": "object",
-                "properties": {
-                  "heading": {
-                    "type": "string",
-                    "description": "可选段落标题"
-                  },
-                  "content": {
-                    "type": "string",
-                    "description": "段落正文"
-                  }
-                },
-                "required": [
-                  "content"
-                ],
-                "additionalProperties": false
-              }
-            }
-          },
-          "required": [
-            "slug",
-            "name",
-            "description",
-            "reason"
-          ],
-          "additionalProperties": false
-        },
-        "output": {
-          "type": "object",
-          "properties": {
-            "content": {
-              "type": "array",
-              "items": {
-                "type": "object"
-              }
-            },
-            "details": {
-              "type": "object"
-            },
-            "structuredContent": {
-              "type": "object"
-            },
-            "isError": {
-              "type": "boolean"
-            }
-          },
-          "required": [
-            "content"
-          ],
-          "additionalProperties": false
-        },
-        "readOnly": false,
-        "toolOnly": true
-      },
-      "tool_add_block": {
-        "input": {
-          "type": "object",
-          "properties": {
-            "skillId": {
-              "type": "string",
-              "description": "Skill ID"
-            },
-            "heading": {
-              "type": "string",
-              "description": "可选段落小标题"
-            },
-            "content": {
-              "type": "string",
-              "description": "自包含段落 Markdown 正文"
-            },
-            "insertIndex": {
-              "type": "integer",
-              "minimum": 0
-            },
-            "reason": {
-              "type": "string",
-              "description": "新增此段落的原因"
-            }
-          },
-          "required": [
-            "skillId",
-            "content",
-            "reason"
-          ],
-          "additionalProperties": false
-        },
-        "output": {
-          "type": "object",
-          "properties": {
-            "content": {
-              "type": "array",
-              "items": {
-                "type": "object"
-              }
-            },
-            "details": {
-              "type": "object"
-            },
-            "structuredContent": {
-              "type": "object"
-            },
-            "isError": {
-              "type": "boolean"
-            }
-          },
-          "required": [
-            "content"
-          ],
-          "additionalProperties": false
-        },
-        "readOnly": false,
-        "toolOnly": true
-      },
-      "tool_update_block": {
-        "input": {
-          "type": "object",
-          "properties": {
-            "skillId": {
-              "type": "string",
-              "description": "Skill ID"
-            },
-            "blockId": {
-              "type": "string",
-              "description": "段落 ID"
-            },
-            "heading": {
-              "type": "string",
-              "description": "可选：更新段落标题"
-            },
-            "content": {
-              "type": "string",
-              "description": "可选：更新段落正文"
-            },
-            "reason": {
-              "type": "string",
-              "description": "本次修改原因"
-            }
-          },
-          "required": [
-            "skillId",
-            "blockId",
-            "reason"
-          ],
-          "additionalProperties": false
-        },
-        "output": {
-          "type": "object",
-          "properties": {
-            "content": {
-              "type": "array",
-              "items": {
-                "type": "object"
-              }
-            },
-            "details": {
-              "type": "object"
-            },
-            "structuredContent": {
-              "type": "object"
-            },
-            "isError": {
-              "type": "boolean"
-            }
-          },
-          "required": [
-            "content"
-          ],
-          "additionalProperties": false
-        },
-        "readOnly": false,
-        "toolOnly": true
-      },
-      "tool_delete_block": {
-        "input": {
-          "type": "object",
-          "properties": {
-            "skillId": {
-              "type": "string",
-              "description": "Skill ID"
-            },
-            "blockId": {
-              "type": "string",
-              "description": "段落 ID"
-            },
-            "reason": {
-              "type": "string",
-              "description": "删除原因"
-            }
-          },
-          "required": [
-            "skillId",
-            "blockId",
-            "reason"
-          ],
-          "additionalProperties": false
-        },
-        "output": {
-          "type": "object",
-          "properties": {
-            "content": {
-              "type": "array",
-              "items": {
-                "type": "object"
-              }
-            },
-            "details": {
-              "type": "object"
-            },
-            "structuredContent": {
-              "type": "object"
-            },
-            "isError": {
-              "type": "boolean"
-            }
-          },
-          "required": [
-            "content"
-          ],
-          "additionalProperties": false
-        },
-        "readOnly": false,
-        "toolOnly": true
-      },
-      "tool_reorder_blocks": {
-        "input": {
-          "type": "object",
-          "properties": {
-            "skillId": {
-              "type": "string",
-              "description": "Skill ID"
-            },
-            "orderedBlockIds": {
-              "type": "array",
-              "items": {
-                "type": "string",
-                "description": "段落 ID"
-              }
-            },
-            "reason": {
-              "type": "string",
-              "description": "调整顺序的原因"
-            }
-          },
-          "required": [
-            "skillId",
-            "orderedBlockIds",
-            "reason"
-          ],
-          "additionalProperties": false
-        },
-        "output": {
-          "type": "object",
-          "properties": {
-            "content": {
-              "type": "array",
-              "items": {
-                "type": "object"
-              }
-            },
-            "details": {
-              "type": "object"
-            },
-            "structuredContent": {
-              "type": "object"
-            },
-            "isError": {
-              "type": "boolean"
-            }
-          },
-          "required": [
-            "content"
-          ],
-          "additionalProperties": false
-        },
-        "readOnly": false,
-        "toolOnly": true
-      },
-      "tool_upsert_asset": {
-        "input": {
-          "type": "object",
-          "properties": {
-            "skillId": {
-              "type": "string",
-              "description": "Skill ID"
-            },
-            "relPath": {
-              "type": "string",
-              "description": "相对路径，如 scripts/check.py"
-            },
-            "content": {
-              "type": "string",
-              "description": "文件文本内容"
-            },
-            "reason": {
-              "type": "string",
-              "description": "写入或修改原因"
-            }
-          },
-          "required": [
-            "skillId",
-            "relPath",
-            "content",
-            "reason"
-          ],
-          "additionalProperties": false
-        },
-        "output": {
-          "type": "object",
-          "properties": {
-            "content": {
-              "type": "array",
-              "items": {
-                "type": "object"
-              }
-            },
-            "details": {
-              "type": "object"
-            },
-            "structuredContent": {
-              "type": "object"
-            },
-            "isError": {
-              "type": "boolean"
-            }
-          },
-          "required": [
-            "content"
-          ],
-          "additionalProperties": false
-        },
-        "readOnly": false,
-        "toolOnly": true
-      },
-      "tool_publish_version": {
-        "input": {
-          "type": "object",
-          "properties": {
-            "skillId": {
-              "type": "string",
-              "description": "Skill ID"
-            },
-            "summary": {
-              "type": "string",
-              "description": "版本发布说明"
-            }
-          },
-          "required": [
-            "skillId",
-            "summary"
-          ],
-          "additionalProperties": false
-        },
-        "output": {
-          "type": "object",
-          "properties": {
-            "content": {
-              "type": "array",
-              "items": {
-                "type": "object"
-              }
-            },
-            "details": {
-              "type": "object"
-            },
-            "structuredContent": {
-              "type": "object"
-            },
-            "isError": {
-              "type": "boolean"
-            }
-          },
-          "required": [
-            "content"
-          ],
-          "additionalProperties": false
-        },
-        "readOnly": false,
-        "toolOnly": true
-      },
-      "tool_list_library": {
-        "input": {
-          "type": "object",
-          "properties": {},
-          "required": [],
-          "additionalProperties": false
-        },
-        "output": {
-          "type": "object",
-          "properties": {
-            "content": {
-              "type": "array",
-              "items": {
-                "type": "object"
-              }
-            },
-            "details": {
-              "type": "object"
-            },
-            "structuredContent": {
-              "type": "object"
-            },
-            "isError": {
-              "type": "boolean"
-            }
-          },
-          "required": [
-            "content"
-          ],
-          "additionalProperties": false
-        },
-        "readOnly": true,
-        "toolOnly": true
-      },
-      "tool_list_installations": {
-        "input": {
-          "type": "object",
-          "properties": {
-            "projectId": {
-              "type": "string",
-              "description": "标识",
-              "pattern": "^[a-zA-Z0-9_-]{1,128}$"
+              "description": "操作名。用本插件的 help 查看目录。",
+              "minLength": 1,
+              "maxLength": 128
             }
           },
           "required": [],
@@ -3447,231 +2829,24 @@
         "readOnly": true,
         "toolOnly": true
       },
-      "tool_preview_import": {
+      "tool_read": {
         "input": {
           "type": "object",
           "properties": {
-            "origin": {
+            "operation": {
               "type": "string",
-              "description": "本机绝对目录或 Git 仓库"
-            }
-          },
-          "required": [
-            "origin"
-          ],
-          "additionalProperties": false
-        },
-        "output": {
-          "type": "object",
-          "properties": {
-            "content": {
-              "type": "array",
-              "items": {
-                "type": "object"
-              }
+              "description": "操作名。用本插件的 help 查看目录。",
+              "minLength": 1,
+              "maxLength": 128
             },
-            "details": {
-              "type": "object"
-            },
-            "structuredContent": {
-              "type": "object"
-            },
-            "isError": {
-              "type": "boolean"
-            }
-          },
-          "required": [
-            "content"
-          ],
-          "additionalProperties": false
-        },
-        "readOnly": false,
-        "toolOnly": true
-      },
-      "tool_apply_import": {
-        "input": {
-          "type": "object",
-          "properties": {
-            "previewId": {
-              "type": "string",
-              "description": "预览标识",
-              "pattern": "^[0-9a-f-]{36}$"
-            },
-            "keys": {
-              "type": "array",
-              "minItems": 1,
-              "uniqueItems": true,
-              "items": {
-                "type": "string",
-                "description": "预览标识",
-                "pattern": "^[0-9a-f-]{36}$"
-              }
-            }
-          },
-          "required": [
-            "previewId",
-            "keys"
-          ],
-          "additionalProperties": false
-        },
-        "output": {
-          "type": "object",
-          "properties": {
-            "content": {
-              "type": "array",
-              "items": {
-                "type": "object"
-              }
-            },
-            "details": {
-              "type": "object"
-            },
-            "structuredContent": {
-              "type": "object"
-            },
-            "isError": {
-              "type": "boolean"
-            }
-          },
-          "required": [
-            "content"
-          ],
-          "additionalProperties": false
-        },
-        "readOnly": false,
-        "toolOnly": true
-      },
-      "tool_preview_project_install": {
-        "input": {
-          "type": "object",
-          "properties": {
-            "projectId": {
-              "type": "string",
-              "description": "标识",
-              "pattern": "^[a-zA-Z0-9_-]{1,128}$"
-            },
-            "libraryId": {
-              "type": "string",
-              "description": "标识",
-              "pattern": "^[a-zA-Z0-9_-]{1,128}$"
-            },
-            "location": {
-              "type": "string",
-              "enum": [
-                ".agents/skills",
-                ".claude/skills"
-              ]
-            },
-            "mode": {
-              "type": "string",
-              "enum": [
-                "source",
-                "link",
-                "unlink",
-                "publish",
-                "takeover"
-              ]
-            },
-            "decisions": {
+            "args": {
               "type": "object",
-              "additionalProperties": {
-                "type": "string",
-                "enum": [
-                  "local",
-                  "library"
-                ]
-              }
+              "additionalProperties": true,
+              "description": "符合该操作 Schema 的参数对象，无参数时可省略。"
             }
           },
           "required": [
-            "projectId",
-            "libraryId",
-            "location",
-            "mode"
-          ],
-          "additionalProperties": false
-        },
-        "output": {
-          "type": "object",
-          "properties": {
-            "content": {
-              "type": "array",
-              "items": {
-                "type": "object"
-              }
-            },
-            "details": {
-              "type": "object"
-            },
-            "structuredContent": {
-              "type": "object"
-            },
-            "isError": {
-              "type": "boolean"
-            }
-          },
-          "required": [
-            "content"
-          ],
-          "additionalProperties": false
-        },
-        "readOnly": false,
-        "toolOnly": true
-      },
-      "tool_apply_project_install": {
-        "input": {
-          "type": "object",
-          "properties": {
-            "previewId": {
-              "type": "string",
-              "description": "预览标识",
-              "pattern": "^[0-9a-f-]{36}$"
-            }
-          },
-          "required": [
-            "previewId"
-          ],
-          "additionalProperties": false
-        },
-        "output": {
-          "type": "object",
-          "properties": {
-            "content": {
-              "type": "array",
-              "items": {
-                "type": "object"
-              }
-            },
-            "details": {
-              "type": "object"
-            },
-            "structuredContent": {
-              "type": "object"
-            },
-            "isError": {
-              "type": "boolean"
-            }
-          },
-          "required": [
-            "content"
-          ],
-          "additionalProperties": false
-        },
-        "readOnly": false,
-        "toolOnly": true
-      },
-      "tool_read_install_receipt": {
-        "input": {
-          "type": "object",
-          "properties": {
-            "previewId": {
-              "type": "string",
-              "description": "预览标识",
-              "pattern": "^[0-9a-f-]{36}$"
-            }
-          },
-          "required": [
-            "previewId"
+            "operation"
           ],
           "additionalProperties": false
         },
@@ -3700,242 +2875,611 @@
           "additionalProperties": false
         },
         "readOnly": true,
+        "toolOnly": true
+      },
+      "tool_run": {
+        "input": {
+          "type": "object",
+          "properties": {
+            "operation": {
+              "type": "string",
+              "description": "操作名。用本插件的 help 查看目录。",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            "args": {
+              "type": "object",
+              "additionalProperties": true,
+              "description": "符合该操作 Schema 的参数对象，无参数时可省略。"
+            }
+          },
+          "required": [
+            "operation"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "content": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            },
+            "details": {
+              "type": "object"
+            },
+            "structuredContent": {
+              "type": "object"
+            },
+            "isError": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "content"
+          ],
+          "additionalProperties": false
+        },
+        "readOnly": false,
+        "toolOnly": true
+      },
+      "tool_library_help": {
+        "input": {
+          "type": "object",
+          "properties": {
+            "operation": {
+              "type": "string",
+              "description": "操作名。用本插件的 help 查看目录。",
+              "minLength": 1,
+              "maxLength": 128
+            }
+          },
+          "required": [],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "content": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            },
+            "details": {
+              "type": "object"
+            },
+            "structuredContent": {
+              "type": "object"
+            },
+            "isError": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "content"
+          ],
+          "additionalProperties": false
+        },
+        "readOnly": true,
+        "toolOnly": true
+      },
+      "tool_library_read": {
+        "input": {
+          "type": "object",
+          "properties": {
+            "operation": {
+              "type": "string",
+              "description": "操作名。用本插件的 help 查看目录。",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            "args": {
+              "type": "object",
+              "additionalProperties": true,
+              "description": "符合该操作 Schema 的参数对象，无参数时可省略。"
+            }
+          },
+          "required": [
+            "operation"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "content": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            },
+            "details": {
+              "type": "object"
+            },
+            "structuredContent": {
+              "type": "object"
+            },
+            "isError": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "content"
+          ],
+          "additionalProperties": false
+        },
+        "readOnly": true,
+        "toolOnly": true
+      },
+      "tool_library_run": {
+        "input": {
+          "type": "object",
+          "properties": {
+            "operation": {
+              "type": "string",
+              "description": "操作名。用本插件的 help 查看目录。",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            "args": {
+              "type": "object",
+              "additionalProperties": true,
+              "description": "符合该操作 Schema 的参数对象，无参数时可省略。"
+            }
+          },
+          "required": [
+            "operation"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "content": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            },
+            "details": {
+              "type": "object"
+            },
+            "structuredContent": {
+              "type": "object"
+            },
+            "isError": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "content"
+          ],
+          "additionalProperties": false
+        },
+        "readOnly": false,
         "toolOnly": true
       }
     },
     "piTools": [
       {
-        "name": "moon_ext__skill-workbench__list_skills",
-        "label": "Skill 工作台 · list_skills",
-        "operation": "tool_list_skills",
-        "description": "列出 Skill 工作台中的所有 Skill 及其当前版本号。",
+        "name": "moon_ext__skill-workbench__help",
+        "label": "Skill 工作台 · help",
+        "operation": "tool_help",
+        "description": "Skill 技能文档、内容块、资源与发布版本。查询工作流与操作目录，传 operation 读取参数、效果和调用入口。",
         "resource": "record",
         "effect": "read",
         "shareable": true,
-        "sharedName": "list_skills",
+        "sharedName": "help",
         "annotations": {
-          "readOnlyHint": true
+          "readOnlyHint": true,
+          "idempotentHint": true,
+          "openWorldHint": false
         }
       },
       {
-        "name": "moon_ext__skill-workbench__read_skill_blocks",
-        "label": "Skill 工作台 · read_skill_blocks",
-        "operation": "tool_read_skill_blocks",
-        "description": "读取指定 Skill 的结构化段落列表（每段含 blockId、顺序、标题、正文与评估状态）及附属文件列表。",
+        "name": "moon_ext__skill-workbench__read",
+        "label": "Skill 工作台 · read",
+        "operation": "tool_read",
+        "description": "列出 Skill、读取内容块、追溯历史和比较版本。只读。用同插件 help 查询操作名和参数。",
         "resource": "record",
         "effect": "read",
         "shareable": true,
-        "sharedName": "read_skill_blocks",
+        "sharedName": "read",
         "annotations": {
-          "readOnlyHint": true
-        }
+          "readOnlyHint": true,
+          "destructiveHint": false,
+          "idempotentHint": false,
+          "openWorldHint": true
+        },
+        "commands": [
+          {
+            "name": "list_skills",
+            "description": "列出 Skill 工作台中的所有 Skill 及其当前版本号。",
+            "effect": "read",
+            "inputSchema": {
+              "type": "object",
+              "properties": {},
+              "required": [],
+              "additionalProperties": false
+            }
+          },
+          {
+            "name": "read_skill_blocks",
+            "description": "读取指定 Skill 的结构化段落列表（每段含 blockId、顺序、标题、正文与评估状态）及附属文件列表。",
+            "effect": "read",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "skillId": {
+                  "type": "string",
+                  "description": "Skill ID"
+                }
+              },
+              "required": [
+                "skillId"
+              ],
+              "additionalProperties": false
+            }
+          },
+          {
+            "name": "get_block_lineage",
+            "description": "查看指定段落的完整生命周期：何时加入、经历了哪几次修改、每次修改前后的内容与修改原因。",
+            "effect": "read",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "skillId": {
+                  "type": "string",
+                  "description": "Skill ID"
+                },
+                "blockId": {
+                  "type": "string",
+                  "description": "段落 ID"
+                }
+              },
+              "required": [
+                "skillId",
+                "blockId"
+              ],
+              "additionalProperties": false
+            }
+          },
+          {
+            "name": "compare_versions",
+            "description": "对比 Skill 两个版本（0 表示当前草稿）之间的段落增删改与顺序变化。",
+            "effect": "read",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "skillId": {
+                  "type": "string",
+                  "description": "Skill ID"
+                },
+                "fromVersion": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "toVersion": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              },
+              "required": [
+                "skillId",
+                "fromVersion",
+                "toVersion"
+              ],
+              "additionalProperties": false
+            }
+          }
+        ]
       },
       {
-        "name": "moon_ext__skill-workbench__get_block_lineage",
-        "label": "Skill 工作台 · get_block_lineage",
-        "operation": "tool_get_block_lineage",
-        "description": "查看指定段落的完整生命周期：何时加入、经历了哪几次修改、每次修改前后的内容与修改原因。",
-        "resource": "record",
-        "effect": "read",
-        "shareable": true,
-        "sharedName": "get_block_lineage",
-        "annotations": {
-          "readOnlyHint": true
-        }
-      },
-      {
-        "name": "moon_ext__skill-workbench__compare_versions",
-        "label": "Skill 工作台 · compare_versions",
-        "operation": "tool_compare_versions",
-        "description": "对比 Skill 两个版本（0 表示当前草稿）之间的段落增删改与顺序变化。",
-        "resource": "record",
-        "effect": "read",
-        "shareable": true,
-        "sharedName": "compare_versions",
-        "annotations": {
-          "readOnlyHint": true
-        }
-      },
-      {
-        "name": "moon_ext__skill-workbench__create_skill",
-        "label": "Skill 工作台 · create_skill",
-        "operation": "tool_create_skill",
-        "description": "创建一个新的解耦 Skill（可附带初始段落），并记录创建原因。",
-        "resource": "record",
-        "effect": "write",
-        "shareable": true,
-        "sharedName": "create_skill",
-        "annotations": {
-          "readOnlyHint": false
-        }
-      },
-      {
-        "name": "moon_ext__skill-workbench__add_block",
-        "label": "Skill 工作台 · add_block",
-        "operation": "tool_add_block",
-        "description": "向 Skill 主文档插入一个自包含的新段落，必须记录加入原因。",
-        "resource": "record",
-        "effect": "write",
-        "shareable": true,
-        "sharedName": "add_block",
-        "annotations": {
-          "readOnlyHint": false
-        }
-      },
-      {
-        "name": "moon_ext__skill-workbench__update_block",
-        "label": "Skill 工作台 · update_block",
-        "operation": "tool_update_block",
-        "description": "聚焦修改 Skill 中的单个段落（不影响其他段落），必须记录修改原因。",
-        "resource": "record",
-        "effect": "write",
-        "shareable": true,
-        "sharedName": "update_block",
-        "annotations": {
-          "readOnlyHint": false
-        }
-      },
-      {
-        "name": "moon_ext__skill-workbench__delete_block",
-        "label": "Skill 工作台 · delete_block",
-        "operation": "tool_delete_block",
-        "description": "删除 Skill 中的指定段落（保留历史溯源记录），必须记录原因。",
-        "resource": "record",
-        "effect": "write",
-        "shareable": true,
-        "sharedName": "delete_block",
-        "annotations": {
-          "readOnlyHint": false
-        }
-      },
-      {
-        "name": "moon_ext__skill-workbench__reorder_blocks",
-        "label": "Skill 工作台 · reorder_blocks",
-        "operation": "tool_reorder_blocks",
-        "description": "调整 Skill 主文档的段落排列顺序，必须记录调序原因。",
-        "resource": "record",
-        "effect": "write",
-        "shareable": true,
-        "sharedName": "reorder_blocks",
-        "annotations": {
-          "readOnlyHint": false
-        }
-      },
-      {
-        "name": "moon_ext__skill-workbench__upsert_asset",
-        "label": "Skill 工作台 · upsert_asset",
-        "operation": "tool_upsert_asset",
-        "description": "创建或更新 Skill 同包下的附属脚本或参考文件。",
+        "name": "moon_ext__skill-workbench__run",
+        "label": "Skill 工作台 · run",
+        "operation": "tool_run",
+        "description": "创建 Skill，增删、编辑或排序内容块，更新资源和发布版本。可修改数据。用同插件 help 查询操作名和参数。",
         "resource": "record",
         "effect": "write",
         "shareable": true,
-        "sharedName": "upsert_asset",
+        "sharedName": "run",
         "annotations": {
-          "readOnlyHint": false
-        }
+          "readOnlyHint": false,
+          "destructiveHint": true,
+          "idempotentHint": false,
+          "openWorldHint": true
+        },
+        "commands": [
+          {
+            "name": "create_skill",
+            "description": "创建一个新的解耦 Skill（可附带初始段落），并记录创建原因。",
+            "effect": "write",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "slug": {
+                  "type": "string",
+                  "description": "英文短标识，如 my-skill"
+                },
+                "name": {
+                  "type": "string",
+                  "description": "显示名称"
+                },
+                "description": {
+                  "type": "string",
+                  "description": "Skill 触发描述"
+                },
+                "reason": {
+                  "type": "string",
+                  "description": "创建原因"
+                },
+                "initialBlocks": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "heading": {
+                        "type": "string",
+                        "description": "可选段落标题"
+                      },
+                      "content": {
+                        "type": "string",
+                        "description": "段落正文"
+                      }
+                    },
+                    "required": [
+                      "content"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
+              },
+              "required": [
+                "slug",
+                "name",
+                "description",
+                "reason"
+              ],
+              "additionalProperties": false
+            }
+          },
+          {
+            "name": "add_block",
+            "description": "向 Skill 主文档插入一个自包含的新段落，必须记录加入原因。",
+            "effect": "write",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "skillId": {
+                  "type": "string",
+                  "description": "Skill ID"
+                },
+                "heading": {
+                  "type": "string",
+                  "description": "可选段落小标题"
+                },
+                "content": {
+                  "type": "string",
+                  "description": "自包含段落 Markdown 正文"
+                },
+                "insertIndex": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "reason": {
+                  "type": "string",
+                  "description": "新增此段落的原因"
+                }
+              },
+              "required": [
+                "skillId",
+                "content",
+                "reason"
+              ],
+              "additionalProperties": false
+            }
+          },
+          {
+            "name": "update_block",
+            "description": "聚焦修改 Skill 中的单个段落（不影响其他段落），必须记录修改原因。",
+            "effect": "write",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "skillId": {
+                  "type": "string",
+                  "description": "Skill ID"
+                },
+                "blockId": {
+                  "type": "string",
+                  "description": "段落 ID"
+                },
+                "heading": {
+                  "type": "string",
+                  "description": "可选：更新段落标题"
+                },
+                "content": {
+                  "type": "string",
+                  "description": "可选：更新段落正文"
+                },
+                "reason": {
+                  "type": "string",
+                  "description": "本次修改原因"
+                }
+              },
+              "required": [
+                "skillId",
+                "blockId",
+                "reason"
+              ],
+              "additionalProperties": false
+            }
+          },
+          {
+            "name": "delete_block",
+            "description": "删除 Skill 中的指定段落（保留历史溯源记录），必须记录原因。",
+            "effect": "write",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "skillId": {
+                  "type": "string",
+                  "description": "Skill ID"
+                },
+                "blockId": {
+                  "type": "string",
+                  "description": "段落 ID"
+                },
+                "reason": {
+                  "type": "string",
+                  "description": "删除原因"
+                }
+              },
+              "required": [
+                "skillId",
+                "blockId",
+                "reason"
+              ],
+              "additionalProperties": false
+            }
+          },
+          {
+            "name": "reorder_blocks",
+            "description": "调整 Skill 主文档的段落排列顺序，必须记录调序原因。",
+            "effect": "write",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "skillId": {
+                  "type": "string",
+                  "description": "Skill ID"
+                },
+                "orderedBlockIds": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "description": "段落 ID"
+                  }
+                },
+                "reason": {
+                  "type": "string",
+                  "description": "调整顺序的原因"
+                }
+              },
+              "required": [
+                "skillId",
+                "orderedBlockIds",
+                "reason"
+              ],
+              "additionalProperties": false
+            }
+          },
+          {
+            "name": "upsert_asset",
+            "description": "创建或更新 Skill 同包下的附属脚本或参考文件。",
+            "effect": "write",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "skillId": {
+                  "type": "string",
+                  "description": "Skill ID"
+                },
+                "relPath": {
+                  "type": "string",
+                  "description": "相对路径，如 scripts/check.py"
+                },
+                "content": {
+                  "type": "string",
+                  "description": "文件文本内容"
+                },
+                "reason": {
+                  "type": "string",
+                  "description": "写入或修改原因"
+                }
+              },
+              "required": [
+                "skillId",
+                "relPath",
+                "content",
+                "reason"
+              ],
+              "additionalProperties": false
+            }
+          },
+          {
+            "name": "publish_version",
+            "description": "将当前草稿编译并封存为不可变版本快照（如 V1、V2）。",
+            "effect": "write",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "skillId": {
+                  "type": "string",
+                  "description": "Skill ID"
+                },
+                "summary": {
+                  "type": "string",
+                  "description": "版本发布说明"
+                }
+              },
+              "required": [
+                "skillId",
+                "summary"
+              ],
+              "additionalProperties": false
+            }
+          }
+        ]
       },
       {
-        "name": "moon_ext__skill-workbench__publish_version",
-        "label": "Skill 工作台 · publish_version",
-        "operation": "tool_publish_version",
-        "description": "将当前草稿编译并封存为不可变版本快照（如 V1、V2）。",
-        "resource": "record",
-        "effect": "write",
-        "shareable": true,
-        "sharedName": "publish_version",
-        "annotations": {
-          "readOnlyHint": false
-        }
-      },
-      {
-        "name": "moon_ext__skill-workbench__list_library",
-        "label": "Skill 工作台 · list_library",
-        "operation": "tool_list_library",
-        "description": "读取技能库",
+        "name": "moon_ext__skill-workbench__library_help",
+        "label": "技能库 · library_help",
+        "operation": "tool_library_help",
+        "description": "Moon 本机技能库、导入和项目安装。查询工作流与操作目录，传 operation 读取参数、效果和调用入口。",
         "resource": "file",
         "effect": "read",
         "shareable": false,
-        "sharedName": "list_library",
+        "sharedName": "library_help",
         "annotations": {
-          "readOnlyHint": true
+          "readOnlyHint": true,
+          "idempotentHint": true,
+          "openWorldHint": false
         }
       },
       {
-        "name": "moon_ext__skill-workbench__list_installations",
-        "label": "Skill 工作台 · list_installations",
-        "operation": "tool_list_installations",
-        "description": "查看项目安装位置",
+        "name": "moon_ext__skill-workbench__library_read",
+        "label": "技能库 · library_read",
+        "operation": "tool_library_read",
+        "description": "查询本机技能库、安装列表和安装回执。只读。用同插件 library_help 查询操作名和参数。",
         "resource": "file",
         "effect": "read",
         "shareable": false,
-        "sharedName": "list_installations",
+        "sharedName": "library_read",
         "annotations": {
-          "readOnlyHint": true
+          "readOnlyHint": true,
+          "destructiveHint": false,
+          "idempotentHint": false,
+          "openWorldHint": true
         }
       },
       {
-        "name": "moon_ext__skill-workbench__preview_import",
-        "label": "Skill 工作台 · preview_import",
-        "operation": "tool_preview_import",
-        "description": "预览外部来源",
+        "name": "moon_ext__skill-workbench__library_run",
+        "label": "技能库 · library_run",
+        "operation": "tool_library_run",
+        "description": "预览或执行本机技能导入和项目安装。可修改数据。用同插件 library_help 查询操作名和参数。",
         "resource": "file",
         "effect": "write",
         "shareable": false,
-        "sharedName": "preview_import",
+        "sharedName": "library_run",
         "annotations": {
-          "readOnlyHint": false
-        }
-      },
-      {
-        "name": "moon_ext__skill-workbench__apply_import",
-        "label": "Skill 工作台 · apply_import",
-        "operation": "tool_apply_import",
-        "description": "收入外部库",
-        "resource": "file",
-        "effect": "write",
-        "shareable": false,
-        "sharedName": "apply_import",
-        "annotations": {
-          "readOnlyHint": false
-        }
-      },
-      {
-        "name": "moon_ext__skill-workbench__preview_project_install",
-        "label": "Skill 工作台 · preview_project_install",
-        "operation": "tool_preview_project_install",
-        "description": "预览项目 Skill 操作",
-        "resource": "file",
-        "effect": "write",
-        "shareable": false,
-        "sharedName": "preview_project_install",
-        "annotations": {
-          "readOnlyHint": false
-        }
-      },
-      {
-        "name": "moon_ext__skill-workbench__apply_project_install",
-        "label": "Skill 工作台 · apply_project_install",
-        "operation": "tool_apply_project_install",
-        "description": "应用项目 Skill 操作",
-        "resource": "file",
-        "effect": "write",
-        "shareable": false,
-        "sharedName": "apply_project_install",
-        "annotations": {
-          "readOnlyHint": false
-        }
-      },
-      {
-        "name": "moon_ext__skill-workbench__read_install_receipt",
-        "label": "Skill 工作台 · read_install_receipt",
-        "operation": "tool_read_install_receipt",
-        "description": "读取项目 Skill 操作回执",
-        "resource": "file",
-        "effect": "read",
-        "shareable": false,
-        "sharedName": "read_install_receipt",
-        "annotations": {
-          "readOnlyHint": true
+          "readOnlyHint": false,
+          "destructiveHint": true,
+          "idempotentHint": false,
+          "openWorldHint": true
         }
       }
     ],

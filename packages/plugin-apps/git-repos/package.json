@@ -56,14 +56,9 @@
         }
       ],
       "piTools": [
-        "moon_ext__git-repos__list_repos",
-        "moon_ext__git-repos__list_tags",
-        "moon_ext__git-repos__get_repo",
-        "moon_ext__git-repos__list_roots",
-        "moon_ext__git-repos__scan_repos",
-        "moon_ext__git-repos__set_repo_tags",
-        "moon_ext__git-repos__add_root",
-        "moon_ext__git-repos__add_repo",
+        "moon_ext__git-repos__help",
+        "moon_ext__git-repos__read",
+        "moon_ext__git-repos__run",
         "moon_ext__git-repos__clone_repo"
       ]
     },
@@ -3340,44 +3335,15 @@
         "condition": "本地 Git 仓库插件已启用，仅本机插件管理页可调用。",
         "errors": "目录不存在、不是有效 Git 仓库、索引锁定失败或系统目录选择器不可用。"
       },
-      "tool_list_repos": {
+      "tool_help": {
         "input": {
           "type": "object",
           "properties": {
-            "tag": {
+            "operation": {
               "type": "string",
-              "description": "按单个标签精确过滤（不区分大小写）"
-            },
-            "tags": {
-              "type": "array",
-              "description": "按多个标签过滤（不区分大小写）",
-              "items": {
-                "type": "string",
-                "description": "标签名"
-              },
-              "maxItems": 16
-            },
-            "matchMode": {
-              "type": "string",
-              "description": "多标签匹配方式：all（同时包含，默认）或 any（包含任一）",
-              "enum": [
-                "all",
-                "any"
-              ]
-            },
-            "query": {
-              "type": "string",
-              "description": "关键词模糊过滤（匹配仓库名、owner/repo、路径、标签或备注）"
-            },
-            "includeUnavailable": {
-              "type": "boolean",
-              "description": "是否包含本地已失联的仓库，默认 false"
-            },
-            "limit": {
-              "type": "integer",
-              "description": "最多返回条数（1-200，默认 50）",
-              "minimum": 1,
-              "maximum": 200
+              "description": "操作名。用本插件的 help 查看目录。",
+              "minLength": 1,
+              "maxLength": 128
             }
           },
           "required": [],
@@ -3410,16 +3376,25 @@
         "readOnly": true,
         "toolOnly": true
       },
-      "tool_list_tags": {
+      "tool_read": {
         "input": {
           "type": "object",
           "properties": {
-            "includeUnavailable": {
-              "type": "boolean",
-              "description": "是否计入已失联仓库的标签，默认 false"
+            "operation": {
+              "type": "string",
+              "description": "操作名。用本插件的 help 查看目录。",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            "args": {
+              "type": "object",
+              "additionalProperties": true,
+              "description": "符合该操作 Schema 的参数对象，无参数时可省略。"
             }
           },
-          "required": [],
+          "required": [
+            "operation"
+          ],
           "additionalProperties": false
         },
         "output": {
@@ -3449,282 +3424,24 @@
         "readOnly": true,
         "toolOnly": true
       },
-      "tool_get_repo": {
+      "tool_run": {
         "input": {
           "type": "object",
           "properties": {
-            "id": {
+            "operation": {
               "type": "string",
-              "description": "仓库唯一标识 ID"
+              "description": "操作名。用本插件的 help 查看目录。",
+              "minLength": 1,
+              "maxLength": 128
             },
-            "name": {
-              "type": "string",
-              "description": "仓库目录名称"
-            },
-            "ownerRepo": {
-              "type": "string",
-              "description": "GitHub owner/repo 名称"
-            },
-            "path": {
-              "type": "string",
-              "description": "仓库本机绝对路径"
-            }
-          },
-          "required": [],
-          "additionalProperties": false
-        },
-        "output": {
-          "type": "object",
-          "properties": {
-            "content": {
-              "type": "array",
-              "items": {
-                "type": "object"
-              }
-            },
-            "details": {
-              "type": "object"
-            },
-            "structuredContent": {
-              "type": "object"
-            },
-            "isError": {
-              "type": "boolean"
+            "args": {
+              "type": "object",
+              "additionalProperties": true,
+              "description": "符合该操作 Schema 的参数对象，无参数时可省略。"
             }
           },
           "required": [
-            "content"
-          ],
-          "additionalProperties": false
-        },
-        "readOnly": true,
-        "toolOnly": true
-      },
-      "tool_list_roots": {
-        "input": {
-          "type": "object",
-          "properties": {},
-          "required": [],
-          "additionalProperties": false
-        },
-        "output": {
-          "type": "object",
-          "properties": {
-            "content": {
-              "type": "array",
-              "items": {
-                "type": "object"
-              }
-            },
-            "details": {
-              "type": "object"
-            },
-            "structuredContent": {
-              "type": "object"
-            },
-            "isError": {
-              "type": "boolean"
-            }
-          },
-          "required": [
-            "content"
-          ],
-          "additionalProperties": false
-        },
-        "readOnly": true,
-        "toolOnly": true
-      },
-      "tool_scan_repos": {
-        "input": {
-          "type": "object",
-          "properties": {
-            "rootId": {
-              "type": "string",
-              "description": "可选：仅扫描指定根目录 ID"
-            },
-            "rootPath": {
-              "type": "string",
-              "description": "可选：仅扫描指定已配置的根目录路径"
-            }
-          },
-          "required": [],
-          "additionalProperties": false
-        },
-        "output": {
-          "type": "object",
-          "properties": {
-            "content": {
-              "type": "array",
-              "items": {
-                "type": "object"
-              }
-            },
-            "details": {
-              "type": "object"
-            },
-            "structuredContent": {
-              "type": "object"
-            },
-            "isError": {
-              "type": "boolean"
-            }
-          },
-          "required": [
-            "content"
-          ],
-          "additionalProperties": false
-        },
-        "readOnly": false,
-        "toolOnly": true
-      },
-      "tool_set_repo_tags": {
-        "input": {
-          "type": "object",
-          "properties": {
-            "id": {
-              "type": "string",
-              "description": "仓库 ID"
-            },
-            "name": {
-              "type": "string",
-              "description": "仓库目录名称"
-            },
-            "ownerRepo": {
-              "type": "string",
-              "description": "GitHub owner/repo 名称"
-            },
-            "path": {
-              "type": "string",
-              "description": "仓库本机绝对路径"
-            },
-            "tags": {
-              "type": "array",
-              "description": "标签列表",
-              "items": {
-                "type": "string",
-                "description": "标签名"
-              },
-              "maxItems": 32
-            },
-            "mode": {
-              "type": "string",
-              "description": "标签更新模式：replace（替换全部，默认）、add（追加）、remove（移除）",
-              "enum": [
-                "replace",
-                "add",
-                "remove"
-              ]
-            },
-            "note": {
-              "type": "string",
-              "description": "可选：更新仓库备注说明",
-              "maxLength": 500
-            }
-          },
-          "required": [],
-          "additionalProperties": false
-        },
-        "output": {
-          "type": "object",
-          "properties": {
-            "content": {
-              "type": "array",
-              "items": {
-                "type": "object"
-              }
-            },
-            "details": {
-              "type": "object"
-            },
-            "structuredContent": {
-              "type": "object"
-            },
-            "isError": {
-              "type": "boolean"
-            }
-          },
-          "required": [
-            "content"
-          ],
-          "additionalProperties": false
-        },
-        "readOnly": false,
-        "toolOnly": true
-      },
-      "tool_add_root": {
-        "input": {
-          "type": "object",
-          "properties": {
-            "path": {
-              "type": "string",
-              "description": "本机根目录绝对路径",
-              "minLength": 1
-            },
-            "maxDepth": {
-              "type": "integer",
-              "description": "最大向下扫描深度（1-6）",
-              "minimum": 1,
-              "maximum": 6
-            }
-          },
-          "required": [
-            "path"
-          ],
-          "additionalProperties": false
-        },
-        "output": {
-          "type": "object",
-          "properties": {
-            "content": {
-              "type": "array",
-              "items": {
-                "type": "object"
-              }
-            },
-            "details": {
-              "type": "object"
-            },
-            "structuredContent": {
-              "type": "object"
-            },
-            "isError": {
-              "type": "boolean"
-            }
-          },
-          "required": [
-            "content"
-          ],
-          "additionalProperties": false
-        },
-        "readOnly": false,
-        "toolOnly": true
-      },
-      "tool_add_repo": {
-        "input": {
-          "type": "object",
-          "properties": {
-            "path": {
-              "type": "string",
-              "description": "Git 仓库本机绝对路径",
-              "minLength": 1
-            },
-            "tags": {
-              "type": "array",
-              "description": "初始标签列表",
-              "items": {
-                "type": "string",
-                "description": "标签名"
-              },
-              "maxItems": 32
-            },
-            "note": {
-              "type": "string",
-              "description": "备注说明",
-              "maxLength": 500
-            }
-          },
-          "required": [
-            "path"
+            "operation"
           ],
           "additionalProperties": false
         },
@@ -3824,132 +3541,287 @@
     },
     "piTools": [
       {
-        "name": "moon_ext__git-repos__list_repos",
-        "label": "本地仓库 · list_repos",
-        "operation": "tool_list_repos",
-        "description": "列出本机已索引的 Git 仓库及其绝对路径、GitHub owner/repo、当前分支、标签与备注。支持按标签（tag/tags）或关键词（query）过滤，便于直接获取本地参考代码的目录路径。",
+        "name": "moon_ext__git-repos__help",
+        "label": "本地仓库 · help",
+        "operation": "tool_help",
+        "description": "本地 Git 仓库、扫描目录、标签与克隆。查询工作流与操作目录，传 operation 读取参数、效果和调用入口。",
         "resource": "record",
         "effect": "read",
         "shareable": true,
-        "sharedName": "list_repos",
+        "sharedName": "help",
         "annotations": {
           "readOnlyHint": true,
-          "destructiveHint": false,
           "idempotentHint": true,
           "openWorldHint": false
         }
       },
       {
-        "name": "moon_ext__git-repos__list_tags",
-        "label": "本地仓库 · list_tags",
-        "operation": "tool_list_tags",
-        "description": "列出所有本地 Git 仓库已使用的标签及其对应仓库数量，帮助先了解有哪些分类标签。",
+        "name": "moon_ext__git-repos__read",
+        "label": "本地仓库 · read",
+        "operation": "tool_read",
+        "description": "查询本地 Git 仓库、标签和扫描根目录。只读。用同插件 help 查询操作名和参数。",
         "resource": "record",
         "effect": "read",
         "shareable": true,
-        "sharedName": "list_tags",
+        "sharedName": "read",
         "annotations": {
           "readOnlyHint": true,
           "destructiveHint": false,
           "idempotentHint": true,
           "openWorldHint": false
-        }
+        },
+        "commands": [
+          {
+            "name": "list_repos",
+            "description": "列出本机已索引的 Git 仓库及其绝对路径、GitHub owner/repo、当前分支、标签与备注。支持按标签（tag/tags）或关键词（query）过滤，便于直接获取本地参考代码的目录路径。",
+            "effect": "read",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "tag": {
+                  "type": "string",
+                  "description": "按单个标签精确过滤（不区分大小写）"
+                },
+                "tags": {
+                  "type": "array",
+                  "description": "按多个标签过滤（不区分大小写）",
+                  "items": {
+                    "type": "string",
+                    "description": "标签名"
+                  },
+                  "maxItems": 16
+                },
+                "matchMode": {
+                  "type": "string",
+                  "description": "多标签匹配方式：all（同时包含，默认）或 any（包含任一）",
+                  "enum": [
+                    "all",
+                    "any"
+                  ]
+                },
+                "query": {
+                  "type": "string",
+                  "description": "关键词模糊过滤（匹配仓库名、owner/repo、路径、标签或备注）"
+                },
+                "includeUnavailable": {
+                  "type": "boolean",
+                  "description": "是否包含本地已失联的仓库，默认 false"
+                },
+                "limit": {
+                  "type": "integer",
+                  "description": "最多返回条数（1-200，默认 50）",
+                  "minimum": 1,
+                  "maximum": 200
+                }
+              },
+              "required": [],
+              "additionalProperties": false
+            }
+          },
+          {
+            "name": "list_tags",
+            "description": "列出所有本地 Git 仓库已使用的标签及其对应仓库数量，帮助先了解有哪些分类标签。",
+            "effect": "read",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "includeUnavailable": {
+                  "type": "boolean",
+                  "description": "是否计入已失联仓库的标签，默认 false"
+                }
+              },
+              "required": [],
+              "additionalProperties": false
+            }
+          },
+          {
+            "name": "get_repo",
+            "description": "按 id、name、ownerRepo（如 owner/repo）或绝对路径获取单个本地 Git 仓库的完整详情与实时可用状态。",
+            "effect": "read",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "description": "仓库唯一标识 ID"
+                },
+                "name": {
+                  "type": "string",
+                  "description": "仓库目录名称"
+                },
+                "ownerRepo": {
+                  "type": "string",
+                  "description": "GitHub owner/repo 名称"
+                },
+                "path": {
+                  "type": "string",
+                  "description": "仓库本机绝对路径"
+                }
+              },
+              "required": [],
+              "additionalProperties": false
+            }
+          },
+          {
+            "name": "list_roots",
+            "description": "列出已配置的本地 Git 仓库扫描根目录及其已发现仓库数量。",
+            "effect": "read",
+            "inputSchema": {
+              "type": "object",
+              "properties": {},
+              "required": [],
+              "additionalProperties": false
+            }
+          }
+        ]
       },
       {
-        "name": "moon_ext__git-repos__get_repo",
-        "label": "本地仓库 · get_repo",
-        "operation": "tool_get_repo",
-        "description": "按 id、name、ownerRepo（如 owner/repo）或绝对路径获取单个本地 Git 仓库的完整详情与实时可用状态。",
-        "resource": "record",
-        "effect": "read",
-        "shareable": true,
-        "sharedName": "get_repo",
-        "annotations": {
-          "readOnlyHint": true,
-          "destructiveHint": false,
-          "idempotentHint": true,
-          "openWorldHint": false
-        }
-      },
-      {
-        "name": "moon_ext__git-repos__list_roots",
-        "label": "本地仓库 · list_roots",
-        "operation": "tool_list_roots",
-        "description": "列出已配置的本地 Git 仓库扫描根目录及其已发现仓库数量。",
-        "resource": "record",
-        "effect": "read",
-        "shareable": true,
-        "sharedName": "list_roots",
-        "annotations": {
-          "readOnlyHint": true,
-          "destructiveHint": false,
-          "idempotentHint": true,
-          "openWorldHint": false
-        }
-      },
-      {
-        "name": "moon_ext__git-repos__scan_repos",
-        "label": "本地仓库 · scan_repos",
-        "operation": "tool_scan_repos",
-        "description": "重新扫描全部或指定根目录下的本地 Git 仓库，增量更新路径、分支与远程信息，保留已有标签和备注。",
+        "name": "moon_ext__git-repos__run",
+        "label": "本地仓库 · run",
+        "operation": "tool_run",
+        "description": "扫描和登记本地 Git 仓库、添加根目录、维护标签与备注。可修改数据。用同插件 help 查询操作名和参数。",
         "resource": "record",
         "effect": "write",
         "shareable": true,
-        "sharedName": "scan_repos",
-        "annotations": {
-          "readOnlyHint": false,
-          "destructiveHint": false,
-          "idempotentHint": true,
-          "openWorldHint": false
-        }
-      },
-      {
-        "name": "moon_ext__git-repos__set_repo_tags",
-        "label": "本地仓库 · set_repo_tags",
-        "operation": "tool_set_repo_tags",
-        "description": "为指定的本地 Git 仓库设置、追加或移除标签，并可选更新备注说明。",
-        "resource": "record",
-        "effect": "write",
-        "shareable": true,
-        "sharedName": "set_repo_tags",
+        "sharedName": "run",
         "annotations": {
           "readOnlyHint": false,
           "destructiveHint": false,
           "idempotentHint": false,
           "openWorldHint": false
-        }
-      },
-      {
-        "name": "moon_ext__git-repos__add_root",
-        "label": "本地仓库 · add_root",
-        "operation": "tool_add_root",
-        "description": "添加一个新的本地扫描根目录并立即扫描其中的 Git 仓库。",
-        "resource": "record",
-        "effect": "write",
-        "shareable": true,
-        "sharedName": "add_root",
-        "annotations": {
-          "readOnlyHint": false,
-          "destructiveHint": false,
-          "idempotentHint": false,
-          "openWorldHint": false
-        }
-      },
-      {
-        "name": "moon_ext__git-repos__add_repo",
-        "label": "本地仓库 · add_repo",
-        "operation": "tool_add_repo",
-        "description": "手动登记单个本地 Git 仓库，并可选附加初始标签和备注。",
-        "resource": "record",
-        "effect": "write",
-        "shareable": true,
-        "sharedName": "add_repo",
-        "annotations": {
-          "readOnlyHint": false,
-          "destructiveHint": false,
-          "idempotentHint": false,
-          "openWorldHint": false
-        }
+        },
+        "commands": [
+          {
+            "name": "scan_repos",
+            "description": "重新扫描全部或指定根目录下的本地 Git 仓库，增量更新路径、分支与远程信息，保留已有标签和备注。",
+            "effect": "write",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "rootId": {
+                  "type": "string",
+                  "description": "可选：仅扫描指定根目录 ID"
+                },
+                "rootPath": {
+                  "type": "string",
+                  "description": "可选：仅扫描指定已配置的根目录路径"
+                }
+              },
+              "required": [],
+              "additionalProperties": false
+            }
+          },
+          {
+            "name": "set_repo_tags",
+            "description": "为指定的本地 Git 仓库设置、追加或移除标签，并可选更新备注说明。",
+            "effect": "write",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "description": "仓库 ID"
+                },
+                "name": {
+                  "type": "string",
+                  "description": "仓库目录名称"
+                },
+                "ownerRepo": {
+                  "type": "string",
+                  "description": "GitHub owner/repo 名称"
+                },
+                "path": {
+                  "type": "string",
+                  "description": "仓库本机绝对路径"
+                },
+                "tags": {
+                  "type": "array",
+                  "description": "标签列表",
+                  "items": {
+                    "type": "string",
+                    "description": "标签名"
+                  },
+                  "maxItems": 32
+                },
+                "mode": {
+                  "type": "string",
+                  "description": "标签更新模式：replace（替换全部，默认）、add（追加）、remove（移除）",
+                  "enum": [
+                    "replace",
+                    "add",
+                    "remove"
+                  ]
+                },
+                "note": {
+                  "type": "string",
+                  "description": "可选：更新仓库备注说明",
+                  "maxLength": 500
+                }
+              },
+              "required": [],
+              "additionalProperties": false
+            }
+          },
+          {
+            "name": "add_root",
+            "description": "添加一个新的本地扫描根目录并立即扫描其中的 Git 仓库。",
+            "effect": "write",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "path": {
+                  "type": "string",
+                  "description": "本机根目录绝对路径",
+                  "minLength": 1
+                },
+                "maxDepth": {
+                  "type": "integer",
+                  "description": "最大向下扫描深度（1-6）",
+                  "minimum": 1,
+                  "maximum": 6
+                }
+              },
+              "required": [
+                "path"
+              ],
+              "additionalProperties": false
+            }
+          },
+          {
+            "name": "add_repo",
+            "description": "手动登记单个本地 Git 仓库，并可选附加初始标签和备注。",
+            "effect": "write",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "path": {
+                  "type": "string",
+                  "description": "Git 仓库本机绝对路径",
+                  "minLength": 1
+                },
+                "tags": {
+                  "type": "array",
+                  "description": "初始标签列表",
+                  "items": {
+                    "type": "string",
+                    "description": "标签名"
+                  },
+                  "maxItems": 32
+                },
+                "note": {
+                  "type": "string",
+                  "description": "备注说明",
+                  "maxLength": 500
+                }
+              },
+              "required": [
+                "path"
+              ],
+              "additionalProperties": false
+            }
+          }
+        ],
+        "disabledWhenReadOnly": true
       },
       {
         "name": "moon_ext__git-repos__clone_repo",
@@ -3965,7 +3837,8 @@
           "destructiveHint": false,
           "idempotentHint": false,
           "openWorldHint": true
-        }
+        },
+        "disabledWhenReadOnly": true
       }
     ],
     "schemaVersion": 2,

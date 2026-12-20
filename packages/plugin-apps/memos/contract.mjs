@@ -75,6 +75,46 @@ export const memosModule = {
 };
 
 export const memosOperations = {
+  createPrivateMemo: {
+    "title": "创建私密笔记",
+    "scope": "global",
+    "remote": false,
+    "actionOnly": true,
+    "action": {
+      "major": 1,
+      "title": "创建私密笔记",
+      "effect": "write",
+      "unattended": true
+    },
+    "input": {
+      "type": "object",
+      "properties": {
+        "content": {
+          "type": "string",
+          "title": "笔记内容",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "content"
+      ],
+      "additionalProperties": false
+    },
+    "output": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "title": "笔记标识",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "additionalProperties": false
+    }
+  },
   status: operation(
     "读取 Memos 插件状态与工具清单",
     object(),

@@ -1,3 +1,4 @@
+import { agentTools } from "./agent-tools.mjs";
 import { toolSpecifications, READ_ONLY_TOOLS } from "./tool-catalog.mjs";
 import {
   createToolRegistry,
@@ -336,16 +337,7 @@ export async function activate(host) {
       roots: snapshot.roots,
       repos: snapshot.repos,
       tags: snapshot.tags,
-      tools: toolSpecs.map((spec) => {
-        const readOnly = READ_ONLY_TOOLS.has(spec.name);
-        return {
-          name: spec.name,
-          description: spec.description,
-          effect: readOnly ? "read" : "write",
-          destructive: false,
-          enabled: readOnly || !config.readOnly,
-        };
-      }),
+      tools: agentTools.describeTools(config.readOnly),
     };
   };
 

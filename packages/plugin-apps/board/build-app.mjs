@@ -1,6 +1,6 @@
 import { boardOperations } from "./contract.mjs";
-import { toolContract } from "./tool-catalog.mjs";
+import { agentTools } from "./agent-tools.mjs";
 
 export const entry = "app-entry.mjs";
-export const operations = { ...boardOperations, ...toolContract.operations };
-export const piTools = toolContract.piTools;
+export const operations = { ...boardOperations, ...agentTools.operations };
+export const piTools = agentTools.piTools;

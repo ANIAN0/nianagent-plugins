@@ -1,6 +1,6 @@
 import { gitReposOperations } from "./contract.mjs";
-import { toolContract } from "./tool-catalog.mjs";
+import { agentTools } from "./agent-tools.mjs";
 
 export const entry = "app-entry.mjs";
-export const operations = { ...gitReposOperations, ...toolContract.operations };
-export const piTools = toolContract.piTools;
+export const operations = { ...gitReposOperations, ...agentTools.operations };
+export const piTools = agentTools.piTools;

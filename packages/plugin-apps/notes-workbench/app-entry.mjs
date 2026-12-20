@@ -1,3 +1,4 @@
+import { agentTools } from "./agent-tools.mjs";
 import { exposeApplicationTools } from "@moon/plugin-app-kit/tool-bridge.mjs";
 import { activate as activateApplication } from "./host.mjs";
 
@@ -14,12 +15,11 @@ function withNotesDelivery(toolExecute) {
           typeof data.title === "string" && data.title
             ? data.title
             : data.documentId;
-        const summaryText =
-          typeof input?.summary === "string" && input.summary
-            ? input.summary
-            : typeof data.sequence === "number"
-              ? data.sequence === 0 ? "工作稿" : `V${data.sequence}`
-              : data.versionId || "";
+        const summaryText = data.sequence === 0
+          ? "工作稿"
+          : [typeof data.sequence === "number" ? `V${data.sequence}` : "",
+             typeof input?.summary === "string" ? input.summary.trim() : ""]
+              .filter(Boolean).join(" · ");
         return {
           ...result,
           details: {
@@ -50,5 +50,5 @@ export async function activate(host) {
     const operation = operations[name];
     operations[name] = { ...operation, execute: withNotesDelivery(operation.execute) };
   }
-  return { ...application, operations };
+  return agentTools.bind({ ...application, operations });
 }

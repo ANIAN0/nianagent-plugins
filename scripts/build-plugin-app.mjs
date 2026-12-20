@@ -18,7 +18,9 @@ const manifest = JSON.parse(await readFile(join(source, "package.json"), "utf8")
 const configuration = await import(pathToFileURL(join(source, "build-app.mjs")));
 if (
   JSON.stringify(manifest.moon.operations) !== JSON.stringify(configuration.operations) ||
-  JSON.stringify(manifest.moon.piTools) !== JSON.stringify(configuration.piTools)
+  JSON.stringify(manifest.moon.piTools) !== JSON.stringify(configuration.piTools) ||
+  JSON.stringify(manifest.moon.contributions?.piTools ?? []) !==
+    JSON.stringify((configuration.piTools ?? []).map((tool) => tool.name))
 )
   throw new Error("插件操作清单与源码契约不一致。");
 

@@ -1,3 +1,4 @@
+import { agentTools } from "./agent-tools.mjs";
 import { toolSpecifications, READ_ONLY_TOOLS, DESTRUCTIVE_TOOLS } from "./tool-catalog.mjs";
 import {
   createToolRegistry,
@@ -146,16 +147,7 @@ export async function activate(host) {
     instanceUrl: config.instanceUrl,
     readOnly: config.readOnly,
     connection: { ...connection },
-    tools: toolSpecs.map((spec) => {
-      const readOnly = READ_ONLY_TOOLS.has(spec.name);
-      return {
-        name: spec.name,
-        description: spec.description,
-        effect: readOnly ? "read" : "write",
-        destructive: DESTRUCTIVE_TOOLS.has(spec.name),
-        enabled: readOnly || !config.readOnly,
-      };
-    }),
+    tools: agentTools.describeTools(config.readOnly),
   });
 
   const businessState = () => {
@@ -182,6 +174,22 @@ export async function activate(host) {
     tools,
     sharedTools,
     operations: {
+      createPrivateMemo: {
+        ...memosOperations.createPrivateMemo,
+        async execute({ content }, context, signal) {
+          ensureAvailable();
+          if (!context.task || config.readOnly || !accessToken || !config.instanceUrl) {
+            const summary = "请检查 Memos 连接与写入权限。";
+            throw Object.assign(new Error(summary), {
+              name: "MoonOperationError",
+              issue: { code: "task_rejected", summary, recovery: "settings" },
+            });
+          }
+          const combined = AbortSignal.any([signal, lifecycle.signal, credentialLifetime.signal]);
+          const memo = await client.createMemo({ content, visibility: "PRIVATE" }, combined);
+          return { name: memo.name };
+        },
+      },
       status: operation("status", () => buildStatus()),
       setCredentials: operation("setCredentials", async (input, signal) => {
         const nextToken = String(input.accessToken || "").trim();
