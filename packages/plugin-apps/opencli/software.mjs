@@ -211,6 +211,40 @@ export function softwareService(run) {
   };
   return {
     detect,
+    // Task preflight cannot execute npm or the CLI. Re-read the actual manifest
+    // and entry files, then compare with npm discovery at execution time.
+    async inspectInstallation(signal) {
+      signal.throwIfAborted();
+      const win = process.platform === "win32";
+      const wrapper = await executable(win ? ["opencli.cmd", "opencli.ps1"] : ["opencli"]);
+      const prefixes = [
+        process.env.npm_config_prefix,
+        process.env.NPM_CONFIG_PREFIX,
+        wrapper && (win ? dirname(wrapper) : dirname(dirname(wrapper))),
+        win && process.env.APPDATA && join(process.env.APPDATA, "npm"),
+      ];
+      const paths = new Set([
+        cached?.path,
+        ...prefixes
+          .filter(Boolean)
+          .map((prefix) => join(prefix, win ? "node_modules" : "lib/node_modules", packageName)),
+      ]);
+      let found;
+      for (const path of paths) {
+        if (!path || !isAbsolute(path)) continue;
+        found = await inspectPackage(path);
+        if (found) break;
+      }
+      found ??= await resolveCompatibilityPackage();
+      signal.throwIfAborted();
+      if (!found?.usable || typeof found.manifest.version !== "string")
+        throw new Error("无法确认 OpenCLI 安装，请刷新插件详情。");
+      return {
+        path: found.directory,
+        version: found.manifest.version,
+        daemonPath: found.daemonState.state === "available" ? found.daemon : null,
+      };
+    },
     invalidate() {
       cacheAt = 0;
     },

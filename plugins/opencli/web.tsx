@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Check, ExternalLink, RefreshCw } from "lucide-react";
 import type { OpenCliAction, OpenCliService, OpenCliStatus } from "./types";
 import type { PluginWebModule, PluginWebSDK } from "@moon/plugin-sdk";
@@ -119,108 +119,105 @@ export default function createPlugin(sdk: PluginWebSDK): PluginWebModule {
     const mounted = useRef(false);
     const accepting = useRef(false);
 
+    const statusRequest = useRef(0);
+    const configRequest = useRef(0);
+    const [configurationError, setConfigurationError] = useState("");
+    const [statusError, setStatusError] = useState("");
+    const syncStatus = useCallback(
+      async (signal?: AbortSignal) => {
+        const request = ++statusRequest.current;
+        try {
+          const result = await source.read(signal);
+          if (!mounted.current || signal?.aborted || request !== statusRequest.current)
+            return false;
+          setValue(result);
+          setStatusError("");
+          return true;
+        } catch (reason) {
+          if (mounted.current && !signal?.aborted && request === statusRequest.current)
+            setStatusError(errorText(reason));
+          return false;
+        }
+      },
+      [source],
+    );
+    const syncConfig = useCallback(async (signal?: AbortSignal) => {
+      const request = ++configRequest.current;
+      try {
+        const cfg = await readConfig(signal);
+        if (!mounted.current || signal?.aborted || request !== configRequest.current) return false;
+        setConfigState((old) => (old && old.revision > cfg.revision ? old : cfg));
+        setConfigurationError("");
+        return true;
+      } catch (reason) {
+        if (mounted.current && !signal?.aborted && request === configRequest.current)
+          setConfigurationError("读取配置失败，请刷新重试。" + errorText(reason));
+        return false;
+      }
+    }, []);
     useEffect(() => {
       mounted.current = true;
       const controller = new AbortController();
-      const syncStatus = () => {
-        if (controller.signal.aborted) return;
-        void source
-          .read(controller.signal)
-          .then((result) => {
-            if (!controller.signal.aborted) {
-              setValue(result);
-              setError("");
-            }
-          })
-          .catch((reason) => {
-            if (!controller.signal.aborted) setError(errorText(reason));
-          });
+      const status = () => {
+        void syncStatus(controller.signal);
       };
-      const syncConfig = () => {
-        if (controller.signal.aborted) return;
-        void readConfig(controller.signal)
-          .then((cfg) => {
-            if (!controller.signal.aborted) setConfigState(cfg);
-          })
-          .catch(() => {});
+      const config = () => {
+        void syncConfig(controller.signal);
       };
-      void Promise.all([
-        source.read(controller.signal),
-        readConfig(controller.signal).catch(() => undefined),
-      ])
-        .then(([result, cfg]) => {
-          if (!controller.signal.aborted) {
-            setValue(result);
-            setConfigState(cfg);
-            setError("");
-          }
-        })
-        .catch((reason) => {
-          if (!controller.signal.aborted) setError(errorText(reason));
-        });
-      // 常驻订阅宿主事件，避免运行态切换瞬间错过完成通知
-      const unsubscribe = sdk.onEvent("status-changed", syncStatus);
-      const unsubscribeConfig = sdk.host.onConfigurationChange(syncConfig);
+      const unsubscribe = sdk.onEvent("status-changed", status);
+      const unsubscribeConfig = sdk.host.onConfigurationChange(() => {
+        config();
+        status();
+      });
+      config();
+      status();
       return () => {
         mounted.current = false;
         controller.abort();
+        statusRequest.current++;
+        configRequest.current++;
         unsubscribe();
         unsubscribeConfig();
       };
-    }, [source]);
-
+    }, [syncStatus, syncConfig]);
     const running = value?.operation?.state === "running";
     useEffect(() => {
-      if (!running || sdk.host.isDesktop) return;
+      if (!running) return;
       const controller = new AbortController();
-      let reading = false;
-      const sync = () => {
-        if (reading || controller.signal.aborted) return;
-        reading = true;
-        void source
-          .read(controller.signal)
-          .then((result) => {
-            if (!controller.signal.aborted) {
-              setValue(result);
-              setError("");
-            }
-          })
-          .catch((reason) => {
-            if (!controller.signal.aborted) setError(errorText(reason));
-          })
-          .finally(() => {
-            reading = false;
-          });
+      let timer: ReturnType<typeof setTimeout>;
+      const poll = async () => {
+        await syncStatus(controller.signal);
+        if (!controller.signal.aborted) timer = setTimeout(poll, 1500);
       };
-      const timer = setInterval(sync, 1000);
+      timer = setTimeout(poll, 1500);
       return () => {
         controller.abort();
-        clearInterval(timer);
+        clearTimeout(timer);
       };
-    }, [source, running]);
-
+    }, [running, syncStatus]);
     const read = async () => {
+      if (accepting.current || pending || savingConfig) return;
       setPending("status");
+      setError("");
       try {
-        const [result, cfg] = await Promise.all([
-          source.read(),
-          readConfig().catch(() => configState),
-        ]);
-        if (mounted.current) {
-          setValue(result);
-          setConfigState(cfg);
-          setError("");
+        const results = await Promise.all([syncStatus(), syncConfig()]);
+        if (mounted.current && results.every(Boolean))
           sdk.host.notify("状态已刷新", { tone: "success" });
-        }
-      } catch (reason) {
-        if (mounted.current) setError(errorText(reason));
       } finally {
         if (mounted.current) setPending("");
       }
     };
 
     const updateConfig = async (patch: Partial<OpenCliConfig>) => {
-      if (!configState || savingConfig || accepting.current || running || pending) return;
+      if (
+        !configState ||
+        configurationError ||
+        savingConfig ||
+        accepting.current ||
+        running ||
+        pending
+      )
+        return;
       const next = { ...configState.config, ...patch };
       const restartingNeeded = value?.daemon.owned;
       setSavingConfig(true);
@@ -228,7 +225,9 @@ export default function createPlugin(sdk: PluginWebSDK): PluginWebModule {
       try {
         const saved = await saveConfig(configState, next);
         if (mounted.current) {
-          setConfigState(saved);
+          setConfigState((old) => (old && old.revision > saved.revision ? old : saved));
+          void syncConfig();
+          void syncStatus();
           const message =
             "profile" in patch
               ? patch.profile
@@ -240,7 +239,10 @@ export default function createPlugin(sdk: PluginWebSDK): PluginWebModule {
           });
         }
       } catch (reason) {
-        if (mounted.current) setError(errorText(reason));
+        if (mounted.current) {
+          setError(errorText(reason));
+          void syncConfig();
+        }
       } finally {
         if (mounted.current) setSavingConfig(false);
       }
@@ -249,6 +251,7 @@ export default function createPlugin(sdk: PluginWebSDK): PluginWebModule {
     const manage = async (action: OpenCliAction) => {
       if (accepting.current || running || pending || savingConfig || !value) return;
       accepting.current = true;
+      ++statusRequest.current;
       setPending(action);
       setError("");
       try {
@@ -265,8 +268,7 @@ export default function createPlugin(sdk: PluginWebSDK): PluginWebModule {
         setValue((previous) =>
           previous ? { ...previous, operation: result.operation } : previous,
         );
-        const current = await source.read();
-        if (mounted.current) setValue(current);
+        await syncStatus();
       } catch (reason) {
         if (mounted.current) setError(errorText(reason));
       } finally {
@@ -279,9 +281,9 @@ export default function createPlugin(sdk: PluginWebSDK): PluginWebModule {
       <OpenCliConnectionView
         value={value}
         config={configState?.config}
-        configurationReady={!!configState}
+        configurationReady={!!configState && !configurationError}
         savingConfig={savingConfig}
-        error={error}
+        error={[error, statusError, configurationError].filter(Boolean).join(" ")}
         pending={pending}
         onRead={() => void read()}
         onAction={(action) => void manage(action)}
@@ -299,8 +301,13 @@ export default function createPlugin(sdk: PluginWebSDK): PluginWebModule {
     savingConfig: boolean;
     onSave: (profile: string) => void;
   }) {
-    const [draft, setDraft] = useState(currentProfile);
+    const [edit, setEdit] = useState<{ base: string; value: string }>();
+    const draft = edit?.value ?? currentProfile;
     const dirty = draft.trim() !== currentProfile;
+    const conflict = edit && dirty && edit.base !== currentProfile;
+    useEffect(() => {
+      if (edit && !dirty && edit.base !== currentProfile) setEdit(undefined);
+    }, [edit, currentProfile, dirty]);
     return (
       <div className="flex flex-wrap items-center gap-2 border-t pt-3">
         <Input
@@ -309,22 +316,43 @@ export default function createPlugin(sdk: PluginWebSDK): PluginWebModule {
           placeholder="手动输入连接 ID 或别名（可选）"
           value={draft}
           disabled={savingConfig}
-          onChange={(event) => setDraft(event.target.value)}
+          onChange={(event) =>
+            setEdit({ base: edit?.base ?? currentProfile, value: event.target.value })
+          }
         />
         <Button
           variant="outline"
           className="text-xs"
-          disabled={savingConfig || !dirty}
+          disabled={savingConfig || !dirty || !!conflict}
           onClick={() => onSave(draft.trim())}
         >
           保存
         </Button>
+        {conflict && (
+          <div className="flex w-full min-w-0 flex-wrap items-center gap-2 text-xs">
+            <span className="break-all">
+              默认连接已更新为 {currentProfile || "自动选择"}，输入内容已保留。
+            </span>
+            <Button variant="outline" disabled={savingConfig} onClick={() => setEdit(undefined)}>
+              使用最新配置
+            </Button>
+            <Button
+              variant="outline"
+              disabled={savingConfig}
+              onClick={() => setEdit({ base: currentProfile, value: draft })}
+            >
+              继续编辑
+            </Button>
+          </div>
+        )}
         {currentProfile && (
           <Button
             variant="outline"
             className="text-xs"
             disabled={savingConfig}
-            onClick={() => onSave("")}
+            onClick={() => {
+              onSave("");
+            }}
           >
             清除默认
           </Button>
@@ -369,12 +397,12 @@ export default function createPlugin(sdk: PluginWebSDK): PluginWebModule {
           <Alert>
             <AlertTitle>操作未完成</AlertTitle>
             <AlertDescription>{error}</AlertDescription>
-            {!value && (
+            {(!value || !configurationReady) && (
               <Button
                 variant="outline"
                 size="sm"
                 className="col-start-1 mt-2 justify-self-start"
-                disabled={pending === "status"}
+                disabled={!!pending || savingConfig}
                 onClick={onRead}
               >
                 {pending === "status" ? "刷新中…" : "重试"}
@@ -412,7 +440,11 @@ export default function createPlugin(sdk: PluginWebSDK): PluginWebModule {
                   <StatusDot tone={value.bridge.connected ? "ok" : "idle"} />
                   <h3 className="text-sm font-medium">Browser Bridge</h3>
                   <span className="text-xs text-muted-foreground">
-                    {value.bridge.connected ? "已连接" : "未连接"}
+                    {value.browserSupport?.supported && value.daemon.state === "running"
+                      ? "可执行"
+                      : value.bridge.connected
+                        ? "已连接，待核对"
+                        : "未连接"}
                   </span>
                 </div>
                 <Button
@@ -489,7 +521,6 @@ export default function createPlugin(sdk: PluginWebSDK): PluginWebModule {
               )}
               {onConfigure && (
                 <ManualProfileForm
-                  key={config.profile}
                   currentProfile={config.profile}
                   savingConfig={configurationDisabled}
                   onSave={(profile) => onConfigure({ profile })}

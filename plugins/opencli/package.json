@@ -1,7 +1,7 @@
 {
   "name": "opencli",
   "displayName": "OpenCLI",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "description": "让Agent调用网站命令和通用浏览器操作，复用已有浏览器登录环境。",
   "type": "module",
@@ -37,9 +37,9 @@
       ]
     },
     "schemaVersion": 2,
-    "minHostVersion": "0.3.7",
+    "minHostVersion": "0.3.20",
     "name": "OpenCLI",
-    "version": "0.2.0",
+    "version": "0.3.0",
     "ui": {
       "summary": "让Agent调用网站命令和通用浏览器操作，复用已有浏览器登录环境。",
       "icon": "terminal",
@@ -52,7 +52,7 @@
     "dependencies": [],
     "compatibility": {
       "webSdk": "^2.0.0",
-      "backend": "^0.2.1"
+      "backend": "^0.3.0"
     }
   }
 }

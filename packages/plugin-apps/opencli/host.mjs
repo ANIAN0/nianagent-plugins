@@ -4,13 +4,7 @@ import { join } from "node:path";
 import { createConnection } from "node:net";
 import { randomUUID } from "node:crypto";
 import { softwareService } from "./software.mjs";
-import {
-  openCliArguments,
-  openCliBrowserCommand,
-  summarizeOpenCli,
-  toolResult,
-} from "./tool-result.mjs";
-
+import { openCliBrowserCommand } from "./tool-result.mjs";
 import { openCliOperations, openCliManagement } from "./contract.mjs";
 
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -106,11 +100,53 @@ export async function activate(host) {
   let explicitDaemonPid;
   const lifecycle = new AbortController();
   const owner = randomUUID().replaceAll("-", "");
+  const queues = new Map();
+  const chatKey = (context) => JSON.stringify([context.profileId, context.sessionId]);
   const taskFor = (context) => {
-    const key = context.profileId + ":" + context.sessionId;
-    if (!tasks.has(key)) tasks.set(key, "moon-" + owner + "-" + context.sessionId);
+    const key = chatKey(context);
+    if (!tasks.has(key)) tasks.set(key, "moon-" + owner + "-" + randomUUID());
     return tasks.get(key);
   };
+  // A cancelled waiter leaves the preceding tail intact.
+  async function serial(key, signal, action) {
+    if (!key) return action();
+    const previous = queues.get(key) ?? Promise.resolve();
+    let started = false;
+    const pending = previous.then(() => {
+      started = true;
+      signal?.throwIfAborted();
+      return action();
+    });
+    const tail = pending.catch(() => {});
+    queues.set(key, tail);
+    void tail.then(() => {
+      if (queues.get(key) === tail) queues.delete(key);
+    });
+    if (!signal) return pending;
+    let abort;
+    try {
+      return await Promise.race([
+        pending,
+        new Promise((_, reject) => {
+          abort = () => {
+            if (!started) reject(signal.reason);
+          };
+          signal.addEventListener("abort", abort, { once: true });
+          if (signal.aborted) abort();
+        }),
+      ]);
+    } finally {
+      signal.removeEventListener("abort", abort);
+    }
+  }
+  function forget(session) {
+    const resource = used.get(session);
+    if (!resource) return;
+    used.delete(session);
+    resource.release?.();
+    if (![...used.values()].some((value) => value.pid === resource.pid))
+      confirmedStops.delete(resource.pid);
+  }
   const available = () => {
     if (closed) throw new Error("OpenCLI插件已停用。");
     if (frozen) throw new Error("Moon正在维护，OpenCLI暂不接受新操作。");
@@ -174,6 +210,17 @@ export async function activate(host) {
       aliasIssue = error.message;
       return {};
     });
+    let support = null;
+    if (info.usable && !management && !closed && !frozen) {
+      try {
+        await modern(info, signal);
+        if (live) await connection(info, live);
+        support = { supported: true, issue: "" };
+      } catch (error) {
+        signal?.throwIfAborted();
+        support = { supported: false, issue: error.message };
+      }
+    }
     const profiles = (Array.isArray(live?.profiles) ? live.profiles : []).map((profile) => ({
       ...profile,
       aliases: Object.entries(names)
@@ -196,15 +243,16 @@ export async function activate(host) {
         profiles,
       },
       operation: job ? { ...job } : null,
-      browserSupport:
-        capabilities && capabilities.signature === info.path + ":" + info.version
-          ? { supported: capabilities.supported, issue: capabilities.issue }
-          : null,
+      browserSupport: support,
       version: info.version,
       status: live,
       issue:
         info.issue ||
+        ([...used.values()].some((r) => r.pending)
+          ? "部分会话释放未确认，请恢复原连接后重试停止后台。"
+          : "") ||
         aliasIssue ||
+        support?.issue ||
         (unknown
           ? "19825由无法识别的程序占用，未启动或停止它。"
           : live && !live.extensionConnected && profiles.length === 0
@@ -218,8 +266,16 @@ export async function activate(host) {
     if (closed) throw new Error("OpenCLI插件已停用。");
     runnable(info);
     const live = await status();
-    if (live) return live;
-    if (await occupied()) throw new Error("19825由无法识别的程序占用，未替换或停止它。");
+    if (live) {
+      if (live.daemonVersion !== info.version)
+        throw new Error("后台与安装版本不一致，请在详情中停止并重新启动后台。");
+      return live;
+    }
+    if (starting) return starting;
+    if (await occupied()) {
+      if (starting) return starting;
+      throw new Error("19825由无法识别的程序占用，未替换或停止它。");
+    }
     if (starting) return starting;
     starting = (async () => {
       if (!info.daemonPath) throw new Error("当前官方包缺少可用后台入口，请修复或升级安装。");
@@ -257,6 +313,72 @@ export async function activate(host) {
     });
     return starting;
   };
+  async function releaseOwned(session, resource, live, releaseDeadline, signal, retry = false) {
+    if (!resource || used.get(session) !== resource) return;
+    try {
+      signal?.throwIfAborted();
+      if (!live || live.daemonVersion !== resource.version || Date.now() >= releaseDeadline)
+        throw new Error();
+      const current = await status(
+        resource.profile,
+        Math.max(1, Math.min(1000, releaseDeadline - Date.now())),
+      );
+      const retryOwnSession =
+        retry &&
+        confirmedStops.has(resource.pid) &&
+        explicitDaemonPid === live.pid &&
+        daemon?.pid === live.pid &&
+        daemon.state === "running";
+      if (
+        !current?.extensionConnected ||
+        current.profileRequired ||
+        current.profileDisconnected ||
+        current.pid !== live.pid ||
+        (resource.pid !== live.pid && !retryOwnSession) ||
+        current.daemonVersion !== live.daemonVersion ||
+        current.contextId !== resource.profile
+      )
+        throw new Error("原Browser Bridge连接不可用，会话释放未确认。");
+      const commandId = "cmd_moon_release_" + randomUUID();
+      const response = await fetch("http://127.0.0.1:19825/command", {
+        method: "POST",
+        headers: { "X-OpenCLI": "1", "Content-Type": "application/json" },
+        redirect: "error",
+        body: JSON.stringify({
+          id: commandId,
+          action: "close-window",
+          session,
+          surface: "browser",
+          contextId: resource.profile,
+        }),
+        signal: AbortSignal.any([
+          ...(signal ? [signal] : []),
+          AbortSignal.timeout(Math.max(1, Math.min(3000, releaseDeadline - Date.now()))),
+        ]),
+      });
+      const result = await response.json();
+      if (!response.ok || result.ok !== true || result.id !== commandId)
+        throw new Error("官方会话释放回执未确认。");
+
+      if (used.get(session) === resource) forget(session);
+    } catch {
+      resource.release?.();
+      resource.release = undefined;
+      resource.pending = true;
+      business = "原浏览器会话释放未确认，请恢复连接后重试停止后台。";
+      throw new Error(business);
+    }
+  }
+  const releaseSession = (session, signal, keepPage = false) =>
+    tracked(() =>
+      serial(session, signal, async () => {
+        const resource = used.get(session);
+        if (!resource) return;
+        if (keepPage) return forget(session);
+        const deadline = Date.now() + 3800;
+        await releaseOwned(session, resource, await status("", 700), deadline, signal);
+      }),
+    );
   const stop = async (info, expected, signal, expectedVersion) => {
     const reportUnreleased = () => {
       if (used.size)
@@ -275,57 +397,11 @@ export async function activate(host) {
     if (expectedVersion !== undefined && live.daemonVersion !== expectedVersion)
       throw new Error("后台版本已变化，请重新读取后操作。");
     const releaseDeadline = Date.now() + 8000;
-    for (const [session, resource] of used) {
-      signal?.throwIfAborted();
-      if (Date.now() >= releaseDeadline) break;
-      try {
-        const current = await status(
-          resource.profile,
-          Math.min(1000, releaseDeadline - Date.now()),
-        );
-        const retryOwnSession =
-          confirmedStops.has(resource.pid) &&
-          explicitDaemonPid === live.pid &&
-          daemon?.pid === live.pid &&
-          daemon.state === "running";
-        if (
-          !current?.extensionConnected ||
-          current.profileRequired ||
-          current.profileDisconnected ||
-          current.pid !== live.pid ||
-          (resource.pid !== live.pid && !retryOwnSession) ||
-          current.daemonVersion !== live.daemonVersion ||
-          current.contextId !== resource.profile
-        )
-          throw new Error("原Browser Bridge连接不可用，会话释放未确认。");
-        const commandId = "cmd_moon_release_" + randomUUID();
-        const response = await fetch("http://127.0.0.1:19825/command", {
-          method: "POST",
-          headers: { "X-OpenCLI": "1", "Content-Type": "application/json" },
-          redirect: "error",
-          body: JSON.stringify({
-            id: commandId,
-            action: "close-window",
-            session,
-            surface: "browser",
-            contextId: resource.profile,
-          }),
-          signal: AbortSignal.any([
-            lifecycle.signal,
-            ...(signal ? [signal] : []),
-            AbortSignal.timeout(Math.max(1, Math.min(3000, releaseDeadline - Date.now()))),
-          ]),
-        });
-        const result = await response.json();
-        if (!response.ok || result.ok !== true || result.id !== commandId)
-          throw new Error("官方会话释放回执未确认。");
-        used.delete(session);
-        if (![...used.values()].some((value) => value.pid === resource.pid))
-          confirmedStops.delete(resource.pid);
-      } catch {
-        business = "会话释放未确认，原归属保留；请恢复Browser Bridge连接后重试停止。";
-      }
-    }
+    await Promise.allSettled(
+      [...used].map(([session, resource]) =>
+        releaseOwned(session, resource, live, releaseDeadline, signal, true),
+      ),
+    );
     signal?.throwIfAborted();
     const beforeStop = await status();
     if (!beforeStop) {
@@ -386,7 +462,7 @@ export async function activate(host) {
         current.phase = "等待本插件已接受的操作结束";
         await bounded(
           Promise.allSettled([...tools]),
-          120000,
+          180000,
           "已有OpenCLI调用尚未结束，请结束后重试。",
         );
         controller.signal.throwIfAborted();
@@ -438,6 +514,7 @@ export async function activate(host) {
         } else if (action === "start") {
           current.phase = "启动或复用官方后台";
           host.emit?.("status-changed", { operation: { ...current } });
+          await modern(info, controller.signal);
           const live = await ensure(info, true);
           current.phase = live.extensionConnected
             ? "后台运行，Browser Bridge已连接"
@@ -486,11 +563,7 @@ export async function activate(host) {
     if (!configured) return "";
     return (await aliases())[configured] || configured;
   };
-  const ready = async (context, signal, external = false) => {
-    available();
-    const info = await software.detect(signal);
-    await modern(info, signal);
-    const live = await ensure(info);
+  const connection = async (info, live) => {
     if (live.daemonVersion !== info.version)
       throw new Error("已运行后台版本与全局安装不同，请从插件设置停止并启动；未自动替换。");
     const profile =
@@ -509,9 +582,33 @@ export async function activate(host) {
           ? "存在多个Browser Bridge连接，请选择实际连接。"
           : "所选Browser Bridge未连接，请恢复连接。",
       );
-    if (current.pid !== live.pid || current.contextId !== profile)
+    if (
+      current.pid !== live.pid ||
+      current.daemonVersion !== info.version ||
+      current.contextId !== profile
+    )
       throw new Error("实际后台或连接已变化，请重新读取。");
-    return { info, current, profile, session: external ? "" : taskFor(context) };
+    return { info, current, profile };
+  };
+  const inspectBrowser = async (signal) => {
+    available();
+    const info = await software.inspectInstallation(signal);
+    if (capabilities?.signature === info.path + ":" + info.version && !capabilities.supported)
+      throw new Error(capabilities.issue);
+    const live = await status();
+    if (live) return connection(info, live);
+    const profile = await profileFor();
+    if (!profile || !info.daemonPath || (await occupied()))
+      throw new Error("请启动后台并确认目标连接。");
+    // A stopped daemon may be started only at execution, with a pinned profile.
+    return { info, profile };
+  };
+  const ready = async (signal, fresh) => {
+    available();
+    const info = await software.detect(signal, fresh);
+    await modern(info, signal);
+    signal.throwIfAborted();
+    return connection(info, await ensure(info));
   };
   const tracked = (action) => {
     const pending = Promise.resolve().then(action);
@@ -522,13 +619,23 @@ export async function activate(host) {
     );
     return pending;
   };
-  const execute = (args, context, signal, external = false) =>
+  const execute = (args, context, parent, external = false, task) =>
     tracked(async () => {
       available();
+      const signal = AbortSignal.any([
+        parent,
+        lifecycle.signal,
+        AbortSignal.timeout(task ? 85000 : 170000),
+      ]);
+      signal.throwIfAborted();
       const pure = args.length === 1 && ["--help", "-h", "--version", "-V"].includes(args[0]);
-      if (args[0] === "--" || (args[0]?.startsWith("-") && !pure))
+      if (!args[0]?.trim() || args[0] === "--" || (args[0]?.startsWith("-") && !pure))
         throw new Error("请从实际OpenCLI命令开始。");
-      if (["daemon", "profile", "install", "update", "uninstall"].includes(args[0]))
+      if (
+        ["daemon", "profile", "install", "update", "upgrade", "uninstall"].includes(args[0]) ||
+        (args[0] === "plugin" && !["list", "--help", "-h"].includes(args[1])) ||
+        (args[0] === "adapter" && !["status", "check", "test", "--help", "-h"].includes(args[1]))
+      )
         throw new Error("全局安装和后台管理请从插件详情操作。");
       const separator = args.indexOf("--");
       const parsed = separator < 0 ? args : args.slice(0, separator);
@@ -543,66 +650,90 @@ export async function activate(host) {
         parsed.includes("-h") ||
         ["list", "doctor"].includes(args[0]);
       const browser = args[0] === "browser" && !discovery;
-      const state = browser
-        ? await ready(context, signal, external)
-        : {
-            info: await software.detect(signal),
-            profile: await profileFor(),
-            session: external ? "" : taskFor(context),
-          };
-      let parameters = args;
-      let registered;
-      if (browser && !external) {
-        registered = used.get(state.session);
-        used.set(state.session, {
-          profile: state.profile,
-          pid: state.current.pid,
-        });
-        parameters = [
-          "browser",
-          ...parsed.slice(1),
-          "--session",
-          state.session,
-          ...(separator < 0 ? [] : args.slice(separator)),
-        ];
-      }
-      // External argv is already native. Only Moon-created Pi sessions may
-      // enter `used`; stopping the plugin must not close external sessions.
-      const command = browser ? openCliBrowserCommand(parsed) : "";
-      let result;
-      try {
-        result = await cli(
-          state.info,
-          [...(state.profile ? ["--profile", state.profile] : []), ...parameters],
-          {
-            signal,
-            env: {
-              ...process.env,
-              ...(state.profile ? { OPENCLI_PROFILE: state.profile } : {}),
-              ...(host.configuration.background ? { OPENCLI_WINDOW: "background" } : {}),
+      const names = parsed.flatMap((arg, index) =>
+        arg === "--session"
+          ? [parsed[index + 1]]
+          : arg.startsWith("--session=")
+            ? [arg.slice(10)]
+            : [],
+      );
+      const session = !browser
+        ? ""
+        : (task?.session ?? (external ? names.at(-1)?.trim() || "" : taskFor(context)));
+      const owned = browser && !external;
+      return serial(session, signal, async () => {
+        available();
+        const state = browser
+          ? await ready(signal, !!task)
+          : {
+              info: await software.detect(signal),
+              profile: await profileFor(),
+            };
+        signal.throwIfAborted();
+        const existing = used.get(session);
+        if (
+          owned &&
+          existing &&
+          (existing.profile !== state.profile ||
+            existing.pid !== state.current.pid ||
+            existing.version !== state.info.version)
+        )
+          throw new Error("原浏览器会话的后台或连接已变化，请恢复原连接或结束该聊天。");
+        let parameters = args;
+        if (owned) {
+          task?.beforeSend(state);
+          if (!existing)
+            used.set(session, {
+              profile: state.profile,
+              pid: state.current.pid,
+              version: state.info.version,
+              release: task ? undefined : host.keepAlive(),
+            });
+          parameters = [
+            "browser",
+            ...parsed.slice(1),
+            "--session",
+            session,
+            ...(separator < 0 ? [] : args.slice(separator)),
+          ];
+        }
+        // Never register or rewrite an external caller's native session.
+        const command = browser ? openCliBrowserCommand(parsed) : "";
+        let result;
+        try {
+          result = await cli(
+            state.info,
+            [...(state.profile ? ["--profile", state.profile] : []), ...parameters],
+            {
+              signal,
+              timeoutMs: task ? 80000 : 120000,
+              env: {
+                ...process.env,
+                ...(state.profile ? { OPENCLI_PROFILE: state.profile } : {}),
+                ...(host.configuration.background ? { OPENCLI_WINDOW: "background" } : {}),
+              },
             },
-          },
-        );
-      } catch (error) {
-        // 命令失败时回滚本次登记：不留指向从未创建窗口的僵尸会话。
-        if (registered === undefined) used.delete(state.session);
-        else used.set(state.session, registered);
-        throw error;
-      }
-      let data;
-      try {
-        data = JSON.parse(result.stdout.trim());
-      } catch {
-        /* Preserve official text output. */
-      }
-      return {
-        text: result.stdout.trim(),
-        data: data ?? null,
-        profile: state.profile,
-        session: state.session,
-        capturedAt: new Date().toISOString(),
-        screenshot: command === "screenshot",
-      };
+          );
+        } catch (error) {
+          if (owned && !existing && error.processState === "not_started") forget(session);
+          throw error;
+        }
+        // A lost receipt may still have created a window. Keep the original owner.
+        let data;
+        try {
+          data = JSON.parse(result.stdout.trim());
+        } catch {
+          /* Preserve official text output. */
+        }
+        return {
+          text: result.stdout.trim(),
+          data: data ?? null,
+          profile: state.profile,
+          session,
+          capturedAt: new Date().toISOString(),
+          screenshot: command === "screenshot",
+        };
+      });
     });
   const operation = (name, action) => ({
     ...openCliOperations[name],
@@ -610,36 +741,35 @@ export async function activate(host) {
   });
   return {
     execute,
-    sharedTools: [
-      {
-        name: "run",
-        shareable: true,
-        description:
-          "运行官方 OpenCLI 原生 argv。可读取、下载，也可点击、填表、执行脚本、打开或关闭网站页面，具有写入影响；客户端自行审批。浏览器命令使用 browser <command> --session <name>，保留原生 --tab；用具体命令 --help 核对参数。外部调用自行选择原生 session，Moon 不注入、不创建业务上下文、不在断连或停用时关闭外部页面。profile 沿用插件配置。全局安装、后台和连接管理在 Moon 插件详情。",
-        inputSchema: openCliArguments,
-        annotations: {
-          readOnlyHint: false,
-          destructiveHint: true,
-          openWorldHint: true,
-        },
-        summarize: summarizeOpenCli,
-        execute: async (input, _context, signal) =>
-          toolResult(await execute(input.arguments, undefined, signal, true)),
-      },
-    ],
+    inspectBrowser,
+    releaseSession,
+    executeTask: (args, session, signal, beforeSend) =>
+      execute(args, undefined, signal, false, { session, beforeSend }),
     operations: {
+      endChatSession: {
+        async execute(_, context, signal) {
+          const key = chatKey(context);
+          const session = tasks.get(key);
+          if (session) {
+            tasks.delete(key);
+            await releaseSession(session, signal);
+          }
+          return {};
+        },
+      },
       ...Object.fromEntries(
         openCliManagement.map((name) => [
           name,
           operation(name, (input, _context, signal) => begin(name, input, signal)),
         ]),
       ),
-      status: operation("status", (_input, _context, signal) => read(signal)),
+      status: operation("status", (_input, _context, signal) => tracked(() => read(signal))),
       connect: operation("connect", (_input, _context, signal) =>
         tracked(async () => {
           available();
           const info = await software.detect(signal);
           signal?.throwIfAborted();
+          await modern(info, signal);
           await ensure(info);
           return read(signal);
         }),
@@ -658,57 +788,37 @@ export async function activate(host) {
       control?.abort();
       lifecycle.abort();
       const failures = [];
-      const deadline = Date.now() + 12000;
-      const remaining = (reserve = 3000) => Math.max(1, deadline - Date.now() - reserve);
+      const deadline = Date.now() + 3600;
+      const remaining = (reserve = 850) => Math.max(1, deadline - Date.now() - reserve);
       try {
-        if (management) await bounded(management, remaining(), "管理操作结束未确认。");
-        if (starting)
-          await bounded(
-            starting.catch(() => {}),
-            remaining(),
-            "后台启动收尾未确认。",
-          );
-        for (const [session, resource] of used) {
-          if (remaining() <= 1) {
-            failures.push(new Error("自身会话释放超时，原归属保留。"));
-            break;
-          }
-          const live = await status(resource.profile, Math.min(500, remaining()));
-          if (!live?.extensionConnected || live.pid !== resource.pid) {
-            failures.push(new Error("原连接不可用，自身会话释放未确认。"));
-            continue;
-          }
-          const response = await fetch("http://127.0.0.1:19825/command", {
-            method: "POST",
-            headers: { "X-OpenCLI": "1", "Content-Type": "application/json" },
-            body: JSON.stringify({
-              id: "cmd_moon_close_" + randomUUID(),
-              action: "close-window",
-              session,
-              surface: "browser",
-              contextId: resource.profile,
-            }),
-            signal: AbortSignal.timeout(Math.min(3000, remaining())),
-            redirect: "error",
-          });
-          if (!response.ok || !(await response.json()).ok)
-            failures.push(new Error("自身会话释放未确认；用户标签不关闭。"));
-          else {
-            used.delete(session);
-          }
-        }
+        const active = [...tools, ...queues.values(), management, starting].filter(Boolean);
+        await bounded(
+          Promise.allSettled(active),
+          Math.min(1200, remaining()),
+          "命令收尾未确认。",
+        ).catch((error) => failures.push(error));
+        const live = used.size ? await status("", Math.min(400, remaining())) : null;
+        const results = await Promise.allSettled(
+          [...used].map(async ([session, resource]) => {
+            if (queues.has(session)) throw new Error("会话仍在执行，未关闭。");
+            await releaseOwned(session, resource, live, deadline - 850);
+          }),
+        );
+        for (const result of results)
+          if (result.status === "rejected") failures.push(result.reason);
       } catch (error) {
         failures.push(error);
       } finally {
         if (daemon && daemon.state === "running") {
           try {
-            await daemon.stop();
+            await bounded(daemon.stop(), remaining(0), "自身后台停止未确认。");
             await bounded(daemon.done, remaining(0), "自身后台保护器回收未确认。");
           } catch (error) {
             failures.push(error);
           }
         }
       }
+      for (const resource of used.values()) resource.release?.();
       if (failures.length)
         throw new AggregateError(failures, "OpenCLI所属资源释放未确认，原归属保留。");
       tasks.clear();

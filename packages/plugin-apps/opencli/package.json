@@ -1,7 +1,7 @@
 {
   "name": "@moon/opencli-app",
   "displayName": "OpenCLI",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "private": true,
   "description": "让Agent调用网站命令和通用浏览器操作，复用已有浏览器登录环境。",
   "type": "module",
@@ -1665,6 +1665,7 @@
           },
           "additionalProperties": false
         },
+        "timeoutMs": 180000,
         "output": {
           "type": "object",
           "properties": {
@@ -1712,6 +1713,7 @@
           ],
           "additionalProperties": false
         },
+        "timeoutMs": 180000,
         "output": {
           "type": "object",
           "properties": {
@@ -1759,6 +1761,7 @@
           ],
           "additionalProperties": false
         },
+        "timeoutMs": 180000,
         "output": {
           "type": "object",
           "properties": {
@@ -1796,7 +1799,8 @@
           "title": "打开受控网页",
           "resource": "browser",
           "effect": "launch",
-          "unattended": true
+          "unattended": true,
+          "preflight": "environment"
         },
         "input": {
           "type": "object",
@@ -1839,14 +1843,16 @@
           "title": "填写网页输入框",
           "resource": "browser",
           "effect": "write",
-          "unattended": true
+          "unattended": true,
+          "preflight": "environment"
         },
         "input": {
           "type": "object",
           "properties": {
             "page": {
               "type": "string",
-              "title": "页面引用", "fromOperation": "openPage",
+              "title": "页面引用",
+              "fromOperation": "openPage",
               "minLength": 1
             },
             "label": {
@@ -1881,6 +1887,33 @@
           "additionalProperties": false
         },
         "timeoutMs": 90000
+      },
+      "endChatSession": {
+        "input": {
+          "type": "object",
+          "properties": {},
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {},
+          "additionalProperties": false
+        },
+        "toolOnly": true
+      },
+      "endTask": {
+        "input": {
+          "type": "object",
+          "properties": {},
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {},
+          "additionalProperties": false
+        },
+        "toolOnly": true,
+        "timeoutMs": 5000
       }
     },
     "piTools": [
@@ -1921,15 +1954,48 @@
         "resource": "browser",
         "shareable": true,
         "pi": false,
+        "summaryCommands": [
+          "browser",
+          "list",
+          "doctor",
+          "skills",
+          "plugin",
+          "adapter",
+          "browser state",
+          "browser open",
+          "browser click",
+          "browser type",
+          "browser fill",
+          "browser scroll",
+          "browser screenshot",
+          "browser eval",
+          "browser extract",
+          "browser snapshot",
+          "browser tab",
+          "browser close",
+          "browser wait",
+          "browser press",
+          "browser hover",
+          "browser back",
+          "browser forward",
+          "browser reload",
+          "browser upload",
+          "browser download",
+          "browser get",
+          "browser find",
+          "browser bind",
+          "browser unbind",
+          "browser chrome"
+        ],
         "effect": "write",
         "operation": "tool_run"
       }
     ],
     "appCloseMs": 4000,
     "schemaVersion": 2,
-    "minHostVersion": "0.3.7",
+    "minHostVersion": "0.3.20",
     "name": "OpenCLI",
-    "version": "0.2.1",
+    "version": "0.3.0",
     "ui": {
       "summary": "让Agent调用网站命令和通用浏览器操作，复用已有浏览器登录环境。",
       "icon": "terminal",
@@ -1944,6 +2010,10 @@
     "dependencies": [],
     "compatibility": {
       "webSdk": "^2.0.0"
+    },
+    "sessionHooks": {
+      "shutdown": "endChatSession",
+      "taskShutdown": "endTask"
     }
   }
 }

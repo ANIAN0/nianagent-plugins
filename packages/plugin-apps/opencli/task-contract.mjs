@@ -10,6 +10,7 @@ export const taskOperations = {
       resource: "browser",
       effect: "launch",
       unattended: true,
+      preflight: "environment",
     },
     input: {
       type: "object",
@@ -49,6 +50,7 @@ export const taskOperations = {
       resource: "browser",
       effect: "write",
       unattended: true,
+      preflight: "environment",
     },
     input: {
       type: "object",

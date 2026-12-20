@@ -1,15 +1,21 @@
 import { taskOperations } from "./task-contract.mjs";
-import { declareNamedTools } from "@moon/plugin-app-kit/named-tools.mjs";
+import {
+  declareNamedTools,
+  shutdownSession,
+  shutdownTask,
+} from "@moon/plugin-app-kit/named-tools.mjs";
 import { openCliOperations } from "./contract.mjs";
 import { openCliArguments } from "./tool-result.mjs";
 
 const tools = declareNamedTools("browser", [
   {
     name: "opencli_help",
+    timeoutMs: 180000,
     sharedName: "help",
     shareable: true,
     label: "OpenCLI 使用指南",
-    description: "发现 OpenCLI 网站命令和浏览器自动化用法。无参数查看指南，topic 选 list、browser 或 cli 获取原生帮助。",
+    description:
+      "发现 OpenCLI 网站命令和浏览器自动化用法。无参数查看指南，topic 选 list、browser 或 cli 获取原生帮助。",
     inputSchema: {
       type: "object",
       properties: { topic: { type: "string", enum: ["list", "browser", "cli"] } },
@@ -19,6 +25,7 @@ const tools = declareNamedTools("browser", [
   },
   {
     name: "opencli",
+    timeoutMs: 180000,
     label: "OpenCLI",
     description:
       "调用官方OpenCLI网站命令与浏览器操作，可读取、下载、点击、填表、执行脚本或关闭页面，具有写入影响。用 opencli_help 发现命令，用具体命令 --help 读取参数。Moon为内部聊天注入原生session与已配置profile；浏览器参数为browser <command>，保留--tab。安装和后台管理从插件详情操作。",
@@ -36,6 +43,42 @@ const tools = declareNamedTools("browser", [
   },
   {
     name: "run",
+    timeoutMs: 180000,
+    summaryCommands: [
+      "browser",
+      "list",
+      "doctor",
+      "skills",
+      "plugin",
+      "adapter",
+      ...[
+        "state",
+        "open",
+        "click",
+        "type",
+        "fill",
+        "scroll",
+        "screenshot",
+        "eval",
+        "extract",
+        "snapshot",
+        "tab",
+        "close",
+        "wait",
+        "press",
+        "hover",
+        "back",
+        "forward",
+        "reload",
+        "upload",
+        "download",
+        "get",
+        "find",
+        "bind",
+        "unbind",
+        "chrome",
+      ].map((name) => "browser " + name),
+    ],
     pi: false,
     shareable: true,
     description:
@@ -46,5 +89,11 @@ const tools = declareNamedTools("browser", [
 ]);
 
 export const entry = "app-entry.mjs";
-export const operations = { ...openCliOperations, ...tools.operations, ...taskOperations };
+export const operations = {
+  ...openCliOperations,
+  ...tools.operations,
+  ...taskOperations,
+  endChatSession: shutdownSession,
+  endTask: shutdownTask,
+};
 export const piTools = tools.piTools;
