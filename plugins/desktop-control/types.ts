@@ -41,6 +41,7 @@ export type DesktopControlStatus = {
   };
   environment: {
     platform: string;
+    partial: boolean;
     ok: boolean;
     supportedSurfaces: string[];
     permissions: PermissionsReport | null;
@@ -50,9 +51,11 @@ export type DesktopControlStatus = {
   sessions: {
     activeCount: number;
     endedCount: number;
+    latestCreatedAt: number | null;
     latestSessionId: string | null;
     latestTraceAvailable: boolean;
   };
+  warning: string;
   operation: DesktopControlOperation | null;
   issue: string;
 };

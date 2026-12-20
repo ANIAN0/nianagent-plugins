@@ -1,7 +1,7 @@
 {
   "name": "@moon/desktop-control-app",
   "displayName": "桌面控制",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "private": true,
   "description": "基于 agent-desktop 通过 OS 无障碍树读取与操作桌面应用，支持读写分离、策略守卫与隔离会话追踪。",
   "type": "module",
@@ -14,7 +14,7 @@
   "moon": {
     "id": "desktop-control",
     "apiVersion": 1,
-    "minHostVersion": "0.3.7",
+    "minHostVersion": "0.3.20",
     "defaultConfiguration": {
       "readOnly": false,
       "allowHeaded": false,
@@ -99,7 +99,8 @@
     "app": "app.mjs",
     "appRuntime": "on-demand-process",
     "sessionHooks": {
-      "shutdown": "endChatSession"
+      "shutdown": "endChatSession",
+      "sharedShutdown": "endChatSession"
     },
     "operations": {
       "status": {
@@ -274,6 +275,10 @@
                       "type": "string",
                       "description": "当前操作系统平台"
                     },
+                    "partial": {
+                      "type": "boolean",
+                      "description": "部分桌面能力不可用"
+                    },
                     "ok": {
                       "type": "boolean",
                       "description": "运行环境与无障碍总线是否就绪"
@@ -383,6 +388,7 @@
                   },
                   "required": [
                     "platform",
+                    "partial",
                     "ok",
                     "supportedSurfaces",
                     "permissions",
@@ -413,6 +419,17 @@
                         }
                       ]
                     },
+                    "latestCreatedAt": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "description": "待导出会话创建时间（毫秒）"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
                     "latestTraceAvailable": {
                       "type": "boolean",
                       "description": "默认会话是否可导出追踪"
@@ -422,6 +439,7 @@
                     "activeCount",
                     "endedCount",
                     "latestSessionId",
+                    "latestCreatedAt",
                     "latestTraceAvailable"
                   ],
                   "additionalProperties": false
@@ -518,6 +536,10 @@
                     }
                   ]
                 },
+                "warning": {
+                  "type": "string",
+                  "description": "会话回收与光标提示"
+                },
                 "issue": {
                   "type": "string",
                   "description": "当前业务状态或诊断"
@@ -528,6 +550,7 @@
                 "environment",
                 "sessions",
                 "operation",
+                "warning",
                 "issue"
               ],
               "additionalProperties": false
@@ -1297,7 +1320,7 @@
         },
         "module": "桌面控制",
         "remote": false,
-        "effect": "调用 agent-desktop trace export 生成单文件 HTML 追踪报告。",
+        "effect": "从活动会话或结束前保存的副本导出单文件 HTML 追踪报告。",
         "example": {},
         "condition": "桌面控制插件已启用；管理操作仅由本机用户主动触发。",
         "errors": "返回实际安装、权限、命令拦截或系统调用失败原因。"
@@ -1397,7 +1420,8 @@
           "additionalProperties": false
         },
         "readOnly": true,
-        "toolOnly": true
+        "toolOnly": true,
+        "timeoutMs": 120000
       },
       "tool_desktop_act": {
         "input": {
@@ -1449,7 +1473,8 @@
           "additionalProperties": false
         },
         "readOnly": false,
-        "toolOnly": true
+        "toolOnly": true,
+        "timeoutMs": 120000
       },
       "endChatSession": {
         "input": {
@@ -1469,33 +1494,95 @@
       {
         "name": "desktop_observe",
         "label": "桌面观察（只读）",
-        "description": "只读观察桌面窗口与无障碍树（snapshot / find / get / is / screenshot / list-apps / list-windows / list-surfaces / status / permissions / skills）。首次使用建议先调用 [\"skills\", \"get\", \"desktop\"] 与 [\"skills\", \"get\", \"platform\"] 了解引用与重试规范。",
+        "description": "只读观察桌面窗口与无障碍树（snapshot / find / get / is / screenshot / list-apps / list-windows / list-surfaces / status / permissions / skills）。可读取通知、窗口文本和屏幕敏感内容。界面变化、引用失效或写操作返回后重新观察，核对实际结果。首次使用建议先调用 [\"skills\", \"get\", \"desktop\"] 与 [\"skills\", \"get\", \"platform\"] 了解引用与重试规范。",
         "annotations": {
           "readOnlyHint": true
         },
         "resource": "desktop",
         "shareable": true,
+        "summaryCommands": [
+          "snapshot",
+          "find",
+          "get",
+          "is",
+          "screenshot",
+          "list-apps",
+          "list-windows",
+          "list-displays",
+          "list-surfaces",
+          "list-notifications",
+          "status",
+          "permissions",
+          "version",
+          "skills"
+        ],
         "effect": "read",
         "operation": "tool_desktop_observe"
       },
       {
         "name": "desktop_act",
         "label": "桌面控制（交互）",
-        "description": "对桌面应用执行受控交互（click / set-value / type / press / scroll / launch / focus-window / wait / batch 等）。受插件安全策略（只读模式、--headed 物理输入、剪贴板、应用启停）守卫。输入敏感文本时优先传 stdinText 并配合 --stdin。",
+        "description": "先用 desktop_observe 定位当前窗口与元素，界面变化后重新观察。对桌面应用执行受控交互（click / set-value / type / press / scroll / launch / focus-window / wait / batch 等）。受插件安全策略（只读模式、--headed 物理输入、剪贴板、应用启停）守卫。优先使用当前控件引用或明确窗口 ID。1.4.1 支持 Windows 无头 type 和窗口内 mouse-click --window-id 配合 --window-xy。敏感文本单独用 --stdin 和 stdinText，勿放入 batch 或命令行。输入可能未完整送达。批量非事务，逐项核对。提交、删除、发送等操作后重新观察确认，超时、部分成功或未验证时禁止直接重放。",
         "annotations": {
           "readOnlyHint": false,
           "destructiveHint": true
         },
         "resource": "desktop",
         "shareable": true,
+        "disabledWhenReadOnly": true,
+        "summaryCommands": [
+          "click",
+          "double-click",
+          "triple-click",
+          "right-click",
+          "type",
+          "set-value",
+          "clear",
+          "focus",
+          "select",
+          "toggle",
+          "check",
+          "uncheck",
+          "expand",
+          "collapse",
+          "scroll",
+          "scroll-to",
+          "press",
+          "key-down",
+          "key-up",
+          "hover",
+          "drag",
+          "mouse-move",
+          "mouse-click",
+          "mouse-down",
+          "mouse-up",
+          "mouse-wheel",
+          "launch",
+          "close-app",
+          "focus-window",
+          "resize-window",
+          "move-window",
+          "minimize",
+          "maximize",
+          "restore",
+          "open-system-surface",
+          "dismiss-notification",
+          "dismiss-all-notifications",
+          "notification-action",
+          "wait",
+          "batch",
+          "clipboard-get",
+          "clipboard-set",
+          "clipboard-clear"
+        ],
         "effect": "write",
         "operation": "tool_desktop_act"
       }
     ],
-    "appCloseMs": 4000,
+    "appCloseMs": 10000,
     "schemaVersion": 2,
     "name": "桌面控制",
-    "version": "0.1.1",
+    "version": "0.2.0",
     "ui": {
       "summary": "基于 agent-desktop 通过 OS 无障碍树读取与操作桌面应用，支持读写分离、策略守卫与隔离会话追踪。",
       "icon": "monitor",

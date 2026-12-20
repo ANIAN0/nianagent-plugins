@@ -62,6 +62,7 @@ const status = object({
   }),
   environment: object({
     platform: str("当前操作系统平台"),
+    partial: bool("部分桌面能力不可用"),
     ok: bool("运行环境与无障碍总线是否就绪"),
     supportedSurfaces: { type: "array", items: str("支持的无障碍表面") },
     permissions: nullable(
@@ -78,9 +79,11 @@ const status = object({
     activeCount: num("活跃托管会话数"),
     endedCount: num("已结束托管会话数"),
     latestSessionId: nullable(str("默认导出的会话 ID，无追踪时为最近会话")),
+    latestCreatedAt: nullable(num("待导出会话创建时间（毫秒）")),
     latestTraceAvailable: bool("默认会话是否可导出追踪"),
   }),
   operation: nullable(job),
+  warning: str("会话回收与光标提示"),
   issue: str("当前业务状态或诊断"),
 });
 
@@ -157,7 +160,7 @@ export const desktopControlOperations = {
     "导出托管会话操作追踪",
     object({ sessionId: str("可选会话 ID，省略时导出最近有追踪的会话") }, []),
     object({ sessionId: str("导出的会话 ID"), path: str("HTML 追踪文件路径") }),
-    "调用 agent-desktop trace export 生成单文件 HTML 追踪报告。",
+    "从活动会话或结束前保存的副本导出单文件 HTML 追踪报告。",
   ),
   "gc-sessions": definition(
     "清理已结束的托管会话",

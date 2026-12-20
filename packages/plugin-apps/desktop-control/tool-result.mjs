@@ -1,3 +1,4 @@
+import { crc32 } from "node:zlib";
 const MAX_TEXT_BYTES = 400 * 1024;
 const MAX_IMAGE_BASE64_BYTES = 12 * 1024 * 1024;
 
@@ -41,7 +42,7 @@ export const PHYSICAL_COMMANDS = new Set([
   "mouse-up",
 ]);
 
-const ACT_COMMANDS = new Set([
+export const ACT_COMMANDS = new Set([
   "click",
   "double-click",
   "triple-click",
@@ -141,13 +142,7 @@ export const actInputSchema = {
   additionalProperties: false,
 };
 
-export function validateCommandPolicy({
-  mode,
-  args,
-  config,
-  stdinText,
-  platform = process.platform,
-}) {
+export function validateCommandPolicy({ mode, args, config, stdinText }) {
   if (
     !Array.isArray(args) ||
     args.length === 0 ||
@@ -172,28 +167,41 @@ export function validateCommandPolicy({
     throw new Error("桌面控制当前处于只读模式，已拒绝写入与交互操作。");
   }
 
-  function checkAction(name, needsHeaded) {
-    const physical = PHYSICAL_COMMANDS.has(name) || (name === "type" && platform === "win32");
-    if (!config.allowHeaded && (needsHeaded || physical)) {
-      throw new Error("当前策略禁止物理键鼠输入或切换桌面焦点。");
-    }
-    if (CLIPBOARD_COMMANDS.has(name) && !config.allowClipboard) {
-      throw new Error("当前策略禁止访问系统剪贴板。");
-    }
-    if (APP_LIFECYCLE_COMMANDS.has(name) && !config.allowAppLifecycle) {
-      throw new Error("当前策略禁止启动或关闭应用。");
-    }
+  const files = [];
+  const optionValues = (flag) =>
+    args.flatMap((arg, i) =>
+      arg === flag ? [args[i + 1]] : arg.startsWith(flag + "=") ? [arg.slice(flag.length + 1)] : [],
+    );
+  function clipboardFiles(image, refs) {
+    if (!Array.isArray(refs)) throw new Error("剪贴板文件引用应为路径列表。");
+    if (image !== undefined) files.push({ path: image, image: true });
+    files.push(...refs.map((path) => ({ path, image: false })));
   }
 
-  if (observation && headed) {
-    throw new Error("观察工具禁止使用 --headed，以免切换桌面焦点。");
+  function checkAction(name, options, batch = false) {
+    const has = (key) => options.has(key);
+    if (
+      batch &&
+      ([...RESERVED_FLAGS].some((flag) => has(flag)) || has("--stdin") || has("--output-path"))
+    ) {
+      throw new Error("批量命令禁止覆盖托管会话、输出、输入管道或追踪策略。");
+    }
+    if (name === "permissions" && (has("--request") || has("--guide")))
+      throw new Error("系统授权仅限插件设置页。");
+    if (name === "launch" && (has("--args") || [...LAUNCH_FLAGS].some(has)))
+      throw new Error("仅支持直接启动应用，禁止附加参数、环境或调试端口。");
+    const relativeClick =
+      name === "mouse-click" && has("--window-id") && has("--window-xy") && !has("--xy");
+    const physical =
+      (PHYSICAL_COMMANDS.has(name) && !relativeClick) || (name === "launch" && has("--activate"));
+    if ((observation || !config.allowHeaded) && (headed || has("--headed") || physical))
+      throw new Error("当前策略禁止物理输入或前台焦点切换。");
+    if (CLIPBOARD_COMMANDS.has(name) && !config.allowClipboard)
+      throw new Error("当前策略禁止访问系统剪贴板。");
+    if (APP_LIFECYCLE_COMMANDS.has(name) && !config.allowAppLifecycle)
+      throw new Error("当前策略禁止启动或关闭应用。");
   }
-  if (command === "permissions" && (flags.has("--request") || flags.has("--guide"))) {
-    throw new Error("系统授权与引导只能从桌面控制设置页打开。");
-  }
-  if (command === "launch" && [...LAUNCH_FLAGS].some((flag) => flags.has(flag))) {
-    throw new Error("桌面工具仅支持直接启动应用，禁止附加进程参数、环境或调试端口。");
-  }
+
   if (command === "screenshot") {
     for (let i = index + 1; i < args.length; i += 1) {
       const token = args[i];
@@ -207,7 +215,12 @@ export function validateCommandPolicy({
       }
     }
   }
-  checkAction(command, headed || (command === "launch" && flags.has("--activate")));
+  checkAction(command, flags);
+  if (command === "clipboard-set") {
+    const images = optionValues("--image");
+    if (images.length > 1) throw new Error("仅允许一张剪贴板图片。");
+    clipboardFiles(images[0], optionValues("--file-url"));
+  }
 
   if (command === "batch") {
     let entries;
@@ -221,112 +234,160 @@ export function validateCommandPolicy({
     }
     for (const entry of entries) {
       const name = entry?.command;
-      const params = entry?.args || {};
+      const params = entry?.args ?? {};
       if (
         (!ACT_COMMANDS.has(name) && !OBSERVE_COMMANDS.has(name)) ||
         name === "batch" ||
         name === "screenshot" ||
-        Object.hasOwn(entry, "session") ||
-        params.force ||
-        params.stdin ||
-        (name === "permissions" && (params.request || params.guide)) ||
-        (name === "launch" &&
-          ["args", "env", "cwd", "cdp"].some((key) => Object.hasOwn(params, key)))
-      ) {
-        throw new Error("batch 包含不允许的子命令或参数。");
-      }
-      checkAction(name, headed || params.headed || (name === "launch" && params.activate));
+        Object.keys(entry).some((key) => !["command", "args"].includes(key)) ||
+        typeof params !== "object" ||
+        Array.isArray(params)
+      )
+        throw new Error("批量子命令或参数不受支持。");
+      checkAction(
+        name,
+        new Set(
+          Object.keys(params)
+            .filter((key) => params[key] !== false && params[key] != null)
+            .map((key) => "--" + key.replaceAll("_", "-")),
+        ),
+        true,
+      );
+      if (name === "clipboard-set") clipboardFiles(params.image, params.file_url ?? []);
     }
+    // Forward precisely the objects that passed policy, including clipboard file references.
+    args[index + 1] = JSON.stringify(entries);
   }
 
   const usesStdin = flags.has("--stdin");
   if (
     usesStdin !== (stdinText !== undefined) ||
     (usesStdin &&
-      (!STDIN_COMMANDS.has(command) || typeof stdinText !== "string" || stdinText.length > 131072))
+      (!STDIN_COMMANDS.has(command) ||
+        typeof stdinText !== "string" ||
+        Buffer.byteLength(stdinText) > (command === "type" ? 10000 : 131072)))
   ) {
-    throw new Error("type、set-value 或 clipboard-set 必须同时提供 --stdin 与有效 stdinText。");
+    throw new Error(
+      "type、set-value 或 clipboard-set 必须同时提供 --stdin 与有效 stdinText，type 最多 10000 字节，其他最多 128 KiB。",
+    );
   }
-  return { command };
+  return { command, files };
 }
 
-// 脱敏摘要：绝不落盘控件文本、窗口标题、输入内容、剪贴板或截图字节
-export function summarizeDesktopControl({ phase, input, result }) {
-  if (phase === "result") {
-    const content = Array.isArray(result?.content) ? result.content : [];
-    return JSON.stringify({
-      isError: Boolean(result?.isError),
-      content: content.map((block) =>
-        block.type === "image"
-          ? { type: "image", length: block.data?.length || 0 }
-          : { type: "text", length: block.text?.length || 0 },
-      ),
-    });
+function validPng(data) {
+  if (
+    typeof data !== "string" ||
+    data.length > MAX_IMAGE_BASE64_BYTES ||
+    !data.startsWith("iVBORw0KGgo")
+  )
+    return false;
+  const bytes = Buffer.from(data, "base64");
+  if (
+    bytes.length < 57 ||
+    bytes.toString("base64") !== data ||
+    bytes.readUInt32BE(8) !== 13 ||
+    !bytes.readUInt32BE(16) ||
+    !bytes.readUInt32BE(20) ||
+    bytes.readUInt32BE(16) * bytes.readUInt32BE(20) > 100000000
+  )
+    return false;
+  let image = false;
+  for (let pos = 8; pos + 12 <= bytes.length;) {
+    const size = bytes.readUInt32BE(pos),
+      end = pos + 8 + size;
+    if (end + 4 > bytes.length || crc32(bytes.subarray(pos + 4, end)) !== bytes.readUInt32BE(end))
+      return false;
+    const type = bytes.toString("latin1", pos + 4, pos + 8);
+    if (pos === 8 && type !== "IHDR") return false;
+    if (type === "IDAT" && size) image = true;
+    if (type === "IEND") return image && !size && end + 4 === bytes.length;
+    pos = end + 4;
   }
-  const args = Array.isArray(input?.arguments) ? input.arguments : [];
-  const candidate = args[commandIndex(args)];
-  const command =
-    OBSERVE_COMMANDS.has(candidate) || ACT_COMMANDS.has(candidate) ? candidate : "unknown";
-  return JSON.stringify({
-    command,
-    argumentCount: args.length,
-    headed: args.includes("--headed"),
-    hasStdinText: typeof input?.stdinText === "string" && input.stdinText.length > 0,
+  return false;
+}
+
+function outcome(item, write) {
+  if (item?.not_started_reason) return "未执行";
+  const delivery = (item?.data ?? item?.error)?.disposition?.delivery;
+  if (delivery === "not_delivered") return "未执行";
+  if (delivery === "delivered_verified") return "已验证";
+  if (delivery === "delivered_unverified") return "已送达，待验证";
+  if (delivery || !item?.ok) return "结果未知";
+  return write ? "命令完成，待核对" : "查询完成";
+}
+
+export function formatDesktopToolResult({ stdout, code, command, mode, warning }) {
+  let env;
+  try {
+    env = JSON.parse(stdout);
+  } catch {}
+  const write = mode === "act";
+  const response = (text, isError = false) => ({
+    ...(isError && { isError: true }),
+    content: [{ type: "text", text }],
   });
-}
-
-export async function formatDesktopToolResult({ stdout, stderr, code, command }) {
-  const trimmed = (stdout || "").trim();
-  let parsed = null;
-  if (trimmed) {
-    try {
-      parsed = JSON.parse(trimmed);
-    } catch {
-      /* raw output */
-    }
+  const uncertain = "请重新观察并核对实际结果，禁止直接重复已发出的操作。";
+  if (typeof env?.ok !== "boolean" || (env.ok && (code !== 0 || env.data == null)))
+    return response(
+      write ? "执行结果未知。" + uncertain : "观察结果无效，请检查 CLI 版本及权限。",
+      true,
+    );
+  if (command === "screenshot" && env.ok) {
+    if (env.data.format !== "png" || !validPng(env.data.data))
+      return response("截图格式无效、不完整或超过 12 MiB 编码上限，请缩小范围。", true);
+    return { content: [{ type: "image", data: env.data.data, mimeType: "image/png" }] };
   }
-
-  if (command === "screenshot" && code === 0) {
-    const image = parsed?.data;
+  let failed = !env.ok || code !== 0;
+  const summary = { outcome: outcome(env, write), warning };
+  if (command === "batch" && env.ok) {
+    const { results, total_entries: total, not_started_entries: skipped, stopped } = env.data;
     if (
-      parsed?.ok &&
-      image?.format === "png" &&
-      typeof image.data === "string" &&
-      image.data.length <= MAX_IMAGE_BASE64_BYTES
-    ) {
-      return {
-        content: [
-          {
-            type: "text",
-            text: `截图已捕获（${image.width}x${image.height}）。`,
-          },
-          { type: "image", mimeType: "image/png", data: image.data },
-        ],
-      };
-    }
-    if (parsed?.ok || !parsed) {
-      return {
-        isError: true,
-        content: [
-          {
-            type: "text",
-            text: "截图超过 12 MiB 编码上限或返回格式无效，请缩小截取范围后重试。",
-          },
-        ],
-      };
-    }
+      !Array.isArray(results) ||
+      !Number.isSafeInteger(total) ||
+      total <= 0 ||
+      results.length > total
+    )
+      return response("批量结果未知。" + uncertain, true);
+    const success = results.filter((item) => item?.ok === true).length;
+    failed = success !== total || !!skipped || !!stopped;
+    summary.outcome = !failed
+      ? "全部命令完成，待核对"
+      : success
+        ? "部分成功"
+        : skipped === total
+          ? "未执行"
+          : "批量失败或结果未知";
+    summary.batch = {
+      total,
+      success,
+      skipped,
+      stopped,
+      steps: results.map((item, index) => ({
+        index,
+        ok: item?.ok === true,
+        outcome: outcome(item, !OBSERVE_COMMANDS.has(item?.command)),
+        error: item?.error?.code,
+      })),
+    };
   }
-
-  const rawText = trimmed || (stderr || "").trim() || `agent-desktop 退出码 ${code}`;
-  const bounded =
-    rawText.length <= MAX_TEXT_BYTES
-      ? rawText
-      : `${rawText.slice(0, MAX_TEXT_BYTES)}\n\n[结果超过 400 KiB 已截断，请使用 --skeleton 或 --root 缩小树范围]`;
-
-  const isError = code !== 0 || (parsed && typeof parsed.ok === "boolean" && !parsed.ok);
-
-  return {
-    ...(isError ? { isError: true } : {}),
-    content: [{ type: "text", text: bounded }],
+  if (write) summary.next = uncertain;
+  if (!env.ok) summary.code = env.error?.code;
+  const text = JSON.stringify(write ? { ...env, ok: !failed, moon: summary } : env);
+  if (Buffer.byteLength(text) <= MAX_TEXT_BYTES) return response(text, failed);
+  const reduced = {
+    ok: !failed,
+    moon: summary,
+    truncated: true,
+    hint: "结果超过 400 KiB，请缩小观察范围。批量写操作不可整批重放。",
   };
+  if (summary.batch) summary.batch.steps = summary.batch.steps.slice(0, 256);
+  else if (env.error) reduced.error = { code: env.error.code, disposition: env.error.disposition };
+  else if (env.data?.snapshot_id) {
+    reduced.snapshot_id = env.data.snapshot_id;
+    reduced.refs = [...new Set(text.match(/@[a-zA-Z0-9_-]{1,128}:e\d{1,12}/g) ?? [])].slice(0, 128);
+  }
+  const compact = JSON.stringify(reduced);
+  return Buffer.byteLength(compact) <= MAX_TEXT_BYTES
+    ? response(compact, failed)
+    : response(write ? "结果过长。" + uncertain : "结果过长，请缩小观察范围。", true);
 }

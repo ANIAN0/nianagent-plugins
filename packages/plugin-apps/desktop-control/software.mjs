@@ -9,6 +9,11 @@ import {
 export const packageName = "agent-desktop";
 const registry = "https://registry.npmjs.org";
 
+function supportedVersion(version) {
+  const match = /^1\.(\d+)\.(\d+)$/.exec(version);
+  return !!match && (+match[1] > 4 || (+match[1] === 4 && +match[2] >= 1));
+}
+
 const samePath = (a, b) =>
   process.platform === "win32"
     ? resolve(a).toLowerCase() === resolve(b).toLowerCase()
@@ -254,8 +259,12 @@ export function softwareService(run) {
       });
       void reading.catch(() => {});
     }
-    const value = await waitForReading(reading, signal);
+    const value = { ...(await waitForReading(reading, signal)) };
     signal?.throwIfAborted();
+    if (value.usable && !supportedVersion(value.version)) {
+      value.usable = false;
+      value.issue = "需要 agent-desktop 1.4.1 或更新的 1.x 正式版，请升级当前安装。";
+    }
     cached = value;
     cacheAt = Date.now();
     return value;
@@ -345,6 +354,7 @@ export function softwareService(run) {
     }
     if (typeof value !== "string" || !/^\d+\.\d+\.\d+(?:[-+][A-Za-z0-9.-]+)?$/.test(value))
       throw new Error("官方 npm 版本信息无效。");
+    if (!supportedVersion(value)) throw new Error("官方最新版超出当前支持范围，已保留原有安装。");
     return value;
   }
 }

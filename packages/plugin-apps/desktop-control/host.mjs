@@ -1,15 +1,30 @@
-import { mkdir, readdir, readFile } from "node:fs/promises";
-import { join } from "node:path";
+import { constants, copyFile, lstat, rename, mkdir, readdir, readFile } from "node:fs/promises";
+import { resolve, join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { desktopControlOperations } from "./contract.mjs";
 import { softwareService } from "./software.mjs";
-import {
-  actInputSchema,
-  formatDesktopToolResult,
-  observeInputSchema,
-  summarizeDesktopControl,
-  validateCommandPolicy,
-} from "./tool-result.mjs";
+import { formatDesktopToolResult, validateCommandPolicy } from "./tool-result.mjs";
+
+import { desktopTools } from "./build-app.mjs";
+
+// A queued writer waits for earlier readers and blocks later reads.
+function desktopQueue() {
+  let barrier = Promise.resolve();
+  const readers = new Set();
+  return (exclusive, action) => {
+    const work = (exclusive ? Promise.all([barrier, ...readers]) : barrier).then(action);
+    const done = work.then(
+      () => {},
+      () => {},
+    );
+    if (exclusive) barrier = done;
+    else {
+      readers.add(done);
+      void done.then(() => readers.delete(done));
+    }
+    return work;
+  };
+}
 
 function parseJsonEnvelope(stdout) {
   const text = (stdout || "").trim();
@@ -31,6 +46,21 @@ export async function activate(host) {
   let closed = false;
   let frozen = false;
   let management = null;
+  let warning = "";
+  let maintenanceInfo;
+  const schedule = desktopQueue();
+  const notify = (reason) => {
+    if (!closed) host.emit?.("status-changed", { reason });
+  };
+  const report = (message) => {
+    warning = message;
+    notify("session-warning");
+  };
+  const archivePath = (id) => join(stateRoot, "sessions", id, "moon-report.html");
+  const isReport = async (path) => {
+    const stat = await lstat(path).catch(() => null);
+    return !!stat?.isFile() && stat.size > 0;
+  };
   const sessionPins = new Map();
   let job = null;
   const lifecycle = new AbortController();
@@ -41,7 +71,10 @@ export async function activate(host) {
   const sessionBinaries = new Map();
   const sessionsByChat = new Map();
   const sessionCreation = new Map();
-  const overlays = new Map();
+  const overlays = new Set();
+  // A CLI session isolates refs but all agents share one foreground desktop.
+  const observed = new Map();
+  let desktopRevision = 0;
 
   const config = {
     readOnly: Boolean(host.configuration?.readOnly),
@@ -97,7 +130,7 @@ export async function activate(host) {
     return run(info.cliPath, args, options);
   };
 
-  const scanHostedSessions = async (selectedId) => {
+  const scanHostedSessions = async (selectedId, live = true) => {
     const dir = join(stateRoot, "sessions");
     let entries;
     try {
@@ -107,6 +140,7 @@ export async function activate(host) {
       return {
         activeCount: 0,
         endedCount: 0,
+        latestCreatedAt: null,
         latestSessionId: null,
         latestTraceAvailable: false,
       };
@@ -128,8 +162,12 @@ export async function activate(host) {
         const traceDir = join(dir, entry.name, "trace");
         let hasTrace = false;
         try {
-          const traceFiles = await readdir(traceDir);
-          hasTrace = traceFiles.some((file) => file.endsWith(".jsonl"));
+          hasTrace = ended
+            ? await isReport(archivePath(entry.name))
+            : live &&
+              (await readdir(traceDir, { withFileTypes: true })).some(
+                (file) => file.isFile() && file.name.endsWith(".jsonl"),
+              );
         } catch {
           hasTrace = false;
         }
@@ -151,6 +189,7 @@ export async function activate(host) {
     return {
       activeCount,
       endedCount,
+      latestCreatedAt: latest?.createdAt ?? null,
       latestSessionId: latest?.id ?? null,
       latestTraceAvailable: Boolean(latest?.hasTrace),
     };
@@ -187,9 +226,11 @@ export async function activate(host) {
         throw new Error(envelope?.error?.message || "创建托管桌面会话失败。");
       }
       const sessionId = envelope.data.session_id;
+      if (typeof sessionId !== "string" || !/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$/.test(sessionId))
+        throw new Error("桌面会话标识无效。");
       sessionBinaries.set(sessionId, info.cliPath);
       sessionsByChat.set(key, sessionId);
-      if (context?.source !== "mcp") sessionPins.set(key, host.keepAlive());
+      if (!closed) sessionPins.set(key, host.keepAlive());
       return sessionId;
     })().finally(() => {
       sessionCreation.delete(key);
@@ -199,14 +240,14 @@ export async function activate(host) {
   };
 
   const readStatus = async (signal) => {
-    const info = await software.detect(signal);
-    const checkVersion = info.npm
-      ? software.latest(info, signal).catch(() => signal?.throwIfAborted())
-      : null;
-    const sessions = await scanHostedSessions();
+    const info = maintenanceInfo ?? (await software.detect(signal));
+    const checkVersion =
+      !maintenanceInfo && info.npm ? software.latest(info, signal).catch(() => null) : null;
+    const sessions = await scanHostedSessions(undefined, info.usable);
 
     let environment = {
       platform: process.platform,
+      partial: false,
       ok: false,
       supportedSurfaces: [],
       permissions: null,
@@ -214,7 +255,8 @@ export async function activate(host) {
       issue: "",
     };
 
-    if (info.usable) {
+    if (maintenanceInfo) environment.issue = "CLI 正在维护。";
+    else if (info.usable) {
       try {
         const res = await runCli(info, ["status"], {
           signal,
@@ -227,17 +269,32 @@ export async function activate(host) {
           const surfaces = Array.isArray(data.supported_surfaces) ? data.supported_surfaces : [];
           const permissions = data.permissions || null;
           const accDenied = permissions?.accessibility?.state === "denied";
+          const missing = [
+            ["accessibility", "辅助功能"],
+            ["screen_recording", "屏幕录制"],
+            ["automation", "自动化"],
+          ]
+            .filter(([key]) => ["denied", "unknown"].includes(permissions?.[key]?.state))
+            .map(([, label]) => label);
+          const privateRoot = data.state_root_privacy?.ok === true;
+          const healthy =
+            surfaces.length > 0 && !accDenied && data.adapter_healthy !== false && privateRoot;
           environment = {
+            partial: healthy && missing.length > 0,
             platform: data.platform || process.platform,
-            ok: surfaces.length > 0 && !accDenied && data.adapter_healthy !== false,
+            ok: healthy,
             supportedSurfaces: surfaces,
             permissions,
             stateRoot: data.state_root || stateRoot,
-            issue: accDenied
-              ? permissions?.accessibility?.suggestion || "缺少系统辅助功能权限，请授权后重试。"
-              : surfaces.length === 0
-                ? "未检测到可用的无障碍表面，请确认处于当前用户交互桌面会话中。"
-                : "",
+            issue: !privateRoot
+              ? "无法确认数据目录私有权限，请检查 CLI 及目录。"
+              : accDenied
+                ? permissions.accessibility.suggestion || "缺少辅助功能权限。"
+                : !healthy
+                  ? "当前交互桌面或适配器不可用。"
+                  : missing.length
+                    ? "部分权限缺失或未知：" + missing.join("、")
+                    : "",
           };
         } else {
           environment.issue = envelope?.error?.message || "无法读取 agent-desktop 环境状态。";
@@ -261,10 +318,12 @@ export async function activate(host) {
           : environment.issue;
 
     await checkVersion;
+    signal?.throwIfAborted();
     return {
       installation: software.summary(info),
       environment,
       sessions,
+      warning,
       operation: job,
       issue,
     };
@@ -275,7 +334,7 @@ export async function activate(host) {
     if (management || job?.state === "running") {
       throw new Error("当前已有 CLI 管理任务正在进行，请等待结束。");
     }
-    const info = await software.detect(lifecycle.signal, true);
+    const info = await schedule(false, () => software.detect(lifecycle.signal, true));
     if (!info.npm) {
       throw new Error(info.issue || "未检测到可用的 npm 环境，无法执行安装管理。");
     }
@@ -305,7 +364,8 @@ export async function activate(host) {
     host.emit?.("status-changed", { reason: "management-started" });
 
     const releaseManagement = host.keepAlive();
-    management = (async () => {
+    maintenanceInfo = info;
+    management = schedule(true, async () => {
       try {
         let target = "latest";
         if (action !== "uninstall") {
@@ -315,6 +375,8 @@ export async function activate(host) {
             action === "upgrade" ? `正在升级到 v${target}…` : `正在安装 v${target}…`;
           host.emit?.("status-changed", { reason: "management-progress" });
         }
+        lifecycle.signal.throwIfAborted();
+        await releaseAll();
         const observed = await software.mutate(action, info, target, lifecycle.signal);
         if (
           action === "uninstall"
@@ -332,21 +394,55 @@ export async function activate(host) {
         currentJob.error = error instanceof Error ? error.message : String(error);
         currentJob.endedAt = new Date().toISOString();
       } finally {
+        maintenanceInfo = undefined;
         management = null;
         releaseManagement();
         host.emit?.("status-changed", { reason: "management-finished" });
       }
-    })();
+    });
 
     return { operation: currentJob };
   };
 
+  const exportReport = async (cliPath, id, path, signal, timeoutMs) => {
+    const result = await runChildProcess(
+      cliPath,
+      ["--session", id, "trace", "export", "--limit", "0", "--out", path],
+      {
+        cwd: host.directory,
+        env: {
+          ...process.env,
+          AGENT_DESKTOP_SESSION: undefined,
+          AGENT_DESKTOP_AGENT_ID: undefined,
+          AGENT_DESKTOP_HOME: stateRoot,
+        },
+        timeoutMs,
+        signal,
+        label: "保存桌面追踪",
+      },
+    );
+    const env = parseJsonEnvelope(result.stdout);
+    if (result.code !== 0 || env?.ok !== true || !(await isReport(path)))
+      throw new Error("未能确认追踪报告已生成。");
+    if (env.data?.truncated || env.data?.screenshots_skipped) report("追踪报告有截断或遗漏截图。");
+  };
   const endSession = async (info, sessionId) => {
+    if (config.recordTrace && !(await isReport(archivePath(sessionId)))) {
+      const path = archivePath(sessionId);
+      try {
+        const pending = path + ".pending-" + randomUUID() + ".html";
+        await exportReport(info.cliPath, sessionId, pending, undefined, closed ? 5000 : 20000);
+        await rename(pending, path);
+      } catch {
+        report("会话结束前未能保存追踪，请检查会话目录。");
+      }
+    }
     const result = await runChildProcess(info.cliPath, ["session", "end", sessionId], {
       cwd: host.directory,
       env: {
         ...process.env,
         AGENT_DESKTOP_SESSION: undefined,
+        AGENT_DESKTOP_AGENT_ID: undefined,
         AGENT_DESKTOP_HOME: stateRoot,
       },
       timeoutMs: 3000,
@@ -357,11 +453,49 @@ export async function activate(host) {
     }
   };
 
+  async function releaseSession(key) {
+    await sessionCreation.get(key)?.catch(() => {});
+    const id = sessionsByChat.get(key);
+    if (!id) return;
+    try {
+      await endSession({ cliPath: sessionBinaries.get(id) }, id);
+      sessionBinaries.delete(id);
+    } catch (error) {
+      report("桌面会话结束未确认，请检查 CLI 安装和会话目录。");
+      throw error;
+    } finally {
+      sessionsByChat.delete(key);
+      sessionPins.get(key)?.();
+      sessionPins.delete(key);
+      overlays.delete(id);
+      observed.delete(id);
+      notify("session-ended");
+    }
+  }
+  async function releaseAll() {
+    const current = new Set(sessionsByChat.values());
+    const previouslyFailed = [...sessionBinaries.keys()].filter((id) => !current.has(id));
+    const ended = await Promise.allSettled([
+      ...[...sessionsByChat.keys()].map(releaseSession),
+      ...previouslyFailed.map(async (id) => {
+        await endSession({ cliPath: sessionBinaries.get(id) }, id);
+        sessionBinaries.delete(id);
+      }),
+    ]);
+    if (ended.some((item) => item.status === "rejected"))
+      throw new Error("桌面会话释放未确认，请检查 CLI 后重试。");
+  }
+
   const executeToolCommand = async (mode, input, context, signal) => {
     ensureAvailable();
     if (management) throw new Error("CLI 正在维护，请等待任务结束。");
+    return schedule(mode === "act", () => executeNow(mode, input, context, signal));
+  };
+  const executeNow = async (mode, input, context, signal) => {
+    ensureAvailable();
+    signal?.throwIfAborted();
     const combinedSignal = signal ? AbortSignal.any([lifecycle.signal, signal]) : lifecycle.signal;
-    const args = Array.isArray(input?.arguments) ? input.arguments : [];
+    const args = Array.isArray(input?.arguments) ? [...input.arguments] : [];
     const stdinText = typeof input?.stdinText === "string" ? input.stdinText : undefined;
     const policy = validateCommandPolicy({
       mode,
@@ -370,74 +504,110 @@ export async function activate(host) {
       stdinText,
     });
 
+    for (const file of policy.files) {
+      combinedSignal.throwIfAborted();
+      if (typeof file.path !== "string" || !file.path.trim() || file.path.includes("\0"))
+        throw new Error("剪贴板文件路径无效。");
+      const path = resolve(host.directory, file.path);
+      const stat = await lstat(path).catch(() => null);
+      if (!stat || !(stat.isFile() || (!file.image && stat.isDirectory())))
+        throw new Error("剪贴板仅接受存在的普通文件或目录引用，图片须为普通 PNG 文件。");
+    }
     const info = await software.detect(combinedSignal);
     if (!info.usable) {
       throw new Error(info.issue || "尚未安装可用的 agent-desktop CLI，请先在插件页安装。");
     }
 
+    let overlayWarning, sessionId;
     const finalArgs = [...args];
     const skipSession = ["version", "skills", "status", "permissions"].includes(policy.command);
     if (!skipSession) {
-      const sessionId = await ensureChatSession(info, context, combinedSignal);
+      sessionId = await ensureChatSession(info, context, combinedSignal);
+      combinedSignal.throwIfAborted();
+      if (sessionBinaries.get(sessionId) !== info.cliPath)
+        throw new Error("CLI 路径已变化，请结束会话后重新观察。");
+      if (mode === "act" && observed.has(sessionId) && observed.get(sessionId) !== desktopRevision)
+        throw new Error("其他会话已操作桌面，本次操作未执行。请重新观察并核对当前窗口。");
       finalArgs.unshift("--session", sessionId);
       if (mode === "act" && config.cursorOverlay) {
         if (!overlays.has(sessionId)) {
-          overlays.set(
-            sessionId,
-            runCli(info, ["--session", sessionId, "cursor-overlay", "enable"], {
-              timeoutMs: 3000,
-              label: "启用桌面操作光标提示",
-            }).catch(() => {}),
-          );
+          const enabled = await runCli(info, ["--session", sessionId, "cursor-overlay", "enable"], {
+            signal: combinedSignal,
+            timeoutMs: 3000,
+            label: "启用桌面操作光标提示",
+          }).catch(() => null);
+          combinedSignal.throwIfAborted();
+          const envelope = parseJsonEnvelope(enabled?.stdout);
+          if (enabled?.code === 0 && envelope?.ok && envelope.data?.rendered === true) {
+            overlays.add(sessionId);
+            if (warning.startsWith("光标未显示")) warning = "";
+          } else {
+            overlayWarning = "光标未显示，下次操作将重试。";
+            report(overlayWarning);
+          }
         }
-        await overlays.get(sessionId);
       }
     }
-
-    const res = await runCli(info, finalArgs, {
-      signal: combinedSignal,
-      timeoutMs: 60000,
-      stdinText,
-      label: `agent-desktop ${policy.command}`,
-    });
-
-    return formatDesktopToolResult({
+    combinedSignal.throwIfAborted();
+    let res;
+    const firstUse = sessionId && !observed.has(sessionId);
+    if (mode === "act") observed.set(sessionId, ++desktopRevision);
+    try {
+      res = await runCli(info, finalArgs, {
+        signal: combinedSignal,
+        timeoutMs: 65000,
+        stdinText,
+        label: "agent-desktop " + policy.command,
+      });
+    } catch {
+      combinedSignal.throwIfAborted();
+      throw new Error(
+        mode === "act"
+          ? "操作中断或超时，结果未知，请重新观察，禁止直接重试。"
+          : "观察失败，请检查桌面权限或缩小观察范围。",
+      );
+    }
+    if (firstUse) notify("session-updated");
+    const result = formatDesktopToolResult({
       stdout: res.stdout,
-      stderr: res.stderr,
+      mode,
+      warning: overlayWarning,
       code: res.code,
       command: policy.command,
     });
+    if (
+      sessionId &&
+      mode === "observe" &&
+      !result.isError &&
+      ["snapshot", "find", "get", "is", "screenshot", "list-windows", "list-surfaces"].includes(
+        policy.command,
+      )
+    )
+      observed.set(sessionId, desktopRevision);
+    return result;
   };
 
-  const sharedTools = [
-    {
-      name: "desktop_observe",
-      shareable: true,
-      annotations: { readOnlyHint: true },
-      description:
-        '只读观察桌面窗口与无障碍树（snapshot / find / get / is / screenshot / list-apps / list-windows / list-surfaces / status / permissions / skills）。首次使用建议先调用 ["skills", "get", "desktop"] 与 ["skills", "get", "platform"] 了解引用与重试规范。',
-      inputSchema: observeInputSchema,
-      summarize: summarizeDesktopControl,
-      execute: (input, context, signal) => executeToolCommand("observe", input, context, signal),
-    },
-    {
-      name: "desktop_act",
-      shareable: true,
-      annotations: { readOnlyHint: false, destructiveHint: true },
-      description:
-        "对桌面应用执行受控交互（click / set-value / type / press / scroll / launch / focus-window / wait / batch 等）。受插件安全策略（只读模式、--headed 物理输入、剪贴板、应用启停）守卫。输入敏感文本时优先传 stdinText 并配合 --stdin。",
-      inputSchema: actInputSchema,
-      summarize: summarizeDesktopControl,
-      execute: (input, context, signal) => executeToolCommand("act", input, context, signal),
-    },
-  ];
+  const sharedTools = desktopTools.map((tool) => ({
+    ...tool,
+    execute: (input, context, signal) =>
+      executeToolCommand(tool.annotations.readOnlyHint ? "observe" : "act", input, context, signal),
+  }));
 
   const operation = (name, action) => ({
     ...desktopControlOperations[name],
     execute: async (input, _context, signal) => {
       ensureAvailable();
       const combined = signal ? AbortSignal.any([lifecycle.signal, signal]) : lifecycle.signal;
-      return { value: await action(input || {}, combined) };
+      const invoke = () => {
+        combined.throwIfAborted();
+        return action(input || {}, combined);
+      };
+      if (["install", "upgrade", "uninstall"].includes(name)) return { value: await invoke() };
+      if (management) {
+        if (name === "status") return { value: await invoke() };
+        throw new Error("CLI 正在维护。");
+      }
+      return { value: await schedule(!["status", "probe-windows"].includes(name), invoke) };
     },
   });
 
@@ -445,19 +615,7 @@ export async function activate(host) {
     sharedTools,
     async endChatSession(context) {
       if (closed) return;
-      const key = sessionKey(context);
-      await sessionCreation.get(key)?.catch(() => {});
-      const sessionId = sessionsByChat.get(key);
-      if (!sessionId) return;
-      const info = await software.detect();
-      if (closed || !info.usable) return;
-      await endSession(info, sessionId);
-      sessionBinaries.delete(sessionId);
-      sessionsByChat.delete(key);
-      sessionPins.get(key)?.();
-      sessionPins.delete(key);
-      overlays.delete(sessionId);
-      host.emit?.("status-changed", { reason: "session-ended" });
+      await schedule(true, () => releaseSession(sessionKey(context)));
     },
     operations: {
       status: operation("status", (_input, signal) => readStatus(signal)),
@@ -559,7 +717,6 @@ export async function activate(host) {
         return env.data;
       }),
       "export-trace": operation("export-trace", async (input, signal) => {
-        const info = await software.detect(signal);
         const requestedId = input.sessionId?.trim();
         const sessions = await scanHostedSessions(requestedId);
         const sessionId = sessions.latestSessionId;
@@ -567,15 +724,14 @@ export async function activate(host) {
           throw new Error("未找到可导出的托管会话追踪。");
         }
         await mkdir(exportsRoot, { recursive: true, mode: 0o700 });
-        const outPath = join(exportsRoot, `trace-${sessionId}-${randomUUID()}.html`);
-        const res = await runCli(
-          info,
-          ["--session", sessionId, "trace", "export", "--out", outPath],
-          { signal, timeoutMs: 20000, label: "导出操作追踪" },
-        );
-        const env = parseJsonEnvelope(res.stdout);
-        if (res.code !== 0 || !env?.ok) {
-          throw new Error(env?.error?.message || "导出追踪报告失败。");
+        if (!(await lstat(exportsRoot)).isDirectory()) throw new Error("导出目录无效。");
+        const outPath = join(exportsRoot, "trace-" + sessionId + "-" + randomUUID() + ".html");
+        if (await isReport(archivePath(sessionId)))
+          await copyFile(archivePath(sessionId), outPath, constants.COPYFILE_EXCL);
+        else {
+          const info = await software.detect(signal);
+          if (!info.usable) throw new Error("请先恢复 CLI。");
+          await exportReport(info.cliPath, sessionId, outPath, signal, 20000);
         }
         return { sessionId, path: outPath };
       }),
@@ -610,24 +766,9 @@ export async function activate(host) {
     async close() {
       closed = true;
       frozen = true;
-      await Promise.allSettled(sessionCreation.values());
       lifecycle.abort();
-      await Promise.allSettled(overlays.values());
-      const ended = await Promise.allSettled(
-        [...sessionBinaries].map(async ([id, cliPath]) => {
-          await endSession({ cliPath }, id);
-          sessionBinaries.delete(id);
-        }),
-      );
-      const failures = ended.filter((item) => item.status === "rejected");
-      if (failures.length)
-        throw new AggregateError(
-          failures.map((item) => item.reason),
-          "桌面会话释放未确认。",
-        );
-      for (const release of sessionPins.values()) release();
-      sessionPins.clear();
-      sessionsByChat.clear();
+      await Promise.allSettled(sessionCreation.values());
+      await schedule(true, releaseAll);
       overlays.clear();
     },
   };
