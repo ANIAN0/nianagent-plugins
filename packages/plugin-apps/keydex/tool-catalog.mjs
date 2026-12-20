@@ -22,18 +22,22 @@ export const READ_ONLY_TOOLS = new Set([
 export const DESTRUCTIVE_TOOLS = new Set(["api_write"]);
 import { declareApplicationTools } from "@moon/plugin-app-kit/tool-bridge.mjs";
 
+const projectPaging = object({
+  offset: int("从第几项开始，默认 0", 0),
+  limit: int("返回数量，默认 100", 1, 100),
+});
 export const toolSpecifications = [
   {
     shareable: true,
     name: "get_status",
     description: "检查本机 Keydex 服务连通性、当前登录身份、PM 平台登录状态及已加入的项目列表。",
-    inputSchema: object(),
+    inputSchema: projectPaging,
   },
   {
     shareable: true,
     name: "pm_list_projects",
     description: "列出当前用户在 Keydex PM 平台已加入的所有项目（含 projectKey 与名称）。",
-    inputSchema: object(),
+    inputSchema: projectPaging,
   },
   {
     shareable: true,
@@ -98,14 +102,31 @@ export const toolSpecifications = [
         filters: {
           type: "array",
           description:
-            "筛选条件数组，每项为 { field, operator, value, valueEnd? }，如 field=issue_type/state_id/assignee_user_id/iteration_id/priority/labels，operator=eq/ne/in/contains/between/gte/lte。",
-          items: { type: "object" },
+            "筛选条件，between 同时提供 value 和 valueEnd。gte 和 lte 仅限服务明确支持时使用",
+          items: object(
+            {
+              field: str("字段", { minLength: 1 }),
+              operator: str("运算符", {
+                enum: ["eq", "ne", "contains", "empty", "in", "between", "gte", "lte"],
+              }),
+              value: {},
+              valueEnd: {},
+            },
+            ["field", "operator"],
+          ),
           maxItems: 20,
         },
         sorts: {
           type: "array",
-          description: "排序规则数组，每项为 { field, direction: 'asc'|'desc' }",
-          items: { type: "object" },
+          description: "排序规则，提供 field 和 order",
+          items: object(
+            {
+              field: str("字段", { minLength: 1 }),
+              order: str("排序方向", { enum: ["asc", "desc"] }),
+              direction: str("排序方向，与 order 二选一", { enum: ["asc", "desc"] }),
+            },
+            ["field"],
+          ),
           maxItems: 6,
         },
         page: int("页码（从 1 开始）", 1, 1000),
@@ -213,7 +234,8 @@ export const toolSpecifications = [
   {
     shareable: true,
     name: "pm_create_issue",
-    description: "在指定 PM 项目中创建新事项（需求、任务或缺陷），属于写入操作。",
+    description:
+      "在指定 PM 项目中创建新事项（需求、任务或缺陷），扩展字段依赖服务支持，负责人、截止日期和正文可能分步提交。部分完成时请核对已有事项，不要重复创建。",
     inputSchema: object(
       {
         projectKey: str("项目标识 key", { minLength: 1 }),
@@ -242,7 +264,8 @@ export const toolSpecifications = [
   {
     shareable: true,
     name: "pm_update_issue",
-    description: "更新指定 PM 事项的标题、优先级、负责人、日期或工时等字段，属于写入操作。",
+    description:
+      "至少提供一个变更字段。修复人、验证人和自定义字段依赖服务支持。更新指定 PM 事项的标题、优先级、负责人、日期或工时等字段，属于写入操作。",
     inputSchema: object(
       {
         projectKey: str("项目标识 key", { minLength: 1 }),
@@ -375,7 +398,7 @@ export const toolSpecifications = [
     shareable: true,
     name: "api_read",
     description:
-      "调用 Keydex 本地只读 HTTP 接口（用于专用工具未覆盖的只读查询，仅允许 /api/... 的 GET 或查询型 POST）。",
+      "调用 Keydex 本地只读 HTTP 接口（用于专用工具未覆盖的只读查询，仅允许已登记的只读 GET 或查询型 POST，范围可跨模块）。",
     inputSchema: object(
       {
         method: str("HTTP 方法，默认 GET", { enum: ["GET", "POST"] }),
@@ -398,7 +421,7 @@ export const toolSpecifications = [
     shareable: true,
     name: "api_write",
     description:
-      "调用 Keydex 本地写入 HTTP 接口（用于专用工具未覆盖的写入/变更操作，允许 /api/... 的 POST/PUT/PATCH/DELETE，受只读模式限制）。",
+      "调用 Keydex 本地写入 HTTP 接口（用于专用工具未覆盖的写入/变更操作，可跨模块修改数据，包括删除和账号操作，允许 /api/... 的 POST/PUT/PATCH/DELETE，受只读模式限制）。",
     inputSchema: object(
       {
         method: str("HTTP 方法", {

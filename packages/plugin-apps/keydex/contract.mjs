@@ -24,6 +24,7 @@ const toolItem = object({
   description: str("工具说明"),
   effect: str("读写分类", { enum: ["read", "write"] }),
   destructive: bool("是否属于破坏性操作"),
+  commands: { type: "array", items: object({ name: str("操作名"), description: str("操作说明") }) },
   enabled: bool("当前模式下是否允许执行"),
 });
 
@@ -45,7 +46,7 @@ const connectionState = object({
   projectCount: int("当前可见 PM 项目数", 0),
   projects: { type: "array", items: projectSummary, maxItems: 100 },
   checkedAt: nullable(str("最近检测时间 ISO 8601")),
-  error: str("最近失败原因；正常时为空"),
+  error: str("探测失败或部分能力不可用的说明"),
 });
 
 export const keydexStatus = object({
@@ -65,7 +66,7 @@ const testResult = object({
   pmUser: nullable(str("PM 平台登录用户")),
   projectCount: int("当前可见 PM 项目数", 0),
   latencyMs: int("本次探测耗时（毫秒）", 0),
-  error: str("失败原因；成功时为空"),
+  error: str("失败或部分能力不可用的说明"),
 });
 
 const operation = (title, input, value, effect, example = {}) => ({

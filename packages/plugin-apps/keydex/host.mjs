@@ -6,7 +6,7 @@ import {
   formatToolError,
 } from "@moon/plugin-app-kit/tools.mjs";
 import { redactSensitive } from "@moon/plugin-app-kit/redact.mjs";
-import { createKeydexClient, normalizeBaseUrl } from "./client.mjs";
+import { createKeydexClient, projectPage } from "./client.mjs";
 import { keydexOperations } from "./contract.mjs";
 
 function summarizeProjects(pmAuth) {
@@ -19,7 +19,7 @@ function summarizeProjects(pmAuth) {
 
 export async function activate(host) {
   const config = {
-    installDir: String(host.configuration?.installDir || "D:\\tool\\Keydex").trim(),
+    installDir: String(host.configuration?.installDir ?? "D:\\tool\\Keydex").trim(),
     baseUrl: String(host.configuration?.baseUrl || "").trim(),
     timeoutSeconds: Number(host.configuration?.timeoutSeconds) || 30,
     readOnly: Boolean(host.configuration?.readOnly),
@@ -43,7 +43,7 @@ export async function activate(host) {
     error: "",
   };
 
-  const client = createKeydexClient({ config, exec: host.processes.exec });
+  const session = createKeydexClient({ config, exec: host.processes.exec });
 
   const ensureAvailable = () => {
     if (closed) throw new Error("Keydex 插件已停用。");
@@ -51,8 +51,12 @@ export async function activate(host) {
   };
 
   const runners = {
-    get_status: async (_input, _ctx, signal) => {
-      const res = await client.getStatus(signal);
+    get_status: async (input, _ctx, signal) => {
+      const res = await session(signal).getStatus();
+      const page = projectPage(
+        Array.isArray(res.pmAuth.projects) ? res.pmAuth.projects : [],
+        input,
+      );
       return {
         baseUrl: res.endpoint.baseUrl,
         source: res.endpoint.source,
@@ -61,31 +65,33 @@ export async function activate(host) {
         pmState: res.pmAuth?.state || "UNKNOWN",
         pmUser: res.pmAuth?.user || null,
         activeProject: res.pmAuth?.activeProject?.project || null,
-        projects: summarizeProjects(res.pmAuth),
+        ...page,
+        projects: summarizeProjects(page),
+        warnings: res.warnings,
       };
     },
-    pm_list_projects: (_input, _ctx, signal) => client.pmListProjects(signal),
-    pm_query_workbench: (input, _ctx, signal) => client.pmQueryWorkbench(input, signal),
-    pm_get_project_metadata: (input, _ctx, signal) => client.pmGetProjectMetadata(input, signal),
-    pm_query_issues: (input, _ctx, signal) => client.pmQueryIssues(input, signal),
-    pm_get_issue: (input, _ctx, signal) => client.pmGetIssue(input, signal),
-    pm_query_iterations: (input, _ctx, signal) => client.pmQueryIterations(input, signal),
-    pm_query_docs: (input, _ctx, signal) => client.pmQueryDocs(input, signal),
-    pm_get_doc: (input, _ctx, signal) => client.pmGetDoc(input, signal),
-    pm_query_affairs: (input, _ctx, signal) => client.pmQueryAffairs(input, signal),
-    pm_create_issue: (input, _ctx, signal) => client.pmCreateIssue(input, signal),
-    pm_update_issue: (input, _ctx, signal) => client.pmUpdateIssue(input, signal),
-    pm_transition_issue: (input, _ctx, signal) => client.pmTransitionIssue(input, signal),
-    pm_add_issue_comment: (input, _ctx, signal) => client.pmAddIssueComment(input, signal),
-    kb_list_spaces: (_input, _ctx, signal) => client.kbListSpaces(signal),
-    kb_search: (input, _ctx, signal) => client.kbSearch(input, signal),
-    kb_get_tree: (input, _ctx, signal) => client.kbGetTree(input, signal),
-    kb_read_file: (input, _ctx, signal) => client.kbReadFile(input, signal),
+    pm_list_projects: (input, _ctx, signal) => session(signal).pmListProjects(input),
+    pm_query_workbench: (input, _ctx, signal) => session(signal).pmQueryWorkbench(input),
+    pm_get_project_metadata: (input, _ctx, signal) => session(signal).pmGetProjectMetadata(input),
+    pm_query_issues: (input, _ctx, signal) => session(signal).pmQueryIssues(input),
+    pm_get_issue: (input, _ctx, signal) => session(signal).pmGetIssue(input),
+    pm_query_iterations: (input, _ctx, signal) => session(signal).pmQueryIterations(input),
+    pm_query_docs: (input, _ctx, signal) => session(signal).pmQueryDocs(input),
+    pm_get_doc: (input, _ctx, signal) => session(signal).pmGetDoc(input),
+    pm_query_affairs: (input, _ctx, signal) => session(signal).pmQueryAffairs(input),
+    pm_create_issue: (input, _ctx, signal) => session(signal).pmCreateIssue(input),
+    pm_update_issue: (input, _ctx, signal) => session(signal).pmUpdateIssue(input),
+    pm_transition_issue: (input, _ctx, signal) => session(signal).pmTransitionIssue(input),
+    pm_add_issue_comment: (input, _ctx, signal) => session(signal).pmAddIssueComment(input),
+    kb_list_spaces: (_input, _ctx, signal) => session(signal).kbListSpaces(),
+    kb_search: (input, _ctx, signal) => session(signal).kbSearch(input),
+    kb_get_tree: (input, _ctx, signal) => session(signal).kbGetTree(input),
+    kb_read_file: (input, _ctx, signal) => session(signal).kbReadFile(input),
     collaboration_query_items: (input, _ctx, signal) =>
-      client.collaborationQueryItems(input, signal),
-    notice_list: (input, _ctx, signal) => client.noticeList(input, signal),
-    api_read: (input, _ctx, signal) => client.apiRead(input, signal),
-    api_write: (input, _ctx, signal) => client.apiWrite(input, signal),
+      session(signal).collaborationQueryItems(input),
+    notice_list: (input, _ctx, signal) => session(signal).noticeList(input),
+    api_read: (input, _ctx, signal) => session(signal).apiRead(input),
+    api_write: (input, _ctx, signal) => session(signal).apiWrite(input),
   };
   const toolSpecs = toolSpecifications.map((spec) => ({ ...spec, run: runners[spec.name] }));
 
@@ -114,7 +120,19 @@ export async function activate(host) {
               ? AbortSignal.any([lifecycle.signal, signal])
               : lifecycle.signal;
             const data = await spec.run(input || {}, context || {}, combined);
-            return formatToolResult(data);
+            try {
+              return formatToolResult(data, {
+                overflowError: "结果过大，请使用 offset/limit、减小 pageSize 或缩小查询条件。",
+              });
+            } catch (error) {
+              if (readOnly) throw error;
+              return formatToolResult({
+                status: data.status,
+                id: data.data?.id ?? data.id,
+                operationId: data.operationId,
+                warning: "写入响应过大，请查询实际记录，勿重复提交。",
+              });
+            }
           } catch (error) {
             return formatToolError(error);
           }
@@ -132,14 +150,19 @@ export async function activate(host) {
       ...connection,
       projects: [...connection.projects],
     },
-    tools: agentTools.describeTools(config.readOnly),
+    tools: agentTools.describeTools(config.readOnly).map((tool) => ({
+      ...tool,
+      commands: (
+        agentTools.piTools.find((entry) => entry.sharedName === tool.name)?.commands ?? []
+      ).map(({ name, description }) => ({ name, description })),
+    })),
   });
 
   const businessState = () => {
     const suffix = config.readOnly ? "（只读）" : "";
     if (connection.state === "connected") {
       const user = connection.pmUser || connection.identityUser;
-      return `已连接 ${connection.baseUrl}${user ? ` · ${user}` : ""}${suffix}`;
+      return `${connection.error ? "部分可用" : "已连接"} ${connection.baseUrl}${user ? ` · ${user}` : ""}${suffix}`;
     }
     if (connection.state === "error") {
       return `连接异常：${connection.error.slice(0, 60)}`;
@@ -167,11 +190,11 @@ export async function activate(host) {
       testConnection: operation("testConnection", async (_input, signal) => {
         const started = Date.now();
         try {
-          if (config.baseUrl) normalizeBaseUrl(config.baseUrl);
-          const res = await client.getStatus(signal, true);
+          const res = await session(signal).getStatus(true);
           signal.throwIfAborted();
           const latencyMs = Math.max(0, Date.now() - started);
-          const identityUser = res.identity?.user?.display_name || null;
+          const identityUser =
+            res.identity?.user?.display_name || res.identity?.user?.displayName || null;
           const pmState = String(res.pmAuth?.state || "UNKNOWN");
           const pmUser = res.pmAuth?.user?.username || null;
           const projects = summarizeProjects(res.pmAuth);
@@ -183,10 +206,10 @@ export async function activate(host) {
             identityUser,
             pmState,
             pmUser,
-            projectCount: projects.length,
+            projectCount: Array.isArray(res.pmAuth.projects) ? res.pmAuth.projects.length : 0,
             projects,
             checkedAt: new Date().toISOString(),
-            error: "",
+            error: res.warnings.join("；"),
           };
           host.emit?.("status-changed", { reason: "connection-tested" });
           return {
@@ -195,9 +218,9 @@ export async function activate(host) {
             identityUser,
             pmState,
             pmUser,
-            projectCount: projects.length,
+            projectCount: Array.isArray(res.pmAuth.projects) ? res.pmAuth.projects.length : 0,
             latencyMs,
-            error: "",
+            error: res.warnings.join("；"),
           };
         } catch (error) {
           signal.throwIfAborted();
@@ -240,7 +263,6 @@ export async function activate(host) {
     close() {
       closed = true;
       frozen = true;
-      client.invalidateCache();
       lifecycle.abort();
     },
   };

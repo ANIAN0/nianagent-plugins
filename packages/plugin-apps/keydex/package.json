@@ -1,7 +1,7 @@
 {
   "name": "@moon/keydex-app",
   "displayName": "Keydex",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "private": true,
   "description": "直连本机 Keydex agent-server HTTP 接口，为 Agent 提供 PM 项目管理、知识库、协作事项与通知工具，并支持经 MCP 网关对外共享。",
   "type": "module",
@@ -68,8 +68,12 @@
       ],
       "piTools": [
         "moon_ext__keydex__help",
-        "moon_ext__keydex__read",
-        "moon_ext__keydex__run",
+        "moon_ext__keydex__pm_read",
+        "moon_ext__keydex__pm_run",
+        "moon_ext__keydex__kb_read",
+        "moon_ext__keydex__collaboration_read",
+        "moon_ext__keydex__get_status",
+        "moon_ext__keydex__notice_list",
         "moon_ext__keydex__api_read",
         "moon_ext__keydex__api_write"
       ]
@@ -216,7 +220,7 @@
                     },
                     "error": {
                       "type": "string",
-                      "description": "最近失败原因；正常时为空"
+                      "description": "探测失败或部分能力不可用的说明"
                     }
                   },
                   "required": [
@@ -259,6 +263,27 @@
                         "type": "boolean",
                         "description": "是否属于破坏性操作"
                       },
+                      "commands": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "name": {
+                              "type": "string",
+                              "description": "操作名"
+                            },
+                            "description": {
+                              "type": "string",
+                              "description": "操作说明"
+                            }
+                          },
+                          "required": [
+                            "name",
+                            "description"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
                       "enabled": {
                         "type": "boolean",
                         "description": "当前模式下是否允许执行"
@@ -269,6 +294,7 @@
                       "description",
                       "effect",
                       "destructive",
+                      "commands",
                       "enabled"
                     ],
                     "additionalProperties": false
@@ -419,7 +445,7 @@
                     },
                     "error": {
                       "type": "string",
-                      "description": "最近失败原因；正常时为空"
+                      "description": "探测失败或部分能力不可用的说明"
                     }
                   },
                   "required": [
@@ -462,6 +488,27 @@
                         "type": "boolean",
                         "description": "是否属于破坏性操作"
                       },
+                      "commands": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "name": {
+                              "type": "string",
+                              "description": "操作名"
+                            },
+                            "description": {
+                              "type": "string",
+                              "description": "操作说明"
+                            }
+                          },
+                          "required": [
+                            "name",
+                            "description"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
                       "enabled": {
                         "type": "boolean",
                         "description": "当前模式下是否允许执行"
@@ -472,6 +519,7 @@
                       "description",
                       "effect",
                       "destructive",
+                      "commands",
                       "enabled"
                     ],
                     "additionalProperties": false
@@ -500,7 +548,8 @@
         "effect": "读取当前配置摘要、最近连通状态、PM 项目概览与可用工具清单。",
         "example": {},
         "condition": "Keydex 插件已启用，仅本机插件详情页可探测连接与查看状态。",
-        "errors": "未发现运行中的 Keydex agent-server 进程、地址无效、服务不可达、请求取消或超时。"
+        "errors": "未发现运行中的 Keydex agent-server 进程、地址无效、服务不可达、请求取消或超时。",
+        "timeoutMs": 135000
       },
       "testConnection": {
         "title": "探测本机 Keydex 服务连接",
@@ -562,7 +611,7 @@
                 },
                 "error": {
                   "type": "string",
-                  "description": "失败原因；成功时为空"
+                  "description": "失败或部分能力不可用的说明"
                 }
               },
               "required": [
@@ -635,7 +684,7 @@
                 },
                 "error": {
                   "type": "string",
-                  "description": "失败原因；成功时为空"
+                  "description": "失败或部分能力不可用的说明"
                 }
               },
               "required": [
@@ -661,7 +710,8 @@
         "effect": "自动发现或连接配置的 Keydex agent-server 地址，检查身份与 PM 平台登录状态。",
         "example": {},
         "condition": "Keydex 插件已启用，仅本机插件详情页可探测连接与查看状态。",
-        "errors": "未发现运行中的 Keydex agent-server 进程、地址无效、服务不可达、请求取消或超时。"
+        "errors": "未发现运行中的 Keydex agent-server 进程、地址无效、服务不可达、请求取消或超时。",
+        "timeoutMs": 135000
       },
       "tool_help": {
         "input": {
@@ -702,9 +752,10 @@
           "additionalProperties": false
         },
         "readOnly": true,
-        "toolOnly": true
+        "toolOnly": true,
+        "timeoutMs": 135000
       },
-      "tool_read": {
+      "tool_pm_read": {
         "input": {
           "type": "object",
           "properties": {
@@ -750,9 +801,10 @@
           "additionalProperties": false
         },
         "readOnly": true,
-        "toolOnly": true
+        "toolOnly": true,
+        "timeoutMs": 135000
       },
-      "tool_run": {
+      "tool_pm_run": {
         "input": {
           "type": "object",
           "properties": {
@@ -798,7 +850,204 @@
           "additionalProperties": false
         },
         "readOnly": false,
-        "toolOnly": true
+        "toolOnly": true,
+        "timeoutMs": 135000
+      },
+      "tool_kb_read": {
+        "input": {
+          "type": "object",
+          "properties": {
+            "operation": {
+              "type": "string",
+              "description": "操作名。用本插件的 help 查看目录。",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            "args": {
+              "type": "object",
+              "additionalProperties": true,
+              "description": "符合该操作 Schema 的参数对象，无参数时可省略。"
+            }
+          },
+          "required": [
+            "operation"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "content": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            },
+            "details": {
+              "type": "object"
+            },
+            "structuredContent": {
+              "type": "object"
+            },
+            "isError": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "content"
+          ],
+          "additionalProperties": false
+        },
+        "readOnly": true,
+        "toolOnly": true,
+        "timeoutMs": 135000
+      },
+      "tool_collaboration_read": {
+        "input": {
+          "type": "object",
+          "properties": {
+            "operation": {
+              "type": "string",
+              "description": "操作名。用本插件的 help 查看目录。",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            "args": {
+              "type": "object",
+              "additionalProperties": true,
+              "description": "符合该操作 Schema 的参数对象，无参数时可省略。"
+            }
+          },
+          "required": [
+            "operation"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "content": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            },
+            "details": {
+              "type": "object"
+            },
+            "structuredContent": {
+              "type": "object"
+            },
+            "isError": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "content"
+          ],
+          "additionalProperties": false
+        },
+        "readOnly": true,
+        "toolOnly": true,
+        "timeoutMs": 135000
+      },
+      "tool_get_status": {
+        "input": {
+          "type": "object",
+          "properties": {
+            "offset": {
+              "type": "integer",
+              "description": "从第几项开始，默认 0",
+              "minimum": 0
+            },
+            "limit": {
+              "type": "integer",
+              "description": "返回数量，默认 100",
+              "minimum": 1,
+              "maximum": 100
+            }
+          },
+          "required": [],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "content": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            },
+            "details": {
+              "type": "object"
+            },
+            "structuredContent": {
+              "type": "object"
+            },
+            "isError": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "content"
+          ],
+          "additionalProperties": false
+        },
+        "readOnly": true,
+        "toolOnly": true,
+        "timeoutMs": 135000
+      },
+      "tool_notice_list": {
+        "input": {
+          "type": "object",
+          "properties": {
+            "cursor": {
+              "type": "integer",
+              "description": "分页游标（默认 0）",
+              "minimum": 0
+            },
+            "limit": {
+              "type": "integer",
+              "description": "返回条数（1-100，默认 20）",
+              "minimum": 1,
+              "maximum": 100
+            },
+            "unreadOnly": {
+              "type": "boolean",
+              "description": "是否仅返回未读消息（默认 false）"
+            }
+          },
+          "required": [],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "content": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            },
+            "details": {
+              "type": "object"
+            },
+            "structuredContent": {
+              "type": "object"
+            },
+            "isError": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "content"
+          ],
+          "additionalProperties": false
+        },
+        "readOnly": true,
+        "toolOnly": true,
+        "timeoutMs": 135000
       },
       "tool_api_read": {
         "input": {
@@ -856,7 +1105,8 @@
           "additionalProperties": false
         },
         "readOnly": true,
-        "toolOnly": true
+        "toolOnly": true,
+        "timeoutMs": 135000
       },
       "tool_api_write": {
         "input": {
@@ -917,7 +1167,8 @@
           "additionalProperties": false
         },
         "readOnly": false,
-        "toolOnly": true
+        "toolOnly": true,
+        "timeoutMs": 135000
       }
     },
     "piTools": [
@@ -937,14 +1188,14 @@
         }
       },
       {
-        "name": "moon_ext__keydex__read",
-        "label": "Keydex · read",
-        "operation": "tool_read",
-        "description": "查询 Keydex 登录状态、项目、工单、迭代、文档、知识库和通知。只读。用同插件 help 查询操作名和参数。",
+        "name": "moon_ext__keydex__pm_read",
+        "label": "Keydex · pm_read",
+        "operation": "tool_pm_read",
+        "description": "查询 PM 项目、工单、迭代、文档和事项。只读。用同插件 help 查询操作名和参数。",
         "resource": "record",
         "effect": "read",
         "shareable": true,
-        "sharedName": "read",
+        "sharedName": "pm_read",
         "annotations": {
           "readOnlyHint": true,
           "destructiveHint": false,
@@ -953,23 +1204,24 @@
         },
         "commands": [
           {
-            "name": "get_status",
-            "description": "检查本机 Keydex 服务连通性、当前登录身份、PM 平台登录状态及已加入的项目列表。",
-            "effect": "read",
-            "inputSchema": {
-              "type": "object",
-              "properties": {},
-              "required": [],
-              "additionalProperties": false
-            }
-          },
-          {
             "name": "pm_list_projects",
             "description": "列出当前用户在 Keydex PM 平台已加入的所有项目（含 projectKey 与名称）。",
             "effect": "read",
             "inputSchema": {
               "type": "object",
-              "properties": {},
+              "properties": {
+                "offset": {
+                  "type": "integer",
+                  "description": "从第几项开始，默认 0",
+                  "minimum": 0
+                },
+                "limit": {
+                  "type": "integer",
+                  "description": "返回数量，默认 100",
+                  "minimum": 1,
+                  "maximum": 100
+                }
+              },
               "required": [],
               "additionalProperties": false
             }
@@ -1111,17 +1363,72 @@
                 },
                 "filters": {
                   "type": "array",
-                  "description": "筛选条件数组，每项为 { field, operator, value, valueEnd? }，如 field=issue_type/state_id/assignee_user_id/iteration_id/priority/labels，operator=eq/ne/in/contains/between/gte/lte。",
+                  "description": "筛选条件，between 同时提供 value 和 valueEnd。gte 和 lte 仅限服务明确支持时使用",
                   "items": {
-                    "type": "object"
+                    "type": "object",
+                    "properties": {
+                      "field": {
+                        "type": "string",
+                        "description": "字段",
+                        "minLength": 1
+                      },
+                      "operator": {
+                        "type": "string",
+                        "description": "运算符",
+                        "enum": [
+                          "eq",
+                          "ne",
+                          "contains",
+                          "empty",
+                          "in",
+                          "between",
+                          "gte",
+                          "lte"
+                        ]
+                      },
+                      "value": {},
+                      "valueEnd": {}
+                    },
+                    "required": [
+                      "field",
+                      "operator"
+                    ],
+                    "additionalProperties": false
                   },
                   "maxItems": 20
                 },
                 "sorts": {
                   "type": "array",
-                  "description": "排序规则数组，每项为 { field, direction: 'asc'|'desc' }",
+                  "description": "排序规则，提供 field 和 order",
                   "items": {
-                    "type": "object"
+                    "type": "object",
+                    "properties": {
+                      "field": {
+                        "type": "string",
+                        "description": "字段",
+                        "minLength": 1
+                      },
+                      "order": {
+                        "type": "string",
+                        "description": "排序方向",
+                        "enum": [
+                          "asc",
+                          "desc"
+                        ]
+                      },
+                      "direction": {
+                        "type": "string",
+                        "description": "排序方向，与 order 二选一",
+                        "enum": [
+                          "asc",
+                          "desc"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "field"
+                    ],
+                    "additionalProperties": false
                   },
                   "maxItems": 6
                 },
@@ -1396,165 +1703,18 @@
               ],
               "additionalProperties": false
             }
-          },
-          {
-            "name": "kb_list_spaces",
-            "description": "列出当前用户在 Keydex 知识库/资料库中可见的所有空间。",
-            "effect": "read",
-            "inputSchema": {
-              "type": "object",
-              "properties": {},
-              "required": [],
-              "additionalProperties": false
-            }
-          },
-          {
-            "name": "kb_search",
-            "description": "按关键词搜索 Keydex 知识库/资料库中的文档与文件。",
-            "effect": "read",
-            "inputSchema": {
-              "type": "object",
-              "properties": {
-                "query": {
-                  "type": "string",
-                  "description": "搜索关键词",
-                  "minLength": 1,
-                  "maxLength": 500
-                },
-                "spaceId": {
-                  "type": "string",
-                  "description": "可选限定空间 ID"
-                }
-              },
-              "required": [
-                "query"
-              ],
-              "additionalProperties": false
-            }
-          },
-          {
-            "name": "kb_get_tree",
-            "description": "获取指定 Keydex 知识库空间的目录与文件树结构。",
-            "effect": "read",
-            "inputSchema": {
-              "type": "object",
-              "properties": {
-                "spaceId": {
-                  "type": "string",
-                  "description": "知识库空间 ID",
-                  "minLength": 1
-                }
-              },
-              "required": [
-                "spaceId"
-              ],
-              "additionalProperties": false
-            }
-          },
-          {
-            "name": "kb_read_file",
-            "description": "分页读取 Keydex 知识库中指定文档节点的文本内容。",
-            "effect": "read",
-            "inputSchema": {
-              "type": "object",
-              "properties": {
-                "nodeId": {
-                  "type": "string",
-                  "description": "知识库文件节点 ID",
-                  "minLength": 1
-                },
-                "offset": {
-                  "type": "integer",
-                  "description": "起始行偏移（默认 0）",
-                  "minimum": 0
-                },
-                "limit": {
-                  "type": "integer",
-                  "description": "最多读取行数（1-500，默认 200）",
-                  "minimum": 1,
-                  "maximum": 500
-                }
-              },
-              "required": [
-                "nodeId"
-              ],
-              "additionalProperties": false
-            }
-          },
-          {
-            "name": "collaboration_query_items",
-            "description": "查询 Keydex 协作空间中的协作事项列表。",
-            "effect": "read",
-            "inputSchema": {
-              "type": "object",
-              "properties": {
-                "keyword": {
-                  "type": "string",
-                  "description": "关键词搜索"
-                },
-                "spaceKey": {
-                  "type": "string",
-                  "description": "协作空间标识，如 company"
-                },
-                "status": {
-                  "type": "string",
-                  "description": "状态过滤"
-                },
-                "page": {
-                  "type": "integer",
-                  "description": "页码",
-                  "minimum": 1,
-                  "maximum": 1000
-                },
-                "pageSize": {
-                  "type": "integer",
-                  "description": "每页条数（1-100）",
-                  "minimum": 1,
-                  "maximum": 100
-                }
-              },
-              "required": [],
-              "additionalProperties": false
-            }
-          },
-          {
-            "name": "notice_list",
-            "description": "读取 Keydex 站内消息通知列表与未读计数。",
-            "effect": "read",
-            "inputSchema": {
-              "type": "object",
-              "properties": {
-                "cursor": {
-                  "type": "integer",
-                  "description": "分页游标（默认 0）",
-                  "minimum": 0
-                },
-                "limit": {
-                  "type": "integer",
-                  "description": "返回条数（1-100，默认 20）",
-                  "minimum": 1,
-                  "maximum": 100
-                },
-                "unreadOnly": {
-                  "type": "boolean",
-                  "description": "是否仅返回未读消息（默认 false）"
-                }
-              },
-              "required": [],
-              "additionalProperties": false
-            }
           }
         ]
       },
       {
-        "name": "moon_ext__keydex__run",
-        "label": "Keydex · run",
-        "operation": "tool_run",
-        "description": "创建或更新 Keydex 工单、变更状态和添加评论。可修改数据。用同插件 help 查询操作名和参数。",
+        "name": "moon_ext__keydex__pm_run",
+        "label": "Keydex · pm_run",
+        "operation": "tool_pm_run",
+        "description": "创建或修改工单、流转状态和评论。可修改数据。用同插件 help 查询操作名和参数。",
         "resource": "record",
         "effect": "write",
         "shareable": true,
-        "sharedName": "run",
+        "sharedName": "pm_run",
         "annotations": {
           "readOnlyHint": false,
           "destructiveHint": false,
@@ -1564,7 +1724,7 @@
         "commands": [
           {
             "name": "pm_create_issue",
-            "description": "在指定 PM 项目中创建新事项（需求、任务或缺陷），属于写入操作。",
+            "description": "在指定 PM 项目中创建新事项（需求、任务或缺陷），扩展字段依赖服务支持，负责人、截止日期和正文可能分步提交。部分完成时请核对已有事项，不要重复创建。",
             "effect": "write",
             "inputSchema": {
               "type": "object",
@@ -1643,7 +1803,7 @@
           },
           {
             "name": "pm_update_issue",
-            "description": "更新指定 PM 事项的标题、优先级、负责人、日期或工时等字段，属于写入操作。",
+            "description": "至少提供一个变更字段。修复人、验证人和自定义字段依赖服务支持。更新指定 PM 事项的标题、优先级、负责人、日期或工时等字段，属于写入操作。",
             "effect": "write",
             "inputSchema": {
               "type": "object",
@@ -1848,10 +2008,198 @@
         "disabledWhenReadOnly": true
       },
       {
+        "name": "moon_ext__keydex__kb_read",
+        "label": "Keydex · kb_read",
+        "operation": "tool_kb_read",
+        "description": "查询知识库空间、目录和文件。只读。用同插件 help 查询操作名和参数。",
+        "resource": "record",
+        "effect": "read",
+        "shareable": true,
+        "sharedName": "kb_read",
+        "annotations": {
+          "readOnlyHint": true,
+          "destructiveHint": false,
+          "idempotentHint": true,
+          "openWorldHint": true
+        },
+        "commands": [
+          {
+            "name": "kb_list_spaces",
+            "description": "列出当前用户在 Keydex 知识库/资料库中可见的所有空间。",
+            "effect": "read",
+            "inputSchema": {
+              "type": "object",
+              "properties": {},
+              "required": [],
+              "additionalProperties": false
+            }
+          },
+          {
+            "name": "kb_search",
+            "description": "按关键词搜索 Keydex 知识库/资料库中的文档与文件。",
+            "effect": "read",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "query": {
+                  "type": "string",
+                  "description": "搜索关键词",
+                  "minLength": 1,
+                  "maxLength": 500
+                },
+                "spaceId": {
+                  "type": "string",
+                  "description": "可选限定空间 ID"
+                }
+              },
+              "required": [
+                "query"
+              ],
+              "additionalProperties": false
+            }
+          },
+          {
+            "name": "kb_get_tree",
+            "description": "获取指定 Keydex 知识库空间的目录与文件树结构。",
+            "effect": "read",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "spaceId": {
+                  "type": "string",
+                  "description": "知识库空间 ID",
+                  "minLength": 1
+                }
+              },
+              "required": [
+                "spaceId"
+              ],
+              "additionalProperties": false
+            }
+          },
+          {
+            "name": "kb_read_file",
+            "description": "分页读取 Keydex 知识库中指定文档节点的文本内容。",
+            "effect": "read",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "nodeId": {
+                  "type": "string",
+                  "description": "知识库文件节点 ID",
+                  "minLength": 1
+                },
+                "offset": {
+                  "type": "integer",
+                  "description": "起始行偏移（默认 0）",
+                  "minimum": 0
+                },
+                "limit": {
+                  "type": "integer",
+                  "description": "最多读取行数（1-500，默认 200）",
+                  "minimum": 1,
+                  "maximum": 500
+                }
+              },
+              "required": [
+                "nodeId"
+              ],
+              "additionalProperties": false
+            }
+          }
+        ]
+      },
+      {
+        "name": "moon_ext__keydex__collaboration_read",
+        "label": "Keydex · collaboration_read",
+        "operation": "tool_collaboration_read",
+        "description": "查询协作事项。只读。用同插件 help 查询操作名和参数。",
+        "resource": "record",
+        "effect": "read",
+        "shareable": true,
+        "sharedName": "collaboration_read",
+        "annotations": {
+          "readOnlyHint": true,
+          "destructiveHint": false,
+          "idempotentHint": true,
+          "openWorldHint": true
+        },
+        "commands": [
+          {
+            "name": "collaboration_query_items",
+            "description": "查询 Keydex 协作空间中的协作事项列表。",
+            "effect": "read",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "keyword": {
+                  "type": "string",
+                  "description": "关键词搜索"
+                },
+                "spaceKey": {
+                  "type": "string",
+                  "description": "协作空间标识，如 company"
+                },
+                "status": {
+                  "type": "string",
+                  "description": "状态过滤"
+                },
+                "page": {
+                  "type": "integer",
+                  "description": "页码",
+                  "minimum": 1,
+                  "maximum": 1000
+                },
+                "pageSize": {
+                  "type": "integer",
+                  "description": "每页条数（1-100）",
+                  "minimum": 1,
+                  "maximum": 100
+                }
+              },
+              "required": [],
+              "additionalProperties": false
+            }
+          }
+        ]
+      },
+      {
+        "name": "moon_ext__keydex__get_status",
+        "label": "Keydex · get_status",
+        "operation": "tool_get_status",
+        "description": "检查本机 Keydex 服务连通性、当前登录身份、PM 平台登录状态及已加入的项目列表。",
+        "resource": "record",
+        "effect": "read",
+        "shareable": true,
+        "sharedName": "get_status",
+        "annotations": {
+          "readOnlyHint": true,
+          "destructiveHint": false,
+          "idempotentHint": true,
+          "openWorldHint": true
+        }
+      },
+      {
+        "name": "moon_ext__keydex__notice_list",
+        "label": "Keydex · notice_list",
+        "operation": "tool_notice_list",
+        "description": "读取 Keydex 站内消息通知列表与未读计数。",
+        "resource": "record",
+        "effect": "read",
+        "shareable": true,
+        "sharedName": "notice_list",
+        "annotations": {
+          "readOnlyHint": true,
+          "destructiveHint": false,
+          "idempotentHint": true,
+          "openWorldHint": true
+        }
+      },
+      {
         "name": "moon_ext__keydex__api_read",
         "label": "Keydex · api_read",
         "operation": "tool_api_read",
-        "description": "调用 Keydex 本地只读 HTTP 接口（用于专用工具未覆盖的只读查询，仅允许 /api/... 的 GET 或查询型 POST）。",
+        "description": "调用 Keydex 本地只读 HTTP 接口（用于专用工具未覆盖的只读查询，仅允许已登记的只读 GET 或查询型 POST，范围可跨模块）。",
         "resource": "record",
         "effect": "read",
         "shareable": true,
@@ -1867,7 +2215,7 @@
         "name": "moon_ext__keydex__api_write",
         "label": "Keydex · api_write",
         "operation": "tool_api_write",
-        "description": "调用 Keydex 本地写入 HTTP 接口（用于专用工具未覆盖的写入/变更操作，允许 /api/... 的 POST/PUT/PATCH/DELETE，受只读模式限制）。",
+        "description": "调用 Keydex 本地写入 HTTP 接口（用于专用工具未覆盖的写入/变更操作，可跨模块修改数据，包括删除和账号操作，允许 /api/... 的 POST/PUT/PATCH/DELETE，受只读模式限制）。",
         "resource": "record",
         "effect": "write",
         "shareable": true,
@@ -1882,9 +2230,9 @@
       }
     ],
     "schemaVersion": 2,
-    "minHostVersion": "0.3.7",
+    "minHostVersion": "0.3.20",
     "name": "Keydex",
-    "version": "0.1.1",
+    "version": "0.2.0",
     "ui": {
       "summary": "直连本机 Keydex agent-server HTTP 接口，为 Agent 提供 PM 项目管理、知识库、协作事项与通知工具，并支持经 MCP 网关对外共享。",
       "icon": "key-round",
@@ -1893,8 +2241,7 @@
     },
     "capabilities": {
       "backend": [
-        "processes",
-        "storage"
+        "processes"
       ]
     },
     "dependencies": [],
