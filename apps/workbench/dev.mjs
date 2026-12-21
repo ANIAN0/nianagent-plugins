@@ -30,7 +30,10 @@ const port = process.env.PORT || process.env.MOON_WORKBENCH_PORT || process.env.
 process.env.MOON_WORKBENCH_PORT = port
 
 // Only the local Moon process needs this key. Standalone startup does not depend on it.
-const identity = `workbench-dev-${randomBytes(16).toString("hex")}`
+const managedId = process.env.MOON_MANAGED_DEV_ID
+const identity = /^workbench-dev-[a-f0-9]{32}$/.test(managedId ?? "")
+  ? managedId
+  : `workbench-dev-${randomBytes(16).toString("hex")}`
 const token = randomBytes(32).toString("base64url")
 const directory = join(homedir(), ".moon", "workbench-dev")
 const registration = join(directory, `${identity}.key`)

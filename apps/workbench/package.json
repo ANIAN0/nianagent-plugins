@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "node dev.mjs",
     "build": "next build && node prepare-standalone.mjs",
+    "build:local": "node build-local.mjs",
     "start": "next start --hostname 127.0.0.1 --port 19830",
     "typecheck": "tsc --noEmit",
     "lint": "eslint"

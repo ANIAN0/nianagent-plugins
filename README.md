@@ -11,7 +11,7 @@ pnpm install --frozen-lockfile
 pnpm --filter @moon/workbench dev
 ```
 
-在 Moon「插件」开启「开发者模式」，进入「开发者 → 添加仓库」，选择受信任的仓库或单个子包目录并关联插件。在「开发者 → 工作台开发服务」可连接已启动的本机工作台。Moon 按需执行独立后台的 `build:app` 和宿主页面的 `build:web`，也可在插件条目中选择「重新构建」。
+在 Moon「插件」开启「开发者模式」，进入「开发者 → 添加仓库」，选择受信任的仓库或单个子包目录并关联插件。在「开发者 → 工作台开发服务」点击「启动托管」可使用当前 Moon 数据目录，多个会话共用同一实例。也可手动连接已启动的工作台。Moon 按需执行独立后台的 `build:app` 和宿主页面的 `build:web`，也可在插件条目中选择「重新构建」。
 
 Board、AGENTS.md、项目管理和 Git 仓库通过 `POST /api/{模块}/{操作}` 直接使用工作台业务 API，复用 `packages/plugin-apps/` 中的实现与数据格式。系统目录选择器和 Moon MCP 管理通过单独授权的 `/api/plugins/` 调用宿主。独立启动和本机授权见[工作台说明](apps/workbench/README.md)。
 

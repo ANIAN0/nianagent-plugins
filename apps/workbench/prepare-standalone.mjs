@@ -1,4 +1,5 @@
 import { workbenchInputs } from "../../scripts/workbench-inputs.mjs";
+import { deployArgs } from "./workbench-deploy.mjs";
 import { spawnSync } from "node:child_process";
 import { cp, lstat, mkdir, mkdtemp, realpath, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from "node:path";
@@ -29,19 +30,24 @@ function run(command, args, inherit = false, env = {}) {
   return result.stdout?.trim();
 }
 const verifyOnly = process.argv.includes("--verify-only");
-if (!verifyOnly && run("git", ["status", "--porcelain", "--", ...workbenchInputs]))
+const local = process.argv[2] === "--local";
+if (local && (verifyOnly || process.env.MOON_CATALOG_TAG ||
+    !/^[a-f0-9]{64}$/.test(process.argv[4] ?? "") ||
+    !/^[a-f0-9]{64}$/.test(process.argv[3] ?? "")))
+  throw new Error("本机构建参数无效。");
+if (!local && !verifyOnly && run("git", ["status", "--porcelain", "--", ...workbenchInputs]))
   throw new Error("请先提交工作台源文件及锁文件，再制备正式工作台。");
-const sourceCommit = run("git", ["rev-parse", "HEAD"]);
-const origin = run("git", ["remote", "get-url", "origin"]).replace(/\.git$/, "");
+const sourceCommit = local ? undefined : run("git", ["rev-parse", "HEAD"]);
+const origin = local ? undefined : run("git", ["remote", "get-url", "origin"]).replace(/\.git$/, "");
 const tag = process.env.MOON_CATALOG_TAG || `${id}-v${version}-${platform}`;
 if (process.env.MOON_CATALOG_TAG && !/^catalog-v\d+\.\d+\.\d+$/.test(tag))
   throw new Error("插件集标签无效。");
 const artifactName = process.env.MOON_CATALOG_TAG ? `${tag}-${id}-${platform}` : tag;
 const coordinateName = process.env.MOON_CATALOG_TAG ? "workbench-coordinate.tmp" : `${tag}.json`;
 const asset = `${artifactName}.tar.gz`;
-const output = join(root, ".dev/releases", process.env.MOON_CATALOG_TAG || "");
+const output = join(root, ".dev/releases", local ? "local" : process.env.MOON_CATALOG_TAG || "");
 await mkdir(output, { recursive: true });
-if (!verifyOnly &&
+if (!local && !verifyOnly &&
   await lstat(join(output, asset)).catch((error) =>
     error.code === "ENOENT" ? null : Promise.reject(error),
   )
@@ -95,23 +101,12 @@ try {
     await cp(publicPath, join(runtime, "public"), { recursive: true });
   }
   const deploy = join(stage, "deploy");
-  run(
-    "pnpm",
-    [
-      "--filter",
-      "@moon/workbench",
-      "deploy",
-      "--prod",
-      "--ignore-scripts",
-      "--config.node-linker=hoisted",
-      "--registry=https://registry.npmjs.org",
-      relative(root, deploy),
-    ],
-    true,
-  );
+  if (!local) run("pnpm", deployArgs(relative(root, deploy)), true);
   // Next traces individual runtime files. pnpm deploy supplies the portable,
   // link-free dependency layout, including nested versions of a dependency.
-  const installedModules = join(deploy, "node_modules");
+  const installedModules = local
+    ? join(root, ".dev", "workbench-cache", process.argv[3], "node_modules")
+    : join(deploy, "node_modules");
   const traced = new Set();
   const nativeDirectories = new Set();
   const key = (path) => path.split(sep + "node_modules" + sep).at(-1);
@@ -160,27 +155,34 @@ try {
       },
     };
     await writeFile(join(payload, "package.json"), JSON.stringify(metadata, null, 2));
-    const archive = join(stage, asset);
-    run("tar", ["-czf", archive, "-C", payload, "."]);
-    const coordinate = {
-      id,
-      version,
-      buildId,
-      hostRange: sourceManifest.hostRange,
-      minHostVersion: sourceManifest.minHostVersion,
-      schemaVersion: sourceManifest.schemaVersion,
-      name: sourceManifest.name,
-      description: sourceManifest.ui.summary,
-      sourceCommit,
-      origin,
-      platform,
-      tag,
-      asset,
-    };
-    await writeFile(join(stage, coordinateName), JSON.stringify(coordinate, null, 2) + "\n");
-    await rename(archive, join(output, asset));
-    await rename(join(stage, coordinateName), join(output, coordinateName));
-    console.log(join(output, asset));
+    if (local) {
+      const directory = join(output, id + "-" + buildId);
+      await rename(payload, directory);
+      console.log("本机源码指纹", process.argv[4]);
+      console.log(directory);
+    } else {
+      const archive = join(stage, asset);
+      run("tar", ["-czf", archive, "-C", payload, "."]);
+      const coordinate = {
+        id,
+        version,
+        buildId,
+        hostRange: sourceManifest.hostRange,
+        minHostVersion: sourceManifest.minHostVersion,
+        schemaVersion: sourceManifest.schemaVersion,
+        name: sourceManifest.name,
+        description: sourceManifest.ui.summary,
+        sourceCommit,
+        origin,
+        platform,
+        tag,
+        asset,
+      };
+      await writeFile(join(stage, coordinateName), JSON.stringify(coordinate, null, 2) + "\n");
+      await rename(archive, join(output, asset));
+      await rename(join(stage, coordinateName), join(output, coordinateName));
+      console.log(join(output, asset));
+    }
   }
 } finally {
   await rm(stage, { recursive: true, force: true, maxRetries: 5 });
