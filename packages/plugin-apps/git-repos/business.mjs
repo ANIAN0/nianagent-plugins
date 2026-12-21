@@ -6,8 +6,10 @@ export const business = businessTools({
   label: "Git 仓库",
   operations: gitReposOperations,
   respectReadOnly: true,
-  guide:
-    "先从 status 查询根目录、仓库、后台任务和版本。拉取前检查上游，使用返回的 checkId。移除仅影响索引。",
+  guide: {
+    read: "先从 status 查询根目录、仓库、后台任务和版本。",
+    run: "拉取前检查上游，使用返回的 checkId。移除仅影响索引。",
+  },
   groups: {
     index: [
       "read",

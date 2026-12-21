@@ -428,7 +428,7 @@ export function Task({ tree, path }: { tree: Tree; path: string }) {
     "在创作根目录内依次阅读下列规范，缺失可跳过。",
     ...lineage(dir).map((p) => child(p, "AGENTS.md")),
     "参考同系列作品及模板。先写 content.md，再制作静态 index.html，使用本篇 assets/ 下的相对路径。图文用 data-page 分页，检查溢出后在作品目录导出到 images/。长文可连续排版。不要覆盖无关文件。",
-    "有创作工作台工具时，先用 help、read 确认目录，图文调用独立的 export。外部 MCP 名称为 creator-workbench__help、creator-workbench__read、creator-workbench__export。",
+    "有创作工作台工具时，用 creator-workbench__read 的 list_catalog 确认目录，图文用 creator-workbench__run 的 export 导出。向对应入口传 {} 查目录，传 {operation, help:true} 查参数。",
     "当前 rootId 为 " +
       tree.root.rootId +
       "。若目录已切换请停止，未经明确同意不替换已有图片。",

@@ -99,8 +99,10 @@ const post = (...args) => route("POST", ...args)
 export const business = businessTools({
   id: "social",
   label: "Social",
-  guide:
-    "先 overview 和 list_accounts，再查订阅、作品或任务。路径参数 id 取自对应列表。写入前核对账号和目标，同一请求复用 requestId，结果不明先查询。发布需 preflight，核对投递目标和重复风险后再提交。",
+  guide: {
+    read: "先 overview 和 list_accounts，再查订阅、作品或任务。路径参数 id 取自对应列表。",
+    run: "写入前核对账号和目标，同一请求复用 requestId，结果不明先查询。发布需 preflight，核对投递目标和重复风险后再提交。",
+  },
   groups: {
     read: [
       "read",

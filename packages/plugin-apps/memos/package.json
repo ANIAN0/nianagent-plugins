@@ -79,11 +79,8 @@
         }
       ],
       "piTools": [
-        "moon_ext__memos__help",
         "moon_ext__memos__read",
-        "moon_ext__memos__run",
-        "moon_ext__memos__delete_memo",
-        "moon_ext__memos__delete_attachment"
+        "moon_ext__memos__run"
       ]
     },
     "effects": [
@@ -1182,57 +1179,19 @@
         "errors": "实例地址无效、凭据缺失或失效、API 路由或响应格式不兼容、服务不可达、请求取消、超时或存储失败。",
         "timeoutMs": 125000
       },
-      "tool_help": {
-        "input": {
-          "type": "object",
-          "properties": {
-            "operation": {
-              "type": "string",
-              "description": "操作名。用本插件的 help 查看目录。",
-              "minLength": 1,
-              "maxLength": 128
-            }
-          },
-          "required": [],
-          "additionalProperties": false
-        },
-        "output": {
-          "type": "object",
-          "properties": {
-            "content": {
-              "type": "array",
-              "items": {
-                "type": "object"
-              }
-            },
-            "details": {
-              "type": "object"
-            },
-            "structuredContent": {
-              "type": "object"
-            },
-            "isError": {
-              "type": "boolean"
-            }
-          },
-          "required": [
-            "content"
-          ],
-          "additionalProperties": false
-        },
-        "readOnly": true,
-        "toolOnly": true,
-        "timeoutMs": 125000
-      },
       "tool_read": {
         "input": {
           "type": "object",
           "properties": {
             "operation": {
               "type": "string",
-              "description": "操作名。用本插件的 help 查看目录。",
+              "description": "操作名。传空对象查看本入口目录。",
               "minLength": 1,
               "maxLength": 128
+            },
+            "help": {
+              "type": "boolean",
+              "description": "传 true 只查指定操作的参数，不执行。请勿同时传 args。"
             },
             "args": {
               "type": "object",
@@ -1240,9 +1199,7 @@
               "description": "符合该操作 Schema 的参数对象，无参数时可省略。"
             }
           },
-          "required": [
-            "operation"
-          ],
+          "required": [],
           "additionalProperties": false
         },
         "output": {
@@ -1279,9 +1236,13 @@
           "properties": {
             "operation": {
               "type": "string",
-              "description": "操作名。用本插件的 help 查看目录。",
+              "description": "操作名。传空对象查看本入口目录。",
               "minLength": 1,
               "maxLength": 128
+            },
+            "help": {
+              "type": "boolean",
+              "description": "传 true 只查指定操作的参数，不执行。请勿同时传 args。"
             },
             "args": {
               "type": "object",
@@ -1289,95 +1250,7 @@
               "description": "符合该操作 Schema 的参数对象，无参数时可省略。"
             }
           },
-          "required": [
-            "operation"
-          ],
-          "additionalProperties": false
-        },
-        "output": {
-          "type": "object",
-          "properties": {
-            "content": {
-              "type": "array",
-              "items": {
-                "type": "object"
-              }
-            },
-            "details": {
-              "type": "object"
-            },
-            "structuredContent": {
-              "type": "object"
-            },
-            "isError": {
-              "type": "boolean"
-            }
-          },
-          "required": [
-            "content"
-          ],
-          "additionalProperties": false
-        },
-        "readOnly": false,
-        "toolOnly": true,
-        "timeoutMs": 125000
-      },
-      "tool_delete_memo": {
-        "input": {
-          "type": "object",
-          "properties": {
-            "memoId": {
-              "type": "string",
-              "description": "备忘录 ID",
-              "minLength": 1
-            }
-          },
-          "required": [
-            "memoId"
-          ],
-          "additionalProperties": false
-        },
-        "output": {
-          "type": "object",
-          "properties": {
-            "content": {
-              "type": "array",
-              "items": {
-                "type": "object"
-              }
-            },
-            "details": {
-              "type": "object"
-            },
-            "structuredContent": {
-              "type": "object"
-            },
-            "isError": {
-              "type": "boolean"
-            }
-          },
-          "required": [
-            "content"
-          ],
-          "additionalProperties": false
-        },
-        "readOnly": false,
-        "toolOnly": true,
-        "timeoutMs": 125000
-      },
-      "tool_delete_attachment": {
-        "input": {
-          "type": "object",
-          "properties": {
-            "attachmentId": {
-              "type": "string",
-              "description": "附件 ID",
-              "minLength": 1
-            }
-          },
-          "required": [
-            "attachmentId"
-          ],
+          "required": [],
           "additionalProperties": false
         },
         "output": {
@@ -1411,25 +1284,10 @@
     },
     "piTools": [
       {
-        "name": "moon_ext__memos__help",
-        "label": "Memos · help",
-        "operation": "tool_help",
-        "description": "Memos 碎片记录、备忘录、评论和附件。查询工作流与操作目录，传 operation 读取参数、效果和调用入口。",
-        "resource": "record",
-        "effect": "read",
-        "shareable": true,
-        "sharedName": "help",
-        "annotations": {
-          "readOnlyHint": true,
-          "idempotentHint": true,
-          "openWorldHint": false
-        }
-      },
-      {
         "name": "moon_ext__memos__read",
         "label": "Memos · read",
         "operation": "tool_read",
-        "description": "搜索和阅读 Memos 备忘录、评论与附件列表。只读。用同插件 help 查询操作名和参数。",
+        "description": "搜索和阅读 Memos 备忘录、评论与附件列表。只读。传 {} 查目录，传 {operation, help:true} 查参数，传 {operation, args} 执行。",
         "resource": "record",
         "effect": "read",
         "shareable": true,
@@ -1593,14 +1451,14 @@
         "name": "moon_ext__memos__run",
         "label": "Memos · run",
         "operation": "tool_run",
-        "description": "创建或编辑 Memos 备忘录、修改可见性、发表评论、上传和下载附件。可修改数据。用同插件 help 查询操作名和参数。",
+        "description": "创建或编辑 Memos 备忘录、修改可见性、发表评论、上传和下载附件、永久删除备忘录或附件。可修改数据。传 {} 查目录，传 {operation, help:true} 查参数，传 {operation, args} 执行。",
         "resource": "record",
         "effect": "write",
         "shareable": true,
         "sharedName": "run",
         "annotations": {
           "readOnlyHint": false,
-          "destructiveHint": false,
+          "destructiveHint": true,
           "idempotentHint": false,
           "openWorldHint": true
         },
@@ -1657,6 +1515,25 @@
                     "PROTECTED",
                     "PUBLIC"
                   ]
+                }
+              },
+              "required": [
+                "memoId"
+              ],
+              "additionalProperties": false
+            }
+          },
+          {
+            "name": "delete_memo",
+            "description": "永久删除指定的 Memos 备忘录（不可恢复）。",
+            "effect": "write",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "memoId": {
+                  "type": "string",
+                  "description": "备忘录 ID",
+                  "minLength": 1
                 }
               },
               "required": [
@@ -1739,6 +1616,25 @@
             }
           },
           {
+            "name": "delete_attachment",
+            "description": "永久删除指定的 Memos 附件（不可恢复）。",
+            "effect": "write",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "attachmentId": {
+                  "type": "string",
+                  "description": "附件 ID",
+                  "minLength": 1
+                }
+              },
+              "required": [
+                "attachmentId"
+              ],
+              "additionalProperties": false
+            }
+          },
+          {
             "name": "test_connection",
             "description": "Memos · 使用已配置凭据检查连接并刷新连通状态。",
             "effect": "write",
@@ -1750,40 +1646,6 @@
             }
           }
         ],
-        "disabledWhenReadOnly": true
-      },
-      {
-        "name": "moon_ext__memos__delete_memo",
-        "label": "Memos · delete_memo",
-        "operation": "tool_delete_memo",
-        "description": "永久删除指定的 Memos 备忘录（不可恢复）。",
-        "resource": "record",
-        "effect": "write",
-        "shareable": true,
-        "sharedName": "delete_memo",
-        "annotations": {
-          "readOnlyHint": false,
-          "destructiveHint": true,
-          "idempotentHint": false,
-          "openWorldHint": true
-        },
-        "disabledWhenReadOnly": true
-      },
-      {
-        "name": "moon_ext__memos__delete_attachment",
-        "label": "Memos · delete_attachment",
-        "operation": "tool_delete_attachment",
-        "description": "永久删除指定的 Memos 附件（不可恢复）。",
-        "resource": "record",
-        "effect": "write",
-        "shareable": true,
-        "sharedName": "delete_attachment",
-        "annotations": {
-          "readOnlyHint": false,
-          "destructiveHint": true,
-          "idempotentHint": false,
-          "openWorldHint": true
-        },
         "disabledWhenReadOnly": true
       }
     ],

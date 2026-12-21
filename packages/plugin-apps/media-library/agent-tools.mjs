@@ -492,7 +492,10 @@ export const agentTools = createCommandTools(source, {
   id: "media-library",
   label: "媒体库",
   summary: "本机媒体库检索、素材元数据、标签、智能合集、整理与桌面定位",
-  guide: "先查 media_libraries 或 media_help 获取库 ID 与操作说明，再通过 read 查询、run 整理或打开桌面定位。",
+  guide: {
+    read: "先查 media_libraries 获取库 ID，按主题用 media_help 查阅指引。",
+    run: "整理或打开桌面定位前核对库 ID，批改先预览再提交。",
+  },
   scopes: {
   "read": "查询媒体库列表、搜索素材、读取详情与元数据、执行结构化查询与帮助说明",
   "run": "整理素材标签与元数据、管理标签与合集、在桌面端打开定位"

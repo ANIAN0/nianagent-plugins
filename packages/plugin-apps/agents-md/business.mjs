@@ -5,8 +5,10 @@ export const business = businessTools({
   id: "agents-md",
   label: "AGENTS.md",
   operations: agentsMdOperations,
-  guide:
-    "先取 status 和版本。保存库需传完整列表。写项目先预览、核对路径和差异，再按 publicationId 提交，结果未知查 replace_result。",
+  guide: {
+    read: "先取 status 和版本，提交结果未知时查 replace_result。",
+    run: "保存库需传完整列表。写项目先预览、核对路径和差异，再按 publicationId 提交。",
+  },
   groups: {
     read: [
       "read",

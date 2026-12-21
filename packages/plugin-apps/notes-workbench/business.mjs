@@ -5,8 +5,9 @@ export const business = businessTools({
   id: "notes-workbench",
   label: "笔记工作台",
   operations: noteOperations,
-  guide:
-    "内容包先 stage_package 后 publish_version。版本处理前核对版本号，永久删除仅适用于已归档草稿。",
+  guide: {
+    run: "内容包先 stage_package 后 publish_version。版本处理前核对版本号，永久删除仅适用于已归档草稿。",
+  },
   groups: {
     drafts: [
       "write",

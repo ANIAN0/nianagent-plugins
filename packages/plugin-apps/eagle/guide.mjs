@@ -15,7 +15,7 @@ export const topics = {
 
 export async function guide({ topic = "overview" }) {
   if (!Object.hasOwn(topics, topic))
-    throw new Error("未知主题，请用 eagle_help({}) 查看目录")
+    throw new Error("未知主题，请省略 topic 查看主题目录")
   const text = await readFile(
     join(import.meta.dirname, "guides", topic + ".md"),
     "utf8"

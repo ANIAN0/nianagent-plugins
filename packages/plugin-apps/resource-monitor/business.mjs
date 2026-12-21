@@ -6,7 +6,10 @@ export const business = combineTools(businessTools({
   id: "resource-monitor",
   label: "桌面浮窗",
   operations: monitorOperations,
-  guide: "先查询角色或偏好。剪贴板可能含隐私信息，仅在明确需要时使用。删除常用文本先核对 ID。",
+  guide: {
+    read: "先查询角色或偏好。剪贴板可能含隐私信息，仅在明确需要时使用。",
+    run: "删除常用文本先核对 ID。",
+  },
   groups: {
     characters: [
       "read",

@@ -3,22 +3,15 @@ import { declareApplicationTools } from "./tool-bridge.mjs";
 import { schema } from "./tools.mjs";
 
 const validator = new Ajv({ strict: false, ownProperties: true });
-const operation = schema.string("操作名。用本插件的 help 查看目录。", {
-  minLength: 1,
-  maxLength: 128,
-});
-const helpInput = schema.object({ operation });
-const commandInput = schema.object(
-  {
-    operation,
-    args: {
-      type: "object",
-      additionalProperties: true,
-      description: "符合该操作 Schema 的参数对象，无参数时可省略。",
-    },
+const commandInput = schema.object({
+  operation: schema.string("操作名。传空对象查看本入口目录。", { minLength: 1, maxLength: 128 }),
+  help: schema.boolean("传 true 只查指定操作的参数，不执行。请勿同时传 args。"),
+  args: {
+    type: "object",
+    additionalProperties: true,
+    description: "符合该操作 Schema 的参数对象，无参数时可省略。",
   },
-  ["operation"],
-);
+});
 
 function result(text, data) {
   return {
@@ -53,12 +46,11 @@ export function createCommandTools(
     summary,
     guide,
     scopes = {},
-    splitRead = false,
+    splitRead = true,
     respectReadOnly = false,
     standalone = [],
     prefix = "",
     groups,
-    includeStandaloneHelp = false,
   },
 ) {
   const direct = new Set(standalone);
@@ -73,14 +65,13 @@ export function createCommandTools(
   )
     throw new Error("同一命令组必须具有相同的资源和共享范围。");
 
-  const help = prefix + "help";
   const commands = new Map();
   const routes = new Map();
   const assignments = new Map();
   for (const [entry, names] of Object.entries(groups ?? {})) {
     if (
       !/^[a-z][a-z0-9_-]{0,127}$/.test(entry) ||
-      entry === help ||
+      entry === prefix + "help" ||
       !Array.isArray(names) ||
       !names.length
     )
@@ -109,19 +100,11 @@ export function createCommandTools(
   }
 
   if (assignments.size) throw new Error("分组包含未知或独立操作：" + [...assignments]);
-  const specs = [
-    {
-      name: help,
-      shareable: first.shareable,
-      inputSchema: helpInput,
-      description: summary + "。查询工作流与操作目录，传 operation 读取参数、效果和调用入口。",
-      annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
-    },
-  ];
+  const specs = [];
   for (const [entry, group] of routes) {
     const readOnly = group.every(({ tool }) => tool.effect === "read");
-    if (groups && !readOnly && group.some(({ tool }) => tool.effect === "read"))
-      throw new Error("显式命令组须区分读写：" + entry);
+    if (!readOnly && group.some(({ tool }) => tool.effect === "read"))
+      throw new Error("命令组须区分读写：" + entry);
     const annotations = {
       readOnlyHint: readOnly,
       destructiveHint: group.some(
@@ -138,9 +121,7 @@ export function createCommandTools(
       description:
         (scopes[entry] || summary) +
         (readOnly ? "。只读。" : "。可修改数据。") +
-        "用同插件 " +
-        help +
-        " 查询操作名和参数。",
+        "传 {} 查目录，传 {operation, help:true} 查参数，传 {operation, args} 执行。",
     });
   }
 
@@ -152,17 +133,6 @@ export function createCommandTools(
       throw new Error("独立工具与命令入口重名。");
     contract.operations[tool.operation] = source.operations[tool.operation];
     contract.piTools.push({ ...tool });
-    if (includeStandaloneHelp) {
-      if (tool.pi === false || !sameVisibility(tool))
-        throw new Error("帮助目录不可混合共享范围");
-      commands.set(tool.sharedName, {
-        tool,
-        name: tool.sharedName,
-        entry: tool.sharedName,
-        input: source.operations[tool.operation].input,
-        direct: true,
-      });
-    }
   }
   if (direct.size) throw new Error("独立工具不存在：" + [...direct].join(", "));
 
@@ -181,39 +151,33 @@ export function createCommandTools(
     if (respectReadOnly && tool.effect === "write") tool.disabledWhenReadOnly = true;
   }
 
-  function describe({ operation }) {
-    if (operation === undefined) {
-      const items = [...commands.values()].map(({ name, entry, tool, input, direct }) => ({
-        ...(direct && { direct: true }),
-        operation: name,
-        entry,
-        required: input.required ?? [],
-        description: tool.description.split(/[。\n]/)[0].slice(0, 80),
-      }));
-      return result(
-        [
-          guide,
-          "按目录选择同插件已启用的入口，传 operation 和 args，括号内为 args 的必填字段。参数不明时向 " +
-            help +
-            " 传 operation。",
-          ...items.map(({ entry, operation, required, description, direct }) =>
-            direct
-              ? entry + "(" + required.join(", ") + ") [直接调用] — " + description
-              : entry + " / " + operation + "(" + required.join(", ") + ") — " + description,
-          ),
-        ].join("\n"),
-        { guide, items },
-      );
-    }
-    const command = commands.get(operation);
-    if (!command) return result("未知操作。调用 " + help + "({}) 查看目录。");
-    const { tool, entry, input } = command;
-    const data = {
-      ...(command.direct && { direct: true }),
+  function directory(entry, group) {
+    const workflow = typeof guide === "string" ? guide : guide?.[entry];
+    const items = group.map(({ name, tool, input }) => ({
+      operation: name,
       entry,
-      operation,
+      required: input.required ?? [],
+      description: tool.description.split(/[。\n]/)[0].slice(0, 80),
+    }));
+    return result(
+      [
+        workflow,
+        "括号内为 args 必填字段。传 {operation, help:true} 查参数，传 {operation, args} 执行。",
+        ...items.map(({ operation, required, description }) =>
+          operation + "(" + required.join(", ") + ") — " + description,
+        ),
+      ].filter(Boolean).join("\n"),
+      { guide: workflow ?? "", items },
+    );
+  }
+
+  function describe({ name, entry, tool, input }) {
+    const data = {
+      entry,
+      operation: name,
       description: tool.description,
       inputSchema: input,
+      effect: tool.effect,
       annotations: tool.annotations,
     };
     return result(JSON.stringify(data), data);
@@ -222,30 +186,31 @@ export function createCommandTools(
   function bind(application) {
     const operations = { ...application.operations };
     const handlers = new Map();
-    for (const { name, tool, direct } of commands.values()) {
-      if (direct) continue;
+    for (const { name, tool } of commands.values()) {
       const handler = operations[tool.operation];
       if (!handler?.execute) throw new Error("缺少操作实现：" + name);
       handlers.set(name, handler);
       delete operations[tool.operation];
     }
-    operations[entries.get(help)] = { execute: describe };
-    for (const entry of routes.keys()) {
+    for (const [entry, group] of routes) {
       operations[entries.get(entry)] = {
-        async execute({ operation, args = {} }, context, signal) {
-          const command = commands.get(operation);
-          if (!command || command.direct || command.entry !== entry)
-            return result("该入口不支持此操作。调用 " + help + "({}) 查看操作及对应入口。");
+        async execute(input, context, signal) {
           signal?.throwIfAborted();
+          if (Object.keys(input).length === 0) return directory(entry, group);
+          const { operation, help, args = {} } = input;
+          const command = commands.get(operation);
+          if (!command || command.entry !== entry)
+            return result("本入口需要有效的 operation。传 {} 查看本入口目录。");
+          if (help === true) {
+            if (input.args !== undefined) return result("查询帮助时请省略 args。");
+            return describe(command);
+          }
+          if (help !== undefined && help !== false) return result("help 应为布尔值。");
           const validate = validator.compile(command.input);
           if (!validate(args)) {
             return result(
               argumentIssue(validate.errors[0]) +
-                "。请用 " +
-                help +
-                '({ operation: "' +
-                operation +
-                '" }) 核对参数。',
+                '。请传 {operation: "' + operation + '", help:true} 核对参数。',
             );
           }
           return handlers.get(operation).execute(args, context, signal);
@@ -284,7 +249,6 @@ export function createCommandTools(
         standalone,
         prefix,
         groups,
-        includeStandaloneHelp,
       },
     },
   };

@@ -4,7 +4,7 @@ Agent 可直接使用本机 Eagle API、自编脚本或选用插件工具。操�
 
 ## 按任务查阅
 
-Moon 中使用 eagle_help({}) 查看通用原则及主题目录，使用 eagle_help({topic:"import"}) 查看导入注意事项。源码 CLI 支持 node cli.mjs --help 和 node cli.mjs --help organize。查阅指引无需运行 Eagle、Python 或 darktable。插件不自动向所有会话注入文档。
+Moon 中使用 `read({})` 查看操作目录，使用 `read({operation:"eagle_help"})` 查看通用原则及主题目录，使用 `read({operation:"eagle_help",args:{topic:"import"}})` 查看导入注意事项。源码 CLI 支持 node cli.mjs --help 和 node cli.mjs --help organize。查阅指引无需运行 Eagle、Python 或 darktable。插件不自动向所有会话注入文档。
 
 | 任务 | 相关主题 |
 | --- | --- |

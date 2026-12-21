@@ -20,7 +20,10 @@ export const business = businessTools({
   id: "session-workbench",
   label: "会话索引",
   operations: sessionWorkbenchOperations,
-  guide: "先读取索引策略。更新来源、排除路径或可见性可能清理索引，保存后核对同步状态。",
+  guide: {
+    read: "仅看最近 20 条用 recent，查星标或隐藏会话用 library。需要完整时间线用 transcript（mode=all），按序号读取单条正文用 message。",
+    run: "修改索引前先读取索引策略。更新来源、排除路径或可见性可能清理索引，保存后核对同步状态。",
+  },
   groups: {
     library: [
       "read",

@@ -20,8 +20,10 @@ function call(method, command, description, properties) {
 export const business = businessTools({
   id: "creator-workbench",
   label: "创作空间管理",
-  guide:
-    "读取 root 和 tree 获取空间及节点 ID，路径相对空间根目录。保存规则前读取 rules 核对 revision。切换空间会影响当前工作台。",
+  guide: {
+    read: "仅查当前空间用 root，需要节点 ID 用 tree。路径相对空间根目录。保存单个目录的规则前用 rules 核对该目录的 revision。",
+    run: "切换空间会影响当前工作台。",
+  },
   groups: {
     workspace_read: [
       "read",

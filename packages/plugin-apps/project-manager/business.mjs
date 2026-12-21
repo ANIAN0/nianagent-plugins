@@ -5,8 +5,10 @@ export const business = businessTools({
   id: "project-manager",
   label: "项目管理",
   operations: projectManagerOperations,
-  guide:
-    "先 list_projects，再 inspect_project。按 expectedRevision 预览修改，核对差异后用 previewId 和唯一 requestId 提交，结果未知查 get_receipt。",
+  guide: {
+    read: "先 list_projects，再 inspect_project。结果未知查 get_receipt。",
+    run: "按 expectedRevision 预览修改，核对差异后用 previewId 和唯一 requestId 提交。",
+  },
   groups: {
     read: [
       "read",

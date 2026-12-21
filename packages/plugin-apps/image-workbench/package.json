@@ -55,7 +55,6 @@
         }
       ],
       "piTools": [
-        "moon_ext__image-workbench__help",
         "moon_ext__image-workbench__read",
         "moon_ext__image-workbench__run"
       ]
@@ -180,57 +179,19 @@
         "condition": "影像工作台插件已启用。",
         "errors": "服务未运行或存储故障。"
       },
-      "tool_help": {
-        "input": {
-          "type": "object",
-          "properties": {
-            "operation": {
-              "type": "string",
-              "description": "操作名。用本插件的 help 查看目录。",
-              "minLength": 1,
-              "maxLength": 128
-            }
-          },
-          "required": [],
-          "additionalProperties": false
-        },
-        "output": {
-          "type": "object",
-          "properties": {
-            "content": {
-              "type": "array",
-              "items": {
-                "type": "object"
-              }
-            },
-            "details": {
-              "type": "object"
-            },
-            "structuredContent": {
-              "type": "object"
-            },
-            "isError": {
-              "type": "boolean"
-            }
-          },
-          "required": [
-            "content"
-          ],
-          "additionalProperties": false
-        },
-        "readOnly": true,
-        "toolOnly": true,
-        "timeoutMs": 120000
-      },
       "tool_read": {
         "input": {
           "type": "object",
           "properties": {
             "operation": {
               "type": "string",
-              "description": "操作名。用本插件的 help 查看目录。",
+              "description": "操作名。传空对象查看本入口目录。",
               "minLength": 1,
               "maxLength": 128
+            },
+            "help": {
+              "type": "boolean",
+              "description": "传 true 只查指定操作的参数，不执行。请勿同时传 args。"
             },
             "args": {
               "type": "object",
@@ -238,9 +199,7 @@
               "description": "符合该操作 Schema 的参数对象，无参数时可省略。"
             }
           },
-          "required": [
-            "operation"
-          ],
+          "required": [],
           "additionalProperties": false
         },
         "output": {
@@ -277,9 +236,13 @@
           "properties": {
             "operation": {
               "type": "string",
-              "description": "操作名。用本插件的 help 查看目录。",
+              "description": "操作名。传空对象查看本入口目录。",
               "minLength": 1,
               "maxLength": 128
+            },
+            "help": {
+              "type": "boolean",
+              "description": "传 true 只查指定操作的参数，不执行。请勿同时传 args。"
             },
             "args": {
               "type": "object",
@@ -287,9 +250,7 @@
               "description": "符合该操作 Schema 的参数对象，无参数时可省略。"
             }
           },
-          "required": [
-            "operation"
-          ],
+          "required": [],
           "additionalProperties": false
         },
         "output": {
@@ -323,25 +284,10 @@
     },
     "piTools": [
       {
-        "name": "moon_ext__image-workbench__help",
-        "label": "图片工作台 · help",
-        "operation": "tool_help",
-        "description": "图片工作台：记录、媒体库和图片查询、保存、归档、恢复记录及登记素材、打开本机素材、训练校验与准备、生成准备和权重校验、迁移存储和训练数据、永久清理回收站。查询工作流与操作目录，传 operation 读取参数、效果和调用入口。",
-        "resource": "record",
-        "effect": "read",
-        "shareable": true,
-        "sharedName": "help",
-        "annotations": {
-          "readOnlyHint": true,
-          "idempotentHint": true,
-          "openWorldHint": false
-        }
-      },
-      {
         "name": "moon_ext__image-workbench__read",
         "label": "图片工作台 · read",
         "operation": "tool_read",
-        "description": "图片工作台 · 记录、媒体库和图片查询、训练校验与准备、生成准备和权重校验。只读。用同插件 help 查询操作名和参数。",
+        "description": "图片工作台 · 记录、媒体库和图片查询、训练校验与准备、生成准备和权重校验。只读。传 {} 查目录，传 {operation, help:true} 查参数，传 {operation, args} 执行。",
         "resource": "record",
         "effect": "read",
         "shareable": true,
@@ -673,7 +619,7 @@
         "name": "moon_ext__image-workbench__run",
         "label": "图片工作台 · run",
         "operation": "tool_run",
-        "description": "图片工作台 · 保存、归档、恢复记录及登记素材、打开本机素材、迁移存储和训练数据、永久清理回收站。可修改数据。用同插件 help 查询操作名和参数。",
+        "description": "图片工作台 · 保存、归档、恢复记录及登记素材、打开本机素材、迁移存储和训练数据、永久清理回收站。可修改数据。传 {} 查目录，传 {operation, help:true} 查参数，传 {operation, args} 执行。",
         "resource": "record",
         "effect": "write",
         "shareable": true,

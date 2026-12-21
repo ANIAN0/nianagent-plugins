@@ -37,7 +37,6 @@
         }
       ],
       "piTools": [
-        "moon_ext__session-workbench__help",
         "moon_ext__session-workbench__read",
         "moon_ext__session-workbench__run"
       ]
@@ -429,57 +428,19 @@
         "condition": "会话工作台插件已启用，仅本机插件页与授权工具可操作；上游会话文件严格只读。",
         "errors": "服务未运行、来源已关闭或存储故障。"
       },
-      "tool_help": {
-        "input": {
-          "type": "object",
-          "properties": {
-            "operation": {
-              "type": "string",
-              "description": "操作名。用本插件的 help 查看目录。",
-              "minLength": 1,
-              "maxLength": 128
-            }
-          },
-          "required": [],
-          "additionalProperties": false
-        },
-        "output": {
-          "type": "object",
-          "properties": {
-            "content": {
-              "type": "array",
-              "items": {
-                "type": "object"
-              }
-            },
-            "details": {
-              "type": "object"
-            },
-            "structuredContent": {
-              "type": "object"
-            },
-            "isError": {
-              "type": "boolean"
-            }
-          },
-          "required": [
-            "content"
-          ],
-          "additionalProperties": false
-        },
-        "readOnly": true,
-        "toolOnly": true,
-        "timeoutMs": 120000
-      },
       "tool_read": {
         "input": {
           "type": "object",
           "properties": {
             "operation": {
               "type": "string",
-              "description": "操作名。用本插件的 help 查看目录。",
+              "description": "操作名。传空对象查看本入口目录。",
               "minLength": 1,
               "maxLength": 128
+            },
+            "help": {
+              "type": "boolean",
+              "description": "传 true 只查指定操作的参数，不执行。请勿同时传 args。"
             },
             "args": {
               "type": "object",
@@ -487,9 +448,7 @@
               "description": "符合该操作 Schema 的参数对象，无参数时可省略。"
             }
           },
-          "required": [
-            "operation"
-          ],
+          "required": [],
           "additionalProperties": false
         },
         "output": {
@@ -526,9 +485,13 @@
           "properties": {
             "operation": {
               "type": "string",
-              "description": "操作名。用本插件的 help 查看目录。",
+              "description": "操作名。传空对象查看本入口目录。",
               "minLength": 1,
               "maxLength": 128
+            },
+            "help": {
+              "type": "boolean",
+              "description": "传 true 只查指定操作的参数，不执行。请勿同时传 args。"
             },
             "args": {
               "type": "object",
@@ -536,9 +499,7 @@
               "description": "符合该操作 Schema 的参数对象，无参数时可省略。"
             }
           },
-          "required": [
-            "operation"
-          ],
+          "required": [],
           "additionalProperties": false
         },
         "output": {
@@ -572,25 +533,10 @@
     },
     "piTools": [
       {
-        "name": "moon_ext__session-workbench__help",
-        "label": "会话工作台 · help",
-        "operation": "tool_help",
-        "description": "检索本机跨工具会话、历史对话、工具调用和产物；会话索引：检索会话库及分页读取消息、修改会话别名、星标、隐藏或消息置顶、导出会话文档、索引策略和同步状态、变更会话采集和可见性策略、全量重建会话索引。查询工作流与操作目录，传 operation 读取参数、效果和调用入口。",
-        "resource": "record",
-        "effect": "read",
-        "shareable": true,
-        "sharedName": "help",
-        "annotations": {
-          "readOnlyHint": true,
-          "idempotentHint": true,
-          "openWorldHint": false
-        }
-      },
-      {
         "name": "moon_ext__session-workbench__read",
         "label": "会话工作台 · read",
         "operation": "tool_read",
-        "description": "会话索引 · 检索会话库及分页读取消息、导出会话文档、索引策略和同步状态。只读。用同插件 help 查询操作名和参数。",
+        "description": "会话索引 · 检索会话库及分页读取消息、导出会话文档、索引策略和同步状态。只读。传 {} 查目录，传 {operation, help:true} 查参数，传 {operation, args} 执行。",
         "resource": "record",
         "effect": "read",
         "shareable": true,
@@ -1071,7 +1017,7 @@
         "name": "moon_ext__session-workbench__run",
         "label": "会话工作台 · run",
         "operation": "tool_run",
-        "description": "会话索引 · 修改会话别名、星标、隐藏或消息置顶、变更会话采集和可见性策略、全量重建会话索引。可修改数据。用同插件 help 查询操作名和参数。",
+        "description": "会话索引 · 修改会话别名、星标、隐藏或消息置顶、变更会话采集和可见性策略、全量重建会话索引。可修改数据。传 {} 查目录，传 {operation, help:true} 查参数，传 {operation, args} 执行。",
         "resource": "record",
         "effect": "write",
         "shareable": true,

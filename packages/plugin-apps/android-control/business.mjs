@@ -6,7 +6,10 @@ export const business = businessTools({
   label: "安卓设备",
   operations: androidControlOperations,
   respectReadOnly: true,
-  guide: "先刷新设备列表，按序列号核对设备。切换 TCP 调试模式将改变设备网络监听状态。",
+  guide: {
+    read: "先刷新设备列表，按序列号核对设备。",
+    run: "切换 TCP 调试模式将改变设备网络监听状态。",
+  },
   groups: {
     devices: [
       "read",

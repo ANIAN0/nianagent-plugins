@@ -75,7 +75,6 @@
         }
       ],
       "piTools": [
-        "moon_ext__board__help",
         "moon_ext__board__read",
         "moon_ext__board__run"
       ]
@@ -1517,56 +1516,19 @@
         "condition": "Board 插件已启用，支持本机工作台业务接口，插件管理操作限本机。",
         "errors": "参数不合法、只读模式拒绝写入、任务租约冲突或本地 SQLite 存储失败。"
       },
-      "tool_help": {
-        "input": {
-          "type": "object",
-          "properties": {
-            "operation": {
-              "type": "string",
-              "description": "操作名。用本插件的 help 查看目录。",
-              "minLength": 1,
-              "maxLength": 128
-            }
-          },
-          "required": [],
-          "additionalProperties": false
-        },
-        "output": {
-          "type": "object",
-          "properties": {
-            "content": {
-              "type": "array",
-              "items": {
-                "type": "object"
-              }
-            },
-            "details": {
-              "type": "object"
-            },
-            "structuredContent": {
-              "type": "object"
-            },
-            "isError": {
-              "type": "boolean"
-            }
-          },
-          "required": [
-            "content"
-          ],
-          "additionalProperties": false
-        },
-        "readOnly": true,
-        "toolOnly": true
-      },
       "tool_read": {
         "input": {
           "type": "object",
           "properties": {
             "operation": {
               "type": "string",
-              "description": "操作名。用本插件的 help 查看目录。",
+              "description": "操作名。传空对象查看本入口目录。",
               "minLength": 1,
               "maxLength": 128
+            },
+            "help": {
+              "type": "boolean",
+              "description": "传 true 只查指定操作的参数，不执行。请勿同时传 args。"
             },
             "args": {
               "type": "object",
@@ -1574,9 +1536,7 @@
               "description": "符合该操作 Schema 的参数对象，无参数时可省略。"
             }
           },
-          "required": [
-            "operation"
-          ],
+          "required": [],
           "additionalProperties": false
         },
         "output": {
@@ -1612,9 +1572,13 @@
           "properties": {
             "operation": {
               "type": "string",
-              "description": "操作名。用本插件的 help 查看目录。",
+              "description": "操作名。传空对象查看本入口目录。",
               "minLength": 1,
               "maxLength": 128
+            },
+            "help": {
+              "type": "boolean",
+              "description": "传 true 只查指定操作的参数，不执行。请勿同时传 args。"
             },
             "args": {
               "type": "object",
@@ -1622,9 +1586,7 @@
               "description": "符合该操作 Schema 的参数对象，无参数时可省略。"
             }
           },
-          "required": [
-            "operation"
-          ],
+          "required": [],
           "additionalProperties": false
         },
         "output": {
@@ -1657,25 +1619,10 @@
     },
     "piTools": [
       {
-        "name": "moon_ext__board__help",
-        "label": "Board · help",
-        "operation": "tool_help",
-        "description": "本机消息板、频道、线程和协作任务。查询工作流与操作目录，传 operation 读取参数、效果和调用入口。",
-        "resource": "record",
-        "effect": "read",
-        "shareable": true,
-        "sharedName": "help",
-        "annotations": {
-          "readOnlyHint": true,
-          "idempotentHint": true,
-          "openWorldHint": false
-        }
-      },
-      {
         "name": "moon_ext__board__read",
         "label": "Board · read",
         "operation": "tool_read",
-        "description": "读取 Board 频道、消息、历史讨论、回复和任务。只读。用同插件 help 查询操作名和参数。",
+        "description": "读取 Board 频道、消息、历史讨论、回复和任务。只读。传 {} 查目录，传 {operation, help:true} 查参数，传 {operation, args} 执行。",
         "resource": "record",
         "effect": "read",
         "shareable": true,
@@ -1838,7 +1785,7 @@
         "name": "moon_ext__board__run",
         "label": "Board · run",
         "operation": "tool_run",
-        "description": "发消息、回复、创建、认领或续期任务，提交完成、失败或释放租约。可修改数据。用同插件 help 查询操作名和参数。",
+        "description": "发消息、回复、创建、认领或续期任务，提交完成、失败或释放租约。可修改数据。传 {} 查目录，传 {operation, help:true} 查参数，传 {operation, args} 执行。",
         "resource": "record",
         "effect": "write",
         "shareable": true,

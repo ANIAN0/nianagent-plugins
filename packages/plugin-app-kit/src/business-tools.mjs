@@ -155,7 +155,7 @@ function toOperationSource(opPart, id, label) {
   }
 }
 
-// Merge multiple command/business/operation tool sets into a single help/read/run group.
+// Merge multiple command/business/operation tool sets into a single read/run group.
 export function combineTools(base, extra) {
   const baseParts = collectMergeParts(base)
   const extraParts = collectMergeParts(extra)
@@ -180,11 +180,16 @@ export function combineTools(base, extra) {
   const mergedOperations = {}
   const mergedPiTools = []
   const summaries = []
-  const guides = []
+  const guides = { read: new Set(), run: new Set() }
+  function addGuide(guide) {
+    for (const entry of ["read", "run"]) {
+      const text = typeof guide === "string" ? guide : guide?.[entry]
+      if (text) guides[entry].add(text)
+    }
+  }
   const readScopes = []
   const writeScopes = []
   let respectReadOnly = false
-  let includeStandaloneHelp = false
   let maxTimeoutMs = 0
   const attachers = []
 
@@ -193,7 +198,7 @@ export function combineTools(base, extra) {
       const m = part._businessMeta
       respectReadOnly ||= m.respectReadOnly
       if (m.summary && !summaries.includes(m.summary)) summaries.push(m.summary)
-      if (m.guide && !guides.includes(m.guide)) guides.push(m.guide)
+      addGuide(m.guide)
       for (const [k, v] of Object.entries(m.scopes)) {
         if (k.endsWith("read")) readScopes.push(v)
         else writeScopes.push(v)
@@ -209,12 +214,11 @@ export function combineTools(base, extra) {
     } else if (part._commandMeta) {
       const { source, options } = part._commandMeta
       respectReadOnly ||= Boolean(options.respectReadOnly)
-      includeStandaloneHelp ||= Boolean(options.includeStandaloneHelp)
       for (const s of options.standalone ?? []) {
         if (!standalone.includes(s)) standalone.push(s)
       }
       if (options.summary && !summaries.includes(options.summary)) summaries.push(options.summary)
-      if (options.guide && !guides.includes(options.guide)) guides.push(options.guide)
+      addGuide(options.guide)
       for (const [k, v] of Object.entries(options.scopes ?? {})) {
         if (k.endsWith("read")) readScopes.push(v)
         else writeScopes.push(v)
@@ -251,12 +255,11 @@ export function combineTools(base, extra) {
       id,
       label,
       summary: summaries.join("；"),
-      guide: guides.join(" "),
+      guide: { read: [...guides.read].join(" "), run: [...guides.run].join(" ") },
       scopes,
       splitRead: true,
       respectReadOnly,
       standalone,
-      includeStandaloneHelp,
     }
   )
   if (maxTimeoutMs > 0) {

@@ -102,8 +102,10 @@ const commandTools = createCommandTools(rawTools, {
   id: "selection-translate",
   label: "划词翻译",
   summary: "划词翻译文本与图片、查看或清空翻译历史、读写偏好配置",
-  guide:
-    "先用 preferences 读取当前渠道、目标语言和 revision；configure 更新偏好时需提供当前 revision。translate 和 translate_image 可能调用外部服务并产生费用。",
+  guide: {
+    read: "用 preferences 读取当前渠道、目标语言和 revision。",
+    run: "configure 更新偏好时需提供当前 revision。translate 和 translate_image 可能调用外部服务并产生费用。",
+  },
   scopes: {
     read: "读取翻译历史和偏好配置",
     run: "翻译文本或图片、清空历史记录、更新翻译偏好",

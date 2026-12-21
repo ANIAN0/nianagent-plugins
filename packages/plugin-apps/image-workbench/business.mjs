@@ -64,8 +64,10 @@ const api = (name, description, input = object()) =>
 export const business = businessTools({
   id: "image-workbench",
   label: "图片工作台",
-  guide:
-    "list 按 scope 和 kind 分页，按 next 续读。先 media_status 再 search_assets，select_assets 按顺序传 id 与 ticket。写入保留原记录字段和 rev，冲突后重读。训练与生成仅准备清单。",
+  guide: {
+    read: "list 按 scope 和 kind 分页，按 next 续读。先 media_status 再 search_assets。训练与生成仅准备清单。",
+    run: "select_assets 按顺序传 id 与 ticket。写入保留原记录字段和 rev，冲突后重读。",
+  },
   groups: {
     read: [
       "read",

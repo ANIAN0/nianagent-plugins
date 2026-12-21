@@ -8,5 +8,5 @@ export const operations = {
 };
 export const piTools = agentTools.piTools;
 for (const tool of piTools) {
-  if (tool.sharedName !== "help") operations[tool.operation].timeoutMs = 310000;
+  operations[tool.operation].timeoutMs = 310000;
 }

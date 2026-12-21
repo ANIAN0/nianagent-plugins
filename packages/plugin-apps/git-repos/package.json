@@ -57,7 +57,6 @@
         }
       ],
       "piTools": [
-        "moon_ext__git-repos__help",
         "moon_ext__git-repos__read",
         "moon_ext__git-repos__run"
       ]
@@ -3533,57 +3532,19 @@
         "condition": "本地 Git 仓库插件已启用，仅本机插件管理页可调用。",
         "errors": "目录不存在、不是有效 Git 仓库、索引锁定失败或系统目录选择器不可用。"
       },
-      "tool_help": {
-        "input": {
-          "type": "object",
-          "properties": {
-            "operation": {
-              "type": "string",
-              "description": "操作名。用本插件的 help 查看目录。",
-              "minLength": 1,
-              "maxLength": 128
-            }
-          },
-          "required": [],
-          "additionalProperties": false
-        },
-        "output": {
-          "type": "object",
-          "properties": {
-            "content": {
-              "type": "array",
-              "items": {
-                "type": "object"
-              }
-            },
-            "details": {
-              "type": "object"
-            },
-            "structuredContent": {
-              "type": "object"
-            },
-            "isError": {
-              "type": "boolean"
-            }
-          },
-          "required": [
-            "content"
-          ],
-          "additionalProperties": false
-        },
-        "readOnly": true,
-        "toolOnly": true,
-        "timeoutMs": 120000
-      },
       "tool_read": {
         "input": {
           "type": "object",
           "properties": {
             "operation": {
               "type": "string",
-              "description": "操作名。用本插件的 help 查看目录。",
+              "description": "操作名。传空对象查看本入口目录。",
               "minLength": 1,
               "maxLength": 128
+            },
+            "help": {
+              "type": "boolean",
+              "description": "传 true 只查指定操作的参数，不执行。请勿同时传 args。"
             },
             "args": {
               "type": "object",
@@ -3591,9 +3552,7 @@
               "description": "符合该操作 Schema 的参数对象，无参数时可省略。"
             }
           },
-          "required": [
-            "operation"
-          ],
+          "required": [],
           "additionalProperties": false
         },
         "output": {
@@ -3630,9 +3589,13 @@
           "properties": {
             "operation": {
               "type": "string",
-              "description": "操作名。用本插件的 help 查看目录。",
+              "description": "操作名。传空对象查看本入口目录。",
               "minLength": 1,
               "maxLength": 128
+            },
+            "help": {
+              "type": "boolean",
+              "description": "传 true 只查指定操作的参数，不执行。请勿同时传 args。"
             },
             "args": {
               "type": "object",
@@ -3640,9 +3603,7 @@
               "description": "符合该操作 Schema 的参数对象，无参数时可省略。"
             }
           },
-          "required": [
-            "operation"
-          ],
+          "required": [],
           "additionalProperties": false
         },
         "output": {
@@ -3676,25 +3637,10 @@
     },
     "piTools": [
       {
-        "name": "moon_ext__git-repos__help",
-        "label": "本地仓库 · help",
-        "operation": "tool_help",
-        "description": "本地 Git 仓库、扫描目录、标签与克隆；Git 仓库：查询索引和任务进度、检查上游并更新检查记录、快进更新当前分支、后台克隆及取消任务、更新标签与备注、移除根目录或仓库索引。查询工作流与操作目录，传 operation 读取参数、效果和调用入口。",
-        "resource": "record",
-        "effect": "read",
-        "shareable": true,
-        "sharedName": "help",
-        "annotations": {
-          "readOnlyHint": true,
-          "idempotentHint": true,
-          "openWorldHint": false
-        }
-      },
-      {
         "name": "moon_ext__git-repos__read",
         "label": "本地仓库 · read",
         "operation": "tool_read",
-        "description": "查询本地 Git 仓库、标签和扫描根目录；Git 仓库 · 查询索引和任务进度。只读。用同插件 help 查询操作名和参数。",
+        "description": "查询本地 Git 仓库、标签和扫描根目录；Git 仓库 · 查询索引和任务进度。只读。传 {} 查目录，传 {operation, help:true} 查参数，传 {operation, args} 执行。",
         "resource": "record",
         "effect": "read",
         "shareable": true,
@@ -3825,7 +3771,7 @@
         "name": "moon_ext__git-repos__run",
         "label": "本地仓库 · run",
         "operation": "tool_run",
-        "description": "扫描和登记本地 Git 仓库、添加根目录、维护标签与备注、克隆仓库；Git 仓库 · 检查上游并更新检查记录、快进更新当前分支、后台克隆及取消任务、更新标签与备注、移除根目录或仓库索引。可修改数据。用同插件 help 查询操作名和参数。",
+        "description": "扫描和登记本地 Git 仓库、添加根目录、维护标签与备注、克隆仓库；Git 仓库 · 检查上游并更新检查记录、快进更新当前分支、后台克隆及取消任务、更新标签与备注、移除根目录或仓库索引。可修改数据。传 {} 查目录，传 {operation, help:true} 查参数，传 {operation, args} 执行。",
         "resource": "record",
         "effect": "write",
         "shareable": true,

@@ -21,8 +21,9 @@ export const business = businessTools({
   id: "skill-workbench",
   label: "技能库管理",
   operations: skillWorkbenchOperations,
-  guide:
-    "先核对技能和安装位置。迁移、库操作和外部更新均先 preview 再按 previewId 提交，冲突时重新预览。",
+  guide: {
+    run: "先核对技能和安装位置。迁移、库操作和外部更新均先 preview 再按 previewId 提交，冲突时重新预览。",
+  },
   groups: {
     authored: [
       "read",

@@ -38,7 +38,6 @@
         }
       ],
       "piTools": [
-        "moon_ext__agents-md__help",
         "moon_ext__agents-md__read",
         "moon_ext__agents-md__run"
       ]
@@ -3027,57 +3026,19 @@
         "condition": "仅本机工作台或 Moon 调用，托管运行时需启用 AGENTS.md 管理。",
         "errors": "状态版本冲突、目录不可访问、未登记路径、片段定位冲突或磁盘写入失败。"
       },
-      "tool_help": {
-        "input": {
-          "type": "object",
-          "properties": {
-            "operation": {
-              "type": "string",
-              "description": "操作名。用本插件的 help 查看目录。",
-              "minLength": 1,
-              "maxLength": 128
-            }
-          },
-          "required": [],
-          "additionalProperties": false
-        },
-        "output": {
-          "type": "object",
-          "properties": {
-            "content": {
-              "type": "array",
-              "items": {
-                "type": "object"
-              }
-            },
-            "details": {
-              "type": "object"
-            },
-            "structuredContent": {
-              "type": "object"
-            },
-            "isError": {
-              "type": "boolean"
-            }
-          },
-          "required": [
-            "content"
-          ],
-          "additionalProperties": false
-        },
-        "readOnly": true,
-        "toolOnly": true,
-        "timeoutMs": 120000
-      },
       "tool_read": {
         "input": {
           "type": "object",
           "properties": {
             "operation": {
               "type": "string",
-              "description": "操作名。用本插件的 help 查看目录。",
+              "description": "操作名。传空对象查看本入口目录。",
               "minLength": 1,
               "maxLength": 128
+            },
+            "help": {
+              "type": "boolean",
+              "description": "传 true 只查指定操作的参数，不执行。请勿同时传 args。"
             },
             "args": {
               "type": "object",
@@ -3085,9 +3046,7 @@
               "description": "符合该操作 Schema 的参数对象，无参数时可省略。"
             }
           },
-          "required": [
-            "operation"
-          ],
+          "required": [],
           "additionalProperties": false
         },
         "output": {
@@ -3124,9 +3083,13 @@
           "properties": {
             "operation": {
               "type": "string",
-              "description": "操作名。用本插件的 help 查看目录。",
+              "description": "操作名。传空对象查看本入口目录。",
               "minLength": 1,
               "maxLength": 128
+            },
+            "help": {
+              "type": "boolean",
+              "description": "传 true 只查指定操作的参数，不执行。请勿同时传 args。"
             },
             "args": {
               "type": "object",
@@ -3134,9 +3097,7 @@
               "description": "符合该操作 Schema 的参数对象，无参数时可省略。"
             }
           },
-          "required": [
-            "operation"
-          ],
+          "required": [],
           "additionalProperties": false
         },
         "output": {
@@ -3192,25 +3153,10 @@
     },
     "piTools": [
       {
-        "name": "moon_ext__agents-md__help",
-        "label": "AGENTS.md · help",
-        "operation": "tool_help",
-        "description": "AGENTS.md：模板库、片段与发布记录、修改片段或模板库、生成预览及解决冲突、按预览更新项目文件。查询工作流与操作目录，传 operation 读取参数、效果和调用入口。",
-        "resource": "record",
-        "effect": "read",
-        "shareable": true,
-        "sharedName": "help",
-        "annotations": {
-          "readOnlyHint": true,
-          "idempotentHint": true,
-          "openWorldHint": false
-        }
-      },
-      {
         "name": "moon_ext__agents-md__read",
         "label": "AGENTS.md · read",
         "operation": "tool_read",
-        "description": "AGENTS.md · 模板库、片段与发布记录。只读。用同插件 help 查询操作名和参数。",
+        "description": "AGENTS.md · 模板库、片段与发布记录。只读。传 {} 查目录，传 {operation, help:true} 查参数，传 {operation, args} 执行。",
         "resource": "record",
         "effect": "read",
         "shareable": true,
@@ -3335,7 +3281,7 @@
         "name": "moon_ext__agents-md__run",
         "label": "AGENTS.md · run",
         "operation": "tool_run",
-        "description": "AGENTS.md · 修改片段或模板库、生成预览及解决冲突、按预览更新项目文件。可修改数据。用同插件 help 查询操作名和参数。",
+        "description": "AGENTS.md · 修改片段或模板库、生成预览及解决冲突、按预览更新项目文件。可修改数据。传 {} 查目录，传 {operation, help:true} 查参数，传 {operation, args} 执行。",
         "resource": "record",
         "effect": "write",
         "shareable": true,

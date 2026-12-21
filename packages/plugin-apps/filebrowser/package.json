@@ -87,12 +87,8 @@
         }
       ],
       "piTools": [
-        "moon_ext__filebrowser__help",
         "moon_ext__filebrowser__read",
-        "moon_ext__filebrowser__run",
-        "moon_ext__filebrowser__delete_path",
-        "moon_ext__filebrowser__create_share",
-        "moon_ext__filebrowser__delete_share"
+        "moon_ext__filebrowser__run"
       ]
     },
     "effects": [
@@ -1247,57 +1243,19 @@
         "condition": "FileBrowser 插件已启用，仅本机插件详情页可管理凭据与连通性。",
         "errors": "实例地址无效、账号密码缺失或错误、服务不可达、超时或存储失败。"
       },
-      "tool_help": {
-        "input": {
-          "type": "object",
-          "properties": {
-            "operation": {
-              "type": "string",
-              "description": "操作名。用本插件的 help 查看目录。",
-              "minLength": 1,
-              "maxLength": 128
-            }
-          },
-          "required": [],
-          "additionalProperties": false
-        },
-        "output": {
-          "type": "object",
-          "properties": {
-            "content": {
-              "type": "array",
-              "items": {
-                "type": "object"
-              }
-            },
-            "details": {
-              "type": "object"
-            },
-            "structuredContent": {
-              "type": "object"
-            },
-            "isError": {
-              "type": "boolean"
-            }
-          },
-          "required": [
-            "content"
-          ],
-          "additionalProperties": false
-        },
-        "readOnly": true,
-        "toolOnly": true,
-        "timeoutMs": 310000
-      },
       "tool_read": {
         "input": {
           "type": "object",
           "properties": {
             "operation": {
               "type": "string",
-              "description": "操作名。用本插件的 help 查看目录。",
+              "description": "操作名。传空对象查看本入口目录。",
               "minLength": 1,
               "maxLength": 128
+            },
+            "help": {
+              "type": "boolean",
+              "description": "传 true 只查指定操作的参数，不执行。请勿同时传 args。"
             },
             "args": {
               "type": "object",
@@ -1305,9 +1263,7 @@
               "description": "符合该操作 Schema 的参数对象，无参数时可省略。"
             }
           },
-          "required": [
-            "operation"
-          ],
+          "required": [],
           "additionalProperties": false
         },
         "output": {
@@ -1344,9 +1300,13 @@
           "properties": {
             "operation": {
               "type": "string",
-              "description": "操作名。用本插件的 help 查看目录。",
+              "description": "操作名。传空对象查看本入口目录。",
               "minLength": 1,
               "maxLength": 128
+            },
+            "help": {
+              "type": "boolean",
+              "description": "传 true 只查指定操作的参数，不执行。请勿同时传 args。"
             },
             "args": {
               "type": "object",
@@ -1354,158 +1314,7 @@
               "description": "符合该操作 Schema 的参数对象，无参数时可省略。"
             }
           },
-          "required": [
-            "operation"
-          ],
-          "additionalProperties": false
-        },
-        "output": {
-          "type": "object",
-          "properties": {
-            "content": {
-              "type": "array",
-              "items": {
-                "type": "object"
-              }
-            },
-            "details": {
-              "type": "object"
-            },
-            "structuredContent": {
-              "type": "object"
-            },
-            "isError": {
-              "type": "boolean"
-            }
-          },
-          "required": [
-            "content"
-          ],
-          "additionalProperties": false
-        },
-        "readOnly": false,
-        "toolOnly": true,
-        "timeoutMs": 310000
-      },
-      "tool_delete_path": {
-        "input": {
-          "type": "object",
-          "properties": {
-            "path": {
-              "type": "string",
-              "description": "要删除的远程路径",
-              "minLength": 1
-            }
-          },
-          "required": [
-            "path"
-          ],
-          "additionalProperties": false
-        },
-        "output": {
-          "type": "object",
-          "properties": {
-            "content": {
-              "type": "array",
-              "items": {
-                "type": "object"
-              }
-            },
-            "details": {
-              "type": "object"
-            },
-            "structuredContent": {
-              "type": "object"
-            },
-            "isError": {
-              "type": "boolean"
-            }
-          },
-          "required": [
-            "content"
-          ],
-          "additionalProperties": false
-        },
-        "readOnly": false,
-        "toolOnly": true,
-        "timeoutMs": 310000
-      },
-      "tool_create_share": {
-        "input": {
-          "type": "object",
-          "properties": {
-            "path": {
-              "type": "string",
-              "description": "要分享的远程路径",
-              "minLength": 1
-            },
-            "expires": {
-              "type": "integer",
-              "description": "有效期数值（默认使用插件配置）",
-              "minimum": 1,
-              "maximum": 3650
-            },
-            "unit": {
-              "type": "string",
-              "description": "有效期单位",
-              "enum": [
-                "seconds",
-                "minutes",
-                "hours",
-                "days"
-              ]
-            },
-            "password": {
-              "type": "string",
-              "description": "可选：分享提取密码"
-            }
-          },
-          "required": [
-            "path"
-          ],
-          "additionalProperties": false
-        },
-        "output": {
-          "type": "object",
-          "properties": {
-            "content": {
-              "type": "array",
-              "items": {
-                "type": "object"
-              }
-            },
-            "details": {
-              "type": "object"
-            },
-            "structuredContent": {
-              "type": "object"
-            },
-            "isError": {
-              "type": "boolean"
-            }
-          },
-          "required": [
-            "content"
-          ],
-          "additionalProperties": false
-        },
-        "readOnly": false,
-        "toolOnly": true,
-        "timeoutMs": 310000
-      },
-      "tool_delete_share": {
-        "input": {
-          "type": "object",
-          "properties": {
-            "hash": {
-              "type": "string",
-              "description": "分享链接 hash",
-              "minLength": 1
-            }
-          },
-          "required": [
-            "hash"
-          ],
+          "required": [],
           "additionalProperties": false
         },
         "output": {
@@ -1539,25 +1348,10 @@
     },
     "piTools": [
       {
-        "name": "moon_ext__filebrowser__help",
-        "label": "FileBrowser · help",
-        "operation": "tool_help",
-        "description": "远程文件浏览、检索、传输和分享。查询工作流与操作目录，传 operation 读取参数、效果和调用入口。",
-        "resource": "file",
-        "effect": "read",
-        "shareable": true,
-        "sharedName": "help",
-        "annotations": {
-          "readOnlyHint": true,
-          "idempotentHint": true,
-          "openWorldHint": false
-        }
-      },
-      {
         "name": "moon_ext__filebrowser__read",
         "label": "FileBrowser · read",
         "operation": "tool_read",
-        "description": "查找远程文件、读取文本与元数据、列出目录树和分享。只读。用同插件 help 查询操作名和参数。",
+        "description": "查找远程文件、读取文本与元数据、列出目录树和分享。只读。传 {} 查目录，传 {operation, help:true} 查参数，传 {operation, args} 执行。",
         "resource": "file",
         "effect": "read",
         "shareable": true,
@@ -1746,14 +1540,14 @@
         "name": "moon_ext__filebrowser__run",
         "label": "FileBrowser · run",
         "operation": "tool_run",
-        "description": "新建远程目录、移动或复制文件、上传及下载到本机。可修改数据。用同插件 help 查询操作名和参数。",
+        "description": "新建远程目录、移动或复制文件、上传及下载到本机、永久删除文件或目录、创建或撤销外部分享。可修改数据。传 {} 查目录，传 {operation, help:true} 查参数，传 {operation, args} 执行。",
         "resource": "file",
         "effect": "write",
         "shareable": true,
         "sharedName": "run",
         "annotations": {
           "readOnlyHint": false,
-          "destructiveHint": false,
+          "destructiveHint": true,
           "idempotentHint": false,
           "openWorldHint": true
         },
@@ -1886,6 +1680,83 @@
             }
           },
           {
+            "name": "delete_path",
+            "description": "永久删除 FileBrowser 远程文件或目录（不可恢复，禁止删除根目录）。",
+            "effect": "write",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "path": {
+                  "type": "string",
+                  "description": "要删除的远程路径",
+                  "minLength": 1
+                }
+              },
+              "required": [
+                "path"
+              ],
+              "additionalProperties": false
+            }
+          },
+          {
+            "name": "create_share",
+            "description": "创建可供外部访问的文件或目录分享，须确认范围和有效期。",
+            "effect": "write",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "path": {
+                  "type": "string",
+                  "description": "要分享的远程路径",
+                  "minLength": 1
+                },
+                "expires": {
+                  "type": "integer",
+                  "description": "有效期数值（默认使用插件配置）",
+                  "minimum": 1,
+                  "maximum": 3650
+                },
+                "unit": {
+                  "type": "string",
+                  "description": "有效期单位",
+                  "enum": [
+                    "seconds",
+                    "minutes",
+                    "hours",
+                    "days"
+                  ]
+                },
+                "password": {
+                  "type": "string",
+                  "description": "可选：分享提取密码"
+                }
+              },
+              "required": [
+                "path"
+              ],
+              "additionalProperties": false
+            }
+          },
+          {
+            "name": "delete_share",
+            "description": "撤销并删除指定的 FileBrowser 分享链接。",
+            "effect": "write",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "hash": {
+                  "type": "string",
+                  "description": "分享链接 hash",
+                  "minLength": 1
+                }
+              },
+              "required": [
+                "hash"
+              ],
+              "additionalProperties": false
+            }
+          },
+          {
             "name": "test_connection",
             "description": "FileBrowser · 使用已配置凭据检查连接并刷新连通状态。",
             "effect": "write",
@@ -1897,57 +1768,6 @@
             }
           }
         ],
-        "disabledWhenReadOnly": true
-      },
-      {
-        "name": "moon_ext__filebrowser__delete_path",
-        "label": "FileBrowser · delete_path",
-        "operation": "tool_delete_path",
-        "description": "永久删除 FileBrowser 远程文件或目录（不可恢复，禁止删除根目录）。",
-        "resource": "file",
-        "effect": "write",
-        "shareable": true,
-        "sharedName": "delete_path",
-        "annotations": {
-          "readOnlyHint": false,
-          "destructiveHint": true,
-          "idempotentHint": false,
-          "openWorldHint": true
-        },
-        "disabledWhenReadOnly": true
-      },
-      {
-        "name": "moon_ext__filebrowser__create_share",
-        "label": "FileBrowser · create_share",
-        "operation": "tool_create_share",
-        "description": "创建可供外部访问的文件或目录分享，须确认范围和有效期。",
-        "resource": "file",
-        "effect": "write",
-        "shareable": true,
-        "sharedName": "create_share",
-        "annotations": {
-          "readOnlyHint": false,
-          "destructiveHint": false,
-          "idempotentHint": false,
-          "openWorldHint": true
-        },
-        "disabledWhenReadOnly": true
-      },
-      {
-        "name": "moon_ext__filebrowser__delete_share",
-        "label": "FileBrowser · delete_share",
-        "operation": "tool_delete_share",
-        "description": "撤销并删除指定的 FileBrowser 分享链接。",
-        "resource": "file",
-        "effect": "write",
-        "shareable": true,
-        "sharedName": "delete_share",
-        "annotations": {
-          "readOnlyHint": false,
-          "destructiveHint": true,
-          "idempotentHint": false,
-          "openWorldHint": true
-        },
         "disabledWhenReadOnly": true
       }
     ],

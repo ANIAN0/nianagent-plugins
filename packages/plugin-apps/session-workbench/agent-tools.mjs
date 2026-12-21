@@ -15,7 +15,9 @@ const toolContract = declareApplicationTools(
 const commands = createCommandTools(toolContract, {
   id: "session-workbench", label: "会话工作台",
   summary: "检索本机跨工具会话、历史对话、工具调用和产物",
-  guide: "用 list_sessions 获取 session_id，再读 get_session_outline。只看对话用 get_session_messages，查工具先 get_session_tools，再按 call_id 用 get_session_detail 读取必要详情。",
+  guide: {
+    read: "用 list_sessions 获取 session_id，再读 get_session_outline。只看对话用 get_session_messages，查工具先 get_session_tools，再按 call_id 用 get_session_detail 读取必要详情。",
+  },
 });
 
 export const tools = combineTools(commands, business);
