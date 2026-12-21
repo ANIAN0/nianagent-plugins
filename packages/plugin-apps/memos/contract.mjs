@@ -65,7 +65,7 @@ const operation = (title, input, value, effect, example = {}) => ({
   effect,
   example,
   condition: "Memos 插件已启用，仅本机插件详情页可管理凭据与连通性。",
-  errors: "实例地址无效、凭据缺失或失效、版本无法识别、服务不可达、请求取消、超时或存储失败。",
+  errors: "实例地址无效、凭据缺失或失效、API 路由或响应格式不兼容、服务不可达、请求取消、超时或存储失败。",
 });
 
 export const memosModule = {
@@ -150,7 +150,7 @@ export const memosOperations = {
       "测试 Memos 服务连接与凭据",
       object(),
       testResult,
-      "读取当前实例版本与已认证用户，更新当前配置的连通状态。",
+      "探测可用的 API 路径并读取已认证用户，更新当前配置的连通状态。",
     ),
     timeoutMs: 125000,
   },

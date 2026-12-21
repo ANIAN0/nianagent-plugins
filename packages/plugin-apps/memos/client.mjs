@@ -40,18 +40,19 @@ function escapeFilterLiteral(text) {
 const modernPrefix = "/api";
 const legacyPrefix = "/api/v1";
 
-function instanceContract(version) {
-  const match = /^v?(0|26)\.(30|31|10|11)\.(0|[1-9]\d*)(?:\+[\w.-]+)?$/.exec(version);
-  if (!match) return null;
-  const [, major, minor, patch] = match;
-  if (major === "0" && (minor === "30" || minor === "31"))
-    return { prefix: legacyPrefix, commentsField: "memos" };
-  if (major === "26" && (minor === "10" || minor === "11"))
-    return {
-      prefix: modernPrefix,
-      commentsField: minor === "11" && Number(patch) >= 2 ? null : "comments",
-    };
-  return null;
+function authenticatedUser(data) {
+  const user = data?.user ?? data;
+  if (typeof user?.username !== "string" || !user.username)
+    throw new Error("Memos 连接检测未返回已认证用户。");
+  return { username: user.username, name: user.name };
+}
+
+function memoPage(data) {
+  if (!data || typeof data !== "object" || Array.isArray(data))
+    throw new Error("Memos 列表响应格式无效，请检查 API 兼容性。");
+  if (data.memos !== undefined && !Array.isArray(data.memos))
+    throw new Error("Memos 列表响应缺少 memos 数组，请检查 API 兼容性。");
+  return data.memos === undefined ? { ...data, memos: [] } : data;
 }
 
 function isJson(response) {
@@ -150,11 +151,10 @@ export function createMemosClient({ config, getToken, onAuthFailure }) {
     };
 
     const probe = async (active) => {
-      let contract;
       const outcomes = [];
-      // The only alternative requests are read-only instance profile lookups.
+      // Discover the API through the same authenticated read used by connection checks.
       for (const prefix of [modernPrefix, legacyPrefix]) {
-        const response = await send(`${prefix}/instance/profile`, {}, active);
+        const response = await send(`${prefix}/auth/me`, {}, active);
         if (
           response.status === 404 ||
           response.status === 410 ||
@@ -164,35 +164,19 @@ export function createMemosClient({ config, getToken, onAuthFailure }) {
           await response.body?.cancel();
           continue;
         }
-        if (!response.ok) throw await httpError(response, "读取实例版本", token);
-        const profile = await readJson(response, "读取实例版本");
-        const version = profile?.version;
-        if (typeof version !== "string" || !version)
-          throw new Error("Memos 实例未返回版本号，请检查服务地址和反向代理。");
-        contract = instanceContract(version);
-        if (!contract) {
-          const release = /^v?\d{1,4}\.\d{1,4}\.\d{1,6}(?=$|[-+])/.exec(version)?.[0];
-          throw new Error(
-            `Memos ${release || "当前版本"} 暂不受支持。请使用 0.30、0.31、26.10 或 26.11 系列正式版。`,
-          );
-        }
-        if (contract.prefix !== prefix)
-          throw new Error(
-            `此 Memos 版本的 API 路径应为 ${contract.prefix}，当前为 ${prefix}。请检查反向代理配置。`,
-          );
-        break;
+        if (!response.ok) throw await httpError(response, "连接检测", token);
+        const user = authenticatedUser(await readJson(response, "连接检测"));
+        return { prefix, user, commentsField: prefix === legacyPrefix ? "memos" : undefined };
       }
-      if (!contract)
-        throw new Error(
-          `无法识别 Memos 实例版本（${outcomes.join("、")}），请检查实例地址与反向代理。`,
-        );
-
-      return contract;
+      throw new Error(
+        `无法访问 Memos 身份接口（${outcomes.join("、")}），请检查实例地址与反向代理。`,
+      );
     };
 
     try {
       combined.throwIfAborted();
-      if (!cached || cached.expires < Date.now()) {
+      const probing = !cached || cached.expires < Date.now();
+      if (probing) {
         const entry = {
           expires: Date.now() + 300_000,
           controller: new AbortController(),
@@ -207,7 +191,7 @@ export function createMemosClient({ config, getToken, onAuthFailure }) {
         cached = entry;
       }
       const current = cached;
-      // A cancelled subscriber must not cancel another request's version lookup.
+      // A cancelled subscriber must not cancel another request's API probe.
       let contract;
       current.waiting++;
       const aborted = Promise.withResolvers();
@@ -240,12 +224,30 @@ export function createMemosClient({ config, getToken, onAuthFailure }) {
         }
         return response;
       };
+      const json = async (path, options) =>
+        readJson(await request(contract.prefix + path, options), action);
+      // Only list/comment operations need to distinguish unified and dedicated comments.
+      const commentField = async () => {
+        if (contract.commentsField !== undefined) return contract.commentsField;
+        const params = new URLSearchParams({ pageSize: "1", filter: "parent == null" });
+        try {
+          memoPage(await json(`/memos?${params}`));
+          contract.commentsField = null;
+        } catch (error) {
+          if (![400, 422].includes(error.status)) throw error;
+          // Confirm the list route works without the filter before selecting the older API.
+          memoPage(await json("/memos?pageSize=1"));
+          contract.commentsField = "comments";
+        }
+        return contract.commentsField;
+      };
       return await run({
         contract,
         signal: combined,
         request,
-        json: async (path, options) =>
-          readJson(await request(contract.prefix + path, options), action),
+        json,
+        commentField,
+        freshUser: probing ? contract.user : undefined,
       });
     } catch (cause) {
       signal?.throwIfAborted();
@@ -264,27 +266,26 @@ export function createMemosClient({ config, getToken, onAuthFailure }) {
   return {
     invalidate,
     whoami(signal) {
-      return execute(signal, "连接检测", async ({ json }) => {
-        const { user } = await json("/auth/me");
-        if (typeof user?.username !== "string" || !user.username)
-          throw new Error("Memos 连接检测未返回已认证用户。");
-        return { username: user.username, name: user.name };
-      });
+      return execute(
+        signal,
+        "连接检测",
+        async ({ json, freshUser }) => freshUser ?? authenticatedUser(await json("/auth/me")),
+      );
     },
 
     listMemos({ pageSize, pageToken, filter, sort } = {}, signal) {
-      return execute(signal, "列出备忘录", async ({ json, contract }) => {
+      return execute(signal, "列出备忘录", async ({ json, commentField }) => {
         const params = new URLSearchParams();
         const size = pageSize ?? config.defaultPageSize ?? 20;
         if (size > 0) params.set("pageSize", String(size));
         if (pageToken) params.set("pageToken", pageToken);
         if (sort) params.set("orderBy", sort);
-        if (contract.commentsField === null)
+        if ((await commentField()) === null)
           params.set("filter", filter ? `parent == null && (${filter})` : "parent == null");
         else if (filter) params.set("filter", filter);
-        const data = await json(`/memos?${params}`);
+        const data = memoPage(await json(`/memos?${params}`));
         return {
-          memos: Array.isArray(data.memos) ? data.memos : [],
+          memos: data.memos,
           ...(data.nextPageToken ? { nextPageToken: data.nextPageToken } : {}),
         };
       });
@@ -358,19 +359,24 @@ export function createMemosClient({ config, getToken, onAuthFailure }) {
     listComments({ memoId, pageSize, pageToken }, signal) {
       const id = normalizeMemoId(memoId);
       const path = resourcePath(id);
-      return execute(signal, "列出评论", async ({ json, contract }) => {
+      return execute(signal, "列出评论", async ({ json, commentField }) => {
         const query = new URLSearchParams({
           pageSize: String(pageSize ?? config.defaultPageSize ?? 20),
         });
         if (pageToken) query.set("pageToken", pageToken);
-        const { commentsField } = contract;
+        const commentsField = await commentField();
         if (commentsField === null) query.set("filter", `parent == "${escapeFilterLiteral(id)}"`);
         const route = commentsField === null ? "/memos" : `${path}/comments`;
         const data = await json(`${route}?${query}`);
-        const comments = data[commentsField ?? "memos"];
+        if (!data || typeof data !== "object" || Array.isArray(data))
+          throw new Error("Memos 评论接口未返回评论列表。");
+        const rawComments = data[commentsField ?? "memos"];
+        if (rawComments !== undefined && !Array.isArray(rawComments))
+          throw new Error("Memos 评论接口未返回评论列表。");
+        const comments = rawComments ?? [];
         return {
           memoId: id,
-          comments: Array.isArray(comments) ? comments : [],
+          comments,
           ...(data.nextPageToken ? { nextPageToken: data.nextPageToken } : {}),
         };
       });
@@ -379,8 +385,8 @@ export function createMemosClient({ config, getToken, onAuthFailure }) {
     createComment({ memoId, content }, signal) {
       const id = normalizeMemoId(memoId);
       const path = resourcePath(id);
-      return execute(signal, "创建评论", ({ json, contract }) =>
-        contract.commentsField === null
+      return execute(signal, "创建评论", async ({ json, commentField }) =>
+        (await commentField()) === null
           ? json("/memos", jsonBody("POST", { content, visibility: "PRIVATE", parent: id }))
           : json(`${path}/comments`, jsonBody("POST", { content, visibility: "PRIVATE" })),
       );
