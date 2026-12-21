@@ -8,6 +8,15 @@ import {
 import { openCliOperations } from "./contract.mjs";
 import { openCliArguments } from "./tool-result.mjs";
 
+const executionInput = {
+  type: "object",
+  properties: {
+    ...openCliArguments.properties,
+    operation: { type: "string", enum: ["connect"], description: "复用或启动官方后台，返回连接状态。与 arguments 互斥。" },
+  },
+  additionalProperties: false,
+};
+
 const tools = declareNamedTools("browser", [
   {
     name: "opencli_help",
@@ -30,10 +39,11 @@ const tools = declareNamedTools("browser", [
     timeoutMs: 180000,
     label: "OpenCLI",
     description:
-      "调用官方OpenCLI网站命令与浏览器操作，可读取、下载、点击、填表、执行脚本或关闭页面，具有写入影响。用 opencli_help 发现命令，用具体命令 --help 读取参数。Moon为内部聊天注入原生session与已配置profile；浏览器参数为browser <command>，保留--tab。安装和后台管理从插件详情操作。",
+      "调用官方OpenCLI网站命令与浏览器操作，可读取、下载、点击、填表、执行脚本或关闭页面，具有写入影响。用 opencli_help 发现命令，用具体命令 --help 读取参数。Moon为内部聊天注入原生session与已配置profile；浏览器参数为browser <command>，保留--tab。传 arguments 执行命令，或只传 operation=connect 连接或启动后台。",
     inputSchema: {
-      ...openCliArguments,
+      ...executionInput,
       properties: {
+        ...executionInput.properties,
         arguments: {
           ...openCliArguments.properties.arguments,
           description:
@@ -84,8 +94,8 @@ const tools = declareNamedTools("browser", [
     pi: false,
     shareable: true,
     description:
-      "运行官方 OpenCLI 原生 argv。可读取、下载，也可点击、填表、执行脚本、打开或关闭网站页面，具有写入影响；客户端自行审批。浏览器命令使用 browser <command> --session <name>，保留原生 --tab；先用同插件 help 发现命令，用具体命令 --help 核对参数。外部调用自行选择原生 session，Moon 不注入、不创建业务上下文、不在断连或停用时关闭外部页面。profile 沿用插件配置。全局安装、后台和连接管理在 Moon 插件详情。",
-    inputSchema: openCliArguments,
+      "运行官方 OpenCLI 原生 argv。可读取、下载，也可点击、填表、执行脚本、打开或关闭网站页面，具有写入影响；客户端自行审批。浏览器命令使用 browser <command> --session <name>，保留原生 --tab；先用同插件 help 发现命令，用具体命令 --help 核对参数。外部调用自行选择原生 session，Moon 不注入、不创建业务上下文、不在断连或停用时关闭外部页面。profile 沿用插件配置。传 arguments 执行命令，或只传 operation=connect 连接或启动后台。",
+    inputSchema: executionInput,
     annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: true },
   },
 ]);

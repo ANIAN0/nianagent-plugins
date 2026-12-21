@@ -51,8 +51,7 @@
         "opencli_help",
         "opencli",
         "run",
-        "moon_ext__opencli__status",
-        "moon_ext__opencli__connect"
+        "moon_ext__opencli__status"
       ]
     },
     "effects": [
@@ -1708,11 +1707,15 @@
                 "maxLength": 65536
               },
               "description": "Moon内部简写argv，例如browser state、browser open https://example.com、browser screenshot；Moon自动注入当前聊天的原生session，不传--session或--profile。"
+            },
+            "operation": {
+              "type": "string",
+              "enum": [
+                "connect"
+              ],
+              "description": "复用或启动官方后台，返回连接状态。与 arguments 互斥。"
             }
           },
-          "required": [
-            "arguments"
-          ],
           "additionalProperties": false
         },
         "timeoutMs": 180000,
@@ -1756,11 +1759,15 @@
                 "maxLength": 65536
               },
               "description": "OpenCLI 原生命令 argv 数组，浏览器使用 --session 和 --tab；profile 使用插件配置。"
+            },
+            "operation": {
+              "type": "string",
+              "enum": [
+                "connect"
+              ],
+              "description": "复用或启动官方后台，返回连接状态。与 arguments 互斥。"
             }
           },
-          "required": [
-            "arguments"
-          ],
           "additionalProperties": false
         },
         "timeoutMs": 180000,
@@ -1950,40 +1957,6 @@
         },
         "readOnly": true,
         "toolOnly": true
-      },
-      "tool_moon_ext__opencli__connect": {
-        "input": {
-          "type": "object",
-          "properties": {},
-          "required": [],
-          "additionalProperties": false
-        },
-        "output": {
-          "type": "object",
-          "properties": {
-            "content": {
-              "type": "array",
-              "items": {
-                "type": "object"
-              }
-            },
-            "details": {
-              "type": "object"
-            },
-            "structuredContent": {
-              "type": "object"
-            },
-            "isError": {
-              "type": "boolean"
-            }
-          },
-          "required": [
-            "content"
-          ],
-          "additionalProperties": false
-        },
-        "readOnly": false,
-        "toolOnly": true
       }
     },
     "piTools": [
@@ -2005,7 +1978,7 @@
       {
         "name": "opencli",
         "label": "OpenCLI",
-        "description": "调用官方OpenCLI网站命令与浏览器操作，可读取、下载、点击、填表、执行脚本或关闭页面，具有写入影响。用 opencli_help 发现命令，用具体命令 --help 读取参数。Moon为内部聊天注入原生session与已配置profile；浏览器参数为browser <command>，保留--tab。安装和后台管理从插件详情操作。",
+        "description": "调用官方OpenCLI网站命令与浏览器操作，可读取、下载、点击、填表、执行脚本或关闭页面，具有写入影响。用 opencli_help 发现命令，用具体命令 --help 读取参数。Moon为内部聊天注入原生session与已配置profile；浏览器参数为browser <command>，保留--tab。传 arguments 执行命令，或只传 operation=connect 连接或启动后台。",
         "annotations": {
           "readOnlyHint": false
         },
@@ -2016,7 +1989,7 @@
       },
       {
         "name": "run",
-        "description": "运行官方 OpenCLI 原生 argv。可读取、下载，也可点击、填表、执行脚本、打开或关闭网站页面，具有写入影响；客户端自行审批。浏览器命令使用 browser <command> --session <name>，保留原生 --tab；先用同插件 help 发现命令，用具体命令 --help 核对参数。外部调用自行选择原生 session，Moon 不注入、不创建业务上下文、不在断连或停用时关闭外部页面。profile 沿用插件配置。全局安装、后台和连接管理在 Moon 插件详情。",
+        "description": "运行官方 OpenCLI 原生 argv。可读取、下载，也可点击、填表、执行脚本、打开或关闭网站页面，具有写入影响；客户端自行审批。浏览器命令使用 browser <command> --session <name>，保留原生 --tab；先用同插件 help 发现命令，用具体命令 --help 核对参数。外部调用自行选择原生 session，Moon 不注入、不创建业务上下文、不在断连或停用时关闭外部页面。profile 沿用插件配置。传 arguments 执行命令，或只传 operation=connect 连接或启动后台。",
         "annotations": {
           "readOnlyHint": false,
           "destructiveHint": true,
@@ -2073,19 +2046,6 @@
         "sharedName": "status",
         "effect": "read",
         "operation": "tool_moon_ext__opencli__status"
-      },
-      {
-        "name": "moon_ext__opencli__connect",
-        "label": "连接或启动官方后台",
-        "description": "OpenCLI · 复用或启动本机官方后台，返回连接状态。",
-        "annotations": {
-          "readOnlyHint": false,
-          "destructiveHint": false
-        },
-        "resource": "service",
-        "sharedName": "connect",
-        "effect": "write",
-        "operation": "tool_moon_ext__opencli__connect"
       }
     ],
     "appCloseMs": 4000,
