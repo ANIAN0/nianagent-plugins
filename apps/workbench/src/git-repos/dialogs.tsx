@@ -816,6 +816,15 @@ export function ConfirmRemoveRootDialog({
           </AlertDialogDescription>
         </AlertDialogHeader>
 
+        {root && (
+          <p className="text-sm text-muted-foreground" aria-live="polite">
+            {removeRepos
+              ? "手动登记或关联其他目录的 " + (root.total - root.removable) + " 条索引将保留。"
+              : "保留全部仓库索引、标签和备注。" +
+                (root.removable ? "仅由此目录扫描到的仓库将转为手动登记。" : "")}
+            磁盘文件不受影响。
+          </p>
+        )}
         {root && root.removable > 0 && (
           <label className="flex cursor-pointer items-center gap-2 text-xs text-foreground select-none">
             <Checkbox
@@ -823,9 +832,7 @@ export function ConfirmRemoveRootDialog({
               disabled={pending}
               onCheckedChange={(checked) => setRemoveRepos(checked === true)}
             />
-            <span>
-              同时移除仅由此目录登记的 {root.removable} 条索引及标签备注，保留其他来源和磁盘文件
-            </span>
+            <span>同时移除仅由此目录扫描到的 {root.removable} 条索引（包括标签和备注）</span>
           </label>
         )}
 

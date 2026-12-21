@@ -1,17 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import {
-  Download,
-  FolderOpen,
-  FolderPlus,
-  Plus,
-  RefreshCw,
-  Search,
-  Tag,
-  Trash2,
-  X,
-} from "lucide-react";
+import { Download, FolderOpen, FolderPlus, Plus, RefreshCw, Search, Trash2, X } from "lucide-react";
 import { notifyToast } from "@/workbench/plugin-client";
 import {
   AddRootDialog,
@@ -31,7 +21,7 @@ import {
 } from "./types";
 
 type TabId = "repos" | "roots" | "settings";
-type StatusFilter = "all" | "updates" | "missing";
+type StatusFilter = "all" | "available" | "updates" | "missing";
 
 import { Alert, AlertDescription, AlertTitle } from "@/ui/alert";
 
@@ -47,6 +37,16 @@ import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyTitle } from "
 import { Input } from "@/ui/input";
 import { Skeleton } from "@/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/ui/tabs";
+import { Table, TableBody } from "@/ui/table";
+import {
+  CatalogHeader,
+  CatalogMenu,
+  MobileSort,
+  displayDirectory,
+  compareRepos,
+  type Sort,
+  type SortKey,
+} from "./catalog-controls";
 import { RepoRow } from "./repo-row";
 import { Settings } from "./settings";
 import { invoke, useCatalog } from "./use-catalog";
@@ -84,6 +84,17 @@ export default function Page() {
   const [activeTab, setActiveTab] = useState<TabId>("repos");
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
+  const [source, setSource] = useState<"all" | RepoItem["source"]>("all");
+  const [sort, setSort] = useState<Sort>({ key: "name", descending: false });
+  function changeSort(key: SortKey) {
+    setSort((prev) => ({ key, descending: prev.key === key && !prev.descending }));
+  }
+  function clearFilters() {
+    setSearchQuery("");
+    setSource("all");
+    setSelectedTag("");
+    setStatusFilter("all");
+  }
   const [selectedTag, setSelectedTag] = useState("");
   const [copiedId, setCopiedId] = useState("");
 
@@ -149,11 +160,17 @@ export default function Page() {
 
   const handleRemoveRoot = (root: RootItem, removeRepos: boolean) => {
     void run(async (signal) => {
-      await invoke("removeRoot", { id: root.id, stamp: root.stamp, removeRepos }, signal);
+      const { value } = await invoke<{ removedRepos: number }>(
+        "removeRoot",
+        { id: root.id, stamp: root.stamp, removeRepos },
+        signal,
+      );
       setRemovingRoot(null);
       await refresh(signal);
       notifyToast(
-        removeRepos ? "已移除扫描根目录及关联仓库索引" : "已移除扫描根目录（原有仓库记录已保留）",
+        removeRepos
+          ? "已移除扫描目录及 " + value.removedRepos + " 条索引"
+          : "已移除扫描根目录（原有仓库记录已保留）",
         { tone: "success" },
       );
     });
@@ -271,27 +288,35 @@ export default function Page() {
 
   const filteredRepos = useMemo(() => {
     if (!status) return [];
-    const q = searchQuery.trim().toLowerCase();
+    const q = searchQuery.trim().toLowerCase().replaceAll("\\", "/");
     const tagLower = selectedTag.toLowerCase();
-    return status.repos.filter((repo) => {
-      if (statusFilter === "updates" && !(taskByRepo.get(repo.id)?.behind || 0)) return false;
-      if (statusFilter === "missing" && repo.available) return false;
-      if (tagLower && !repo.tags.some((item) => item.toLowerCase() === tagLower)) {
-        return false;
-      }
-      if (!q) return true;
-      const hay = [repo.name, repo.ownerRepo, repo.path, repo.branch, repo.note, ...repo.tags]
-        .join(" ")
-        .toLowerCase();
-      return hay.includes(q);
-    });
-  }, [status, searchQuery, statusFilter, selectedTag, taskByRepo]);
+    return status.repos
+      .filter((repo) => {
+        if (source !== "all" && repo.source !== source) return false;
+        if (statusFilter === "available" && !repo.available) return false;
+        if (statusFilter === "updates" && !(taskByRepo.get(repo.id)?.behind || 0)) return false;
+        if (statusFilter === "missing" && repo.available) return false;
+        if (tagLower && !repo.tags.some((item) => item.toLowerCase() === tagLower)) {
+          return false;
+        }
+        if (!q) return true;
+        const hay = [repo.name, repo.ownerRepo, repo.path, repo.branch, repo.note, ...repo.tags]
+          .join(" ")
+          .toLowerCase()
+          .replaceAll("\\", "/");
+        return hay.includes(q);
+      })
+      .sort((a, b) => compareRepos(a, b, sort));
+  }, [status, source, sort, searchQuery, statusFilter, selectedTag, taskByRepo]);
 
   const cloneTasks =
     status?.tasks.filter((task) => task.kind === "clone" && (!task.repoId || task.running)) || [];
 
   const hasActiveFilters =
-    Boolean(searchQuery.trim()) || statusFilter !== "all" || Boolean(selectedTag);
+    source !== "all" ||
+    Boolean(searchQuery.trim()) ||
+    statusFilter !== "all" ||
+    Boolean(selectedTag);
 
   const cliStatusText = !status
     ? ""
@@ -339,10 +364,19 @@ export default function Page() {
         </div>
       ) : (
         <>
-          <p className="text-xs text-muted-foreground">
-            {status.readOnly && "Agent 只读 · "}
-            {cliStatusText}
-          </p>
+          {activeTab !== "settings" &&
+            (status.readOnly || !status.ghAvailable || !status.ghAuthenticated) && (
+              <div className="text-xs text-muted-foreground">
+                {[
+                  status.readOnly && "Agent 只读",
+                  !status.ghAvailable
+                    ? "未检测到 GitHub CLI"
+                    : !status.ghAuthenticated && "GitHub CLI 未登录",
+                ]
+                  .filter(Boolean)
+                  .join(" · ")}
+              </div>
+            )}
           {cloneTasks.map((task) => (
             <div
               key={task.id}
@@ -410,55 +444,142 @@ export default function Page() {
                 <TabsTrigger value="settings">设置</TabsTrigger>
               </TabsList>
 
+              {activeTab === "repos" && status.repos.length > 0 && (
+                <div
+                  className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground"
+                  aria-live="polite"
+                >
+                  <span>
+                    {availableCount} 个可用仓库 · {status.tags.length} 个标签
+                    {status.lastScannedAt ? ` · 最近扫描 ${formatTime(status.lastScannedAt)}` : ""}
+                  </span>
+                  {filteredRepos.length !== status.repos.length && (
+                    <span>
+                      已显示 {filteredRepos.length} / {status.repos.length}
+                    </span>
+                  )}
+                </div>
+              )}
               {activeTab === "repos" && (
-                <div className="flex flex-wrap items-center gap-1.5">
+                <div className="flex w-full flex-wrap items-center gap-2">
                   {status.repos.length > 0 && (
                     <>
-                      <Button
-                        variant="outline"
-                        className="h-8 text-xs"
-                        disabled={pending || !availableCount || checkingAny}
-                        onClick={() => taskAction("checkAllUpdates", {})}
-                      >
-                        {checkingAny ? "检查中…" : "检查更新"}
-                      </Button>
-                      <Button
-                        variant="outline"
-                        className="h-8 text-xs"
-                        disabled={pending || (!status.roots.length && !status.repos.length)}
-                        onClick={() => handleScan()}
-                      >
-                        <RefreshCw data-icon="inline-start" />
-                        刷新
-                      </Button>
+                      <div className="relative min-w-0 flex-[1_1_15rem] max-md:basis-full">
+                        <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
+                        <Input
+                          className="h-8 pr-8 pl-8 text-xs"
+                          value={searchQuery}
+                          aria-label="搜索仓库"
+                          placeholder="搜索仓库、分支、路径、标签或备注"
+                          onChange={(e) => setSearchQuery(e.target.value)}
+                        />
+                        {searchQuery && (
+                          <button
+                            type="button"
+                            aria-label="清空搜索"
+                            className="absolute top-1/2 right-2 -translate-y-1/2 rounded-sm p-0.5 text-muted-foreground hover:text-foreground"
+                            onClick={() => setSearchQuery("")}
+                          >
+                            <X className="size-3.5" />
+                          </button>
+                        )}
+                      </div>
+
+                      <CatalogMenu<StatusFilter>
+                        label="状态"
+                        value={statusFilter}
+                        active={statusFilter !== "all"}
+                        onSelect={setStatusFilter}
+                        options={[
+                          ["all", "全部状态"],
+                          ["available", "可用 (" + availableCount + ")"],
+                          ["updates", "可更新 (" + updateCount + ")"],
+                          ["missing", "路径失联 (" + missingCount + ")"],
+                        ]}
+                      />
+                      <CatalogMenu<typeof source>
+                        label="来源"
+                        value={source}
+                        active={source !== "all"}
+                        onSelect={setSource}
+                        options={[
+                          ["all", "全部来源"],
+                          ["manual", "手动登记"],
+                          ["scan", "目录扫描"],
+                        ]}
+                      />
+                      {(status.tags.length > 0 || selectedTag) && (
+                        <CatalogMenu<string>
+                          label="标签"
+                          value={selectedTag}
+                          active={!!selectedTag}
+                          onSelect={setSelectedTag}
+                          options={[
+                            ["", "全部标签"],
+                            ...status.tags.map(({ tag, count }): [string, string] => [
+                              tag,
+                              tag + " (" + count + ")",
+                            ]),
+                          ]}
+                        />
+                      )}
+                      <MobileSort sort={sort} onSort={changeSort} />
+                      {hasActiveFilters && (
+                        <Button variant="ghost" size="sm" onClick={clearFilters}>
+                          重置
+                        </Button>
+                      )}
                     </>
                   )}
-                  <DropdownMenu>
-                    <DropdownMenuTrigger
-                      render={
-                        <Button className="h-8 text-xs" disabled={pending}>
-                          <Plus data-icon="inline-start" />
-                          添加
+                  <div className="ml-auto flex flex-wrap items-center gap-1.5">
+                    {status.repos.length > 0 && (
+                      <>
+                        <Button
+                          variant="outline"
+                          className="h-8 text-xs"
+                          disabled={pending || !availableCount || checkingAny}
+                          onClick={() => taskAction("checkAllUpdates", {})}
+                        >
+                          {checkingAny ? "检查中…" : "检查更新"}
                         </Button>
-                      }
-                    />
-                    <DropdownMenuContent align="end">
-                      <DropdownMenuGroup>
-                        <DropdownMenuItem onClick={() => setAddRootOpen(true)}>
-                          <FolderPlus />
-                          添加扫描根目录
-                        </DropdownMenuItem>
-                        <DropdownMenuItem onClick={() => setCloneOpen(true)}>
-                          <Download />
-                          克隆 Git 仓库
-                        </DropdownMenuItem>
-                        <DropdownMenuItem onClick={() => setAddRepoOpen(true)}>
-                          <Plus />
-                          登记单个本地仓库
-                        </DropdownMenuItem>
-                      </DropdownMenuGroup>
-                    </DropdownMenuContent>
-                  </DropdownMenu>
+                        <Button
+                          variant="outline"
+                          className="h-8 text-xs"
+                          disabled={pending || (!status.roots.length && !status.repos.length)}
+                          onClick={() => handleScan()}
+                        >
+                          <RefreshCw data-icon="inline-start" />
+                          刷新
+                        </Button>
+                      </>
+                    )}
+                    <DropdownMenu>
+                      <DropdownMenuTrigger
+                        render={
+                          <Button className="h-8 text-xs" disabled={pending}>
+                            <Plus data-icon="inline-start" />
+                            添加
+                          </Button>
+                        }
+                      />
+                      <DropdownMenuContent align="end">
+                        <DropdownMenuGroup>
+                          <DropdownMenuItem onClick={() => setAddRootOpen(true)}>
+                            <FolderPlus />
+                            添加扫描根目录
+                          </DropdownMenuItem>
+                          <DropdownMenuItem onClick={() => setCloneOpen(true)}>
+                            <Download />
+                            克隆 Git 仓库
+                          </DropdownMenuItem>
+                          <DropdownMenuItem onClick={() => setAddRepoOpen(true)}>
+                            <Plus />
+                            登记单个本地仓库
+                          </DropdownMenuItem>
+                        </DropdownMenuGroup>
+                      </DropdownMenuContent>
+                    </DropdownMenu>
+                  </div>
                 </div>
               )}
 
@@ -487,7 +608,7 @@ export default function Page() {
               )}
             </div>
 
-            <TabsContent value="repos" className="mt-3 flex flex-col gap-3">
+            <TabsContent value="repos" className="mt-1 flex flex-col gap-3">
               {status.repos.length === 0 ? (
                 <Empty className="rounded-xl border bg-card py-12">
                   <EmptyHeader>
@@ -540,110 +661,6 @@ export default function Page() {
                 </Empty>
               ) : (
                 <>
-                  <div className="flex flex-col gap-2.5">
-                    <div className="relative">
-                      <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
-                      <Input
-                        className="h-8 pr-8 pl-8 text-xs"
-                        value={searchQuery}
-                        placeholder="搜索仓库名、owner/repo、路径、标签或备注"
-                        onChange={(e) => setSearchQuery(e.target.value)}
-                      />
-                      {searchQuery && (
-                        <button
-                          type="button"
-                          aria-label="清空搜索"
-                          className="absolute top-1/2 right-2 -translate-y-1/2 rounded-sm p-0.5 text-muted-foreground hover:text-foreground"
-                          onClick={() => setSearchQuery("")}
-                        >
-                          <X className="size-3.5" />
-                        </button>
-                      )}
-                    </div>
-
-                    {(updateCount > 0 ||
-                      missingCount > 0 ||
-                      statusFilter !== "all" ||
-                      status.tags.length > 0) && (
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        {(updateCount > 0 || missingCount > 0 || statusFilter !== "all") && (
-                          <>
-                            <Button
-                              type="button"
-                              size="xs"
-                              variant={
-                                statusFilter === "all" && !selectedTag ? "default" : "outline"
-                              }
-                              aria-pressed={statusFilter === "all" && !selectedTag}
-                              className="rounded-full font-normal"
-                              onClick={() => {
-                                setStatusFilter("all");
-                                setSelectedTag("");
-                              }}
-                            >
-                              全部 ({status.repos.length})
-                            </Button>
-                            {(updateCount > 0 || statusFilter === "updates") && (
-                              <Button
-                                type="button"
-                                size="xs"
-                                variant={statusFilter === "updates" ? "default" : "secondary"}
-                                aria-pressed={statusFilter === "updates"}
-                                className="rounded-full font-normal"
-                                onClick={() =>
-                                  setStatusFilter((prev) =>
-                                    prev === "updates" ? "all" : "updates",
-                                  )
-                                }
-                              >
-                                可更新 ({updateCount})
-                              </Button>
-                            )}
-                            {(missingCount > 0 || statusFilter === "missing") && (
-                              <Button
-                                type="button"
-                                size="xs"
-                                variant={statusFilter === "missing" ? "destructive" : "secondary"}
-                                aria-pressed={statusFilter === "missing"}
-                                className="rounded-full font-normal"
-                                onClick={() =>
-                                  setStatusFilter((prev) =>
-                                    prev === "missing" ? "all" : "missing",
-                                  )
-                                }
-                              >
-                                路径失联 ({missingCount})
-                              </Button>
-                            )}
-                          </>
-                        )}
-
-                        {status.tags.length > 0 && (
-                          <>
-                            <Tag className="ml-0.5 size-3.5 text-muted-foreground" />
-                            {status.tags.map((item) => {
-                              const active = selectedTag.toLowerCase() === item.tag.toLowerCase();
-                              return (
-                                <Button
-                                  key={item.tag}
-                                  type="button"
-                                  size="xs"
-                                  variant={active ? "default" : "secondary"}
-                                  aria-pressed={active}
-                                  className="max-w-full whitespace-normal break-all rounded-full font-normal"
-                                  onClick={() => setSelectedTag(active ? "" : item.tag)}
-                                >
-                                  {item.tag}
-                                  <span className="ml-1 opacity-70">{item.count}</span>
-                                </Button>
-                              );
-                            })}
-                          </>
-                        )}
-                      </div>
-                    )}
-                  </div>
-
                   {filteredRepos.length === 0 ? (
                     <Empty className="rounded-xl border bg-card py-10">
                       <EmptyHeader>
@@ -652,53 +669,40 @@ export default function Page() {
                       </EmptyHeader>
                       {hasActiveFilters && (
                         <EmptyContent>
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            onClick={() => {
-                              setSearchQuery("");
-                              setStatusFilter("all");
-                              setSelectedTag("");
-                            }}
-                          >
+                          <Button variant="outline" size="sm" onClick={clearFilters}>
                             重置筛选条件
                           </Button>
                         </EmptyContent>
                       )}
                     </Empty>
                   ) : (
-                    <div className="flex flex-col divide-y overflow-hidden rounded-xl border bg-card">
-                      {filteredRepos.map((repo) => (
-                        <RepoRow
-                          key={repo.id}
-                          repo={repo}
-                          pending={pending}
-                          copied={copiedId === repo.id}
-                          task={taskByRepo.get(repo.id)}
-                          selectedTag={selectedTag}
-                          onSelectTag={setSelectedTag}
-                          onTask={taskAction}
-                          onCopy={copyRepoPath}
-                          onEdit={setEditingRepo}
-                          onRemove={setRemovingRepo}
-                        />
-                      ))}
+                    <div className="rounded-lg border bg-card [&>[data-slot=table-container]]:overflow-visible">
+                      <Table
+                        aria-label="本地仓库"
+                        className="table-fixed max-md:block md:[&_td]:py-1.5"
+                      >
+                        <CatalogHeader sort={sort} onSort={changeSort} />
+                        <TableBody className="max-md:block">
+                          {filteredRepos.map((repo) => (
+                            <RepoRow
+                              directory={displayDirectory(repo, status.roots)}
+                              key={repo.id}
+                              repo={repo}
+                              pending={pending}
+                              copied={copiedId === repo.id}
+                              task={taskByRepo.get(repo.id)}
+                              selectedTag={selectedTag}
+                              onSelectTag={setSelectedTag}
+                              onTask={taskAction}
+                              onCopy={copyRepoPath}
+                              onEdit={setEditingRepo}
+                              onRemove={setRemovingRepo}
+                            />
+                          ))}
+                        </TableBody>
+                      </Table>
                     </div>
                   )}
-
-                  <div className="flex flex-wrap items-center justify-between gap-2 px-1 text-xs text-muted-foreground">
-                    <span>
-                      {availableCount} 个可用仓库 · {status.tags.length} 个标签
-                      {status.lastScannedAt
-                        ? ` · 最近扫描 ${formatTime(status.lastScannedAt)}`
-                        : ""}
-                    </span>
-                    {filteredRepos.length !== status.repos.length && (
-                      <span>
-                        已显示 {filteredRepos.length} / {status.repos.length}
-                      </span>
-                    )}
-                  </div>
                 </>
               )}
             </TabsContent>

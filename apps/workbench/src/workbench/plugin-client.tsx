@@ -74,7 +74,15 @@ export function openPlugin(id: string) {
   window.open("/" + encodeURIComponent(path), "_blank", "noopener,noreferrer");
 }
 
-export function PluginPage({ title, children }: { title: string; children: ReactNode }) {
+export function PluginPage({
+  title,
+  children,
+  edgeScroll = false,
+}: {
+  title: string;
+  children: ReactNode;
+  edgeScroll?: boolean;
+}) {
   useWorkbenchTheme();
   const [notice, setNotice] = useState<Notice>();
   const [ready, setReady] = useState(false);
@@ -89,9 +97,22 @@ export function PluginPage({ title, children }: { title: string; children: React
     const timer = window.setTimeout(() => setNotice(undefined), 4000);
     return () => window.clearTimeout(timer);
   }, [notice]);
+  const content = ready ? children : "正在加载…";
   return (
-    <main className="mx-auto flex min-h-0 w-full max-w-screen-2xl flex-1 flex-col gap-4 p-4 sm:p-6">
-      <header className="flex items-center gap-3">
+    <main
+      className={
+        edgeScroll
+          ? "flex min-h-0 w-full flex-1 flex-col"
+          : "mx-auto flex min-h-0 w-full max-w-screen-2xl flex-1 flex-col gap-4 p-4 sm:p-6"
+      }
+    >
+      <header
+        className={
+          edgeScroll
+            ? "mx-auto flex w-full max-w-screen-2xl items-center gap-3 px-4 py-3 sm:px-6"
+            : "flex items-center gap-3"
+        }
+      >
         <Link
           href="/"
           aria-label="工作台首页"
@@ -101,7 +122,13 @@ export function PluginPage({ title, children }: { title: string; children: React
         </Link>
         <h1 className="text-lg font-semibold">{title}</h1>
       </header>
-      <div className="min-h-0 flex-1 overflow-auto">{ready ? children : "正在加载…"}</div>
+      <div className="min-h-0 flex-1 overflow-auto">
+        {edgeScroll ? (
+          <div className="mx-auto w-full max-w-screen-2xl px-4 pb-4 sm:px-6">{content}</div>
+        ) : (
+          content
+        )}
+      </div>
       {notice && (
         <div
           role="status"

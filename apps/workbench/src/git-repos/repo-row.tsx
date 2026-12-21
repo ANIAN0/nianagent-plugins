@@ -1,5 +1,6 @@
 import {
   Check,
+  ExternalLink,
   Copy,
   Download,
   GitBranch,
@@ -10,6 +11,7 @@ import {
   AlertTriangle,
 } from "lucide-react";
 import { formatTime, type RepoItem, type RepoTask } from "./types";
+import { TableCell, TableRow } from "@/ui/table";
 import { Badge } from "@/ui/badge";
 import { Button } from "@/ui/button";
 import {
@@ -20,7 +22,26 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/ui/dropdown-menu";
+
+function remotePage(remote: string) {
+  if (!remote) return;
+  try {
+    const url = new URL(remote);
+    if (url.protocol === "ssh:" || url.protocol === "git:") {
+      if (url.port || !url.hostname) return;
+      return "https://" + url.hostname + url.pathname.replace(/\.git\/?$/i, "");
+    }
+    if (!["https:", "http:"].includes(url.protocol)) return;
+    url.username = url.password = url.search = url.hash = "";
+    url.pathname = url.pathname.replace(/\.git\/?$/i, "");
+    return url.href;
+  } catch {
+    return;
+  }
+}
+
 export function RepoRow({
+  directory,
   repo,
   pending,
   copied,
@@ -32,6 +53,7 @@ export function RepoRow({
   onEdit,
   onRemove,
 }: {
+  directory: string;
   repo: RepoItem;
   pending: boolean;
   copied: boolean;
@@ -45,51 +67,84 @@ export function RepoRow({
 }) {
   const hasMeta = repo.tags.length > 0 || Boolean(repo.note);
 
+  const href = remotePage(repo.remoteUrl);
   return (
-    <div className="flex flex-col gap-1.5 px-4 py-3 transition-colors hover:bg-muted/20">
-      <div className="flex flex-wrap items-start justify-between gap-2">
-        <div className="min-w-0 flex-auto basis-44 break-all">
-          <div className="flex flex-wrap items-center gap-1.5">
-            <span className="text-sm font-medium text-foreground">{repo.name}</span>
-            {repo.ownerRepo && (
-              <span className="font-mono text-xs text-muted-foreground">{repo.ownerRepo}</span>
-            )}
-            {repo.branch && (
-              <Badge
-                variant="secondary"
-                className="max-w-full whitespace-normal break-all gap-1 px-1.5 py-0 font-mono text-[11px] font-normal"
-              >
-                <GitBranch className="size-3" />
-                {repo.branch}
-              </Badge>
-            )}
-            {!repo.available && (
-              <Badge variant="destructive" className="gap-1 px-1.5 py-0 text-[11px] font-normal">
-                <AlertTriangle className="size-3" />
-                路径失联
-              </Badge>
-            )}
-            {task?.running && (
-              <Badge variant="secondary" className="px-1.5 py-0 text-[11px] font-normal">
-                {task.message}…
-              </Badge>
-            )}
-            {!task?.running && task?.canPull && (
-              <Badge
-                variant="outline"
-                className="border-amber-500/40 bg-amber-500/10 px-1.5 py-0 text-[11px] font-normal text-amber-700 dark:text-amber-300"
-              >
-                落后 {task.behind} 提交
-              </Badge>
-            )}
-          </div>
-
-          <div className="mt-0.5 font-mono text-xs break-all text-muted-foreground">
-            {repo.path}
-          </div>
+    <TableRow className="max-md:grid max-md:grid-cols-[minmax(0,1fr)_auto] max-md:items-center max-md:px-2 max-md:py-2 max-md:[&>td]:py-0.5">
+      <TableCell className="min-w-0 whitespace-normal md:pl-4">
+        <div className="flex flex-wrap items-center gap-1.5 break-all">
+          <span className="font-medium">{repo.name}</span>
+          {repo.source === "manual" && (
+            <Badge variant="outline" className="text-[11px]">
+              手动
+            </Badge>
+          )}
+          {!repo.available && (
+            <Badge variant="destructive" className="gap-1 px-1.5 py-0 text-[11px] font-normal">
+              <AlertTriangle className="size-3" />
+              路径失联
+            </Badge>
+          )}
+          {task?.running && (
+            <Badge
+              variant="secondary"
+              className="h-auto max-w-full px-1.5 py-0 text-[11px] font-normal whitespace-normal break-all"
+            >
+              {task.message}…
+            </Badge>
+          )}
+          {!task?.running && task?.canPull && (
+            <Badge
+              variant="outline"
+              className="border-amber-500/40 bg-amber-500/10 px-1.5 py-0 text-[11px] font-normal text-amber-700 dark:text-amber-300"
+            >
+              落后 {task.behind} 提交
+            </Badge>
+          )}
         </div>
-
-        <div className="flex shrink-0 items-center gap-1">
+        {href ? (
+          <a
+            href={href}
+            title={href}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="flex w-fit max-w-full items-center gap-1 text-xs text-muted-foreground hover:text-primary hover:underline"
+          >
+            <span className="truncate">{repo.ownerRepo || href}</span>
+            <ExternalLink className="size-3 shrink-0" />
+          </a>
+        ) : (
+          repo.ownerRepo && (
+            <div className="break-all text-xs text-muted-foreground">{repo.ownerRepo}</div>
+          )
+        )}
+        {task && !task.running && task.message && (
+          <div role="status" className="break-all text-[11px] text-muted-foreground">
+            {task.checkedAt &&
+              task.branch +
+                " → " +
+                task.upstream +
+                " · 领先 " +
+                task.ahead +
+                " · 落后 " +
+                task.behind +
+                " · "}
+            {task.message}
+            {task.checkedAt ? ` · ${formatTime(task.checkedAt)}` : ""}
+          </div>
+        )}
+      </TableCell>
+      <TableCell className="min-w-0 whitespace-normal max-md:col-span-2">
+        <div className="flex flex-wrap items-center gap-1">
+          {repo.branch && (
+            <Badge
+              variant="secondary"
+              title={repo.branch}
+              className="max-w-full gap-1 font-mono text-xs font-normal"
+            >
+              <GitBranch />
+              <span className="truncate">{repo.branch}</span>
+            </Badge>
+          )}
           {task?.canPull && !task.running && (
             <Button
               size="sm"
@@ -109,6 +164,40 @@ export function RepoRow({
               取消
             </Button>
           )}
+        </div>
+      </TableCell>
+      <TableCell className="min-w-0 max-md:col-span-2">
+        <div title={repo.path} className="truncate font-mono text-xs text-muted-foreground">
+          {directory}
+        </div>
+      </TableCell>
+      <TableCell className="min-w-0 whitespace-normal max-md:col-span-2 max-md:empty:hidden">
+        {hasMeta && (
+          <div className="flex flex-wrap items-center gap-1.5">
+            {repo.tags.map((tag) => {
+              const active = selectedTag.toLowerCase() === tag.toLowerCase();
+              return (
+                <Button
+                  key={tag}
+                  type="button"
+                  size="xs"
+                  variant={active ? "default" : "secondary"}
+                  aria-pressed={active}
+                  className="h-auto max-w-full whitespace-normal break-all rounded-full px-2 text-[11px] font-normal"
+                  onClick={() => onSelectTag(active ? "" : tag)}
+                >
+                  {tag}
+                </Button>
+              );
+            })}
+            {repo.note && (
+              <span className="min-w-0 text-xs break-all text-muted-foreground">{repo.note}</span>
+            )}
+          </div>
+        )}
+      </TableCell>
+      <TableCell className="max-md:col-start-2 max-md:row-start-1 md:pr-3">
+        <div className="flex justify-end">
           <Button
             variant="ghost"
             size="icon-sm"
@@ -184,47 +273,7 @@ export function RepoRow({
             </DropdownMenuContent>
           </DropdownMenu>
         </div>
-      </div>
-
-      {hasMeta && (
-        <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
-          {repo.tags.map((tag) => {
-            const active = selectedTag.toLowerCase() === tag.toLowerCase();
-            return (
-              <Button
-                key={tag}
-                type="button"
-                size="xs"
-                variant={active ? "default" : "secondary"}
-                aria-pressed={active}
-                className="h-auto max-w-full whitespace-normal break-all rounded-full px-2 text-[11px] font-normal"
-                onClick={() => onSelectTag(active ? "" : tag)}
-              >
-                {tag}
-              </Button>
-            );
-          })}
-          {repo.note && (
-            <span className="min-w-0 text-xs break-all text-muted-foreground">{repo.note}</span>
-          )}
-        </div>
-      )}
-
-      {task && !task.running && task.message && (
-        <div role="status" className="break-all text-[11px] text-muted-foreground">
-          {task.checkedAt &&
-            task.branch +
-              " → " +
-              task.upstream +
-              " · 领先 " +
-              task.ahead +
-              " · 落后 " +
-              task.behind +
-              " · "}
-          {task.message}
-          {task.checkedAt ? ` · ${formatTime(task.checkedAt)}` : ""}
-        </div>
-      )}
-    </div>
+      </TableCell>
+    </TableRow>
   );
 }

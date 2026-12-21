@@ -5,7 +5,7 @@ export const metadata = { title: "Git 仓库 · Moon" };
 
 export default function Page() {
   return (
-    <PluginPage title="Git 仓库">
+    <PluginPage title="Git 仓库" edgeScroll>
       <PageContent />
     </PluginPage>
   );
