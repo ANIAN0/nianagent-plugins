@@ -1,3 +1,4 @@
+import { agentTools } from "./agent-tools.mjs"
 import { iterate, evaluate } from "./iterate.mjs"
 import { guide } from "./guide.mjs"
 import { tmpdir } from "node:os"
@@ -439,7 +440,7 @@ export function activate(host) {
       },
     }
   }
-  return {
+  return agentTools.bind({
     close() {},
     operations: {
       tool_eagle_evaluate: operation((input) => ({ result: evaluate(input) })),
@@ -470,5 +471,5 @@ export function activate(host) {
         review(input, execute, signal)
       ),
     },
-  }
+  })
 }

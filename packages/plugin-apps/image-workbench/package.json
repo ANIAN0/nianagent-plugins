@@ -53,6 +53,11 @@
           "host": "workbench",
           "path": "/images"
         }
+      ],
+      "piTools": [
+        "moon_ext__image-workbench__help",
+        "moon_ext__image-workbench__read",
+        "moon_ext__image-workbench__run"
       ]
     },
     "effects": [
@@ -174,9 +179,1015 @@
         "example": {},
         "condition": "影像工作台插件已启用。",
         "errors": "服务未运行或存储故障。"
+      },
+      "tool_help": {
+        "input": {
+          "type": "object",
+          "properties": {
+            "operation": {
+              "type": "string",
+              "description": "操作名。用本插件的 help 查看目录。",
+              "minLength": 1,
+              "maxLength": 128
+            }
+          },
+          "required": [],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "content": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            },
+            "details": {
+              "type": "object"
+            },
+            "structuredContent": {
+              "type": "object"
+            },
+            "isError": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "content"
+          ],
+          "additionalProperties": false
+        },
+        "readOnly": true,
+        "toolOnly": true,
+        "timeoutMs": 120000
+      },
+      "tool_read": {
+        "input": {
+          "type": "object",
+          "properties": {
+            "operation": {
+              "type": "string",
+              "description": "操作名。用本插件的 help 查看目录。",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            "args": {
+              "type": "object",
+              "additionalProperties": true,
+              "description": "符合该操作 Schema 的参数对象，无参数时可省略。"
+            }
+          },
+          "required": [
+            "operation"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "content": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            },
+            "details": {
+              "type": "object"
+            },
+            "structuredContent": {
+              "type": "object"
+            },
+            "isError": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "content"
+          ],
+          "additionalProperties": false
+        },
+        "readOnly": true,
+        "toolOnly": true,
+        "timeoutMs": 120000
+      },
+      "tool_run": {
+        "input": {
+          "type": "object",
+          "properties": {
+            "operation": {
+              "type": "string",
+              "description": "操作名。用本插件的 help 查看目录。",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            "args": {
+              "type": "object",
+              "additionalProperties": true,
+              "description": "符合该操作 Schema 的参数对象，无参数时可省略。"
+            }
+          },
+          "required": [
+            "operation"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "content": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            },
+            "details": {
+              "type": "object"
+            },
+            "structuredContent": {
+              "type": "object"
+            },
+            "isError": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "content"
+          ],
+          "additionalProperties": false
+        },
+        "readOnly": false,
+        "toolOnly": true,
+        "timeoutMs": 120000
       }
     },
-    "piTools": [],
+    "piTools": [
+      {
+        "name": "moon_ext__image-workbench__help",
+        "label": "图片工作台 · help",
+        "operation": "tool_help",
+        "description": "图片工作台：记录、媒体库和图片查询、保存、归档、恢复记录及登记素材、打开本机素材、训练校验与准备、生成准备和权重校验、迁移存储和训练数据、永久清理回收站。查询工作流与操作目录，传 operation 读取参数、效果和调用入口。",
+        "resource": "record",
+        "effect": "read",
+        "shareable": true,
+        "sharedName": "help",
+        "annotations": {
+          "readOnlyHint": true,
+          "idempotentHint": true,
+          "openWorldHint": false
+        }
+      },
+      {
+        "name": "moon_ext__image-workbench__read",
+        "label": "图片工作台 · read",
+        "operation": "tool_read",
+        "description": "图片工作台 · 记录、媒体库和图片查询、训练校验与准备、生成准备和权重校验。只读。用同插件 help 查询操作名和参数。",
+        "resource": "record",
+        "effect": "read",
+        "shareable": true,
+        "sharedName": "read",
+        "annotations": {
+          "readOnlyHint": true,
+          "destructiveHint": false,
+          "idempotentHint": false,
+          "openWorldHint": true
+        },
+        "commands": [
+          {
+            "name": "status",
+            "description": "按需启动图片工作台，查询服务是否运行。",
+            "effect": "read",
+            "inputSchema": {
+              "type": "object",
+              "properties": {},
+              "required": [],
+              "additionalProperties": false
+            }
+          },
+          {
+            "name": "list",
+            "description": "列出项目、训练、角色、提示词、参考图、预设、资产、方案和生成记录。history 指定要带版本历史的类型。",
+            "effect": "read",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "project",
+                    "training",
+                    "character",
+                    "prompt",
+                    "reference",
+                    "preset",
+                    "asset",
+                    "recipe",
+                    "run"
+                  ]
+                },
+                "scope": {
+                  "type": "string",
+                  "enum": [
+                    "active",
+                    "archive",
+                    "training",
+                    "trash"
+                  ]
+                },
+                "history": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "enum": [
+                      "project",
+                      "training",
+                      "character",
+                      "prompt",
+                      "reference",
+                      "preset",
+                      "asset",
+                      "recipe",
+                      "run"
+                    ]
+                  }
+                },
+                "offset": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "limit": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 500
+                }
+              },
+              "required": [],
+              "additionalProperties": false
+            }
+          },
+          {
+            "name": "storage",
+            "description": "查询存储配置和受管范围。",
+            "effect": "read",
+            "inputSchema": {
+              "type": "object",
+              "properties": {},
+              "required": [],
+              "additionalProperties": false
+            }
+          },
+          {
+            "name": "media_status",
+            "description": "查询媒体库 ID 和能力。",
+            "effect": "read",
+            "inputSchema": {
+              "type": "object",
+              "properties": {},
+              "required": [],
+              "additionalProperties": false
+            }
+          },
+          {
+            "name": "search_assets",
+            "description": "分页搜索可用的图片素材。",
+            "effect": "read",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "libraryId": {
+                  "type": "string"
+                },
+                "query": {
+                  "type": "string"
+                },
+                "cursor": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "libraryId"
+              ],
+              "additionalProperties": false
+            }
+          },
+          {
+            "name": "asset_info",
+            "description": "读取已登记素材的位置及模式。",
+            "effect": "read",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "ids": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "pattern": "^[a-f0-9-]{32,64}$"
+                  },
+                  "minItems": 1,
+                  "maxItems": 1
+                }
+              },
+              "required": [
+                "ids"
+              ],
+              "additionalProperties": false
+            }
+          },
+          {
+            "name": "fingerprints",
+            "description": "批量读取素材指纹。",
+            "effect": "read",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "ids": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "pattern": "^[a-f0-9-]{32,64}$"
+                  },
+                  "minItems": 1,
+                  "maxItems": 256
+                }
+              },
+              "required": [
+                "ids"
+              ],
+              "additionalProperties": false
+            }
+          },
+          {
+            "name": "image",
+            "description": "读取图片，默认缩略图，original=true 读取原件。",
+            "effect": "read",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "pattern": "^[a-f0-9-]{32,64}$"
+                },
+                "original": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "id"
+              ],
+              "additionalProperties": false
+            }
+          },
+          {
+            "name": "check_trash",
+            "description": "检查回收站引用及永久清理影响。",
+            "effect": "read",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "items": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string"
+                      },
+                      "rev": {
+                        "type": "integer",
+                        "minimum": 0
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "rev"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "minItems": 1
+                },
+                "clear": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "items"
+              ],
+              "additionalProperties": false
+            }
+          },
+          {
+            "name": "validate_training",
+            "description": "检查训练任务及原件。",
+            "effect": "read",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "ids": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "pattern": "^[a-f0-9-]{32,64}$"
+                  },
+                  "minItems": 1,
+                  "maxItems": 1
+                }
+              },
+              "required": [
+                "ids"
+              ],
+              "additionalProperties": false
+            }
+          },
+          {
+            "name": "prepare_training",
+            "description": "生成手动训练所需的分组、标注和验证清单。",
+            "effect": "read",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "ids": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "pattern": "^[a-f0-9-]{32,64}$"
+                  },
+                  "minItems": 1,
+                  "maxItems": 1
+                }
+              },
+              "required": [
+                "ids"
+              ],
+              "additionalProperties": false
+            }
+          },
+          {
+            "name": "prepare_execution",
+            "description": "根据正式 run 记录生成执行参数。",
+            "effect": "read",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "ids": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "pattern": "^[a-f0-9-]{32,64}$"
+                  },
+                  "minItems": 1,
+                  "maxItems": 1
+                }
+              },
+              "required": [
+                "ids"
+              ],
+              "additionalProperties": false
+            }
+          },
+          {
+            "name": "check_weights",
+            "description": "检查 LoRA 文件及校验值。",
+            "effect": "read",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "ids": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "pattern": "^[a-f0-9-]{32,64}$"
+                  },
+                  "minItems": 1,
+                  "maxItems": 256
+                }
+              },
+              "required": [
+                "ids"
+              ],
+              "additionalProperties": false
+            }
+          }
+        ]
+      },
+      {
+        "name": "moon_ext__image-workbench__run",
+        "label": "图片工作台 · run",
+        "operation": "tool_run",
+        "description": "图片工作台 · 保存、归档、恢复记录及登记素材、打开本机素材、迁移存储和训练数据、永久清理回收站。可修改数据。用同插件 help 查询操作名和参数。",
+        "resource": "record",
+        "effect": "write",
+        "shareable": true,
+        "sharedName": "run",
+        "annotations": {
+          "readOnlyHint": false,
+          "destructiveHint": true,
+          "idempotentHint": false,
+          "openWorldHint": true
+        },
+        "commands": [
+          {
+            "name": "batch_update",
+            "description": "批量创建或完整更新记录。shelf 设为 archive 归档、trash 移入回收站、空串恢复到常规区，训练记录用 training。",
+            "effect": "write",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "items": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "description": "新建使用 36 位小写 UUID，更新沿用原 ID"
+                      },
+                      "kind": {
+                        "type": "string",
+                        "enum": [
+                          "project",
+                          "training",
+                          "character",
+                          "prompt",
+                          "reference",
+                          "preset",
+                          "asset",
+                          "recipe",
+                          "run"
+                        ]
+                      },
+                      "rev": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "description": "新建为 0，更新须传当前版本"
+                      },
+                      "name": {
+                        "type": "string"
+                      },
+                      "fields": {
+                        "type": "object",
+                        "additionalProperties": {
+                          "type": "string"
+                        }
+                      },
+                      "photos": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "additionalProperties": {
+                            "type": "string"
+                          },
+                          "required": [
+                            "src",
+                            "role",
+                            "detail",
+                            "origin"
+                          ],
+                          "properties": {
+                            "src": {
+                              "type": "string"
+                            },
+                            "role": {
+                              "type": "string"
+                            },
+                            "detail": {
+                              "type": "string"
+                            },
+                            "origin": {
+                              "type": "string"
+                            }
+                          }
+                        }
+                      },
+                      "outputs": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "additionalProperties": {
+                            "type": "string"
+                          },
+                          "required": [
+                            "src",
+                            "role",
+                            "detail",
+                            "origin"
+                          ],
+                          "properties": {
+                            "src": {
+                              "type": "string"
+                            },
+                            "role": {
+                              "type": "string"
+                            },
+                            "detail": {
+                              "type": "string"
+                            },
+                            "origin": {
+                              "type": "string"
+                            }
+                          }
+                        }
+                      },
+                      "shelf": {
+                        "type": "string",
+                        "enum": [
+                          "",
+                          "training",
+                          "archive",
+                          "trash"
+                        ]
+                      },
+                      "previousShelf": {
+                        "type": "string",
+                        "enum": [
+                          "",
+                          "training",
+                          "archive",
+                          "trash"
+                        ]
+                      },
+                      "versions": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "additionalProperties": {
+                            "type": "string"
+                          }
+                        }
+                      },
+                      "meta": {
+                        "type": "object",
+                        "additionalProperties": {
+                          "type": "string"
+                        }
+                      },
+                      "updated": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "note": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "kind",
+                      "rev",
+                      "name",
+                      "fields",
+                      "photos",
+                      "outputs",
+                      "note"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "minItems": 1,
+                  "maxItems": 200
+                }
+              },
+              "required": [
+                "items"
+              ],
+              "additionalProperties": false
+            }
+          },
+          {
+            "name": "upload",
+            "description": "保存记录并上传 JPEG、PNG 或 WebP。图片 src 使用 blob: 开头的唯一键，与 files 对应。",
+            "effect": "write",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "items": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "description": "新建使用 36 位小写 UUID，更新沿用原 ID"
+                      },
+                      "kind": {
+                        "type": "string",
+                        "enum": [
+                          "project",
+                          "training",
+                          "character",
+                          "prompt",
+                          "reference",
+                          "preset",
+                          "asset",
+                          "recipe",
+                          "run"
+                        ]
+                      },
+                      "rev": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "description": "新建为 0，更新须传当前版本"
+                      },
+                      "name": {
+                        "type": "string"
+                      },
+                      "fields": {
+                        "type": "object",
+                        "additionalProperties": {
+                          "type": "string"
+                        }
+                      },
+                      "photos": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "additionalProperties": {
+                            "type": "string"
+                          },
+                          "required": [
+                            "src",
+                            "role",
+                            "detail",
+                            "origin"
+                          ],
+                          "properties": {
+                            "src": {
+                              "type": "string"
+                            },
+                            "role": {
+                              "type": "string"
+                            },
+                            "detail": {
+                              "type": "string"
+                            },
+                            "origin": {
+                              "type": "string"
+                            }
+                          }
+                        }
+                      },
+                      "outputs": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "additionalProperties": {
+                            "type": "string"
+                          },
+                          "required": [
+                            "src",
+                            "role",
+                            "detail",
+                            "origin"
+                          ],
+                          "properties": {
+                            "src": {
+                              "type": "string"
+                            },
+                            "role": {
+                              "type": "string"
+                            },
+                            "detail": {
+                              "type": "string"
+                            },
+                            "origin": {
+                              "type": "string"
+                            }
+                          }
+                        }
+                      },
+                      "shelf": {
+                        "type": "string",
+                        "enum": [
+                          "",
+                          "training",
+                          "archive",
+                          "trash"
+                        ]
+                      },
+                      "previousShelf": {
+                        "type": "string",
+                        "enum": [
+                          "",
+                          "training",
+                          "archive",
+                          "trash"
+                        ]
+                      },
+                      "versions": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "additionalProperties": {
+                            "type": "string"
+                          }
+                        }
+                      },
+                      "meta": {
+                        "type": "object",
+                        "additionalProperties": {
+                          "type": "string"
+                        }
+                      },
+                      "updated": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "note": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "kind",
+                      "rev",
+                      "name",
+                      "fields",
+                      "photos",
+                      "outputs",
+                      "note"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "minItems": 1,
+                  "maxItems": 200
+                },
+                "files": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "src": {
+                        "type": "string",
+                        "pattern": "^blob:.+"
+                      },
+                      "base64": {
+                        "type": "string",
+                        "pattern": "^[A-Za-z0-9+/]+={0,2}$"
+                      }
+                    },
+                    "required": [
+                      "src",
+                      "base64"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "minItems": 1
+                }
+              },
+              "required": [
+                "items",
+                "files"
+              ],
+              "additionalProperties": false
+            }
+          },
+          {
+            "name": "select_assets",
+            "description": "按搜索结果登记素材，返回可写入 photos 的 src。",
+            "effect": "write",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "libraryId": {
+                  "type": "string"
+                },
+                "ids": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "pattern": "^[a-f0-9-]{32,64}$"
+                  },
+                  "minItems": 1,
+                  "maxItems": 256
+                },
+                "tickets": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "required": [
+                "libraryId",
+                "ids",
+                "tickets"
+              ],
+              "additionalProperties": false
+            }
+          },
+          {
+            "name": "resolve_assets",
+            "description": "检查原件，更新已移动素材的位置。",
+            "effect": "write",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "ids": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "pattern": "^[a-f0-9-]{32,64}$"
+                  },
+                  "minItems": 1,
+                  "maxItems": 256
+                }
+              },
+              "required": [
+                "ids"
+              ],
+              "additionalProperties": false
+            }
+          },
+          {
+            "name": "open_asset",
+            "description": "在本机打开指定素材。",
+            "effect": "write",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "ids": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "pattern": "^[a-f0-9-]{32,64}$"
+                  },
+                  "minItems": 1,
+                  "maxItems": 1
+                }
+              },
+              "required": [
+                "ids"
+              ],
+              "additionalProperties": false
+            }
+          },
+          {
+            "name": "migrate",
+            "description": "迁移素材，paths 为校验值到相对路径的映射。",
+            "effect": "write",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "paths": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "string"
+                  }
+                }
+              },
+              "required": [],
+              "additionalProperties": false
+            }
+          },
+          {
+            "name": "migrate_training",
+            "description": "迁移旧版训练记录。",
+            "effect": "write",
+            "inputSchema": {
+              "type": "object",
+              "properties": {},
+              "required": [],
+              "additionalProperties": false
+            }
+          },
+          {
+            "name": "purge_trash",
+            "description": "先 check_trash。永久删除指定版本及无引用本地文件，clear 要求清单覆盖整个回收站。",
+            "effect": "write",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "items": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string"
+                      },
+                      "rev": {
+                        "type": "integer",
+                        "minimum": 0
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "rev"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "minItems": 1
+                },
+                "clear": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "items"
+              ],
+              "additionalProperties": false
+            }
+          }
+        ]
+      }
+    ],
     "schemaVersion": 2,
     "name": "影像工作台",
     "version": "0.1.0",

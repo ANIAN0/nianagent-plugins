@@ -86,7 +86,10 @@
       ],
       "piTools": [
         "desktop_observe",
-        "desktop_act"
+        "desktop_act",
+        "moon_ext__desktop-control__help",
+        "moon_ext__desktop-control__read",
+        "moon_ext__desktop-control__run"
       ]
     },
     "effects": [
@@ -1488,6 +1491,146 @@
           "additionalProperties": false
         },
         "toolOnly": true
+      },
+      "tool_help": {
+        "input": {
+          "type": "object",
+          "properties": {
+            "operation": {
+              "type": "string",
+              "description": "操作名。用本插件的 help 查看目录。",
+              "minLength": 1,
+              "maxLength": 128
+            }
+          },
+          "required": [],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "content": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            },
+            "details": {
+              "type": "object"
+            },
+            "structuredContent": {
+              "type": "object"
+            },
+            "isError": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "content"
+          ],
+          "additionalProperties": false
+        },
+        "readOnly": true,
+        "toolOnly": true,
+        "timeoutMs": 120000
+      },
+      "tool_read": {
+        "input": {
+          "type": "object",
+          "properties": {
+            "operation": {
+              "type": "string",
+              "description": "操作名。用本插件的 help 查看目录。",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            "args": {
+              "type": "object",
+              "additionalProperties": true,
+              "description": "符合该操作 Schema 的参数对象，无参数时可省略。"
+            }
+          },
+          "required": [
+            "operation"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "content": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            },
+            "details": {
+              "type": "object"
+            },
+            "structuredContent": {
+              "type": "object"
+            },
+            "isError": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "content"
+          ],
+          "additionalProperties": false
+        },
+        "readOnly": true,
+        "toolOnly": true,
+        "timeoutMs": 120000
+      },
+      "tool_run": {
+        "input": {
+          "type": "object",
+          "properties": {
+            "operation": {
+              "type": "string",
+              "description": "操作名。用本插件的 help 查看目录。",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            "args": {
+              "type": "object",
+              "additionalProperties": true,
+              "description": "符合该操作 Schema 的参数对象，无参数时可省略。"
+            }
+          },
+          "required": [
+            "operation"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "content": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            },
+            "details": {
+              "type": "object"
+            },
+            "structuredContent": {
+              "type": "object"
+            },
+            "isError": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "content"
+          ],
+          "additionalProperties": false
+        },
+        "readOnly": false,
+        "toolOnly": true,
+        "timeoutMs": 120000
       }
     },
     "piTools": [
@@ -1577,6 +1720,101 @@
         ],
         "effect": "write",
         "operation": "tool_desktop_act"
+      },
+      {
+        "name": "moon_ext__desktop-control__help",
+        "label": "桌面控制 · help",
+        "operation": "tool_help",
+        "description": "桌面控制：服务状态与窗口探测、导出本机桌面操作跟踪报告、清理过期桌面控制会话。查询工作流与操作目录，传 operation 读取参数、效果和调用入口。",
+        "resource": "record",
+        "effect": "read",
+        "shareable": true,
+        "sharedName": "help",
+        "annotations": {
+          "readOnlyHint": true,
+          "idempotentHint": true,
+          "openWorldHint": false
+        }
+      },
+      {
+        "name": "moon_ext__desktop-control__read",
+        "label": "桌面控制 · read",
+        "operation": "tool_read",
+        "description": "桌面控制 · 服务状态与窗口探测。只读。用同插件 help 查询操作名和参数。",
+        "resource": "record",
+        "effect": "read",
+        "shareable": true,
+        "sharedName": "read",
+        "annotations": {
+          "readOnlyHint": true,
+          "destructiveHint": false,
+          "idempotentHint": false,
+          "openWorldHint": true
+        },
+        "commands": [
+          {
+            "name": "status",
+            "description": "读取桌面控制状态",
+            "effect": "read",
+            "inputSchema": {
+              "type": "object",
+              "properties": {},
+              "required": [],
+              "additionalProperties": false
+            }
+          },
+          {
+            "name": "probe_windows",
+            "description": "检测可见桌面窗口",
+            "effect": "read",
+            "inputSchema": {
+              "type": "object",
+              "properties": {},
+              "required": [],
+              "additionalProperties": false
+            }
+          }
+        ]
+      },
+      {
+        "name": "moon_ext__desktop-control__run",
+        "label": "桌面控制 · run",
+        "operation": "tool_run",
+        "description": "桌面控制 · 导出本机桌面操作跟踪报告、清理过期桌面控制会话。可修改数据。用同插件 help 查询操作名和参数。",
+        "resource": "record",
+        "effect": "write",
+        "shareable": true,
+        "sharedName": "run",
+        "annotations": {
+          "readOnlyHint": false,
+          "destructiveHint": true,
+          "idempotentHint": false,
+          "openWorldHint": true
+        },
+        "commands": [
+          {
+            "name": "export_trace",
+            "description": "仅导出当前身份的活动桌面会话，返回本机报告路径。",
+            "effect": "write",
+            "inputSchema": {
+              "type": "object",
+              "properties": {},
+              "additionalProperties": false
+            }
+          },
+          {
+            "name": "gc_sessions",
+            "description": "清理已结束的托管会话",
+            "effect": "write",
+            "inputSchema": {
+              "type": "object",
+              "properties": {},
+              "required": [],
+              "additionalProperties": false
+            }
+          }
+        ],
+        "disabledWhenReadOnly": true
       }
     ],
     "appCloseMs": 10000,

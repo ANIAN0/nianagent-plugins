@@ -1,3 +1,4 @@
+import { business } from "./business.mjs"
 import { emitWorkbenchNotice } from "@moon/plugin-app-kit/workbench-notice.mjs"
 import { createInterface } from "node:readline"
 import { mkdirSync, readFileSync, rmSync } from "node:fs"
@@ -134,7 +135,7 @@ export async function activate(host) {
 
   await startEngine()
 
-  return {
+  const application = {
     operations: {
       status: {
         ...service.baseOperations.status,
@@ -167,4 +168,16 @@ export async function activate(host) {
       }
     },
   }
+  // The UI status operation issues a browser login link. Only probe readiness here.
+  return business.bind(application, {
+    ...service,
+    async isRunning() {
+      await startEngine()
+      return service.isRunning()
+    },
+    async probeStatus() {
+      await startEngine()
+      return { running: await service.isRunning(), engineRunning: !!child }
+    },
+  })
 }

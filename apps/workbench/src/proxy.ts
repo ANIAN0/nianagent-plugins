@@ -129,6 +129,11 @@ export async function proxy(request: NextRequest) {
         return response
       }
     }
+    // Browser sessions cannot supply an Agent identity for the audit trail.
+    if (!token || !matchesWorkbenchToken(headers.get(workbenchTokenHeader), token)) {
+      headers.delete("x-moon-actor")
+      headers.delete("x-moon-source")
+    }
     // Only the dedicated gateway can consume Moon credentials.
     if (!pluginRpc) headers.delete(workbenchTokenHeader)
     const owner = moduleForPath(request.nextUrl.pathname)

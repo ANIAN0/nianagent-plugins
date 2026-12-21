@@ -1,5 +1,7 @@
+import { combineTools } from "@moon/plugin-app-kit/business-tools.mjs"
 import { createCommandTools } from "@moon/plugin-app-kit/command-tools.mjs"
 import { declareApplicationTools } from "@moon/plugin-app-kit/tool-bridge.mjs"
+import { business } from "./business.mjs"
 import {
   noteTools,
   readOnlyTools,
@@ -13,7 +15,7 @@ const toolContract = declareApplicationTools(
   (tool) => ({ readOnlyHint: readOnlyTools.has(tool.name) })
 )
 
-export const agentTools = createCommandTools(toolContract, {
+const commands = createCommandTools(toolContract, {
   id: "notes-workbench",
   label: "笔记工作台",
   summary: "项目文档、Markdown 笔记、画布、版本和评论",
@@ -25,3 +27,6 @@ export const agentTools = createCommandTools(toolContract, {
   },
   splitRead: true,
 })
+
+export const tools = combineTools(commands, business)
+export const agentTools = tools

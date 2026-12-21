@@ -1,10 +1,11 @@
+import { business } from "./business.mjs"
 import { browserActions } from "./task-actions.mjs";
 import { activate as activateApplication } from "./host.mjs";
 import { toolResult } from "./tool-result.mjs";
 
 export async function activate(host) {
   const application = await activateApplication(host);
-  return {
+  return business.bind({
     ...application,
     operations: {
       ...application.operations,
@@ -49,5 +50,5 @@ export async function activate(host) {
         },
       },
     },
-  };
+  });
 }

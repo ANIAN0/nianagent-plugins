@@ -79,6 +79,7 @@ export async function activate(host) {
         },
       },
     },
+    workbench: service,
     status: service.statusText,
     quiesce: service.quiesce,
     resume: service.resume,

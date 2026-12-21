@@ -30,7 +30,8 @@ export function declareApplicationTools(id, label, resource, specs, policy) {
       description: tool.description,
       resource,
       effect: annotations.readOnlyHint ? "read" : "write",
-      shareable: tool.shareable === true,
+      ...(tool.pi === false && { pi: false }),
+      shareable: tool.shareable ?? true,
       sharedName: tool.name,
       annotations,
     };

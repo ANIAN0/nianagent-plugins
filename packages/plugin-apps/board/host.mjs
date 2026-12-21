@@ -366,7 +366,7 @@ export async function activate(host) {
         name: tool.name,
         description: tool.description,
         inputSchema: tool.inputSchema,
-        shareable: tool.shareable === true,
+        shareable: tool.shareable !== false,
         annotations: {
           readOnlyHint: readOnly,
           destructiveHint: destructive,

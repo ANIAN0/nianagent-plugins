@@ -1,11 +1,10 @@
-import { characterTools, monitorOperations } from "./contract.mjs";
+import { business } from "./business.mjs"
+import { monitorOperations } from "./contract.mjs";
 import { execFileSync } from "node:child_process";
 import { join } from "node:path";
 import { readdirSync } from "node:fs";
 
 export const entry = "host.mjs";
-export const operations = monitorOperations;
-export const piTools = characterTools;
 const exe = "moon-pet-overlay.exe";
 const characters = readdirSync(join(import.meta.dirname, "characters"), {
   recursive: true, withFileTypes: true,
@@ -24,3 +23,9 @@ export function prepareAssets() {
   ], { stdio: "inherit", windowsHide: true });
   return { [exe]: join(target, "release", exe) };
 }
+
+export const operations = {
+  ...monitorOperations,
+  ...business.operations,
+}
+export const piTools = business.piTools

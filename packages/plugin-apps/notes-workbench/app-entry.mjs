@@ -1,4 +1,4 @@
-import { agentTools } from "./agent-tools.mjs";
+import { tools } from "./agent-tools.mjs";
 import { exposeApplicationTools } from "@moon/plugin-app-kit/tool-bridge.mjs";
 import { activate as activateApplication } from "./host.mjs";
 
@@ -50,5 +50,5 @@ export async function activate(host) {
     const operation = operations[name];
     operations[name] = { ...operation, execute: withNotesDelivery(operation.execute) };
   }
-  return agentTools.bind({ ...application, operations });
+  return tools.bind({ ...application, operations });
 }

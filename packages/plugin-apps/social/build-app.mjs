@@ -1,11 +1,10 @@
+import { business } from "./business.mjs"
 import { execFileSync } from "node:child_process"
 import { mkdirSync } from "node:fs"
 import { join } from "node:path"
 import { operations as socialOperations } from "./contract.mjs"
 
 export const entry = "app-entry.mjs"
-export const operations = socialOperations
-export const piTools = []
 
 const exe = process.platform === "win32" ? "social.exe" : "social"
 export const assets = [exe]
@@ -22,3 +21,6 @@ export function prepareAssets() {
   })
   return { [exe]: outExe }
 }
+
+export const operations = { ...socialOperations, ...business.operations }
+export const piTools = business.piTools

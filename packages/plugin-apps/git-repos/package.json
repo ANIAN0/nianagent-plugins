@@ -59,8 +59,7 @@
       "piTools": [
         "moon_ext__git-repos__help",
         "moon_ext__git-repos__read",
-        "moon_ext__git-repos__run",
-        "moon_ext__git-repos__clone_repo"
+        "moon_ext__git-repos__run"
       ]
     },
     "effects": [
@@ -3573,7 +3572,8 @@
           "additionalProperties": false
         },
         "readOnly": true,
-        "toolOnly": true
+        "toolOnly": true,
+        "timeoutMs": 120000
       },
       "tool_read": {
         "input": {
@@ -3621,7 +3621,8 @@
           "additionalProperties": false
         },
         "readOnly": true,
-        "toolOnly": true
+        "toolOnly": true,
+        "timeoutMs": 120000
       },
       "tool_run": {
         "input": {
@@ -3669,73 +3670,8 @@
           "additionalProperties": false
         },
         "readOnly": false,
-        "toolOnly": true
-      },
-      "tool_clone_repo": {
-        "input": {
-          "type": "object",
-          "properties": {
-            "repo": {
-              "type": "string",
-              "description": "GitHub owner/repo 或任意 Git 服务的 HTTPS、SSH 地址",
-              "minLength": 1
-            },
-            "parentDir": {
-              "type": "string",
-              "description": "本地存放父目录绝对路径",
-              "minLength": 1
-            },
-            "folderName": {
-              "type": "string",
-              "description": "可选：自定义目标文件夹名"
-            },
-            "tags": {
-              "type": "array",
-              "description": "初始标签列表",
-              "items": {
-                "type": "string",
-                "description": "标签名"
-              },
-              "maxItems": 32
-            },
-            "note": {
-              "type": "string",
-              "description": "备注说明",
-              "maxLength": 500
-            }
-          },
-          "required": [
-            "repo",
-            "parentDir"
-          ],
-          "additionalProperties": false
-        },
-        "output": {
-          "type": "object",
-          "properties": {
-            "content": {
-              "type": "array",
-              "items": {
-                "type": "object"
-              }
-            },
-            "details": {
-              "type": "object"
-            },
-            "structuredContent": {
-              "type": "object"
-            },
-            "isError": {
-              "type": "boolean"
-            }
-          },
-          "required": [
-            "content"
-          ],
-          "additionalProperties": false
-        },
-        "readOnly": false,
-        "toolOnly": true
+        "toolOnly": true,
+        "timeoutMs": 120000
       }
     },
     "piTools": [
@@ -3743,7 +3679,7 @@
         "name": "moon_ext__git-repos__help",
         "label": "本地仓库 · help",
         "operation": "tool_help",
-        "description": "本地 Git 仓库、扫描目录、标签与克隆。查询工作流与操作目录，传 operation 读取参数、效果和调用入口。",
+        "description": "本地 Git 仓库、扫描目录、标签与克隆；Git 仓库：查询索引和任务进度、检查上游并更新检查记录、快进更新当前分支、后台克隆及取消任务、更新标签与备注、移除根目录或仓库索引。查询工作流与操作目录，传 operation 读取参数、效果和调用入口。",
         "resource": "record",
         "effect": "read",
         "shareable": true,
@@ -3758,7 +3694,7 @@
         "name": "moon_ext__git-repos__read",
         "label": "本地仓库 · read",
         "operation": "tool_read",
-        "description": "查询本地 Git 仓库、标签和扫描根目录。只读。用同插件 help 查询操作名和参数。",
+        "description": "查询本地 Git 仓库、标签和扫描根目录；Git 仓库 · 查询索引和任务进度。只读。用同插件 help 查询操作名和参数。",
         "resource": "record",
         "effect": "read",
         "shareable": true,
@@ -3766,8 +3702,8 @@
         "annotations": {
           "readOnlyHint": true,
           "destructiveHint": false,
-          "idempotentHint": true,
-          "openWorldHint": false
+          "idempotentHint": false,
+          "openWorldHint": true
         },
         "commands": [
           {
@@ -3871,6 +3807,17 @@
               "required": [],
               "additionalProperties": false
             }
+          },
+          {
+            "name": "status",
+            "description": "读取本地 Git 仓库索引与插件状态",
+            "effect": "read",
+            "inputSchema": {
+              "type": "object",
+              "properties": {},
+              "required": [],
+              "additionalProperties": false
+            }
           }
         ]
       },
@@ -3878,16 +3825,16 @@
         "name": "moon_ext__git-repos__run",
         "label": "本地仓库 · run",
         "operation": "tool_run",
-        "description": "扫描和登记本地 Git 仓库、添加根目录、维护标签与备注。可修改数据。用同插件 help 查询操作名和参数。",
+        "description": "扫描和登记本地 Git 仓库、添加根目录、维护标签与备注、克隆仓库；Git 仓库 · 检查上游并更新检查记录、快进更新当前分支、后台克隆及取消任务、更新标签与备注、移除根目录或仓库索引。可修改数据。用同插件 help 查询操作名和参数。",
         "resource": "record",
         "effect": "write",
         "shareable": true,
         "sharedName": "run",
         "annotations": {
           "readOnlyHint": false,
-          "destructiveHint": false,
+          "destructiveHint": true,
           "idempotentHint": false,
-          "openWorldHint": false
+          "openWorldHint": true
         },
         "commands": [
           {
@@ -4018,25 +3965,245 @@
               ],
               "additionalProperties": false
             }
+          },
+          {
+            "name": "clone_repo",
+            "description": "使用本机 Git 或 GitHub CLI 将仓库克隆到指定本地父目录并自动登记到索引（不覆盖已存在目录）。",
+            "effect": "write",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "repo": {
+                  "type": "string",
+                  "description": "GitHub owner/repo 或任意 Git 服务的 HTTPS、SSH 地址",
+                  "minLength": 1
+                },
+                "parentDir": {
+                  "type": "string",
+                  "description": "本地存放父目录绝对路径",
+                  "minLength": 1
+                },
+                "folderName": {
+                  "type": "string",
+                  "description": "可选：自定义目标文件夹名"
+                },
+                "tags": {
+                  "type": "array",
+                  "description": "初始标签列表",
+                  "items": {
+                    "type": "string",
+                    "description": "标签名"
+                  },
+                  "maxItems": 32
+                },
+                "note": {
+                  "type": "string",
+                  "description": "备注说明",
+                  "maxLength": 500
+                }
+              },
+              "required": [
+                "repo",
+                "parentDir"
+              ],
+              "additionalProperties": false
+            }
+          },
+          {
+            "name": "check_updates",
+            "description": "检查上游提交",
+            "effect": "write",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "description": "仓库 ID"
+                }
+              },
+              "required": [
+                "id"
+              ],
+              "additionalProperties": false
+            }
+          },
+          {
+            "name": "check_all_updates",
+            "description": "检查全部仓库更新",
+            "effect": "write",
+            "inputSchema": {
+              "type": "object",
+              "properties": {},
+              "required": [],
+              "additionalProperties": false
+            }
+          },
+          {
+            "name": "pull_updates",
+            "description": "快进更新当前分支",
+            "effect": "write",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "description": "仓库 ID"
+                },
+                "checkId": {
+                  "type": "string",
+                  "description": "已检查任务 ID"
+                }
+              },
+              "required": [
+                "id",
+                "checkId"
+              ],
+              "additionalProperties": false
+            }
+          },
+          {
+            "name": "start_clone",
+            "description": "后台克隆并登记",
+            "effect": "write",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "repo": {
+                  "type": "string",
+                  "description": "GitHub owner/repo 或任意 Git 服务的 HTTPS、SSH 地址",
+                  "minLength": 1
+                },
+                "parentDir": {
+                  "type": "string",
+                  "description": "存放克隆仓库的本机父目录绝对路径",
+                  "minLength": 1
+                },
+                "folderName": {
+                  "type": "string",
+                  "description": "可选：自定义目标文件夹名，留空默认使用仓库名"
+                },
+                "tags": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "description": "初始标签"
+                  },
+                  "maxItems": 32
+                },
+                "note": {
+                  "type": "string",
+                  "description": "仓库备注说明",
+                  "maxLength": 500
+                }
+              },
+              "required": [
+                "repo",
+                "parentDir"
+              ],
+              "additionalProperties": false
+            }
+          },
+          {
+            "name": "cancel_task",
+            "description": "取消后台任务",
+            "effect": "write",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "description": "任务 ID"
+                }
+              },
+              "required": [
+                "id"
+              ],
+              "additionalProperties": false
+            }
+          },
+          {
+            "name": "update_repo",
+            "description": "更新仓库标签与备注",
+            "effect": "write",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "description": "仓库 ID",
+                  "minLength": 1
+                },
+                "expected": {
+                  "type": "string",
+                  "description": "编辑时的更新时间"
+                },
+                "tags": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "description": "仓库标签"
+                  },
+                  "maxItems": 32
+                },
+                "note": {
+                  "type": "string",
+                  "description": "仓库备注说明",
+                  "maxLength": 500
+                }
+              },
+              "required": [
+                "id"
+              ],
+              "additionalProperties": false
+            }
+          },
+          {
+            "name": "remove_root",
+            "description": "移除扫描根目录",
+            "effect": "write",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "description": "扫描根目录 ID",
+                  "minLength": 1
+                },
+                "stamp": {
+                  "type": "string",
+                  "description": "确认时的关联快照"
+                },
+                "removeRepos": {
+                  "type": "boolean",
+                  "description": "是否同时将该根目录下扫描到的仓库移出索引"
+                }
+              },
+              "required": [
+                "id"
+              ],
+              "additionalProperties": false
+            }
+          },
+          {
+            "name": "remove_repo",
+            "description": "从索引移除仓库",
+            "effect": "write",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "description": "仓库 ID",
+                  "minLength": 1
+                }
+              },
+              "required": [
+                "id"
+              ],
+              "additionalProperties": false
+            }
           }
         ],
-        "disabledWhenReadOnly": true
-      },
-      {
-        "name": "moon_ext__git-repos__clone_repo",
-        "label": "本地仓库 · clone_repo",
-        "operation": "tool_clone_repo",
-        "description": "使用本机 Git 或 GitHub CLI 将仓库克隆到指定本地父目录并自动登记到索引（不覆盖已存在目录）。",
-        "resource": "record",
-        "effect": "write",
-        "shareable": true,
-        "sharedName": "clone_repo",
-        "annotations": {
-          "readOnlyHint": false,
-          "destructiveHint": false,
-          "idempotentHint": false,
-          "openWorldHint": true
-        },
         "disabledWhenReadOnly": true
       }
     ],

@@ -1,5 +1,7 @@
+import { combineTools } from "@moon/plugin-app-kit/business-tools.mjs";
 import { createCommandTools } from "@moon/plugin-app-kit/command-tools.mjs";
 import { declareApplicationTools } from "@moon/plugin-app-kit/tool-bridge.mjs";
+import { business } from "./business.mjs";
 import {
   managementTools,
   readOnlyTools,
@@ -15,11 +17,11 @@ const management = createCommandTools(declareApplicationTools(
   "skill-workbench", "技能库", "file", managementTools,
   (tool) => ({ readOnlyHint: readOnlyTools.has(tool.name) }),
 ), {
-  id: "skill-workbench", label: "技能库", prefix: "library_", splitRead: true,
+  id: "skill-workbench", label: "技能库", splitRead: true,
   summary: "Moon 本机技能库、导入和项目安装",
   scopes: {
-    library_read: "查询本机技能库、安装列表和安装回执",
-    library_run: "预览或执行本机技能导入和项目安装",
+    read: "查询本机技能库、安装列表和安装回执",
+    run: "预览或执行本机技能导入和项目安装",
   },
   guide: "先查 list_library 和 list_installations。导入先 preview_import，安装先 preview_project_install，核对目标与预览后再执行对应 apply 操作。",
 });
@@ -34,8 +36,5 @@ const commands = createCommandTools(toolContract, {
   },
   splitRead: true,
 });
-export const agentTools = {
-  operations: { ...commands.operations, ...management.operations },
-  piTools: [...commands.piTools, ...management.piTools],
-  bind: (app) => management.bind(commands.bind(app)),
-};
+export const tools = combineTools(combineTools(commands, management), business);
+export const agentTools = tools;

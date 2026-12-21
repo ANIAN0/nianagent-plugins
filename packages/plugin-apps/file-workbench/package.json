@@ -710,6 +710,7 @@
           "readOnlyHint": true
         },
         "resource": "file",
+        "shareable": false,
         "effect": "read",
         "operation": "tool_open_file"
       },
@@ -721,6 +722,7 @@
           "readOnlyHint": true
         },
         "resource": "file",
+        "shareable": false,
         "effect": "read",
         "operation": "tool_send_file_link"
       }

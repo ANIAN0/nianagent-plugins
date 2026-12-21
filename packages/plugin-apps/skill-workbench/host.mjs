@@ -138,6 +138,7 @@ export async function activate(host) {
   return {
     operations,
     sharedTools,
+    workbench: supervisor,
     status: supervisor.statusText,
     quiesce: supervisor.quiesce,
     resume: supervisor.resume,

@@ -1221,7 +1221,8 @@
           "additionalProperties": false
         },
         "readOnly": true,
-        "toolOnly": true
+        "toolOnly": true,
+        "timeoutMs": 125000
       },
       "tool_read": {
         "input": {
@@ -1436,7 +1437,7 @@
         "annotations": {
           "readOnlyHint": true,
           "destructiveHint": false,
-          "idempotentHint": true,
+          "idempotentHint": false,
           "openWorldHint": true
         },
         "commands": [
@@ -1571,6 +1572,17 @@
                   "description": "上一页返回的 nextPageToken"
                 }
               },
+              "required": [],
+              "additionalProperties": false
+            }
+          },
+          {
+            "name": "status",
+            "description": "Memos · 读取服务运行状态。",
+            "effect": "read",
+            "inputSchema": {
+              "type": "object",
+              "properties": {},
               "required": [],
               "additionalProperties": false
             }
@@ -1723,6 +1735,17 @@
                 "attachmentId",
                 "localPath"
               ],
+              "additionalProperties": false
+            }
+          },
+          {
+            "name": "test_connection",
+            "description": "Memos · 使用已配置凭据检查连接并刷新连通状态。",
+            "effect": "write",
+            "inputSchema": {
+              "type": "object",
+              "properties": {},
+              "required": [],
               "additionalProperties": false
             }
           }

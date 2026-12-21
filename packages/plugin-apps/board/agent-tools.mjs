@@ -1,7 +1,9 @@
+import { combineTools } from "@moon/plugin-app-kit/business-tools.mjs";
 import { createCommandTools } from "@moon/plugin-app-kit/command-tools.mjs";
+import { business } from "./business.mjs";
 import { toolContract } from "./tool-catalog.mjs";
 
-export const agentTools = createCommandTools(toolContract, {
+const commands = createCommandTools(toolContract, {
   id: "board",
   label: "Board",
   summary: "本机消息板、频道、线程和协作任务",
@@ -14,3 +16,6 @@ export const agentTools = createCommandTools(toolContract, {
   splitRead: true,
   respectReadOnly: true,
 });
+
+export const tools = combineTools(commands, business);
+export const agentTools = tools;

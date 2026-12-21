@@ -193,7 +193,6 @@ export const managementTools = [
   operation,
   description: skillWorkbenchOperations[operation].title,
   inputSchema: skillWorkbenchOperations[operation].input,
-  shareable: false,
   annotations: { readOnlyHint },
 }))
 export const readOnlyTools = new Set(

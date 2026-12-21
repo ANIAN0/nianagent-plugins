@@ -54,17 +54,9 @@
         "version"
       ],
       "piTools": [
-        "media_help",
-        "media_libraries",
-        "media_search",
-        "media_info",
-        "media_open",
-        "media_query",
-        "media_tags",
-        "media_collections",
-        "media_organize",
-        "media_read",
-        "media_manage"
+        "moon_ext__media-library__help",
+        "moon_ext__media-library__read",
+        "moon_ext__media-library__run"
       ]
     },
     "cli": {
@@ -90,209 +82,15 @@
       }
     },
     "operations": {
-      "tool_media_libraries": {
-        "input": {
-          "type": "object",
-          "properties": {},
-          "required": [],
-          "additionalProperties": false
-        },
-        "output": {
-          "type": "object",
-          "properties": {
-            "content": {
-              "type": "array",
-              "items": {
-                "type": "object"
-              }
-            },
-            "isError": {
-              "type": "boolean"
-            }
-          },
-          "required": [
-            "content"
-          ],
-          "additionalProperties": false
-        },
-        "readOnly": true,
-        "toolOnly": true,
-        "remote": false,
-        "timeoutMs": 60000
-      },
-      "tool_media_search": {
+      "tool_help": {
         "input": {
           "type": "object",
           "properties": {
-            "libraryId": {
+            "operation": {
               "type": "string",
+              "description": "操作名。用本插件的 help 查看目录。",
               "minLength": 1,
-              "maxLength": 2048
-            },
-            "keyword": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 2048
-            },
-            "scope": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 2048
-            },
-            "kind": {
-              "type": "string",
-              "enum": [
-                "image",
-                "gif",
-                "video"
-              ]
-            },
-            "authorId": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 2048
-            },
-            "platform": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 2048
-            },
-            "postId": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 2048
-            },
-            "assetId": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 2048
-            },
-            "limit": {
-              "type": "integer",
-              "minimum": 1,
-              "maximum": 40
-            },
-            "cursor": {
-              "type": "string",
-              "maxLength": 8192
-            },
-            "collectionId": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 2048
-            },
-            "summary": {
-              "type": "boolean"
-            }
-          },
-          "required": [
-            "libraryId"
-          ],
-          "additionalProperties": false
-        },
-        "output": {
-          "type": "object",
-          "properties": {
-            "content": {
-              "type": "array",
-              "items": {
-                "type": "object"
-              }
-            },
-            "isError": {
-              "type": "boolean"
-            }
-          },
-          "required": [
-            "content"
-          ],
-          "additionalProperties": false
-        },
-        "readOnly": true,
-        "toolOnly": true,
-        "remote": false,
-        "timeoutMs": 330000
-      },
-      "tool_media_info": {
-        "input": {
-          "type": "object",
-          "properties": {
-            "libraryId": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 2048
-            },
-            "relPath": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 2048
-            },
-            "sha256": {
-              "type": "boolean"
-            }
-          },
-          "required": [
-            "libraryId",
-            "relPath"
-          ],
-          "additionalProperties": false
-        },
-        "output": {
-          "type": "object",
-          "properties": {
-            "content": {
-              "type": "array",
-              "items": {
-                "type": "object"
-              }
-            },
-            "isError": {
-              "type": "boolean"
-            }
-          },
-          "required": [
-            "content"
-          ],
-          "additionalProperties": false
-        },
-        "readOnly": true,
-        "toolOnly": true,
-        "remote": false,
-        "timeoutMs": 330000
-      },
-      "tool_media_open": {
-        "input": {
-          "type": "object",
-          "properties": {
-            "libraryId": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 2048
-            },
-            "relPath": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 2048
-            },
-            "platform": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 2048
-            },
-            "postId": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 2048
-            },
-            "assetId": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 2048
-            },
-            "collectionId": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 2048
+              "maxLength": 128
             }
           },
           "required": [],
@@ -307,44 +105,11 @@
                 "type": "object"
               }
             },
-            "isError": {
-              "type": "boolean"
-            }
-          },
-          "required": [
-            "content"
-          ],
-          "additionalProperties": false
-        },
-        "readOnly": false,
-        "toolOnly": true,
-        "remote": false,
-        "timeoutMs": 60000
-      },
-      "tool_media_query": {
-        "input": {
-          "type": "object",
-          "properties": {
-            "request": {
-              "type": "string",
-              "minLength": 2,
-              "maxLength": 131072,
-              "description": "单个请求 JSON 对象序列化后的字符串。"
-            }
-          },
-          "required": [
-            "request"
-          ],
-          "additionalProperties": false
-        },
-        "output": {
-          "type": "object",
-          "properties": {
-            "content": {
-              "type": "array",
-              "items": {
-                "type": "object"
-              }
+            "details": {
+              "type": "object"
+            },
+            "structuredContent": {
+              "type": "object"
             },
             "isError": {
               "type": "boolean"
@@ -357,38 +122,26 @@
         },
         "readOnly": true,
         "toolOnly": true,
-        "remote": false,
         "timeoutMs": 330000
       },
-      "tool_media_tags": {
+      "tool_read": {
         "input": {
           "type": "object",
           "properties": {
-            "action": {
+            "operation": {
               "type": "string",
-              "enum": [
-                "create",
-                "update"
-              ]
+              "description": "操作名。用本插件的 help 查看目录。",
+              "minLength": 1,
+              "maxLength": 128
             },
-            "request": {
-              "type": "string",
-              "minLength": 2,
-              "maxLength": 131072,
-              "description": "单个请求 JSON 对象序列化后的字符串。"
-            },
-            "kind": {
-              "type": "string",
-              "enum": [
-                "tag",
-                "tag-group"
-              ]
+            "args": {
+              "type": "object",
+              "additionalProperties": true,
+              "description": "符合该操作 Schema 的参数对象，无参数时可省略。"
             }
           },
           "required": [
-            "action",
-            "request",
-            "kind"
+            "operation"
           ],
           "additionalProperties": false
         },
@@ -401,149 +154,11 @@
                 "type": "object"
               }
             },
-            "isError": {
-              "type": "boolean"
-            }
-          },
-          "required": [
-            "content"
-          ],
-          "additionalProperties": false
-        },
-        "readOnly": false,
-        "toolOnly": true,
-        "remote": false,
-        "timeoutMs": 330000
-      },
-      "tool_media_collections": {
-        "input": {
-          "type": "object",
-          "properties": {
-            "action": {
-              "type": "string",
-              "enum": [
-                "create",
-                "update"
-              ]
+            "details": {
+              "type": "object"
             },
-            "request": {
-              "type": "string",
-              "minLength": 2,
-              "maxLength": 131072,
-              "description": "单个请求 JSON 对象序列化后的字符串。"
-            },
-            "kind": {
-              "type": "string",
-              "enum": [
-                "collection",
-                "collection-group"
-              ]
-            }
-          },
-          "required": [
-            "action",
-            "request",
-            "kind"
-          ],
-          "additionalProperties": false
-        },
-        "output": {
-          "type": "object",
-          "properties": {
-            "content": {
-              "type": "array",
-              "items": {
-                "type": "object"
-              }
-            },
-            "isError": {
-              "type": "boolean"
-            }
-          },
-          "required": [
-            "content"
-          ],
-          "additionalProperties": false
-        },
-        "readOnly": false,
-        "toolOnly": true,
-        "remote": false,
-        "timeoutMs": 330000
-      },
-      "tool_media_organize": {
-        "input": {
-          "type": "object",
-          "properties": {
-            "action": {
-              "type": "string",
-              "enum": [
-                "tags",
-                "update",
-                "undo"
-              ]
-            },
-            "request": {
-              "type": "string",
-              "minLength": 2,
-              "maxLength": 131072,
-              "description": "单个请求 JSON 对象序列化后的字符串。"
-            }
-          },
-          "required": [
-            "action",
-            "request"
-          ],
-          "additionalProperties": false
-        },
-        "output": {
-          "type": "object",
-          "properties": {
-            "content": {
-              "type": "array",
-              "items": {
-                "type": "object"
-              }
-            },
-            "isError": {
-              "type": "boolean"
-            }
-          },
-          "required": [
-            "content"
-          ],
-          "additionalProperties": false
-        },
-        "readOnly": false,
-        "toolOnly": true,
-        "remote": false,
-        "timeoutMs": 330000
-      },
-      "tool_media_help": {
-        "input": {
-          "type": "object",
-          "properties": {
-            "topic": {
-              "type": "string",
-              "enum": [
-                "overview",
-                "query",
-                "catalog",
-                "organize",
-                "recovery"
-              ]
-            }
-          },
-          "required": [],
-          "additionalProperties": false
-        },
-        "output": {
-          "type": "object",
-          "properties": {
-            "content": {
-              "type": "array",
-              "items": {
-                "type": "object"
-              }
+            "structuredContent": {
+              "type": "object"
             },
             "isError": {
               "type": "boolean"
@@ -556,105 +171,26 @@
         },
         "readOnly": true,
         "toolOnly": true,
-        "remote": false,
-        "timeoutMs": 10000
-      },
-      "tool_media_read": {
-        "input": {
-          "type": "object",
-          "properties": {
-            "request": {
-              "type": "string",
-              "minLength": 2,
-              "maxLength": 131072,
-              "description": "单个请求 JSON 对象序列化后的字符串。"
-            },
-            "kind": {
-              "type": "string",
-              "enum": [
-                "tag",
-                "tag-group",
-                "collection",
-                "collection-group",
-                "metadata"
-              ]
-            },
-            "action": {
-              "type": "string",
-              "enum": [
-                "list",
-                "get",
-                "usage",
-                "query",
-                "preview",
-                "status",
-                "missing"
-              ]
-            }
-          },
-          "required": [
-            "kind",
-            "action",
-            "request"
-          ],
-          "additionalProperties": false
-        },
-        "output": {
-          "type": "object",
-          "properties": {
-            "content": {
-              "type": "array",
-              "items": {
-                "type": "object"
-              }
-            },
-            "isError": {
-              "type": "boolean"
-            }
-          },
-          "required": [
-            "content"
-          ],
-          "additionalProperties": false
-        },
-        "readOnly": true,
-        "toolOnly": true,
-        "remote": false,
         "timeoutMs": 330000
       },
-      "tool_media_manage": {
+      "tool_run": {
         "input": {
           "type": "object",
           "properties": {
-            "action": {
+            "operation": {
               "type": "string",
-              "enum": [
-                "delete",
-                "merge",
-                "relink"
-              ]
+              "description": "操作名。用本插件的 help 查看目录。",
+              "minLength": 1,
+              "maxLength": 128
             },
-            "request": {
-              "type": "string",
-              "minLength": 2,
-              "maxLength": 131072,
-              "description": "单个请求 JSON 对象序列化后的字符串。"
-            },
-            "kind": {
-              "type": "string",
-              "enum": [
-                "tag",
-                "tag-group",
-                "collection",
-                "collection-group",
-                "metadata"
-              ]
+            "args": {
+              "type": "object",
+              "additionalProperties": true,
+              "description": "符合该操作 Schema 的参数对象，无参数时可省略。"
             }
           },
           "required": [
-            "kind",
-            "action",
-            "request"
+            "operation"
           ],
           "additionalProperties": false
         },
@@ -666,6 +202,12 @@
               "items": {
                 "type": "object"
               }
+            },
+            "details": {
+              "type": "object"
+            },
+            "structuredContent": {
+              "type": "object"
             },
             "isError": {
               "type": "boolean"
@@ -678,164 +220,442 @@
         },
         "readOnly": false,
         "toolOnly": true,
-        "remote": false,
         "timeoutMs": 330000
       }
     },
     "piTools": [
       {
-        "name": "media_help",
-        "label": "媒体库操作指引",
-        "description": "操作媒体库前可按需查询工具、素材身份、查询示例、全局标签影响及冲突恢复。",
+        "name": "moon_ext__media-library__help",
+        "label": "媒体库 · help",
+        "operation": "tool_help",
+        "description": "本机媒体库检索、素材元数据、标签、智能合集、整理与桌面定位。查询工作流与操作目录，传 operation 读取参数、效果和调用入口。",
+        "resource": "file",
+        "effect": "read",
+        "shareable": true,
+        "sharedName": "help",
+        "annotations": {
+          "readOnlyHint": true,
+          "idempotentHint": true,
+          "openWorldHint": false
+        }
+      },
+      {
+        "name": "moon_ext__media-library__read",
+        "label": "媒体库 · read",
+        "operation": "tool_read",
+        "description": "查询媒体库列表、搜索素材、读取详情与元数据、执行结构化查询与帮助说明。只读。用同插件 help 查询操作名和参数。",
+        "resource": "file",
+        "effect": "read",
+        "shareable": true,
+        "sharedName": "read",
         "annotations": {
           "readOnlyHint": true,
           "destructiveHint": false,
+          "idempotentHint": false,
           "openWorldHint": false
         },
-        "resource": "media-library",
-        "shareable": false,
-        "effect": "read",
-        "operation": "tool_media_help"
+        "commands": [
+          {
+            "name": "media_help",
+            "description": "操作媒体库前可按需查询工具、素材身份、查询示例、全局标签影响及冲突恢复。",
+            "effect": "read",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "topic": {
+                  "type": "string",
+                  "enum": [
+                    "overview",
+                    "query",
+                    "catalog",
+                    "organize",
+                    "recovery"
+                  ]
+                }
+              },
+              "required": [],
+              "additionalProperties": false
+            }
+          },
+          {
+            "name": "media_libraries",
+            "description": "列出已登记的媒体库及其 ID、根目录。unknown 表示未探测磁盘。",
+            "effect": "read",
+            "inputSchema": {
+              "type": "object",
+              "properties": {},
+              "required": [],
+              "additionalProperties": false
+            }
+          },
+          {
+            "name": "media_search",
+            "description": "按关键词、目录、类型、作者、作品或附件 ID 检索本地媒体。postId 需配合 platform。用 cursor 翻页。 可用 collectionId 筛选，复杂规则及跨库检索用 media_query。 默认只返回摘要。原件状态以 media_info 为准。",
+            "effect": "read",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "libraryId": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 2048
+                },
+                "keyword": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 2048
+                },
+                "scope": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 2048
+                },
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "image",
+                    "gif",
+                    "video"
+                  ]
+                },
+                "authorId": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 2048
+                },
+                "platform": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 2048
+                },
+                "postId": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 2048
+                },
+                "assetId": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 2048
+                },
+                "limit": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 40
+                },
+                "cursor": {
+                  "type": "string",
+                  "maxLength": 8192
+                },
+                "collectionId": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 2048
+                },
+                "summary": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "libraryId"
+              ],
+              "additionalProperties": false
+            }
+          },
+          {
+            "name": "media_info",
+            "description": "读取已索引附件元数据。需要素材引用与内容校验时传 sha256=true。",
+            "effect": "read",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "libraryId": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 2048
+                },
+                "relPath": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 2048
+                },
+                "sha256": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "libraryId",
+                "relPath"
+              ],
+              "additionalProperties": false
+            }
+          },
+          {
+            "name": "media_query",
+            "description": "查询 JSON 支持 libraryIds、collectionId、scopeRel、keyword、limit、cursor、filter。filter 递归使用 all/any 数组、not 对象或 {field,op,value}。tags 使用 all/any/none 和标签 ID 数组，或 empty。rating/size/width 用 gte/lte/eq。返回 mediaId。 默认只返回摘要。原件状态以 media_info 为准。",
+            "effect": "read",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "request": {
+                  "type": "string",
+                  "minLength": 2,
+                  "maxLength": 131072,
+                  "description": "单个请求 JSON 对象序列化后的字符串。"
+                }
+              },
+              "required": [
+                "request"
+              ],
+              "additionalProperties": false
+            }
+          },
+          {
+            "name": "media_read",
+            "description": "查询标签、集合及分组，预览批改、查看回执或失联项。用 media_help 查询 kind 与 action 对应关系。",
+            "effect": "read",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "request": {
+                  "type": "string",
+                  "minLength": 2,
+                  "maxLength": 131072,
+                  "description": "单个请求 JSON 对象序列化后的字符串。"
+                },
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "tag",
+                    "tag-group",
+                    "collection",
+                    "collection-group",
+                    "metadata"
+                  ]
+                },
+                "action": {
+                  "type": "string",
+                  "enum": [
+                    "list",
+                    "get",
+                    "usage",
+                    "query",
+                    "preview",
+                    "status",
+                    "missing"
+                  ]
+                }
+              },
+              "required": [
+                "kind",
+                "action",
+                "request"
+              ],
+              "additionalProperties": false
+            }
+          }
+        ]
       },
       {
-        "name": "media_libraries",
-        "label": "列出本地媒体库",
-        "description": "列出已登记的媒体库及其 ID、根目录。unknown 表示未探测磁盘。",
-        "annotations": {
-          "readOnlyHint": true,
-          "destructiveHint": false,
-          "openWorldHint": false
-        },
-        "resource": "media-library",
-        "shareable": false,
-        "effect": "read",
-        "operation": "tool_media_libraries"
-      },
-      {
-        "name": "media_search",
-        "label": "检索本地媒体",
-        "description": "按关键词、目录、类型、作者、作品或附件 ID 检索本地媒体。postId 需配合 platform。用 cursor 翻页。 可用 collectionId 筛选，复杂规则及跨库检索用 media_query。 默认只返回摘要。原件状态以 media_info 为准。",
-        "annotations": {
-          "readOnlyHint": true,
-          "destructiveHint": false,
-          "openWorldHint": false
-        },
-        "resource": "media-library",
-        "shareable": false,
-        "effect": "read",
-        "operation": "tool_media_search"
-      },
-      {
-        "name": "media_info",
-        "label": "查询媒体详情",
-        "description": "读取已索引附件元数据。需要素材引用与内容校验时传 sha256=true。",
-        "annotations": {
-          "readOnlyHint": true,
-          "destructiveHint": false,
-          "openWorldHint": false
-        },
-        "resource": "media-library",
-        "shareable": false,
-        "effect": "read",
-        "operation": "tool_media_info"
-      },
-      {
-        "name": "media_open",
-        "label": "打开本地媒体库",
-        "description": "用户要求浏览时打开或聚焦桌面窗口。可指定库内相对路径，或按平台作品、附件 ID 定位。 collectionId 需指定 libraryId。路径与作品定位互斥。",
-        "annotations": {
-          "readOnlyHint": false,
-          "destructiveHint": false,
-          "openWorldHint": false
-        },
-        "resource": "media-library",
-        "shareable": false,
+        "name": "moon_ext__media-library__run",
+        "label": "媒体库 · run",
+        "operation": "tool_run",
+        "description": "整理素材标签与元数据、管理标签与合集、在桌面端打开定位。可修改数据。用同插件 help 查询操作名和参数。",
+        "resource": "file",
         "effect": "write",
-        "operation": "tool_media_open"
-      },
-      {
-        "name": "media_query",
-        "label": "组合筛选媒体",
-        "description": "查询 JSON 支持 libraryIds、collectionId、scopeRel、keyword、limit、cursor、filter。filter 递归使用 all/any 数组、not 对象或 {field,op,value}。tags 使用 all/any/none 和标签 ID 数组，或 empty。rating/size/width 用 gte/lte/eq。返回 mediaId。 默认只返回摘要。原件状态以 media_info 为准。",
-        "annotations": {
-          "readOnlyHint": true,
-          "destructiveHint": false,
-          "openWorldHint": false
-        },
-        "resource": "media-library",
-        "shareable": false,
-        "effect": "read",
-        "operation": "tool_media_query"
-      },
-      {
-        "name": "media_tags",
-        "label": "管理标签和分组",
-        "description": "创建或完整更新标签及分组。entries 传数组，更新需 id 和 metadataRevision。查阅 media_help catalog。",
+        "shareable": true,
+        "sharedName": "run",
         "annotations": {
           "readOnlyHint": false,
           "destructiveHint": true,
+          "idempotentHint": false,
           "openWorldHint": false
         },
-        "resource": "media-library",
-        "shareable": false,
-        "effect": "write",
-        "operation": "tool_media_tags"
-      },
-      {
-        "name": "media_collections",
-        "label": "管理智能集合",
-        "description": "创建或完整更新智能集合及分组。entries 传数组，集合必填 filter，更新带 id、metadataRevision。查阅 media_help catalog。",
-        "annotations": {
-          "readOnlyHint": false,
-          "destructiveHint": true,
-          "openWorldHint": false
-        },
-        "resource": "media-library",
-        "shareable": false,
-        "effect": "write",
-        "operation": "tool_media_collections"
-      },
-      {
-        "name": "media_organize",
-        "label": "批量整理素材",
-        "description": "先用 media_read 预览 metadata 并确认涉及的库及数量，再传 snapshot、metadataRevision、唯一 requestId 和 change。undo 传原 requestId。详见 media_help organize。",
-        "annotations": {
-          "readOnlyHint": false,
-          "destructiveHint": true,
-          "openWorldHint": false
-        },
-        "resource": "media-library",
-        "shareable": false,
-        "effect": "write",
-        "operation": "tool_media_organize"
-      },
-      {
-        "name": "media_read",
-        "label": "读取整理信息",
-        "description": "查询标签、集合及分组，预览批改、查看回执或失联项。用 media_help 查询 kind 与 action 对应关系。",
-        "annotations": {
-          "readOnlyHint": true,
-          "destructiveHint": false,
-          "openWorldHint": false
-        },
-        "resource": "media-library",
-        "shareable": false,
-        "effect": "read",
-        "operation": "tool_media_read"
-      },
-      {
-        "name": "media_manage",
-        "label": "删除、合并或重新关联",
-        "description": "全局删除或合并会影响所有图库。先用 media_read 查看影响，传 metadataRevision。仅用户明确指定新目标时可执行 metadata relink。",
-        "annotations": {
-          "readOnlyHint": false,
-          "destructiveHint": true,
-          "openWorldHint": false
-        },
-        "resource": "media-library",
-        "shareable": false,
-        "effect": "write",
-        "operation": "tool_media_manage"
+        "commands": [
+          {
+            "name": "media_open",
+            "description": "用户要求浏览时打开或聚焦桌面窗口。可指定库内相对路径，或按平台作品、附件 ID 定位。 collectionId 需指定 libraryId。路径与作品定位互斥。",
+            "effect": "write",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "libraryId": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 2048
+                },
+                "relPath": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 2048
+                },
+                "platform": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 2048
+                },
+                "postId": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 2048
+                },
+                "assetId": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 2048
+                },
+                "collectionId": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 2048
+                }
+              },
+              "required": [],
+              "additionalProperties": false
+            }
+          },
+          {
+            "name": "media_tags",
+            "description": "创建或完整更新标签及分组。entries 传数组，更新需 id 和 metadataRevision。查阅 media_help catalog。",
+            "effect": "write",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "action": {
+                  "type": "string",
+                  "enum": [
+                    "create",
+                    "update"
+                  ]
+                },
+                "request": {
+                  "type": "string",
+                  "minLength": 2,
+                  "maxLength": 131072,
+                  "description": "单个请求 JSON 对象序列化后的字符串。"
+                },
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "tag",
+                    "tag-group"
+                  ]
+                }
+              },
+              "required": [
+                "action",
+                "request",
+                "kind"
+              ],
+              "additionalProperties": false
+            }
+          },
+          {
+            "name": "media_collections",
+            "description": "创建或完整更新智能集合及分组。entries 传数组，集合必填 filter，更新带 id、metadataRevision。查阅 media_help catalog。",
+            "effect": "write",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "action": {
+                  "type": "string",
+                  "enum": [
+                    "create",
+                    "update"
+                  ]
+                },
+                "request": {
+                  "type": "string",
+                  "minLength": 2,
+                  "maxLength": 131072,
+                  "description": "单个请求 JSON 对象序列化后的字符串。"
+                },
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "collection",
+                    "collection-group"
+                  ]
+                }
+              },
+              "required": [
+                "action",
+                "request",
+                "kind"
+              ],
+              "additionalProperties": false
+            }
+          },
+          {
+            "name": "media_organize",
+            "description": "先用 media_read 预览 metadata 并确认涉及的库及数量，再传 snapshot、metadataRevision、唯一 requestId 和 change。undo 传原 requestId。详见 media_help organize。",
+            "effect": "write",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "action": {
+                  "type": "string",
+                  "enum": [
+                    "tags",
+                    "update",
+                    "undo"
+                  ]
+                },
+                "request": {
+                  "type": "string",
+                  "minLength": 2,
+                  "maxLength": 131072,
+                  "description": "单个请求 JSON 对象序列化后的字符串。"
+                }
+              },
+              "required": [
+                "action",
+                "request"
+              ],
+              "additionalProperties": false
+            }
+          },
+          {
+            "name": "media_manage",
+            "description": "全局删除或合并会影响所有图库。先用 media_read 查看影响，传 metadataRevision。仅用户明确指定新目标时可执行 metadata relink。",
+            "effect": "write",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "action": {
+                  "type": "string",
+                  "enum": [
+                    "delete",
+                    "merge",
+                    "relink"
+                  ]
+                },
+                "request": {
+                  "type": "string",
+                  "minLength": 2,
+                  "maxLength": 131072,
+                  "description": "单个请求 JSON 对象序列化后的字符串。"
+                },
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "tag",
+                    "tag-group",
+                    "collection",
+                    "collection-group",
+                    "metadata"
+                  ]
+                }
+              },
+              "required": [
+                "kind",
+                "action",
+                "request"
+              ],
+              "additionalProperties": false
+            }
+          }
+        ]
       }
     ]
   }

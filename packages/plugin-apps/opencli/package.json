@@ -50,7 +50,9 @@
       "piTools": [
         "opencli_help",
         "opencli",
-        "run"
+        "run",
+        "moon_ext__opencli__status",
+        "moon_ext__opencli__connect"
       ]
     },
     "effects": [
@@ -1914,6 +1916,74 @@
         },
         "toolOnly": true,
         "timeoutMs": 5000
+      },
+      "tool_moon_ext__opencli__status": {
+        "input": {
+          "type": "object",
+          "properties": {},
+          "required": [],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "content": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            },
+            "details": {
+              "type": "object"
+            },
+            "structuredContent": {
+              "type": "object"
+            },
+            "isError": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "content"
+          ],
+          "additionalProperties": false
+        },
+        "readOnly": true,
+        "toolOnly": true
+      },
+      "tool_moon_ext__opencli__connect": {
+        "input": {
+          "type": "object",
+          "properties": {},
+          "required": [],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "content": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            },
+            "details": {
+              "type": "object"
+            },
+            "structuredContent": {
+              "type": "object"
+            },
+            "isError": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "content"
+          ],
+          "additionalProperties": false
+        },
+        "readOnly": false,
+        "toolOnly": true
       }
     },
     "piTools": [
@@ -1940,6 +2010,7 @@
           "readOnlyHint": false
         },
         "resource": "browser",
+        "shareable": false,
         "effect": "write",
         "operation": "tool_opencli"
       },
@@ -1989,6 +2060,32 @@
         ],
         "effect": "write",
         "operation": "tool_run"
+      },
+      {
+        "name": "moon_ext__opencli__status",
+        "label": "读取安装、后台与任务状态",
+        "description": "OpenCLI · 读取服务运行状态。",
+        "annotations": {
+          "readOnlyHint": true,
+          "destructiveHint": false
+        },
+        "resource": "service",
+        "sharedName": "status",
+        "effect": "read",
+        "operation": "tool_moon_ext__opencli__status"
+      },
+      {
+        "name": "moon_ext__opencli__connect",
+        "label": "连接或启动官方后台",
+        "description": "OpenCLI · 复用或启动本机官方后台，返回连接状态。",
+        "annotations": {
+          "readOnlyHint": false,
+          "destructiveHint": false
+        },
+        "resource": "service",
+        "sharedName": "connect",
+        "effect": "write",
+        "operation": "tool_moon_ext__opencli__connect"
       }
     ],
     "appCloseMs": 4000,

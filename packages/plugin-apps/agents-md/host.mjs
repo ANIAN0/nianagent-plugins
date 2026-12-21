@@ -1,3 +1,4 @@
+import { tools } from "./agent-tools.mjs"
 import { access, mkdir, readFile, stat } from "node:fs/promises"
 import { constants } from "node:fs"
 import { join, resolve } from "node:path"
@@ -667,7 +668,7 @@ export async function activate(host) {
     },
   })
 
-  return {
+  return tools.bind({
     operations: {
       status: operation("status", async ({ libraryOnly }, signal) => {
         ensureOpen(signal)
@@ -890,5 +891,5 @@ export async function activate(host) {
     close() {
       closed = true
     },
-  }
+  })
 }

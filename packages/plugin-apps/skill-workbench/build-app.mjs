@@ -1,6 +1,9 @@
 import { skillWorkbenchOperations } from "@moon/workbench-shared/plugins/skill-workbench/contract.mjs";
-import { agentTools } from "./agent-tools.mjs";
+import { tools } from "./agent-tools.mjs";
 
 export const entry = "app-entry.mjs";
-export const operations = { ...skillWorkbenchOperations, ...agentTools.operations };
-export const piTools = agentTools.piTools;
+export const operations = {
+  ...skillWorkbenchOperations,
+  ...tools.operations,
+};
+export const piTools = tools.piTools;

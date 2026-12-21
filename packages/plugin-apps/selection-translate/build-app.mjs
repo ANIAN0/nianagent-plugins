@@ -1,3 +1,4 @@
+import { agentTools } from "./agent-tools.mjs"
 export const entry = "host.mjs";
 
 const PROVIDERS = ["auto", "tencent", "openAi", "deeplx"];
@@ -68,7 +69,7 @@ const preferencesOutputSchema = {
   additionalProperties: false,
 };
 
-export const operations = {
+const translationOperations = {
   getPreferences: {
     title: "读取翻译渠道配置（密钥仅返回脱敏状态）",
     input: {
@@ -184,4 +185,5 @@ export const operations = {
   },
 };
 
-export const piTools = undefined;
+export const operations = { ...translationOperations, ...agentTools.operations }
+export const piTools = agentTools.piTools

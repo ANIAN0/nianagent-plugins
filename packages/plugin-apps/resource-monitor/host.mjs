@@ -1,3 +1,4 @@
+import { business } from "./business.mjs"
 import { setTimeout as delay } from "node:timers/promises"
 import { createBubbleScheduler } from "./bubble-scheduler.mjs"
 import { monitorOperations } from "./contract.mjs"
@@ -390,7 +391,7 @@ export async function activate(host) {
   }
 
   const operation = (execute) => ({ ...monitorOperations.frontend, execute })
-  return {
+  return business.bind({
     status: () => (closed ? "浮窗已关闭" : gateway.status()),
     operations: {
       ...Object.fromEntries(Object.entries({ ...efficiency, ...clipboard.operations }).map(([name, execute]) =>
@@ -439,5 +440,5 @@ export async function activate(host) {
       host.emit("sample-stop", null)
       await gateway.stop()
     },
-  }
+  })
 }

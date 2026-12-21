@@ -1,3 +1,4 @@
+import { tools } from "./agent-tools.mjs"
 import { createJournal } from "./journal.mjs"
 import { randomUUID } from "node:crypto"
 import { stat } from "node:fs/promises"
@@ -357,7 +358,7 @@ export async function activate(host) {
       return { value: await methods[name](input, active) }
     },
   })
-  return {
+  return tools.bind({
     close() {
       lifetime.abort()
     },
@@ -367,5 +368,5 @@ export async function activate(host) {
         operation(name),
       ])
     ),
-  }
+  })
 }

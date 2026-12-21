@@ -1974,6 +1974,17 @@
               ],
               "additionalProperties": false
             }
+          },
+          {
+            "name": "test_connection",
+            "description": "Keydex · 使用已配置凭据检查连接并刷新连通状态。",
+            "effect": "write",
+            "inputSchema": {
+              "type": "object",
+              "properties": {},
+              "required": [],
+              "additionalProperties": false
+            }
           }
         ],
         "disabledWhenReadOnly": true

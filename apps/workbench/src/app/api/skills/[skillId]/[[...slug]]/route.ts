@@ -4,13 +4,16 @@ import { getSkillsRuntime } from "@/server/skills-runtime"
 
 export const dynamic = "force-dynamic"
 
-const actor = "local-user"
-
 async function handle(
   request: Request,
   context: { params: Promise<{ skillId: string; slug?: string[] }> }
 ) {
   const runtime = await getSkillsRuntime()
+  const source = request.headers.get("x-moon-source")
+  const actor =
+    source === "pi" || source === "mcp"
+      ? `agent:${request.headers.get("x-moon-actor") || "moon"}`
+      : "local-user"
 
   const { skillId, slug = [] } = await context.params
   const [resource, child, action] = slug

@@ -2,9 +2,10 @@ import { execFileSync } from "node:child_process"
 import { createHash } from "node:crypto"
 import { mkdirSync, readFileSync, readdirSync } from "node:fs"
 import { join, resolve } from "node:path"
+import { agentTools } from "./agent-tools.mjs"
 import manifest from "./package.json" with { type: "json" }
 
-export const { operations, piTools } = manifest.moon
+export const { operations, piTools } = agentTools
 export const assets = ["media.exe", "media-desktop.exe"]
 
 const root = resolve(import.meta.dirname, "../../..")

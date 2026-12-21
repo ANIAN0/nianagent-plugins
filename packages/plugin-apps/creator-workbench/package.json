@@ -38,7 +38,7 @@
       "piTools": [
         "moon_ext__creator-workbench__help",
         "moon_ext__creator-workbench__read",
-        "moon_ext__creator-workbench__export"
+        "moon_ext__creator-workbench__run"
       ]
     },
     "effects": [
@@ -267,7 +267,8 @@
           "additionalProperties": false
         },
         "readOnly": true,
-        "toolOnly": true
+        "toolOnly": true,
+        "timeoutMs": 180000
       },
       "tool_read": {
         "input": {
@@ -315,32 +316,27 @@
           "additionalProperties": false
         },
         "readOnly": true,
-        "toolOnly": true
+        "toolOnly": true,
+        "timeoutMs": 180000
       },
-      "tool_export": {
+      "tool_run": {
         "input": {
           "type": "object",
           "properties": {
-            "rootId": {
+            "operation": {
               "type": "string",
+              "description": "操作名。用本插件的 help 查看目录。",
               "minLength": 1,
-              "maxLength": 64,
-              "description": "list_catalog 返回的当前创作根 ID。"
+              "maxLength": 128
             },
-            "path": {
-              "type": "string",
-              "maxLength": 2048,
-              "description": "作品相对目录，不含 index.html。",
-              "minLength": 1
-            },
-            "replace": {
-              "type": "boolean",
-              "description": "明确同意替换上批生成图片时才设为 true。"
+            "args": {
+              "type": "object",
+              "additionalProperties": true,
+              "description": "符合该操作 Schema 的参数对象，无参数时可省略。"
             }
           },
           "required": [
-            "rootId",
-            "path"
+            "operation"
           ],
           "additionalProperties": false
         },
@@ -400,7 +396,7 @@
         "name": "moon_ext__creator-workbench__help",
         "label": "创作工作台 · help",
         "operation": "tool_help",
-        "description": "本地创作目录、分层规范、模板、素材与图文导出。查询工作流与操作目录，传 operation 读取参数、效果和调用入口。",
+        "description": "本地创作目录、分层规范、模板、素材与图文导出；创作空间管理：空间、目录和规则、切换创作根、保存规范或变更目录、打开系统目录。查询工作流与操作目录，传 operation 读取参数、效果和调用入口。",
         "resource": "record",
         "effect": "read",
         "shareable": true,
@@ -415,7 +411,7 @@
         "name": "moon_ext__creator-workbench__read",
         "label": "创作工作台 · read",
         "operation": "tool_read",
-        "description": "查询当前创作根的本机路径、账号、系列、作品文稿、规范与资源路径。只读。用同插件 help 查询操作名和参数。",
+        "description": "查询当前创作根的本机路径、账号、系列、作品文稿、规范与资源路径；创作空间管理 · 空间、目录和规则。只读。用同插件 help 查询操作名和参数。",
         "resource": "record",
         "effect": "read",
         "shareable": true,
@@ -423,8 +419,8 @@
         "annotations": {
           "readOnlyHint": true,
           "destructiveHint": false,
-          "idempotentHint": true,
-          "openWorldHint": false
+          "idempotentHint": false,
+          "openWorldHint": true
         },
         "commands": [
           {
@@ -584,24 +580,277 @@
               ],
               "additionalProperties": false
             }
+          },
+          {
+            "name": "root",
+            "description": "读取当前创作根目录。",
+            "effect": "read",
+            "inputSchema": {
+              "type": "object",
+              "properties": {},
+              "required": [],
+              "additionalProperties": false
+            }
+          },
+          {
+            "name": "image",
+            "description": "按空间根 ID 与图片相对路径读取作品图片。",
+            "effect": "read",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "rootId": {
+                  "type": "string"
+                },
+                "path": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "rootId",
+                "path"
+              ],
+              "additionalProperties": false
+            }
+          },
+          {
+            "name": "tree",
+            "description": "读取目录树和节点 ID。",
+            "effect": "read",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "rootId": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "rootId"
+              ],
+              "additionalProperties": false
+            }
+          },
+          {
+            "name": "rules",
+            "description": "读取目录规范和版本。",
+            "effect": "read",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "rootId": {
+                  "type": "string"
+                },
+                "path": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "rootId",
+                "path"
+              ],
+              "additionalProperties": false
+            }
+          },
+          {
+            "name": "validate",
+            "description": "检查目录或作品身份是否变化。",
+            "effect": "read",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "rootId": {
+                  "type": "string"
+                },
+                "path": {
+                  "type": "string"
+                },
+                "id": {
+                  "type": "string"
+                },
+                "post": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "rootId",
+                "path",
+                "id",
+                "post"
+              ],
+              "additionalProperties": false
+            }
           }
         ]
       },
       {
-        "name": "moon_ext__creator-workbench__export",
-        "label": "创作工作台 · export",
-        "operation": "tool_export",
-        "description": "使用本地浏览器将指定作品 index.html 的 data-page 按顺序导出到 images/ 并写批次清单。默认不覆盖。replace=true 仅替换校验通过的旧批次，可能移除旧批次多余页。返回 PNG 路径和尺寸。",
+        "name": "moon_ext__creator-workbench__run",
+        "label": "创作工作台 · run",
+        "operation": "tool_run",
+        "description": "将指定作品 index.html 导出为发布图；创作空间管理 · 切换创作根、保存规范或变更目录、打开系统目录。可修改数据。用同插件 help 查询操作名和参数。",
         "resource": "record",
         "effect": "write",
         "shareable": true,
-        "sharedName": "export",
+        "sharedName": "run",
         "annotations": {
           "readOnlyHint": false,
-          "idempotentHint": false,
           "destructiveHint": true,
-          "openWorldHint": false
-        }
+          "idempotentHint": false,
+          "openWorldHint": true
+        },
+        "commands": [
+          {
+            "name": "export",
+            "description": "使用本地浏览器将指定作品 index.html 的 data-page 按顺序导出到 images/ 并写批次清单。默认不覆盖。replace=true 仅替换校验通过的旧批次，可能移除旧批次多余页。返回 PNG 路径和尺寸。",
+            "effect": "write",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "rootId": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 64,
+                  "description": "list_catalog 返回的当前创作根 ID。"
+                },
+                "path": {
+                  "type": "string",
+                  "maxLength": 2048,
+                  "description": "作品相对目录，不含 index.html。",
+                  "minLength": 1
+                },
+                "replace": {
+                  "type": "boolean",
+                  "description": "明确同意替换上批生成图片时才设为 true。"
+                }
+              },
+              "required": [
+                "rootId",
+                "path"
+              ],
+              "additionalProperties": false
+            }
+          },
+          {
+            "name": "select_root",
+            "description": "按本机绝对路径切换空间，previous 为旧 rootId，首次空串。",
+            "effect": "write",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "path": {
+                  "type": "string"
+                },
+                "previous": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "path",
+                "previous"
+              ],
+              "additionalProperties": false
+            }
+          },
+          {
+            "name": "save_rules",
+            "description": "按目录 ID 及版本完整保存规则。",
+            "effect": "write",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "rootId": {
+                  "type": "string"
+                },
+                "path": {
+                  "type": "string"
+                },
+                "id": {
+                  "type": "string"
+                },
+                "text": {
+                  "type": "string"
+                },
+                "revision": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "rootId",
+                "path",
+                "id",
+                "text",
+                "revision"
+              ],
+              "additionalProperties": false
+            }
+          },
+          {
+            "name": "folders",
+            "description": "创建、移动或重命名目录。target 为新相对路径，parentId 为目标父目录 ID。",
+            "effect": "write",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "rootId": {
+                  "type": "string"
+                },
+                "path": {
+                  "type": "string"
+                },
+                "id": {
+                  "type": "string"
+                },
+                "post": {
+                  "type": "boolean"
+                },
+                "target": {
+                  "type": "string"
+                },
+                "parentId": {
+                  "type": "string"
+                },
+                "action": {
+                  "type": "string",
+                  "enum": [
+                    "create",
+                    "move",
+                    "rename"
+                  ]
+                }
+              },
+              "required": [
+                "rootId",
+                "path",
+                "id",
+                "post",
+                "target",
+                "parentId",
+                "action"
+              ],
+              "additionalProperties": false
+            }
+          },
+          {
+            "name": "open",
+            "description": "在本机文件管理器打开空间内目录。",
+            "effect": "write",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "rootId": {
+                  "type": "string"
+                },
+                "path": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "rootId",
+                "path"
+              ],
+              "additionalProperties": false
+            }
+          }
+        ]
       }
     ]
   }

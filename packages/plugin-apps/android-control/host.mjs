@@ -514,11 +514,16 @@ export async function activate(host) {
     return { ok: true };
   };
 
+  const snapshotOwner = (context) =>
+    JSON.stringify(context.source === "mcp"
+      ? ["mcp", context.actorId, context.credentialId]
+      : ["chat", context.profileId, context.sessionId]);
+
   const resolveCoords = (serial, input, context, snapshot) => {
     if (input.ref) {
       if (
         !snapshot ||
-        snapshot.session !== context.sessionId ||
+        snapshot.session !== snapshotOwner(context) ||
         snapshot.transport !== transports.get(serial) ||
         Date.now() - snapshot.at > 5 * 60 * 1000
       )
@@ -586,7 +591,7 @@ export async function activate(host) {
         snapshots.delete(serial);
         const tree = await adb.dumpUiTree(serial, options, signal);
         snapshots.set(serial, {
-          session: context.sessionId,
+          session: snapshotOwner(context),
           transport: transports.get(serial),
           at: Date.now(),
           options,

@@ -1,3 +1,4 @@
+import { agentTools } from "./agent-tools.mjs"
 import { help } from "./guide.mjs"
 import { join } from "node:path"
 
@@ -148,7 +149,7 @@ export function activate(host) {
     }
   }
   const reads = Object.fromEntries(catalog.map((k) => [k, ["list", "get"]]))
-  return {
+  return agentTools.bind({
     operations: {
       tool_media_help: {
         async execute(input) {
@@ -224,5 +225,5 @@ export function activate(host) {
       }),
     },
     async close() {},
-  }
+  })
 }

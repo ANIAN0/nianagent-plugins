@@ -166,7 +166,7 @@ export async function activate(host) {
         name: spec.name,
         description: spec.description,
         inputSchema: spec.inputSchema,
-        shareable: spec.shareable === true,
+        shareable: spec.shareable !== false,
         annotations: {
           readOnlyHint: readOnly,
           destructiveHint: destructive,

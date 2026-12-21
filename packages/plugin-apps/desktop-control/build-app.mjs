@@ -1,3 +1,4 @@
+import { business } from "./business.mjs"
 import { declareNamedTools, shutdownSession } from "@moon/plugin-app-kit/named-tools.mjs";
 import { desktopControlOperations } from "./contract.mjs";
 import {
@@ -38,5 +39,6 @@ export const operations = {
   ...desktopControlOperations,
   ...tools.operations,
   endChatSession: shutdownSession,
+  ...business.operations,
 };
-export const piTools = tools.piTools;
+export const piTools = [...tools.piTools, ...business.piTools];

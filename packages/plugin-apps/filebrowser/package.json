@@ -1286,7 +1286,8 @@
           "additionalProperties": false
         },
         "readOnly": true,
-        "toolOnly": true
+        "toolOnly": true,
+        "timeoutMs": 310000
       },
       "tool_read": {
         "input": {
@@ -1564,7 +1565,7 @@
         "annotations": {
           "readOnlyHint": true,
           "destructiveHint": false,
-          "idempotentHint": true,
+          "idempotentHint": false,
           "openWorldHint": true
         },
         "commands": [
@@ -1727,6 +1728,17 @@
               "required": [],
               "additionalProperties": false
             }
+          },
+          {
+            "name": "status",
+            "description": "FileBrowser · 读取服务运行状态。",
+            "effect": "read",
+            "inputSchema": {
+              "type": "object",
+              "properties": {},
+              "required": [],
+              "additionalProperties": false
+            }
           }
         ]
       },
@@ -1870,6 +1882,17 @@
                 "src",
                 "dst"
               ],
+              "additionalProperties": false
+            }
+          },
+          {
+            "name": "test_connection",
+            "description": "FileBrowser · 使用已配置凭据检查连接并刷新连通状态。",
+            "effect": "write",
+            "inputSchema": {
+              "type": "object",
+              "properties": {},
+              "required": [],
               "additionalProperties": false
             }
           }

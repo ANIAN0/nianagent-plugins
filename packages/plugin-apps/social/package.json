@@ -51,6 +51,11 @@
           "host": "workbench",
           "path": "/social"
         }
+      ],
+      "piTools": [
+        "moon_ext__social__help",
+        "moon_ext__social__read",
+        "moon_ext__social__run"
       ]
     },
     "effects": [
@@ -75,18 +80,48 @@
             "value": {
               "type": "object",
               "properties": {
-                "running": { "type": "boolean", "description": "工作台是否运行" },
-                "url": { "type": "string", "description": "仅 loopback 的工作台地址" },
-                "port": { "type": "integer", "description": "配置端口", "minimum": 1024, "maximum": 65535 },
-                "revision": { "type": "integer", "description": "配置版本", "minimum": 0 },
-                "issue": { "type": "string", "description": "监听错误" },
-                "logIssue": { "type": "string", "description": "日志写入故障" }
+                "running": {
+                  "type": "boolean",
+                  "description": "工作台是否运行"
+                },
+                "url": {
+                  "type": "string",
+                  "description": "仅 loopback 的工作台地址"
+                },
+                "port": {
+                  "type": "integer",
+                  "description": "配置端口",
+                  "minimum": 1024,
+                  "maximum": 65535
+                },
+                "revision": {
+                  "type": "integer",
+                  "description": "配置版本",
+                  "minimum": 0
+                },
+                "issue": {
+                  "type": "string",
+                  "description": "监听错误"
+                },
+                "logIssue": {
+                  "type": "string",
+                  "description": "日志写入故障"
+                }
               },
-              "required": ["running", "url", "port", "revision", "issue", "logIssue"],
+              "required": [
+                "running",
+                "url",
+                "port",
+                "revision",
+                "issue",
+                "logIssue"
+              ],
               "additionalProperties": false
             }
           },
-          "required": ["value"],
+          "required": [
+            "value"
+          ],
           "additionalProperties": false
         },
         "documentationOutput": {
@@ -95,18 +130,48 @@
             "value": {
               "type": "object",
               "properties": {
-                "running": { "type": "boolean", "description": "工作台是否运行" },
-                "url": { "type": "string", "description": "仅 loopback 的工作台地址" },
-                "port": { "type": "integer", "description": "配置端口", "minimum": 1024, "maximum": 65535 },
-                "revision": { "type": "integer", "description": "配置版本", "minimum": 0 },
-                "issue": { "type": "string", "description": "监听错误" },
-                "logIssue": { "type": "string", "description": "日志写入故障" }
+                "running": {
+                  "type": "boolean",
+                  "description": "工作台是否运行"
+                },
+                "url": {
+                  "type": "string",
+                  "description": "仅 loopback 的工作台地址"
+                },
+                "port": {
+                  "type": "integer",
+                  "description": "配置端口",
+                  "minimum": 1024,
+                  "maximum": 65535
+                },
+                "revision": {
+                  "type": "integer",
+                  "description": "配置版本",
+                  "minimum": 0
+                },
+                "issue": {
+                  "type": "string",
+                  "description": "监听错误"
+                },
+                "logIssue": {
+                  "type": "string",
+                  "description": "日志写入故障"
+                }
               },
-              "required": ["running", "url", "port", "revision", "issue", "logIssue"],
+              "required": [
+                "running",
+                "url",
+                "port",
+                "revision",
+                "issue",
+                "logIssue"
+              ],
               "additionalProperties": false
             }
           },
-          "required": ["value"],
+          "required": [
+            "value"
+          ],
           "additionalProperties": false
         },
         "module": "Moon 社交媒体管理",
@@ -115,9 +180,1676 @@
         "example": {},
         "condition": "社交媒体管理插件已启用。",
         "errors": "服务未运行或存储故障。"
+      },
+      "tool_help": {
+        "input": {
+          "type": "object",
+          "properties": {
+            "operation": {
+              "type": "string",
+              "description": "操作名。用本插件的 help 查看目录。",
+              "minLength": 1,
+              "maxLength": 128
+            }
+          },
+          "required": [],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "content": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            },
+            "details": {
+              "type": "object"
+            },
+            "structuredContent": {
+              "type": "object"
+            },
+            "isError": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "content"
+          ],
+          "additionalProperties": false
+        },
+        "readOnly": true,
+        "toolOnly": true,
+        "timeoutMs": 120000
+      },
+      "tool_read": {
+        "input": {
+          "type": "object",
+          "properties": {
+            "operation": {
+              "type": "string",
+              "description": "操作名。用本插件的 help 查看目录。",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            "args": {
+              "type": "object",
+              "additionalProperties": true,
+              "description": "符合该操作 Schema 的参数对象，无参数时可省略。"
+            }
+          },
+          "required": [
+            "operation"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "content": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            },
+            "details": {
+              "type": "object"
+            },
+            "structuredContent": {
+              "type": "object"
+            },
+            "isError": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "content"
+          ],
+          "additionalProperties": false
+        },
+        "readOnly": true,
+        "toolOnly": true,
+        "timeoutMs": 120000
+      },
+      "tool_run": {
+        "input": {
+          "type": "object",
+          "properties": {
+            "operation": {
+              "type": "string",
+              "description": "操作名。用本插件的 help 查看目录。",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            "args": {
+              "type": "object",
+              "additionalProperties": true,
+              "description": "符合该操作 Schema 的参数对象，无参数时可省略。"
+            }
+          },
+          "required": [
+            "operation"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "content": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            },
+            "details": {
+              "type": "object"
+            },
+            "structuredContent": {
+              "type": "object"
+            },
+            "isError": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "content"
+          ],
+          "additionalProperties": false
+        },
+        "readOnly": false,
+        "toolOnly": true,
+        "timeoutMs": 120000
       }
     },
-    "piTools": [],
+    "piTools": [
+      {
+        "name": "moon_ext__social__help",
+        "label": "Social · help",
+        "operation": "tool_help",
+        "description": "Social：账号、订阅、帖子、收藏与任务查询、解析来源、订阅维护、同步和浏览、退订和删除订阅、归档下载与补采、打开本机媒体、登记归档目录、任务控制、检查账号、启停与传输限额、变更账号绑定、取消平台收藏、发布账号、作品计划和素材查询、编辑发布作品和预检、检查及设置默认发布账号、确认发布及控制投递，可能立即对外发布。查询工作流与操作目录，传 operation 读取参数、效果和调用入口。",
+        "resource": "record",
+        "effect": "read",
+        "shareable": true,
+        "sharedName": "help",
+        "annotations": {
+          "readOnlyHint": true,
+          "idempotentHint": true,
+          "openWorldHint": false
+        }
+      },
+      {
+        "name": "moon_ext__social__read",
+        "label": "Social · read",
+        "operation": "tool_read",
+        "description": "Social · 账号、订阅、帖子、收藏与任务查询、解析来源、发布账号、作品计划和素材查询。只读。用同插件 help 查询操作名和参数。",
+        "resource": "record",
+        "effect": "read",
+        "shareable": true,
+        "sharedName": "read",
+        "annotations": {
+          "readOnlyHint": true,
+          "destructiveHint": false,
+          "idempotentHint": false,
+          "openWorldHint": true
+        },
+        "commands": [
+          {
+            "name": "status",
+            "description": "按需启动 Social 引擎和工作台，查询两项服务是否运行。",
+            "effect": "read",
+            "inputSchema": {
+              "type": "object",
+              "properties": {},
+              "required": [],
+              "additionalProperties": false
+            }
+          },
+          {
+            "name": "overview",
+            "description": "平台能力和服务概览。",
+            "effect": "read",
+            "inputSchema": {
+              "type": "object",
+              "properties": {},
+              "required": [],
+              "additionalProperties": false
+            }
+          },
+          {
+            "name": "list_accounts",
+            "description": "列出账号及状态。",
+            "effect": "read",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "platform": {
+                  "type": "string"
+                }
+              },
+              "required": [],
+              "additionalProperties": false
+            }
+          },
+          {
+            "name": "limits",
+            "description": "读取账号传输限额及用量。",
+            "effect": "read",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9_][A-Za-z0-9_.:-]{0,255}$"
+                }
+              },
+              "required": [
+                "id"
+              ],
+              "additionalProperties": false
+            }
+          },
+          {
+            "name": "list_roots",
+            "description": "列出归档根目录。",
+            "effect": "read",
+            "inputSchema": {
+              "type": "object",
+              "properties": {},
+              "required": [],
+              "additionalProperties": false
+            }
+          },
+          {
+            "name": "list_subscriptions",
+            "description": "列出订阅、来源、版本。",
+            "effect": "read",
+            "inputSchema": {
+              "type": "object",
+              "properties": {},
+              "required": [],
+              "additionalProperties": false
+            }
+          },
+          {
+            "name": "list_posts",
+            "description": "筛选作品，before 续页。",
+            "effect": "read",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "sourceId": {
+                  "type": "string"
+                },
+                "state": {
+                  "type": "string"
+                },
+                "q": {
+                  "type": "string"
+                },
+                "before": {
+                  "type": "string"
+                },
+                "limit": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              },
+              "required": [],
+              "additionalProperties": false
+            }
+          },
+          {
+            "name": "get_post",
+            "description": "作品详情和附件。",
+            "effect": "read",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9_][A-Za-z0-9_.:-]{0,255}$"
+                }
+              },
+              "required": [
+                "id"
+              ],
+              "additionalProperties": false
+            }
+          },
+          {
+            "name": "thumbnail",
+            "description": "查看指定附件缩略图。",
+            "effect": "read",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9_][A-Za-z0-9_.:-]{0,255}$"
+                },
+                "asset": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9_][A-Za-z0-9_.:-]{0,255}$"
+                },
+                "favoriteAccount": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9_][A-Za-z0-9_.:-]{0,255}$"
+                }
+              },
+              "required": [
+                "id",
+                "asset"
+              ],
+              "additionalProperties": false
+            }
+          },
+          {
+            "name": "favorites",
+            "description": "分页列出账号收藏。",
+            "effect": "read",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9_][A-Za-z0-9_.:-]{0,255}$"
+                },
+                "offset": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "filter": {
+                  "type": "string",
+                  "enum": [
+                    "pending",
+                    "done",
+                    "removed"
+                  ]
+                }
+              },
+              "required": [
+                "id"
+              ],
+              "additionalProperties": false
+            }
+          },
+          {
+            "name": "list_jobs",
+            "description": "分页查询任务及数量。",
+            "effect": "read",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "limit": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "filter": {
+                  "type": "string"
+                },
+                "offset": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              },
+              "required": [],
+              "additionalProperties": false
+            }
+          },
+          {
+            "name": "resolve_source",
+            "description": "解析平台主页，核对作者 remoteUid。",
+            "effect": "read",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "platform": {
+                  "type": "string"
+                },
+                "url": {
+                  "type": "string"
+                },
+                "requestId": {
+                  "type": "string",
+                  "pattern": "^[a-zA-Z0-9_][a-zA-Z0-9_-]{0,47}$"
+                }
+              },
+              "required": [
+                "platform",
+                "url"
+              ],
+              "additionalProperties": false
+            }
+          },
+          {
+            "name": "plans",
+            "description": "查询作品、计划和投递状态。",
+            "effect": "read",
+            "inputSchema": {
+              "type": "object",
+              "properties": {},
+              "required": [],
+              "additionalProperties": false
+            }
+          },
+          {
+            "name": "changes",
+            "description": "按进程号与已知版本分页查询变更。",
+            "effect": "read",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "pid": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "items": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "integer",
+                    "minimum": 0
+                  }
+                },
+                "works": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "integer",
+                    "minimum": 0
+                  }
+                },
+                "requestId": {
+                  "type": "string",
+                  "pattern": "^[a-zA-Z0-9_][a-zA-Z0-9_-]{0,47}$"
+                }
+              },
+              "required": [],
+              "additionalProperties": false
+            }
+          },
+          {
+            "name": "attention",
+            "description": "列出待处理投递提醒。",
+            "effect": "read",
+            "inputSchema": {
+              "type": "object",
+              "properties": {},
+              "required": [],
+              "additionalProperties": false
+            }
+          },
+          {
+            "name": "identities",
+            "description": "查询发布账号及可用状态。",
+            "effect": "read",
+            "inputSchema": {
+              "type": "object",
+              "properties": {},
+              "required": [],
+              "additionalProperties": false
+            }
+          },
+          {
+            "name": "files",
+            "description": "列出发布素材目录文件。",
+            "effect": "read",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "rootId": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9_][A-Za-z0-9_.:-]{0,255}$"
+                },
+                "dir": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "rootId"
+              ],
+              "additionalProperties": false
+            }
+          }
+        ]
+      },
+      {
+        "name": "moon_ext__social__run",
+        "label": "Social · run",
+        "operation": "tool_run",
+        "description": "Social · 订阅维护、同步和浏览、退订和删除订阅、归档下载与补采、打开本机媒体、登记归档目录、任务控制、检查账号、启停与传输限额、变更账号绑定、取消平台收藏、编辑发布作品和预检、检查及设置默认发布账号、确认发布及控制投递，可能立即对外发布。可修改数据。用同插件 help 查询操作名和参数。",
+        "resource": "record",
+        "effect": "write",
+        "shareable": true,
+        "sharedName": "run",
+        "annotations": {
+          "readOnlyHint": false,
+          "destructiveHint": true,
+          "idempotentHint": false,
+          "openWorldHint": true
+        },
+        "commands": [
+          {
+            "name": "save_subscription",
+            "description": "新增或更新订阅。先解析作者，归档或首次下载需 rootId，修改时提供 id、expectedRevision，since 使用 YYYY-MM-DD。",
+            "effect": "write",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9_][A-Za-z0-9_.:-]{0,255}$"
+                },
+                "expectedRevision": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "platform": {
+                  "type": "string"
+                },
+                "profileUrl": {
+                  "type": "string"
+                },
+                "expectedUid": {
+                  "type": "string"
+                },
+                "sourceName": {
+                  "type": "string"
+                },
+                "accountId": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9_][A-Za-z0-9_.:-]{0,255}$"
+                },
+                "rootId": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9_][A-Za-z0-9_.:-]{0,255}$"
+                },
+                "mode": {
+                  "type": "string",
+                  "enum": [
+                    "archive",
+                    "record_only"
+                  ]
+                },
+                "intervalMinutes": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "initialDownload": {
+                  "type": "string",
+                  "enum": [
+                    "none",
+                    "all",
+                    "since"
+                  ]
+                },
+                "since": {
+                  "type": "string"
+                },
+                "includeImages": {
+                  "type": "boolean"
+                },
+                "includeVideos": {
+                  "type": "boolean"
+                },
+                "historyScope": {
+                  "type": "string"
+                },
+                "recentDays": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "requestId": {
+                  "type": "string",
+                  "pattern": "^[a-zA-Z0-9_][a-zA-Z0-9_-]{0,47}$"
+                }
+              },
+              "required": [
+                "platform",
+                "profileUrl",
+                "accountId",
+                "expectedUid"
+              ],
+              "additionalProperties": false
+            }
+          },
+          {
+            "name": "set_state",
+            "description": "暂停或恢复订阅。",
+            "effect": "write",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9_][A-Za-z0-9_.:-]{0,255}$"
+                },
+                "action": {
+                  "type": "string",
+                  "enum": [
+                    "pause",
+                    "resume"
+                  ]
+                },
+                "requestId": {
+                  "type": "string",
+                  "pattern": "^[a-zA-Z0-9_][a-zA-Z0-9_-]{0,47}$"
+                }
+              },
+              "required": [
+                "id",
+                "action"
+              ],
+              "additionalProperties": false
+            }
+          },
+          {
+            "name": "sync",
+            "description": "立即同步订阅，可能触发归档。",
+            "effect": "write",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9_][A-Za-z0-9_.:-]{0,255}$"
+                },
+                "requestId": {
+                  "type": "string",
+                  "pattern": "^[a-zA-Z0-9_][a-zA-Z0-9_-]{0,47}$"
+                }
+              },
+              "required": [
+                "id"
+              ],
+              "additionalProperties": false
+            }
+          },
+          {
+            "name": "browse",
+            "description": "浏览并记录历史作品，restart=1 从头开始。",
+            "effect": "write",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9_][A-Za-z0-9_.:-]{0,255}$"
+                },
+                "restart": {
+                  "type": "string",
+                  "enum": [
+                    "1"
+                  ]
+                },
+                "requestId": {
+                  "type": "string",
+                  "pattern": "^[a-zA-Z0-9_][a-zA-Z0-9_-]{0,47}$"
+                }
+              },
+              "required": [
+                "id"
+              ],
+              "additionalProperties": false
+            }
+          },
+          {
+            "name": "sync_favorites",
+            "description": "同步收藏，all 全量或 older 继续历史。",
+            "effect": "write",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9_][A-Za-z0-9_.:-]{0,255}$"
+                },
+                "all": {
+                  "type": "boolean"
+                },
+                "older": {
+                  "type": "boolean"
+                },
+                "requestId": {
+                  "type": "string",
+                  "pattern": "^[a-zA-Z0-9_][a-zA-Z0-9_-]{0,47}$"
+                }
+              },
+              "required": [
+                "id"
+              ],
+              "additionalProperties": false
+            }
+          },
+          {
+            "name": "unsubscribe",
+            "description": "取消订阅。",
+            "effect": "write",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9_][A-Za-z0-9_.:-]{0,255}$"
+                },
+                "action": {
+                  "type": "string",
+                  "enum": [
+                    "unsubscribe"
+                  ]
+                },
+                "requestId": {
+                  "type": "string",
+                  "pattern": "^[a-zA-Z0-9_][a-zA-Z0-9_-]{0,47}$"
+                }
+              },
+              "required": [
+                "id",
+                "action"
+              ],
+              "additionalProperties": false
+            }
+          },
+          {
+            "name": "delete_subscription",
+            "description": "删除指定订阅。",
+            "effect": "write",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9_][A-Za-z0-9_.:-]{0,255}$"
+                },
+                "requestId": {
+                  "type": "string",
+                  "pattern": "^[a-zA-Z0-9_][a-zA-Z0-9_-]{0,47}$"
+                }
+              },
+              "required": [
+                "id"
+              ],
+              "additionalProperties": false
+            }
+          },
+          {
+            "name": "download",
+            "description": "下载所选作品，省略 assetIds 表示全部附件。",
+            "effect": "write",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "items": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "postId": {
+                        "type": "string",
+                        "pattern": "^[A-Za-z0-9_][A-Za-z0-9_.:-]{0,255}$"
+                      },
+                      "assetIds": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "pattern": "^[A-Za-z0-9_][A-Za-z0-9_.:-]{0,255}$"
+                        },
+                        "minItems": 1
+                      }
+                    },
+                    "required": [
+                      "postId"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "minItems": 1,
+                  "maxItems": 200
+                },
+                "requestId": {
+                  "type": "string",
+                  "pattern": "^[a-zA-Z0-9_][a-zA-Z0-9_-]{0,47}$"
+                }
+              },
+              "required": [
+                "items"
+              ],
+              "additionalProperties": false
+            }
+          },
+          {
+            "name": "download_favorites",
+            "description": "下载收藏到指定归档根目录。",
+            "effect": "write",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9_][A-Za-z0-9_.:-]{0,255}$"
+                },
+                "rootId": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9_][A-Za-z0-9_.:-]{0,255}$"
+                },
+                "items": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "postId": {
+                        "type": "string",
+                        "pattern": "^[A-Za-z0-9_][A-Za-z0-9_.:-]{0,255}$"
+                      },
+                      "assetIds": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "pattern": "^[A-Za-z0-9_][A-Za-z0-9_.:-]{0,255}$"
+                        },
+                        "minItems": 1
+                      }
+                    },
+                    "required": [
+                      "postId"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "minItems": 1,
+                  "maxItems": 200
+                },
+                "requestId": {
+                  "type": "string",
+                  "pattern": "^[a-zA-Z0-9_][a-zA-Z0-9_-]{0,47}$"
+                }
+              },
+              "required": [
+                "id",
+                "rootId",
+                "items"
+              ],
+              "additionalProperties": false
+            }
+          },
+          {
+            "name": "backfill",
+            "description": "补采历史作品，日期格式 YYYY-MM-DD。",
+            "effect": "write",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9_][A-Za-z0-9_.:-]{0,255}$"
+                },
+                "from": {
+                  "type": "string"
+                },
+                "to": {
+                  "type": "string"
+                },
+                "singleBatch": {
+                  "type": "boolean"
+                },
+                "requestId": {
+                  "type": "string",
+                  "pattern": "^[a-zA-Z0-9_][a-zA-Z0-9_-]{0,47}$"
+                }
+              },
+              "required": [
+                "id"
+              ],
+              "additionalProperties": false
+            }
+          },
+          {
+            "name": "retry_assets",
+            "description": "重试失败附件。",
+            "effect": "write",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9_][A-Za-z0-9_.:-]{0,255}$"
+                },
+                "requestId": {
+                  "type": "string",
+                  "pattern": "^[a-zA-Z0-9_][a-zA-Z0-9_-]{0,47}$"
+                }
+              },
+              "required": [
+                "id"
+              ],
+              "additionalProperties": false
+            }
+          },
+          {
+            "name": "check_archive",
+            "description": "核对作品归档并更新状态。",
+            "effect": "write",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9_][A-Za-z0-9_.:-]{0,255}$"
+                },
+                "requestId": {
+                  "type": "string",
+                  "pattern": "^[a-zA-Z0-9_][a-zA-Z0-9_-]{0,47}$"
+                }
+              },
+              "required": [
+                "id"
+              ],
+              "additionalProperties": false
+            }
+          },
+          {
+            "name": "open_media",
+            "description": "在本机打开作品或指定附件。",
+            "effect": "write",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9_][A-Za-z0-9_.:-]{0,255}$"
+                },
+                "assetId": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9_][A-Za-z0-9_.:-]{0,255}$"
+                },
+                "requestId": {
+                  "type": "string",
+                  "pattern": "^[a-zA-Z0-9_][a-zA-Z0-9_-]{0,47}$"
+                }
+              },
+              "required": [
+                "id"
+              ],
+              "additionalProperties": false
+            }
+          },
+          {
+            "name": "add_root",
+            "description": "登记本机归档根目录。",
+            "effect": "write",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "path": {
+                  "type": "string"
+                },
+                "requestId": {
+                  "type": "string",
+                  "pattern": "^[a-zA-Z0-9_][a-zA-Z0-9_-]{0,47}$"
+                }
+              },
+              "required": [
+                "path"
+              ],
+              "additionalProperties": false
+            }
+          },
+          {
+            "name": "control",
+            "description": "按当前状态暂停、恢复、取消、重试或核对任务。",
+            "effect": "write",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9_][A-Za-z0-9_.:-]{0,255}$"
+                },
+                "action": {
+                  "type": "string",
+                  "enum": [
+                    "pause",
+                    "resume",
+                    "cancel",
+                    "retry",
+                    "reconcile"
+                  ]
+                },
+                "requestId": {
+                  "type": "string",
+                  "pattern": "^[a-zA-Z0-9_][a-zA-Z0-9_-]{0,47}$"
+                }
+              },
+              "required": [
+                "id",
+                "action"
+              ],
+              "additionalProperties": false
+            }
+          },
+          {
+            "name": "check_account",
+            "description": "检查并刷新账号状态。",
+            "effect": "write",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9_][A-Za-z0-9_.:-]{0,255}$"
+                },
+                "requestId": {
+                  "type": "string",
+                  "pattern": "^[a-zA-Z0-9_][a-zA-Z0-9_-]{0,47}$"
+                }
+              },
+              "required": [
+                "id"
+              ],
+              "additionalProperties": false
+            }
+          },
+          {
+            "name": "account_state",
+            "description": "启用或停用账号。",
+            "effect": "write",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9_][A-Za-z0-9_.:-]{0,255}$"
+                },
+                "action": {
+                  "type": "string",
+                  "enum": [
+                    "enable",
+                    "disable"
+                  ]
+                },
+                "requestId": {
+                  "type": "string",
+                  "pattern": "^[a-zA-Z0-9_][a-zA-Z0-9_-]{0,47}$"
+                }
+              },
+              "required": [
+                "id",
+                "action"
+              ],
+              "additionalProperties": false
+            }
+          },
+          {
+            "name": "set_limits",
+            "description": "完整更新传输限额，先查 limits。",
+            "effect": "write",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9_][A-Za-z0-9_.:-]{0,255}$"
+                },
+                "posts": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "assets": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "daily": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "favoritePages": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "minutes": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "seconds": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "requestId": {
+                  "type": "string",
+                  "pattern": "^[a-zA-Z0-9_][a-zA-Z0-9_-]{0,47}$"
+                }
+              },
+              "required": [
+                "id",
+                "posts",
+                "assets",
+                "daily",
+                "favoritePages",
+                "minutes",
+                "seconds"
+              ],
+              "additionalProperties": false
+            }
+          },
+          {
+            "name": "bind_opencli",
+            "description": "使用当前已登录的 OpenCLI 账号绑定或更新已有账号，先核对身份。",
+            "effect": "write",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "platform": {
+                  "type": "string"
+                },
+                "accountId": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9_][A-Za-z0-9_.:-]{0,255}$"
+                },
+                "requestId": {
+                  "type": "string",
+                  "pattern": "^[a-zA-Z0-9_][a-zA-Z0-9_-]{0,47}$"
+                }
+              },
+              "required": [
+                "platform"
+              ],
+              "additionalProperties": false
+            }
+          },
+          {
+            "name": "disconnect",
+            "description": "断开账号连接。",
+            "effect": "write",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9_][A-Za-z0-9_.:-]{0,255}$"
+                },
+                "action": {
+                  "type": "string",
+                  "enum": [
+                    "disconnect"
+                  ]
+                },
+                "requestId": {
+                  "type": "string",
+                  "pattern": "^[a-zA-Z0-9_][a-zA-Z0-9_-]{0,47}$"
+                }
+              },
+              "required": [
+                "id",
+                "action"
+              ],
+              "additionalProperties": false
+            }
+          },
+          {
+            "name": "remove_favorite",
+            "description": "真实取消平台收藏。核对账号、作品及 generation 后明确确认。",
+            "effect": "write",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9_][A-Za-z0-9_.:-]{0,255}$"
+                },
+                "post": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9_][A-Za-z0-9_.:-]{0,255}$"
+                },
+                "generation": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "confirm": {
+                  "const": true,
+                  "type": "boolean"
+                },
+                "requestId": {
+                  "type": "string",
+                  "pattern": "^[a-zA-Z0-9_][a-zA-Z0-9_-]{0,47}$"
+                }
+              },
+              "required": [
+                "id",
+                "post",
+                "generation",
+                "confirm"
+              ],
+              "additionalProperties": false
+            }
+          },
+          {
+            "name": "save_work",
+            "description": "保存发布作品，新增使用稳定 id 及 revision=0，编辑传当前版本。",
+            "effect": "write",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "pattern": "^[a-zA-Z0-9_][a-zA-Z0-9_-]{0,47}$"
+                },
+                "revision": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "name": {
+                  "type": "string"
+                },
+                "targets": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "platform": {
+                        "type": "string",
+                        "enum": [
+                          "douyin",
+                          "xhs",
+                          "wechat"
+                        ]
+                      },
+                      "alias": {
+                        "type": "string",
+                        "pattern": "^[a-zA-Z0-9_][a-zA-Z0-9_-]{0,47}$"
+                      },
+                      "mode": {
+                        "type": "string",
+                        "enum": [
+                          "auto",
+                          "manual",
+                          "local",
+                          "native"
+                        ]
+                      },
+                      "kind": {
+                        "type": "string",
+                        "enum": [
+                          "note",
+                          "video",
+                          "article"
+                        ]
+                      },
+                      "intent": {
+                        "type": "string",
+                        "enum": [
+                          "publish",
+                          "prepare",
+                          "broadcast"
+                        ]
+                      },
+                      "title": {
+                        "type": "string"
+                      },
+                      "body": {
+                        "type": "string"
+                      },
+                      "tags": {
+                        "type": "string"
+                      },
+                      "rootId": {
+                        "type": "string"
+                      },
+                      "files": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      "cover": {
+                        "type": "string"
+                      },
+                      "author": {
+                        "type": "string"
+                      },
+                      "digest": {
+                        "type": "string"
+                      },
+                      "publishAt": {
+                        "type": "string",
+                        "description": "带时区的 RFC3339 时间，即使立即投递也需提供"
+                      },
+                      "immediate": {
+                        "type": "boolean"
+                      }
+                    },
+                    "required": [
+                      "platform"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "minItems": 1,
+                  "maxItems": 12
+                },
+                "requestId": {
+                  "type": "string",
+                  "pattern": "^[a-zA-Z0-9_][a-zA-Z0-9_-]{0,47}$"
+                }
+              },
+              "required": [
+                "id",
+                "revision",
+                "name",
+                "targets"
+              ],
+              "additionalProperties": false
+            }
+          },
+          {
+            "name": "preflight",
+            "description": "预检成稿、文件、账号和重复投递。核对结果中的 digest、previous 和 unverified。",
+            "effect": "write",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "requestId": {
+                  "type": "string",
+                  "pattern": "^[a-zA-Z0-9_][a-zA-Z0-9_-]{0,47}$"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "workId": {
+                  "type": "string"
+                },
+                "workRevision": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "targets": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "platform": {
+                        "type": "string",
+                        "enum": [
+                          "douyin",
+                          "xhs",
+                          "wechat"
+                        ]
+                      },
+                      "alias": {
+                        "type": "string",
+                        "pattern": "^[a-zA-Z0-9_][a-zA-Z0-9_-]{0,47}$"
+                      },
+                      "mode": {
+                        "type": "string",
+                        "enum": [
+                          "auto",
+                          "manual",
+                          "local",
+                          "native"
+                        ]
+                      },
+                      "kind": {
+                        "type": "string",
+                        "enum": [
+                          "note",
+                          "video",
+                          "article"
+                        ]
+                      },
+                      "intent": {
+                        "type": "string",
+                        "enum": [
+                          "publish",
+                          "prepare",
+                          "broadcast"
+                        ]
+                      },
+                      "title": {
+                        "type": "string"
+                      },
+                      "body": {
+                        "type": "string"
+                      },
+                      "tags": {
+                        "type": "string"
+                      },
+                      "rootId": {
+                        "type": "string"
+                      },
+                      "files": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      "cover": {
+                        "type": "string"
+                      },
+                      "author": {
+                        "type": "string"
+                      },
+                      "digest": {
+                        "type": "string"
+                      },
+                      "publishAt": {
+                        "type": "string",
+                        "description": "带时区的 RFC3339 时间，即使立即投递也需提供"
+                      },
+                      "immediate": {
+                        "type": "boolean"
+                      }
+                    },
+                    "required": [
+                      "platform"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "minItems": 1,
+                  "maxItems": 12
+                }
+              },
+              "required": [
+                "requestId",
+                "name",
+                "targets"
+              ],
+              "additionalProperties": false
+            }
+          },
+          {
+            "name": "viewed",
+            "description": "按版本标记已查看提醒。",
+            "effect": "write",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9_][A-Za-z0-9_.:-]{0,255}$"
+                },
+                "expectedRevision": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "requestId": {
+                  "type": "string",
+                  "pattern": "^[a-zA-Z0-9_][a-zA-Z0-9_-]{0,47}$"
+                }
+              },
+              "required": [
+                "id",
+                "expectedRevision"
+              ],
+              "additionalProperties": false
+            }
+          },
+          {
+            "name": "publisher",
+            "description": "检查已有发布身份或指定默认身份。",
+            "effect": "write",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "platform": {
+                  "type": "string"
+                },
+                "alias": {
+                  "type": "string",
+                  "pattern": "^[a-zA-Z0-9_][a-zA-Z0-9_-]{0,47}$"
+                },
+                "action": {
+                  "type": "string",
+                  "enum": [
+                    "check",
+                    "default"
+                  ]
+                },
+                "requestId": {
+                  "type": "string",
+                  "pattern": "^[a-zA-Z0-9_][a-zA-Z0-9_-]{0,47}$"
+                }
+              },
+              "required": [
+                "platform",
+                "alias",
+                "action"
+              ],
+              "additionalProperties": false
+            }
+          },
+          {
+            "name": "submit",
+            "description": "实际提交发布计划。沿用预检参数和 requestId，传入 digest。仅在用户已确认身份或重复投递后设置对应确认字段。",
+            "effect": "write",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "requestId": {
+                  "type": "string",
+                  "pattern": "^[a-zA-Z0-9_][a-zA-Z0-9_-]{0,47}$"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "workId": {
+                  "type": "string"
+                },
+                "workRevision": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "targets": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "platform": {
+                        "type": "string",
+                        "enum": [
+                          "douyin",
+                          "xhs",
+                          "wechat"
+                        ]
+                      },
+                      "alias": {
+                        "type": "string",
+                        "pattern": "^[a-zA-Z0-9_][a-zA-Z0-9_-]{0,47}$"
+                      },
+                      "mode": {
+                        "type": "string",
+                        "enum": [
+                          "auto",
+                          "manual",
+                          "local",
+                          "native"
+                        ]
+                      },
+                      "kind": {
+                        "type": "string",
+                        "enum": [
+                          "note",
+                          "video",
+                          "article"
+                        ]
+                      },
+                      "intent": {
+                        "type": "string",
+                        "enum": [
+                          "publish",
+                          "prepare",
+                          "broadcast"
+                        ]
+                      },
+                      "title": {
+                        "type": "string"
+                      },
+                      "body": {
+                        "type": "string"
+                      },
+                      "tags": {
+                        "type": "string"
+                      },
+                      "rootId": {
+                        "type": "string"
+                      },
+                      "files": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      "cover": {
+                        "type": "string"
+                      },
+                      "author": {
+                        "type": "string"
+                      },
+                      "digest": {
+                        "type": "string"
+                      },
+                      "publishAt": {
+                        "type": "string",
+                        "description": "带时区的 RFC3339 时间，即使立即投递也需提供"
+                      },
+                      "immediate": {
+                        "type": "boolean"
+                      }
+                    },
+                    "required": [
+                      "platform"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "minItems": 1,
+                  "maxItems": 12
+                },
+                "preflightDigest": {
+                  "type": "string"
+                },
+                "confirmIdentity": {
+                  "type": "boolean"
+                },
+                "confirmRepeat": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "requestId",
+                "name",
+                "targets",
+                "preflightDigest"
+              ],
+              "additionalProperties": false
+            }
+          },
+          {
+            "name": "delivery",
+            "description": "按投递版本改期、取消、重试、核对或登记发布结果。",
+            "effect": "write",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9_][A-Za-z0-9_.:-]{0,255}$"
+                },
+                "action": {
+                  "type": "string",
+                  "enum": [
+                    "reschedule",
+                    "cancel",
+                    "retry",
+                    "scheduled",
+                    "reconcile",
+                    "rejected",
+                    "finish_check",
+                    "record"
+                  ]
+                },
+                "link": {
+                  "type": "string"
+                },
+                "expectedRevision": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "publishedAt": {
+                  "type": "string"
+                },
+                "publishAt": {
+                  "type": "string"
+                },
+                "requestId": {
+                  "type": "string",
+                  "pattern": "^[a-zA-Z0-9_][a-zA-Z0-9_-]{0,47}$"
+                }
+              },
+              "required": [
+                "id",
+                "action",
+                "expectedRevision"
+              ],
+              "additionalProperties": false
+            }
+          }
+        ]
+      }
+    ],
     "schemaVersion": 2,
     "name": "社交媒体管理",
     "version": "0.1.0",

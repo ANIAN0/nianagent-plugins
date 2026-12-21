@@ -136,6 +136,9 @@ importers:
 
   packages/plugin-apps/agents-md:
     devDependencies:
+      '@moon/plugin-app-kit':
+        specifier: workspace:*
+        version: link:../../plugin-app-kit
       '@moon/workbench-shared':
         specifier: workspace:*
         version: link:../../workbench-shared
@@ -233,6 +236,9 @@ importers:
 
   packages/plugin-apps/project-manager:
     devDependencies:
+      '@moon/plugin-app-kit':
+        specifier: workspace:*
+        version: link:../../plugin-app-kit
       '@moon/workbench-shared':
         specifier: workspace:*
         version: link:../../workbench-shared
@@ -243,11 +249,19 @@ importers:
         specifier: 1.9.1
         version: 1.9.1
 
-  packages/plugin-apps/resource-monitor: {}
+  packages/plugin-apps/resource-monitor:
+    devDependencies:
+      '@moon/plugin-app-kit':
+        specifier: workspace:*
+        version: link:../../plugin-app-kit
 
   packages/plugin-apps/screen-pin: {}
 
-  packages/plugin-apps/selection-translate: {}
+  packages/plugin-apps/selection-translate:
+    devDependencies:
+      '@moon/plugin-app-kit':
+        specifier: workspace:*
+        version: link:../../plugin-app-kit
 
   packages/plugin-apps/session-workbench:
     devDependencies:

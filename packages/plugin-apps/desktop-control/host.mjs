@@ -596,12 +596,12 @@ export async function activate(host) {
 
   const operation = (name, action) => ({
     ...desktopControlOperations[name],
-    execute: async (input, _context, signal) => {
+    execute: async (input, context, signal) => {
       ensureAvailable();
       const combined = signal ? AbortSignal.any([lifecycle.signal, signal]) : lifecycle.signal;
       const invoke = () => {
         combined.throwIfAborted();
-        return action(input || {}, combined);
+        return action(input || {}, combined, context);
       };
       if (["install", "upgrade", "uninstall"].includes(name)) return { value: await invoke() };
       if (management) {
@@ -717,8 +717,14 @@ export async function activate(host) {
         }
         return env.data;
       }),
-      "export-trace": operation("export-trace", async (input, signal) => {
-        const requestedId = input.sessionId?.trim();
+      "export-trace": operation("export-trace", async (input, signal, context) => {
+        let requestedId = input.sessionId?.trim();
+        if (context?.source === "mcp" || context?.source === "pi") {
+          const owned = sessionsByChat.get(sessionKey(context));
+          if (!owned || (requestedId && requestedId !== owned))
+            throw new Error("只能导出当前身份的活动桌面会话。");
+          requestedId = owned;
+        }
         const sessions = await scanHostedSessions(requestedId);
         const sessionId = sessions.latestSessionId;
         if (!sessionId || !sessions.latestTraceAvailable) {

@@ -64,10 +64,11 @@ export function createCommandTools(
   const direct = new Set(standalone);
   const grouped = source.piTools.filter((t) => !direct.has(t.sharedName));
   const first = grouped[0];
+  const sameVisibility = (tool) => (tool.shareable === false) === (first.shareable === false);
   if (
     !first ||
     grouped.some(
-      (t) => t.resource !== first.resource || t.shareable !== first.shareable || t.pi === false,
+      (t) => t.resource !== first.resource || !sameVisibility(t) || t.pi === false,
     )
   )
     throw new Error("同一命令组必须具有相同的资源和共享范围。");
@@ -152,7 +153,7 @@ export function createCommandTools(
     contract.operations[tool.operation] = source.operations[tool.operation];
     contract.piTools.push({ ...tool });
     if (includeStandaloneHelp) {
-      if (tool.pi === false || tool.shareable !== first.shareable)
+      if (tool.pi === false || !sameVisibility(tool))
         throw new Error("帮助目录不可混合共享范围");
       commands.set(tool.sharedName, {
         tool,
@@ -167,7 +168,7 @@ export function createCommandTools(
 
   // Settings use the same routes as help and execution. Never send this catalog in tools/list.
   for (const tool of contract.piTools) {
-    if (!tool.shareable) continue;
+    if (tool.shareable === false) continue;
     const group = routes.get(tool.sharedName);
     if (group) {
       tool.commands = group.map(({ name, input, tool: original }) => ({
@@ -266,5 +267,25 @@ export function createCommandTools(
       enabled: tool.effect === "read" || !readOnly,
     }));
   }
-  return { ...contract, bind, describeTools };
+  return {
+    ...contract,
+    bind,
+    describeTools,
+    _commandMeta: {
+      source,
+      options: {
+        id,
+        label,
+        summary,
+        guide,
+        scopes,
+        splitRead,
+        respectReadOnly,
+        standalone,
+        prefix,
+        groups,
+        includeStandaloneHelp,
+      },
+    },
+  };
 }

@@ -8,6 +8,9 @@
   "scripts": {
     "build:app": "node ../../../scripts/build-plugin-app.mjs resource-monitor"
   },
+  "devDependencies": {
+    "@moon/plugin-app-kit": "workspace:*"
+  },
   "moon": {
     "id": "resource-monitor",
     "apiVersion": 1,
@@ -25,8 +28,9 @@
     },
     "contributions": {
       "piTools": [
-        "moon_ext__resource-monitor__character_save",
-        "moon_ext__resource-monitor__character_upload_asset"
+        "moon_ext__resource-monitor__help",
+        "moon_ext__resource-monitor__read",
+        "moon_ext__resource-monitor__run"
       ]
     },
     "effects": [
@@ -2192,24 +2196,597 @@
         },
         "condition": "桌面浮窗插件已启用。",
         "errors": "参数无效、插件停用或偏好无法保存。"
+      },
+      "tool_help": {
+        "input": {
+          "type": "object",
+          "properties": {
+            "operation": {
+              "type": "string",
+              "description": "操作名。用本插件的 help 查看目录。",
+              "minLength": 1,
+              "maxLength": 128
+            }
+          },
+          "required": [],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "content": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            },
+            "details": {
+              "type": "object"
+            },
+            "structuredContent": {
+              "type": "object"
+            },
+            "isError": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "content"
+          ],
+          "additionalProperties": false
+        },
+        "readOnly": true,
+        "toolOnly": true,
+        "timeoutMs": 120000
+      },
+      "tool_read": {
+        "input": {
+          "type": "object",
+          "properties": {
+            "operation": {
+              "type": "string",
+              "description": "操作名。用本插件的 help 查看目录。",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            "args": {
+              "type": "object",
+              "additionalProperties": true,
+              "description": "符合该操作 Schema 的参数对象，无参数时可省略。"
+            }
+          },
+          "required": [
+            "operation"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "content": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            },
+            "details": {
+              "type": "object"
+            },
+            "structuredContent": {
+              "type": "object"
+            },
+            "isError": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "content"
+          ],
+          "additionalProperties": false
+        },
+        "readOnly": true,
+        "toolOnly": true,
+        "timeoutMs": 120000
+      },
+      "tool_run": {
+        "input": {
+          "type": "object",
+          "properties": {
+            "operation": {
+              "type": "string",
+              "description": "操作名。用本插件的 help 查看目录。",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            "args": {
+              "type": "object",
+              "additionalProperties": true,
+              "description": "符合该操作 Schema 的参数对象，无参数时可省略。"
+            }
+          },
+          "required": [
+            "operation"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "content": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            },
+            "details": {
+              "type": "object"
+            },
+            "structuredContent": {
+              "type": "object"
+            },
+            "isError": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "content"
+          ],
+          "additionalProperties": false
+        },
+        "readOnly": false,
+        "toolOnly": true,
+        "timeoutMs": 120000
       }
     },
     "piTools": [
       {
-        "name": "moon_ext__resource-monitor__character_save",
-        "label": "桌面浮窗 · 保存角色",
-        "operation": "characterSave",
-        "description": "新建、复制或编辑自定义桌宠。可通过 prompts 按动作 ID 写入提示词，使用 mode=edit 编辑已有角色。",
+        "name": "moon_ext__resource-monitor__help",
+        "label": "桌面浮窗 · help",
+        "operation": "tool_help",
+        "description": "桌面浮窗：角色目录和预览、切换角色、读取浮窗偏好、设置浮窗行为和剪贴板偏好、检索常用文本、保存常用文本、删除常用文本、读取本机剪贴板历史，可能包含敏感信息、清空本地剪贴板历史。查询工作流与操作目录，传 operation 读取参数、效果和调用入口。",
         "resource": "record",
-        "effect": "write"
+        "effect": "read",
+        "shareable": true,
+        "sharedName": "help",
+        "annotations": {
+          "readOnlyHint": true,
+          "idempotentHint": true,
+          "openWorldHint": false
+        }
       },
       {
-        "name": "moon_ext__resource-monitor__character_upload_asset",
-        "label": "桌面浮窗 · 上传角色素材",
-        "operation": "characterUploadAsset",
-        "description": "上传已生成的角色素材。新角色先用 character_save 保存角色，再上传素材。data 为文件原始字节的 Base64；动作图像需符合角色画布和帧数。",
+        "name": "moon_ext__resource-monitor__read",
+        "label": "桌面浮窗 · read",
+        "operation": "tool_read",
+        "description": "桌面浮窗 · 角色目录和预览、读取浮窗偏好、检索常用文本、读取本机剪贴板历史，可能包含敏感信息。只读。用同插件 help 查询操作名和参数。",
         "resource": "record",
-        "effect": "write"
+        "effect": "read",
+        "shareable": true,
+        "sharedName": "read",
+        "annotations": {
+          "readOnlyHint": true,
+          "destructiveHint": false,
+          "idempotentHint": false,
+          "openWorldHint": true
+        },
+        "commands": [
+          {
+            "name": "character_list",
+            "description": "读取角色目录",
+            "effect": "read",
+            "inputSchema": {
+              "type": "object",
+              "properties": {},
+              "additionalProperties": false
+            }
+          },
+          {
+            "name": "character_media",
+            "description": "读取页面预览素材",
+            "effect": "read",
+            "inputSchema": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "id",
+                "path"
+              ],
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "maxLength": 64,
+                  "pattern": "^[a-z0-9][a-z0-9-]{0,63}$"
+                },
+                "path": {
+                  "type": "string",
+                  "maxLength": 180
+                }
+              }
+            }
+          },
+          {
+            "name": "prefs_get",
+            "description": "读取桌面浮窗偏好",
+            "effect": "read",
+            "inputSchema": {
+              "type": "object",
+              "properties": {},
+              "additionalProperties": false
+            }
+          },
+          {
+            "name": "snippet_list",
+            "description": "读取常用文本",
+            "effect": "read",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "query": {
+                  "type": "string",
+                  "maxLength": 200
+                },
+                "group": {
+                  "type": "string",
+                  "maxLength": 64
+                }
+              },
+              "required": [],
+              "additionalProperties": false
+            }
+          },
+          {
+            "name": "clipboard_local_list",
+            "description": "读取 Moon 本地剪贴板记录",
+            "effect": "read",
+            "inputSchema": {
+              "type": "object",
+              "properties": {},
+              "required": [],
+              "additionalProperties": false
+            }
+          }
+        ]
+      },
+      {
+        "name": "moon_ext__resource-monitor__run",
+        "label": "桌面浮窗 · run",
+        "operation": "tool_run",
+        "description": "桌面浮窗 · 切换角色、设置浮窗行为和剪贴板偏好、保存常用文本、删除常用文本、清空本地剪贴板历史。可修改数据。用同插件 help 查询操作名和参数。",
+        "resource": "record",
+        "effect": "write",
+        "shareable": true,
+        "sharedName": "run",
+        "annotations": {
+          "readOnlyHint": false,
+          "destructiveHint": true,
+          "idempotentHint": false,
+          "openWorldHint": true
+        },
+        "commands": [
+          {
+            "name": "character_apply",
+            "description": "应用角色到桌面浮窗",
+            "effect": "write",
+            "inputSchema": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "id"
+              ],
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "maxLength": 64,
+                  "pattern": "^[a-z0-9][a-z0-9-]{0,63}$"
+                }
+              }
+            }
+          },
+          {
+            "name": "prefs_patch",
+            "description": "更新桌面浮窗偏好",
+            "effect": "write",
+            "inputSchema": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "entryMode": {
+                  "type": "string",
+                  "enum": [
+                    "button",
+                    "pet"
+                  ]
+                },
+                "activeCharacterId": {
+                  "type": "string",
+                  "maxLength": 64,
+                  "pattern": "^[a-z0-9][a-z0-9-]{0,63}$"
+                },
+                "position": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "monitorId": {
+                      "type": "string",
+                      "maxLength": 128
+                    },
+                    "anchorX": {
+                      "type": "integer",
+                      "minimum": -2147483648,
+                      "maximum": 2147483647
+                    },
+                    "anchorY": {
+                      "type": "integer",
+                      "minimum": -2147483648,
+                      "maximum": 2147483647
+                    },
+                    "dockSide": {
+                      "type": "string",
+                      "enum": [
+                        "left",
+                        "right"
+                      ]
+                    },
+                    "dockMode": {
+                      "type": "string",
+                      "enum": [
+                        "edge",
+                        "free"
+                      ]
+                    }
+                  }
+                },
+                "size": {
+                  "type": "string",
+                  "enum": [
+                    "sm",
+                    "md",
+                    "lg"
+                  ]
+                },
+                "opacity": {
+                  "type": "number",
+                  "minimum": 0.2,
+                  "maximum": 1
+                },
+                "edgePeek": {
+                  "type": "boolean"
+                },
+                "roamEnabled": {
+                  "type": "boolean"
+                },
+                "avoidFullscreen": {
+                  "type": "boolean"
+                },
+                "powerSave": {
+                  "type": "string",
+                  "enum": [
+                    "auto",
+                    "on",
+                    "off"
+                  ]
+                },
+                "dnd": {
+                  "type": "boolean"
+                },
+                "muteBubbles": {
+                  "type": "boolean"
+                },
+                "muteSounds": {
+                  "type": "boolean"
+                },
+                "typingBubble": {
+                  "type": "boolean"
+                },
+                "clipboardSource": {
+                  "type": "string",
+                  "enum": [
+                    "system",
+                    "local"
+                  ]
+                },
+                "clipboardLimit": {
+                  "type": "integer",
+                  "minimum": 10,
+                  "maximum": 100
+                }
+              }
+            }
+          },
+          {
+            "name": "snippet_save",
+            "description": "保存常用文本",
+            "effect": "write",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "maxLength": 36
+                },
+                "title": {
+                  "type": "string",
+                  "maxLength": 100
+                },
+                "text": {
+                  "type": "string",
+                  "maxLength": 16384
+                },
+                "group": {
+                  "type": "string",
+                  "maxLength": 64
+                },
+                "tags": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "maxLength": 32
+                  },
+                  "maxItems": 12
+                },
+                "pinned": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "title",
+                "text",
+                "group",
+                "tags",
+                "pinned"
+              ],
+              "additionalProperties": false
+            }
+          },
+          {
+            "name": "snippet_delete",
+            "description": "删除常用文本",
+            "effect": "write",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "maxLength": 36
+                }
+              },
+              "required": [
+                "id"
+              ],
+              "additionalProperties": false
+            }
+          },
+          {
+            "name": "clipboard_local_clear",
+            "description": "清空 Moon 本地剪贴板记录",
+            "effect": "write",
+            "inputSchema": {
+              "type": "object",
+              "properties": {},
+              "required": [],
+              "additionalProperties": false
+            }
+          },
+          {
+            "name": "character_save",
+            "description": "新建、复制或编辑自定义桌宠。可通过 prompts 按动作 ID 写入提示词，使用 mode=edit 编辑已有角色。",
+            "effect": "write",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "maxLength": 64,
+                  "pattern": "^[a-z0-9][a-z0-9-]{0,63}$"
+                },
+                "name": {
+                  "type": "string",
+                  "maxLength": 80
+                },
+                "copyFrom": {
+                  "type": "string",
+                  "maxLength": 64,
+                  "pattern": "^[a-z0-9][a-z0-9-]{0,63}$"
+                },
+                "mode": {
+                  "type": "string",
+                  "enum": [
+                    "create",
+                    "edit"
+                  ]
+                },
+                "naturalSize": {
+                  "type": "object",
+                  "properties": {
+                    "width": {
+                      "type": "integer",
+                      "minimum": 32,
+                      "maximum": 1536
+                    },
+                    "height": {
+                      "type": "integer",
+                      "minimum": 32,
+                      "maximum": 1536
+                    }
+                  },
+                  "required": [
+                    "width",
+                    "height"
+                  ],
+                  "additionalProperties": false
+                },
+                "stylePrompt": {
+                  "type": "string",
+                  "maxLength": 4000
+                },
+                "prompts": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "string",
+                    "maxLength": 2000
+                  }
+                }
+              },
+              "required": [
+                "id",
+                "name"
+              ],
+              "additionalProperties": false
+            }
+          },
+          {
+            "name": "character_upload_asset",
+            "description": "上传已生成的角色素材。新角色先用 character_save 保存角色，再上传素材。data 为文件原始字节的 Base64；动作图像需符合角色画布和帧数。",
+            "effect": "write",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "maxLength": 64,
+                  "pattern": "^[a-z0-9][a-z0-9-]{0,63}$"
+                },
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "reference",
+                    "action",
+                    "sound"
+                  ]
+                },
+                "actionId": {
+                  "type": "string",
+                  "maxLength": 64,
+                  "pattern": "^[a-z0-9][a-z0-9-]{0,63}$"
+                },
+                "referenceIndex": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 7
+                },
+                "extension": {
+                  "type": "string",
+                  "enum": [
+                    "png",
+                    "webp",
+                    "wav"
+                  ]
+                },
+                "data": {
+                  "type": "string",
+                  "maxLength": 2796204
+                }
+              },
+              "required": [
+                "id",
+                "kind",
+                "extension",
+                "data"
+              ],
+              "additionalProperties": false
+            }
+          }
+        ]
       }
     ],
     "schemaVersion": 2,

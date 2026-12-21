@@ -63,6 +63,7 @@ export const sessionWorkbenchOperations = {
     "更新会话索引策略",
     object(
       {
+        policyVersion: int("读取配置时的策略版本，冲突后重新核对", 0),
         sources: { type: "object" },
         excludePaths: { type: "array", items: str("排除目录绝对路径") },
         l3Visibility: { type: "object" },

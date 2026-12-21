@@ -174,6 +174,7 @@ export async function activate(host) {
         }),
       },
     },
+    workbench: supervisor,
     status: supervisor.statusText,
     quiesce: async () => {
       await syncModuleState(false)

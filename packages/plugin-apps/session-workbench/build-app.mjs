@@ -1,9 +1,9 @@
 import { sessionWorkbenchOperations } from "./contract.mjs";
-import { agentTools } from "./agent-tools.mjs";
+import { tools } from "./agent-tools.mjs";
 
 export const entry = "app-entry.mjs";
 export const operations = {
   ...sessionWorkbenchOperations,
-  ...agentTools.operations,
+  ...tools.operations,
 };
-export const piTools = agentTools.piTools;
+export const piTools = tools.piTools;

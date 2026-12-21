@@ -1683,8 +1683,8 @@
         "annotations": {
           "readOnlyHint": true,
           "destructiveHint": false,
-          "idempotentHint": true,
-          "openWorldHint": false
+          "idempotentHint": false,
+          "openWorldHint": true
         },
         "commands": [
           {
@@ -1817,6 +1817,17 @@
                   "maximum": 100
                 }
               },
+              "required": [],
+              "additionalProperties": false
+            }
+          },
+          {
+            "name": "status",
+            "description": "看板 · 读取默认频道、任务数量与看板状态。",
+            "effect": "read",
+            "inputSchema": {
+              "type": "object",
+              "properties": {},
               "required": [],
               "additionalProperties": false
             }

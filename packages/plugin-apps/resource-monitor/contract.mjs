@@ -188,24 +188,6 @@ export const monitorOperations = {
     errors: "参数无效、插件停用或偏好无法保存。",
   },
 }
-export const characterTools = [
-  {
-    name: "moon_ext__resource-monitor__character_save",
-    label: "桌面浮窗 · 保存角色",
-    operation: "characterSave",
-    description: "新建、复制或编辑自定义桌宠。可通过 prompts 按动作 ID 写入提示词，使用 mode=edit 编辑已有角色。",
-    resource: "record",
-    effect: "write",
-  },
-  {
-    name: "moon_ext__resource-monitor__character_upload_asset",
-    label: "桌面浮窗 · 上传角色素材",
-    operation: "characterUploadAsset",
-    description: "上传已生成的角色素材。新角色先用 character_save 保存角色，再上传素材。data 为文件原始字节的 Base64；动作图像需符合角色画布和帧数。",
-    resource: "record",
-    effect: "write",
-  },
-]
 export const monitorModule = {
   source: "packages/plugin-apps/resource-monitor/host.mjs",
   storage: "overlay-prefs.json",

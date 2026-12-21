@@ -1,3 +1,4 @@
+import { business } from "./business.mjs"
 import { taskOperations } from "./task-contract.mjs";
 import {
   declareNamedTools,
@@ -25,6 +26,7 @@ const tools = declareNamedTools("browser", [
   },
   {
     name: "opencli",
+    shareable: false,
     timeoutMs: 180000,
     label: "OpenCLI",
     description:
@@ -95,5 +97,6 @@ export const operations = {
   ...taskOperations,
   endChatSession: shutdownSession,
   endTask: shutdownTask,
+  ...business.operations,
 };
-export const piTools = tools.piTools;
+export const piTools = [...tools.piTools, ...business.piTools];

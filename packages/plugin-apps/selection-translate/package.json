@@ -8,6 +8,9 @@
   "scripts": {
     "build:app": "node ../../../scripts/build-plugin-app.mjs selection-translate"
   },
+  "devDependencies": {
+    "@moon/plugin-app-kit": "workspace:*"
+  },
   "moon": {
     "id": "selection-translate",
     "apiVersion": 1,
@@ -31,6 +34,11 @@
           "remote": false,
           "host": "app"
         }
+      ],
+      "piTools": [
+        "moon_ext__selection-translate__help",
+        "moon_ext__selection-translate__run",
+        "moon_ext__selection-translate__read"
       ]
     },
     "effects": [
@@ -73,8 +81,12 @@
                 "ru"
               ]
             },
-            "revision": { "type": "string" },
-            "visionFallback": { "type": "boolean" },
+            "revision": {
+              "type": "string"
+            },
+            "visionFallback": {
+              "type": "boolean"
+            },
             "saveHistory": {
               "type": "boolean"
             },
@@ -197,8 +209,12 @@
                 "ru"
               ]
             },
-            "revision": { "type": "string" },
-            "visionFallback": { "type": "boolean" },
+            "revision": {
+              "type": "string"
+            },
+            "visionFallback": {
+              "type": "boolean"
+            },
             "saveHistory": {
               "type": "boolean"
             },
@@ -298,8 +314,12 @@
                 "ru"
               ]
             },
-            "revision": { "type": "string" },
-            "visionFallback": { "type": "boolean" },
+            "revision": {
+              "type": "string"
+            },
+            "visionFallback": {
+              "type": "boolean"
+            },
             "saveHistory": {
               "type": "boolean"
             },
@@ -402,7 +422,9 @@
             "text": {
               "type": "string"
             },
-            "revision": { "type": "string" },
+            "revision": {
+              "type": "string"
+            },
             "targetLang": {
               "type": "string"
             }
@@ -440,21 +462,44 @@
         "output": {
           "type": "object",
           "properties": {
-            "warning": { "type": "string" },
+            "warning": {
+              "type": "string"
+            },
             "items": {
               "type": "array",
               "items": {
                 "type": "object",
                 "properties": {
-                  "id": { "type": "string" },
-                  "source": { "type": "string" },
-                  "translated": { "type": "string" },
-                  "channel": { "type": "string" },
-                  "langLabel": { "type": "string" },
-                  "targetCode": { "type": "string" },
-                  "createdAt": { "type": "number" }
+                  "id": {
+                    "type": "string"
+                  },
+                  "source": {
+                    "type": "string"
+                  },
+                  "translated": {
+                    "type": "string"
+                  },
+                  "channel": {
+                    "type": "string"
+                  },
+                  "langLabel": {
+                    "type": "string"
+                  },
+                  "targetCode": {
+                    "type": "string"
+                  },
+                  "createdAt": {
+                    "type": "number"
+                  }
                 },
-                "required": ["id", "source", "translated", "channel", "langLabel", "createdAt"],
+                "required": [
+                  "id",
+                  "source",
+                  "translated",
+                  "channel",
+                  "langLabel",
+                  "createdAt"
+                ],
                 "additionalProperties": false
               }
             }
@@ -484,6 +529,143 @@
           ],
           "additionalProperties": false
         }
+      },
+      "tool_help": {
+        "input": {
+          "type": "object",
+          "properties": {
+            "operation": {
+              "type": "string",
+              "description": "操作名。用本插件的 help 查看目录。",
+              "minLength": 1,
+              "maxLength": 128
+            }
+          },
+          "required": [],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "content": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            },
+            "details": {
+              "type": "object"
+            },
+            "structuredContent": {
+              "type": "object"
+            },
+            "isError": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "content"
+          ],
+          "additionalProperties": false
+        },
+        "readOnly": true,
+        "toolOnly": true
+      },
+      "tool_run": {
+        "input": {
+          "type": "object",
+          "properties": {
+            "operation": {
+              "type": "string",
+              "description": "操作名。用本插件的 help 查看目录。",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            "args": {
+              "type": "object",
+              "additionalProperties": true,
+              "description": "符合该操作 Schema 的参数对象，无参数时可省略。"
+            }
+          },
+          "required": [
+            "operation"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "content": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            },
+            "details": {
+              "type": "object"
+            },
+            "structuredContent": {
+              "type": "object"
+            },
+            "isError": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "content"
+          ],
+          "additionalProperties": false
+        },
+        "readOnly": false,
+        "toolOnly": true
+      },
+      "tool_read": {
+        "input": {
+          "type": "object",
+          "properties": {
+            "operation": {
+              "type": "string",
+              "description": "操作名。用本插件的 help 查看目录。",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            "args": {
+              "type": "object",
+              "additionalProperties": true,
+              "description": "符合该操作 Schema 的参数对象，无参数时可省略。"
+            }
+          },
+          "required": [
+            "operation"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "content": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            },
+            "details": {
+              "type": "object"
+            },
+            "structuredContent": {
+              "type": "object"
+            },
+            "isError": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "content"
+          ],
+          "additionalProperties": false
+        },
+        "readOnly": true,
+        "toolOnly": true
       }
     },
     "schemaVersion": 2,
@@ -506,6 +688,215 @@
     "dependencies": [],
     "compatibility": {
       "webSdk": "^2.0.0"
-    }
+    },
+    "piTools": [
+      {
+        "name": "moon_ext__selection-translate__help",
+        "label": "划词翻译 · help",
+        "operation": "tool_help",
+        "description": "划词翻译文本与图片、查看或清空翻译历史、读写偏好配置。查询工作流与操作目录，传 operation 读取参数、效果和调用入口。",
+        "resource": "service",
+        "effect": "read",
+        "shareable": true,
+        "sharedName": "help",
+        "annotations": {
+          "readOnlyHint": true,
+          "idempotentHint": true,
+          "openWorldHint": false
+        }
+      },
+      {
+        "name": "moon_ext__selection-translate__run",
+        "label": "划词翻译 · run",
+        "operation": "tool_run",
+        "description": "翻译文本或图片、清空历史记录、更新翻译偏好。可修改数据。用同插件 help 查询操作名和参数。",
+        "resource": "service",
+        "effect": "write",
+        "shareable": true,
+        "sharedName": "run",
+        "annotations": {
+          "readOnlyHint": false,
+          "destructiveHint": true,
+          "idempotentHint": false,
+          "openWorldHint": true
+        },
+        "commands": [
+          {
+            "name": "translate",
+            "description": "将指定文本发送到已配置的翻译服务，可能产生费用。返回译文、目标语言与渠道。省略 targetLang 时使用当前配置。",
+            "effect": "write",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "text": {
+                  "type": "string",
+                  "pattern": "\\S",
+                  "minLength": 1,
+                  "maxLength": 10000
+                },
+                "targetLang": {
+                  "type": "string",
+                  "enum": [
+                    "auto",
+                    "zh-Hans",
+                    "en",
+                    "ja",
+                    "ko",
+                    "fr",
+                    "de",
+                    "es",
+                    "ru"
+                  ]
+                }
+              },
+              "required": [
+                "text"
+              ],
+              "additionalProperties": false
+            }
+          },
+          {
+            "name": "translate_image",
+            "description": "按配置使用视觉模型、UmiOCR 或 RapidOCR 识别并翻译 PNG，可能向外部服务发送图片并产生费用。Windows OCR 依赖桌面截取，需另传识别文字 text。",
+            "effect": "write",
+            "inputSchema": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "imageBase64"
+              ],
+              "properties": {
+                "imageBase64": {
+                  "type": "string",
+                  "pattern": "^iVBORw0KGgo[A-Za-z0-9+/]+={0,2}$",
+                  "maxLength": 8000000
+                },
+                "text": {
+                  "type": "string",
+                  "maxLength": 10000
+                }
+              }
+            }
+          },
+          {
+            "name": "clear_history",
+            "description": "清空本机翻译历史。",
+            "effect": "write",
+            "inputSchema": {
+              "type": "object",
+              "properties": {},
+              "additionalProperties": false
+            }
+          },
+          {
+            "name": "configure",
+            "description": "按当前 revision 更新翻译偏好和历史记录设置。",
+            "effect": "write",
+            "inputSchema": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "provider",
+                "fallbackToFree",
+                "revision"
+              ],
+              "properties": {
+                "provider": {
+                  "type": "string",
+                  "enum": [
+                    "auto",
+                    "tencent",
+                    "openAi",
+                    "deeplx"
+                  ]
+                },
+                "revision": {
+                  "type": "string"
+                },
+                "fallbackToFree": {
+                  "type": "boolean"
+                },
+                "saveHistory": {
+                  "type": "boolean"
+                },
+                "visionFallback": {
+                  "type": "boolean"
+                },
+                "targetLang": {
+                  "type": "string",
+                  "enum": [
+                    "auto",
+                    "zh-Hans",
+                    "en",
+                    "ja",
+                    "ko",
+                    "fr",
+                    "de",
+                    "es",
+                    "ru"
+                  ]
+                },
+                "freeChannel": {
+                  "type": "string",
+                  "enum": [
+                    "googleFirst",
+                    "edgeFirst",
+                    "google",
+                    "edge"
+                  ]
+                },
+                "ocrEngine": {
+                  "type": "string",
+                  "enum": [
+                    "windows",
+                    "umiOcr",
+                    "rapidOcr",
+                    "vision"
+                  ]
+                }
+              }
+            }
+          }
+        ]
+      },
+      {
+        "name": "moon_ext__selection-translate__read",
+        "label": "划词翻译 · read",
+        "operation": "tool_read",
+        "description": "读取翻译历史和偏好配置。只读。用同插件 help 查询操作名和参数。",
+        "resource": "service",
+        "effect": "read",
+        "shareable": true,
+        "sharedName": "read",
+        "annotations": {
+          "readOnlyHint": true,
+          "destructiveHint": false,
+          "idempotentHint": false,
+          "openWorldHint": true
+        },
+        "commands": [
+          {
+            "name": "history",
+            "description": "读取本机翻译历史，可能包含私人文本。",
+            "effect": "read",
+            "inputSchema": {
+              "type": "object",
+              "properties": {},
+              "additionalProperties": false
+            }
+          },
+          {
+            "name": "preferences",
+            "description": "读取渠道、目标语言和 OCR 偏好，不返回密钥或服务地址。",
+            "effect": "read",
+            "inputSchema": {
+              "type": "object",
+              "properties": {},
+              "additionalProperties": false
+            }
+          }
+        ]
+      }
+    ]
   }
 }

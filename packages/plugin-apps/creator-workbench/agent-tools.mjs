@@ -1,5 +1,7 @@
+import { combineTools } from "@moon/plugin-app-kit/business-tools.mjs"
 import { createCommandTools } from "@moon/plugin-app-kit/command-tools.mjs"
 import { declareApplicationTools } from "@moon/plugin-app-kit/tool-bridge.mjs"
+import { business } from "./business.mjs"
 
 const object = (properties, required = []) => ({
   type: "object",
@@ -108,26 +110,28 @@ export const specs = [
     },
   },
 ]
-const tools = declareApplicationTools(
+const toolContract = declareApplicationTools(
   "creator-workbench",
   "创作工作台",
   "record",
   specs,
   (s) => s.annotations
 )
-export const agentTools = createCommandTools(tools, {
+toolContract.operations.tool_export.timeoutMs = 180000
+const commands = createCommandTools(toolContract, {
   id: "creator-workbench",
   label: "创作工作台",
   splitRead: true,
-  standalone: ["export"],
   summary: "本地创作目录、分层规范、模板、素材与图文导出",
   scopes: {
     read: "查询当前创作根的本机路径、账号、系列、作品文稿、规范与资源路径",
+    run: "将指定作品 index.html 导出为发布图",
   },
   guide: [
     "read_rules 的返回值和 read_post 的 content 若有 nextOffset，带上对应 revision 和 offset 继续读到 nextOffset 为空。先调用 read({operation:'list_catalog'}) 获取根目录和 rootId，逐层定位目标账号与系列。用 read_rules 读取沿途规范，list_resources 查素材，read_post 参考历史作品。",
     "遵循全局硬约束和系列风格。通过你自己的文件工具在目标系列下创建独立作品目录，写 content.md（提纲、来源、正文、配文）和静态 index.html。将素材复制到本篇 assets/，使用相对路径，避免脚本和外链。",
-    "图文用不嵌套的 <section data-page> 标记每页，明确尺寸，检查溢出。单独调用 export({rootId,path})，path 是作品相对目录。确认替换后才传 replace:true。核对返回图片，公众号连续长文可以不导出。",
+    "图文用不嵌套的 <section data-page> 标记每页，明确尺寸，检查溢出。调用 run({operation:'export',args:{rootId,path}})，path 是作品相对目录。确认替换后才传 replace:true。核对返回图片，公众号连续长文可以不导出。",
   ].join("\n"),
 })
-agentTools.operations.tool_export.timeoutMs = 180000
+export const tools = combineTools(commands, business)
+export const agentTools = tools

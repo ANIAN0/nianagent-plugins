@@ -205,7 +205,8 @@
           "additionalProperties": false
         },
         "readOnly": true,
-        "toolOnly": true
+        "toolOnly": true,
+        "timeoutMs": 120000
       },
       "tool_read": {
         "input": {
@@ -253,7 +254,8 @@
           "additionalProperties": false
         },
         "readOnly": true,
-        "toolOnly": true
+        "toolOnly": true,
+        "timeoutMs": 120000
       },
       "tool_run": {
         "input": {
@@ -301,7 +303,8 @@
           "additionalProperties": false
         },
         "readOnly": false,
-        "toolOnly": true
+        "toolOnly": true,
+        "timeoutMs": 120000
       }
     },
     "piTools": [
@@ -309,7 +312,7 @@
         "name": "moon_ext__notes-workbench__help",
         "label": "笔记工作台 · help",
         "operation": "tool_help",
-        "description": "项目文档、Markdown 笔记、画布、版本和评论。查询工作流与操作目录，传 operation 读取参数、效果和调用入口。",
+        "description": "项目文档、Markdown 笔记、画布、版本和评论；笔记工作台：新建草稿、导入本机目录内容包、发布内容包或内联版本、删除或恢复指定版本、永久删除已归档草稿。查询工作流与操作目录，传 operation 读取参数、效果和调用入口。",
         "resource": "record",
         "effect": "read",
         "shareable": true,
@@ -564,7 +567,7 @@
         "name": "moon_ext__notes-workbench__run",
         "label": "笔记工作台 · run",
         "operation": "tool_run",
-        "description": "管理笔记目录、新建或修改文档、保存版本和处理评论。可修改数据。用同插件 help 查询操作名和参数。",
+        "description": "管理笔记目录、新建或修改文档、保存版本和处理评论；笔记工作台 · 新建草稿、导入本机目录内容包、发布内容包或内联版本、删除或恢复指定版本、永久删除已归档草稿。可修改数据。用同插件 help 查询操作名和参数。",
         "resource": "record",
         "effect": "write",
         "shareable": true,
@@ -863,6 +866,238 @@
               },
               "required": [
                 "action"
+              ],
+              "additionalProperties": false
+            }
+          },
+          {
+            "name": "create_draft",
+            "description": "创建工作台草稿",
+            "effect": "write",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "directoryId": {
+                  "type": "string",
+                  "description": "目录标识",
+                  "minLength": 1
+                },
+                "kind": {
+                  "type": "string",
+                  "description": "草稿类型",
+                  "enum": [
+                    "markdown",
+                    "board",
+                    "ui"
+                  ]
+                },
+                "title": {
+                  "type": "string",
+                  "description": "草稿标题",
+                  "maxLength": 120
+                },
+                "requestKey": {
+                  "type": "string",
+                  "description": "请求键（幂等；同键异输入拒绝）",
+                  "minLength": 1,
+                  "maxLength": 128
+                }
+              },
+              "required": [
+                "directoryId",
+                "kind",
+                "title",
+                "requestKey"
+              ],
+              "additionalProperties": false
+            }
+          },
+          {
+            "name": "stage_package",
+            "description": "导入内容包",
+            "effect": "write",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "sourceDir": {
+                  "type": "string",
+                  "description": "本机源目录绝对路径",
+                  "minLength": 1
+                },
+                "kind": {
+                  "type": "string",
+                  "description": "内容类型",
+                  "enum": [
+                    "markdown",
+                    "board",
+                    "ui"
+                  ]
+                }
+              },
+              "required": [
+                "sourceDir",
+                "kind"
+              ],
+              "additionalProperties": false
+            }
+          },
+          {
+            "name": "publish_version",
+            "description": "发布版本",
+            "effect": "write",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "draftId": {
+                  "type": "string",
+                  "description": "草稿标识",
+                  "minLength": 1
+                },
+                "baseSequence": {
+                  "type": "integer",
+                  "description": "基础版本序号",
+                  "minimum": 0
+                },
+                "artifactId": {
+                  "type": "string",
+                  "description": "产物标识",
+                  "minLength": 1
+                },
+                "requestKey": {
+                  "type": "string",
+                  "description": "请求键（幂等）",
+                  "minLength": 1,
+                  "maxLength": 128
+                },
+                "summary": {
+                  "type": "string",
+                  "description": "发布说明；可空",
+                  "maxLength": 2000
+                }
+              },
+              "required": [
+                "draftId",
+                "baseSequence",
+                "artifactId",
+                "requestKey"
+              ],
+              "additionalProperties": false
+            }
+          },
+          {
+            "name": "publish_inline",
+            "description": "直接编辑并发布版本",
+            "effect": "write",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "draftId": {
+                  "type": "string",
+                  "description": "草稿标识",
+                  "minLength": 1
+                },
+                "baseSequence": {
+                  "type": "integer",
+                  "description": "基础版本序号",
+                  "minimum": 0
+                },
+                "kind": {
+                  "type": "string",
+                  "description": "内容类型",
+                  "enum": [
+                    "markdown",
+                    "board"
+                  ]
+                },
+                "markdown": {
+                  "type": "string",
+                  "description": "markdown 正文；kind=markdown 时必填",
+                  "maxLength": 2000000
+                },
+                "canvas": {
+                  "type": "object",
+                  "description": "board 画布 JSON；kind=board 时必填"
+                },
+                "requestKey": {
+                  "type": "string",
+                  "description": "请求键（幂等）",
+                  "minLength": 1,
+                  "maxLength": 128
+                },
+                "summary": {
+                  "type": "string",
+                  "description": "发布说明；可空",
+                  "maxLength": 2000
+                }
+              },
+              "required": [
+                "draftId",
+                "baseSequence",
+                "kind",
+                "requestKey"
+              ],
+              "additionalProperties": false
+            }
+          },
+          {
+            "name": "set_version_deleted",
+            "description": "删除或恢复历史版本",
+            "effect": "write",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "draftId": {
+                  "type": "string",
+                  "description": "文档 ID",
+                  "minLength": 1
+                },
+                "versionId": {
+                  "type": "string",
+                  "description": "历史版本 ID",
+                  "minLength": 1
+                },
+                "deleted": {
+                  "type": "boolean",
+                  "description": "true 移入回收站，false 恢复原版本"
+                },
+                "requestKey": {
+                  "type": "string",
+                  "description": "幂等请求键：每次新操作生成唯一值（如 UUID），仅原样重试同一失败请求时复用（同键异输入将被拒绝）",
+                  "minLength": 1,
+                  "maxLength": 128
+                }
+              },
+              "required": [
+                "draftId",
+                "versionId",
+                "deleted",
+                "requestKey"
+              ],
+              "additionalProperties": false
+            }
+          },
+          {
+            "name": "delete_draft",
+            "description": "永久删除已归档草稿",
+            "effect": "write",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "draftId": {
+                  "type": "string",
+                  "description": "草稿标识",
+                  "minLength": 1
+                },
+                "requestKey": {
+                  "type": "string",
+                  "description": "请求键（幂等）",
+                  "minLength": 1,
+                  "maxLength": 128
+                }
+              },
+              "required": [
+                "draftId",
+                "requestKey"
               ],
               "additionalProperties": false
             }

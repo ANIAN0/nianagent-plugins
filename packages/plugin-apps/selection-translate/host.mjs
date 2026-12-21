@@ -1,3 +1,4 @@
+import { agentTools } from "./agent-tools.mjs"
 import { AsyncLocalStorage } from "node:async_hooks"
 import { createHash, createHmac, randomUUID } from "node:crypto"
 import { mkdtemp, rm, writeFile } from "node:fs/promises"
@@ -1095,7 +1096,7 @@ export async function activate(host) {
   }
   if (stopTranslation) host.scope.onDispose(stopTranslation)
 
-  return {
+  const application = {
     status: () => "划词翻译（Alt+1）与截图翻译（Alt+2）已就绪",
     operations: {
       getPreferences: {
@@ -1286,4 +1287,18 @@ export async function activate(host) {
       await historyQueue
     },
   }
+  return agentTools.bind(application, {
+    ...application.operations,
+    translateImage: {
+      async execute(input, _context, signal) {
+        const state = await loadState()
+        signal?.throwIfAborted()
+        if (state.prefs.ocrEngine === "windows" && !input.text?.trim())
+          throw new Error("Windows OCR 需要桌面选区，请提供已识别的 text 或使用图片识别渠道。")
+        return requests.run({ signal, state }, () =>
+          translateRequest({ ...input, sourceKind: "screenshot" }, state, historyGeneration)
+        )
+      },
+    },
+  })
 }
