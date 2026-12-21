@@ -17,6 +17,7 @@ export default function createPlugin(sdk: PluginWebSDK): PluginWebModule {
     SelectValue,
     Skeleton,
     Switch,
+    Textarea,
   } = sdk.ui;
 
   const id = "memos";
@@ -147,7 +148,6 @@ export default function createPlugin(sdk: PluginWebSDK): PluginWebModule {
 
     const applyDraft = ({ cfg, status: nextStatus, entry }: Snapshot) => {
       baseline.current = entry;
-      credentialRef.current = nextStatus.credentialRevision;
       setConflict(false);
       setPartial(false);
       setReload(false);
@@ -159,6 +159,8 @@ export default function createPlugin(sdk: PluginWebSDK): PluginWebModule {
       setDefaultPageSize(String(cfg.defaultPageSize));
       setTimeoutSeconds(String(cfg.timeoutSeconds));
       setReadOnly(cfg.readOnly);
+      if (credentialRef.current !== nextStatus.credentialRevision) setShowToken(false);
+      credentialRef.current = nextStatus.credentialRevision;
       setTokenInput(nextStatus.accessToken || "");
       setStatus(nextStatus);
     };
@@ -406,21 +408,24 @@ export default function createPlugin(sdk: PluginWebSDK): PluginWebModule {
     };
 
     const conn = status?.connection;
-    const dotClass =
-      conn?.state === "connected"
+    const connectionDirty = addressChanged || tokenDirty;
+    const dotClass = connectionDirty
+      ? "size-2 rounded-full bg-muted-foreground/40"
+      : conn?.state === "connected"
         ? "size-2 rounded-full bg-emerald-500"
         : conn?.state === "error"
           ? "size-2 rounded-full bg-destructive"
           : "size-2 rounded-full bg-muted-foreground/40";
-    const stateLabel =
-      conn?.state === "connected"
+    const stateLabel = connectionDirty
+      ? "连接信息未保存"
+      : conn?.state === "connected"
         ? "已连接"
         : conn?.state === "error"
           ? "连接失败"
           : status?.configured
             ? "待测试"
             : "未配置";
-    const stateMeta = [conn?.user, status?.readOnly ? "只读" : ""].filter(Boolean).join(" · ");
+    const stateMeta = connectionDirty ? "" : conn?.user;
 
     return (
       <div className="flex min-w-0 flex-col gap-4" aria-label="Memos 服务配置">
@@ -428,12 +433,6 @@ export default function createPlugin(sdk: PluginWebSDK): PluginWebModule {
           <Alert>
             <AlertTitle>操作未完成</AlertTitle>
             <AlertDescription className="break-all">{error}</AlertDescription>
-          </Alert>
-        )}
-        {conn?.state === "error" && conn.error && (
-          <Alert>
-            <AlertTitle>连接探测失败</AlertTitle>
-            <AlertDescription className="break-all">{conn.error}</AlertDescription>
           </Alert>
         )}
         {conflict && (
@@ -470,7 +469,7 @@ export default function createPlugin(sdk: PluginWebSDK): PluginWebModule {
             aria-busy={pending}
             className="flex min-w-0 flex-col gap-4 border-0 p-0"
           >
-            <section className="flex flex-col gap-4 rounded-xl border bg-card p-4">
+            <section className="@container flex min-w-0 flex-col gap-4 rounded-xl border bg-card p-4">
               <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
                 <div className="flex min-w-0 flex-wrap items-center gap-2">
                   <span aria-hidden="true" className={dotClass} />
@@ -479,46 +478,25 @@ export default function createPlugin(sdk: PluginWebSDK): PluginWebModule {
                     <span className="truncate text-xs text-muted-foreground">{stateMeta}</span>
                   )}
                 </div>
-                <div className="flex flex-wrap items-center gap-2">
-                  {instanceUrl.trim() && (
-                    <Button
-                      variant="outline"
-                      className="h-8 text-xs"
-                      disabled={pending}
-                      onClick={copyAddress}
-                    >
-                      {copied ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
-                      {copied ? "已复制" : "复制地址"}
-                    </Button>
-                  )}
-                  <Button
-                    variant="outline"
-                    className="h-8 text-xs"
-                    disabled={pending || conflict || blocked || hasInvalid || !canTest}
-                    onClick={() => saveAndOptionallyTest(true)}
-                  >
-                    <RefreshCw className="size-3.5" />
-                    {actionName === "test" ? "测试中…" : dirty ? "保存并测试" : "测试连接"}
-                  </Button>
-                </div>
+                {!connectionDirty && conn?.checkedAt && (
+                  <span className="text-xs text-muted-foreground">
+                    最近检测 {new Date(conn.checkedAt).toLocaleString()}
+                  </span>
+                )}
               </div>
-
-              {conn?.checkedAt && (
-                <span className="text-xs text-muted-foreground">
-                  最近检测 {new Date(conn.checkedAt).toLocaleString()}
-                </span>
+              {!connectionDirty && conn?.state === "error" && conn.error && (
+                <p role="alert" className="text-sm break-all text-destructive">
+                  {conn.error}
+                </p>
               )}
-              <div className="grid gap-x-4 gap-y-3 border-t pt-4 sm:grid-cols-[84px_minmax(0,1fr)] sm:items-center">
-                <label
-                  htmlFor="memos-instance-url"
-                  className="text-xs font-medium whitespace-nowrap text-muted-foreground"
-                >
+              <div className="grid min-w-0 gap-2">
+                <label htmlFor="memos-instance-url" className="text-sm font-medium">
                   服务地址
                 </label>
-                <div className="flex flex-col gap-1">
+                <div className="flex min-w-0 items-center gap-2">
                   <Input
                     id="memos-instance-url"
-                    className="h-8 font-mono text-xs"
+                    className="min-w-0 flex-1"
                     value={instanceUrl}
                     placeholder="http://localhost:5230"
                     aria-invalid={invalidUrl || missingAddress}
@@ -528,54 +506,81 @@ export default function createPlugin(sdk: PluginWebSDK): PluginWebModule {
                       setInstanceUrl(e.target.value);
                     }}
                   />
-                  {(invalidUrl || missingAddress) && (
-                    <span className="text-xs text-destructive">
-                      请输入完整的 HTTP(S) 服务地址，不含账号、密码、查询参数或片段
-                    </span>
-                  )}
+                  <Button
+                    type="button"
+                    variant="outline"
+                    disabled={!instanceUrl.trim() || pending}
+                    aria-label="复制服务地址"
+                    title="复制服务地址"
+                    onClick={copyAddress}
+                  >
+                    {copied ? <Check /> : <Copy />}
+                  </Button>
                 </div>
+                {(invalidUrl || missingAddress) && (
+                  <span className="text-xs text-destructive">
+                    请输入完整的 HTTP(S) 服务地址，不含账号、密码、查询参数或片段
+                  </span>
+                )}
+              </div>
 
-                <label
-                  htmlFor="memos-token"
-                  className="text-xs font-medium whitespace-nowrap text-muted-foreground"
-                >
-                  Access Token
-                </label>
-                <div className="flex min-w-0 items-center gap-2">
-                  <Input
+              <div className="grid min-w-0 gap-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <label htmlFor="memos-token" className="text-sm font-medium">
+                    Access Token
+                  </label>
+                  <div className="flex items-center gap-1">
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      disabled={pending || (!tokenInput && !showToken)}
+                      aria-controls="memos-token"
+                      aria-pressed={showToken}
+                      onClick={() => setShowToken((prev) => !prev)}
+                    >
+                      {showToken ? <EyeOff /> : <Eye />}
+                      {showToken ? "隐藏" : "显示"}
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      aria-label="复制 Access Token"
+                      disabled={!trimmedToken || pending}
+                      onClick={() =>
+                        void run("copy", async () => {
+                          await navigator.clipboard.writeText(trimmedToken);
+                          sdk.host.notify("Access Token 已复制", { tone: "success" });
+                        })
+                      }
+                    >
+                      <Copy /> 复制
+                    </Button>
+                  </div>
+                </div>
+                {showToken ? (
+                  <Textarea
                     id="memos-token"
-                    type={showToken ? "text" : "password"}
-                    className="h-8 min-w-0 flex-1 font-mono text-xs"
-                    aria-invalid={invalidToken}
                     value={tokenInput}
-                    placeholder="输入 Memos Personal Access Token"
+                    autoComplete="off"
+                    spellCheck={false}
+                    className="max-h-48 min-w-0 break-all"
+                    aria-invalid={invalidToken}
+                    placeholder="粘贴 Access Token"
                     onChange={(e) => setTokenInput(e.target.value)}
                   />
-                  <Button
-                    type="button"
-                    variant="outline"
-                    className="h-8 w-8 shrink-0 px-0"
-                    aria-label={showToken ? "隐藏 Access Token" : "显示 Access Token"}
-                    onClick={() => setShowToken((prev) => !prev)}
-                  >
-                    {showToken ? <EyeOff className="size-3.5" /> : <Eye className="size-3.5" />}
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    className="h-8 w-8 shrink-0 px-0"
-                    aria-label="复制 Access Token"
-                    disabled={!trimmedToken || pending}
-                    onClick={() =>
-                      void run("copy", async () => {
-                        await navigator.clipboard.writeText(trimmedToken);
-                        sdk.host.notify("Access Token 已复制", { tone: "success" });
-                      })
-                    }
-                  >
-                    <Copy className="size-3.5" />
-                  </Button>
-                </div>
+                ) : (
+                  <Input
+                    id="memos-token"
+                    type="password"
+                    autoComplete="off"
+                    value={tokenInput}
+                    aria-invalid={invalidToken}
+                    placeholder="粘贴 Access Token"
+                    onChange={(e) => setTokenInput(e.target.value)}
+                  />
+                )}
                 {invalidToken && (
                   <span className="col-span-full text-xs text-destructive">
                     Token 不能换行或超过 4096 个字符
@@ -594,23 +599,103 @@ export default function createPlugin(sdk: PluginWebSDK): PluginWebModule {
                     </span>
                   </label>
                 )}
-                <span className="text-xs font-medium whitespace-nowrap text-muted-foreground">
-                  只读模式
-                </span>
-                <div className="flex items-center justify-between gap-3">
-                  <span className="text-xs text-muted-foreground">
-                    开启后拒绝所有创建、修改、删除及附件写入操作
-                  </span>
-                  <Switch aria-label="只读模式" checked={readOnly} onCheckedChange={setReadOnly} />
-                </div>
               </div>
+              <div className="flex items-center justify-between gap-3">
+                <label htmlFor="memos-read-only" className="text-sm font-medium">
+                  只读模式
+                </label>
+                <Switch id="memos-read-only" checked={readOnly} onCheckedChange={setReadOnly} />
+              </div>
+              <details className="group min-w-0 text-sm">
+                <summary className="flex cursor-pointer list-none items-center gap-2 font-medium select-none [&::-webkit-details-marker]:hidden">
+                  <ChevronRight className="size-4 shrink-0 text-muted-foreground transition-transform group-open:rotate-90" />
+                  <span className="shrink-0">高级设置</span>
+                  {invalidAdvanced.length > 0 && (
+                    <span className="text-destructive group-open:hidden">
+                      请检查{invalidAdvanced.join("、")}
+                    </span>
+                  )}
+                </summary>
+                <div className="mt-3 grid gap-x-4 gap-y-3 @sm:grid-cols-[100px_minmax(0,1fr)] @sm:items-center">
+                  <span className="text-xs font-medium whitespace-nowrap text-muted-foreground">
+                    默认可见性
+                  </span>
+                  <Select
+                    disabled={pending}
+                    value={defaultVisibility}
+                    onValueChange={(value) => setDefaultVisibility(value as Visibility)}
+                  >
+                    <SelectTrigger aria-label="默认可见性" className="h-8 w-full max-w-44 text-xs">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="PRIVATE">仅自己（PRIVATE）</SelectItem>
+                      <SelectItem value="PROTECTED">登录用户（PROTECTED）</SelectItem>
+                      <SelectItem value="PUBLIC">公开（PUBLIC）</SelectItem>
+                    </SelectContent>
+                  </Select>
 
-              <div className="flex items-center justify-end gap-2 border-t pt-3">
+                  <label
+                    htmlFor="memos-page-size"
+                    className="text-xs font-medium whitespace-nowrap text-muted-foreground"
+                  >
+                    默认每页条数
+                  </label>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Input
+                      id="memos-page-size"
+                      type="number"
+                      min={1}
+                      max={100}
+                      className="h-8 w-28 font-mono text-xs"
+                      value={defaultPageSize}
+                      aria-invalid={invalidPageSize}
+                      onChange={(e) => setDefaultPageSize(e.target.value)}
+                    />
+                    {invalidPageSize && (
+                      <span className="text-xs text-destructive">请输入 1–100 之间的整数</span>
+                    )}
+                  </div>
+
+                  <label
+                    htmlFor="memos-timeout"
+                    className="text-xs font-medium whitespace-nowrap text-muted-foreground"
+                  >
+                    请求超时
+                  </label>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Input
+                      id="memos-timeout"
+                      type="number"
+                      min={5}
+                      max={120}
+                      className="h-8 w-28 font-mono text-xs"
+                      value={timeoutSeconds}
+                      aria-invalid={invalidTimeout}
+                      onChange={(e) => setTimeoutSeconds(e.target.value)}
+                    />
+                    <span className="text-xs text-muted-foreground">秒</span>
+                    {invalidTimeout && (
+                      <span className="text-xs text-destructive">请输入 5–120 之间的整数</span>
+                    )}
+                  </div>
+                </div>
+              </details>
+              <div className="flex flex-wrap items-center justify-end gap-2 border-t border-border pt-4">
                 {dirty && (
-                  <span className="mr-auto text-xs text-muted-foreground">有未保存的修改</span>
+                  <span className="mr-auto text-xs text-muted-foreground">
+                    {savedToken && !trimmedToken ? "保存后将清除 Token" : "有未保存的修改"}
+                  </span>
                 )}
                 <Button
-                  className="h-8 text-xs"
+                  variant="outline"
+                  disabled={pending || conflict || blocked || hasInvalid || !canTest}
+                  onClick={() => saveAndOptionallyTest(true)}
+                >
+                  <RefreshCw className={actionName === "test" ? "animate-spin" : ""} />
+                  {actionName === "test" ? "测试中…" : dirty ? "保存并测试" : "测试连接"}
+                </Button>
+                <Button
                   disabled={pending || conflict || blocked || !dirty || hasInvalid}
                   onClick={() => saveAndOptionallyTest(false)}
                 >
@@ -618,82 +703,6 @@ export default function createPlugin(sdk: PluginWebSDK): PluginWebModule {
                 </Button>
               </div>
             </section>
-
-            <details className="group rounded-xl border bg-card px-4 py-3 text-sm">
-              <summary className="flex cursor-pointer list-none items-center gap-2 text-xs font-medium text-foreground select-none [&::-webkit-details-marker]:hidden">
-                <ChevronRight className="size-3.5 shrink-0 text-muted-foreground transition-transform group-open:rotate-90" />
-                <span className="shrink-0">高级参数</span>
-                {invalidAdvanced.length > 0 && (
-                  <span className="text-destructive group-open:hidden">
-                    请检查{invalidAdvanced.join("、")}
-                  </span>
-                )}
-              </summary>
-              <div className="mt-3 grid gap-x-4 gap-y-3 border-t pt-3 sm:grid-cols-[84px_minmax(0,1fr)] sm:items-center">
-                <span className="text-xs font-medium whitespace-nowrap text-muted-foreground">
-                  默认可见性
-                </span>
-                <Select
-                  disabled={pending}
-                  value={defaultVisibility}
-                  onValueChange={(value) => setDefaultVisibility(value as Visibility)}
-                >
-                  <SelectTrigger aria-label="默认可见性" className="h-8 w-full max-w-44 text-xs">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="PRIVATE">仅自己（PRIVATE）</SelectItem>
-                    <SelectItem value="PROTECTED">登录用户（PROTECTED）</SelectItem>
-                    <SelectItem value="PUBLIC">公开（PUBLIC）</SelectItem>
-                  </SelectContent>
-                </Select>
-
-                <label
-                  htmlFor="memos-page-size"
-                  className="text-xs font-medium whitespace-nowrap text-muted-foreground"
-                >
-                  默认每页条数
-                </label>
-                <div className="flex flex-wrap items-center gap-2">
-                  <Input
-                    id="memos-page-size"
-                    type="number"
-                    min={1}
-                    max={100}
-                    className="h-8 w-28 font-mono text-xs"
-                    value={defaultPageSize}
-                    aria-invalid={invalidPageSize}
-                    onChange={(e) => setDefaultPageSize(e.target.value)}
-                  />
-                  {invalidPageSize && (
-                    <span className="text-xs text-destructive">请输入 1–100 之间的整数</span>
-                  )}
-                </div>
-
-                <label
-                  htmlFor="memos-timeout"
-                  className="text-xs font-medium whitespace-nowrap text-muted-foreground"
-                >
-                  请求超时
-                </label>
-                <div className="flex flex-wrap items-center gap-2">
-                  <Input
-                    id="memos-timeout"
-                    type="number"
-                    min={5}
-                    max={120}
-                    className="h-8 w-28 font-mono text-xs"
-                    value={timeoutSeconds}
-                    aria-invalid={invalidTimeout}
-                    onChange={(e) => setTimeoutSeconds(e.target.value)}
-                  />
-                  <span className="text-xs text-muted-foreground">秒</span>
-                  {invalidTimeout && (
-                    <span className="text-xs text-destructive">请输入 5–120 之间的整数</span>
-                  )}
-                </div>
-              </div>
-            </details>
           </fieldset>
         )}
       </div>
