@@ -118,10 +118,30 @@ export type Post = {
   assetsTotal: number
   assetsCompleted: number
   assetsFailed: number
+  assetsRestricted?: number
   assets?: Asset[]
 }
 
+export function canDownloadAsset(a: Asset) {
+  return !["done", "supporter_only", "downloading"].includes(a.state)
+}
+
+export function canDownloadPost(post: Post) {
+  return (
+    post.assets?.some(canDownloadAsset) ??
+    post.assetsTotal > post.assetsCompleted + (post.assetsRestricted ?? 0)
+  )
+}
+
 export type Job = {
+  progress?: {
+    downloaded: number
+    restricted: number
+    failed: number
+    pending: number
+    scanned: number
+    skipped: number
+  }
   id: string
   kind: string
   dueAt?: string
@@ -138,12 +158,7 @@ export type Job = {
 }
 
 export type ViewId =
-  | "favorites"
-  | "publishing"
-  | "posts"
-  | "subscriptions"
-  | "jobs"
-  | "accounts"
+  "favorites" | "publishing" | "posts" | "subscriptions" | "jobs" | "accounts"
 
 export const STATE_LABEL: Record<string, string> = {
   ready: "已就绪",
@@ -168,7 +183,8 @@ export const STATE_LABEL: Record<string, string> = {
   available: "未下载",
   pending: "待下载",
   downloading: "下载中",
-  done: "已完成",
+  done: "已下载",
+  supporter_only: "充电专属",
   skipped: "已跳过",
 }
 
@@ -187,7 +203,7 @@ export const JOB_KIND_LABEL: Record<string, string> = {
   browse: "浏览历史",
   download_selection: "手动下载",
   sync_incremental: "增量同步",
-  sync_backfill: "历史回填",
+  sync_backfill: "历史下载",
   download_post: "附件补全",
   check_account: "身份核验",
   commit_manifest: "清单提交",
@@ -306,12 +322,37 @@ export async function api<T>(
         ? crypto.randomUUID()
         : `req_${Date.now()}_${Math.random().toString(36).slice(2)}`
   }
-  const res = await fetch(`/api/social${path}`, {
-    ...init,
-    headers,
-    cache: "no-store",
-  })
-  const text = await res.text()
+  // A workbench switch can return 503 or close the connection mid-read.
+  // Never replay a mutation after an ambiguous transport failure.
+  async function request() {
+    const res = await fetch(`/api/social${path}`, {
+      ...init,
+      headers,
+      cache: "no-store",
+    })
+    return { res, text: await res.text() }
+  }
+  async function send() {
+    if (method === "GET") {
+      for (const delay of [750, 1750]) {
+        try {
+          const result = await request()
+          if (result.res.status !== 503) return result
+        } catch (e) {
+          if (init?.signal?.aborted || !(e instanceof TypeError)) throw e
+        }
+        await new Promise((resolve) => setTimeout(resolve, delay))
+        init?.signal?.throwIfAborted()
+      }
+    }
+    try {
+      return await request()
+    } catch (e) {
+      if (init?.signal?.aborted || !(e instanceof TypeError)) throw e
+      throw new Error(read ? "暂时无法连接，请稍后重试" : "连接中断，请先刷新确认操作结果")
+    }
+  }
+  const { res, text } = await send()
   let data: Record<string, unknown> = {}
   if (text) {
     try {
@@ -323,8 +364,7 @@ export async function api<T>(
     }
   }
   const errObj = data?.error as
-    | { code?: string; message?: string; managed?: boolean }
-    | undefined
+    { code?: string; message?: string; managed?: boolean } | undefined
   // Retry only a missing endpoint. An unreachable engine may have received the write.
   if (key && (res.ok || res.status < 500)) {
     unresolved.delete(key)
@@ -342,6 +382,8 @@ export async function api<T>(
   )
     return api<T>(path, { ...init, headers }, false)
   if (!res.ok) {
+    if (res.status === 503 && !errObj?.message)
+      throw new Error("服务暂不可用，请稍后重试")
     throw new Error(errObj?.message || `请求失败 (${res.status})`)
   }
   return data as T

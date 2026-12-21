@@ -110,14 +110,21 @@ func (s *Server) handleDownload(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		var ids []string
+		matched := 0
 		for _, a := range p.Assets {
 			if item.AssetIDs == nil || slices.Contains(item.AssetIDs, a.ID) {
-				ids = append(ids, a.ID)
+				matched++
+				if a.State != core.AssetSupporterOnly {
+					ids = append(ids, a.ID)
+				}
 			}
 		}
-		if len(ids) == 0 || item.AssetIDs != nil && len(ids) != len(item.AssetIDs) {
+		if matched == 0 || item.AssetIDs != nil && matched != len(item.AssetIDs) {
 			writeErr(w, badRequest("所选附件无效，请刷新作品"))
 			return
+		}
+		if len(ids) == 0 {
+			continue
 		}
 		g := groups[sub.ID]
 		if g == nil {
@@ -130,6 +137,10 @@ func (s *Server) handleDownload(w http.ResponseWriter, r *http.Request) {
 		}
 		g.Pending = append(g.Pending, p.ID)
 		g.Assets[p.ID] = ids
+	}
+	if len(groups) == 0 {
+		writeErr(w, conflict("所选内容均为充电专属，请在获得权限后从作品明细重新下载"))
+		return
 	}
 	jobs, err := s.store.QueueSelections(ctx, groups)
 	if err != nil {

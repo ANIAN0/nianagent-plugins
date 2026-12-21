@@ -29,6 +29,7 @@ import { notifyToast } from "@/workbench/plugin-client"
 import { MediaThumbnail, PostDetailSheet } from "./dialogs"
 import {
   api,
+  canDownloadPost,
   formatTime,
   PLATFORM_LABEL,
   STATE_LABEL,
@@ -64,7 +65,7 @@ const label = (a: Account) =>
   [PLATFORM_LABEL[a.platform], a.displayName, a.loginUid]
     .filter(Boolean)
     .join(" · ")
-const pending = (p: Post) => p.assetsTotal > p.assetsCompleted
+const pending = canDownloadPost
 
 const liveJob = (j: Job) =>
   ["queued", "running", "waiting", "paused"].includes(j.state)
@@ -226,8 +227,8 @@ export function Favorites(props: Props) {
       </div>
     )
   return (
-    <>
-      <div className="flex flex-wrap items-center gap-2 border-b px-4 py-2">
+    <div className="flex h-full min-h-0 flex-col">
+      <div className="flex shrink-0 flex-wrap items-center gap-2 border-b px-4 py-2">
         <select
           aria-label="收藏账号"
           className={selectStyle}
@@ -260,7 +261,7 @@ export function Favorites(props: Props) {
         key={account.id + ":" + account.generation}
         account={account}
       />
-    </>
+    </div>
   )
 }
 
@@ -373,124 +374,126 @@ function AccountFavorites({
   }
   const locked = busy || !ready
   return (
-    <div>
-      {account.platform !== "weibo" && (
-        <p className="px-4 pt-2 text-xs text-muted-foreground">
-          {account.platform === "x"
-            ? "同步 X 书签。取消书签前，请在 OpenCLI 浏览器登录所选账号。"
-            : "同步抖音收藏的作品。请在 OpenCLI 浏览器保持所选账号登录。"}
-        </p>
-      )}
-      <div className="flex flex-wrap items-center gap-2 border-b px-4 py-2">
-        <Tabs
-          value={filter}
-          onValueChange={(v) => {
-            if (v !== filter) {
-              setFilter(v)
-              setSelected([])
-              changePage(0)
-            }
-          }}
-        >
-          <TabsList className="h-8">
-            {Object.entries({
-              all: "全部",
-              pending: "待归档",
-              done: "已归档",
-              removed: "已取消",
-            }).map(([key, text]) => (
-              <TabsTrigger key={key} value={key} className="text-xs">
-                {text}
-              </TabsTrigger>
-            ))}
-          </TabsList>
-        </Tabs>
-        <span className="text-xs text-muted-foreground">
-          {data ? data.total + " 篇" : ""}
-        </span>
-        <div className="flex flex-wrap items-center gap-2 sm:ml-auto">
-          {data?.synced && (
-            <span className="text-xs text-muted-foreground">
-              {formatTime(data.synced)} 同步
-            </span>
-          )}
-          <Button
-            size="sm"
-            disabled={locked || syncActive}
-            onClick={() => {
-              setFilter("all")
-              setOffset(0)
-              setSelected([])
-              void submit("/sync", { older: false }, "已排队同步最新收藏")
+    <div className="relative min-h-0 flex-1 overflow-y-auto overscroll-contain">
+      <div className="sticky top-0 z-10 max-h-[45dvh] overflow-y-auto bg-card">
+        {account.platform !== "weibo" && (
+          <p className="px-4 pt-2 text-xs text-muted-foreground">
+            {account.platform === "x"
+              ? "同步 X 书签。取消书签前，请在 OpenCLI 浏览器登录所选账号。"
+              : "同步抖音收藏的作品。请在 OpenCLI 浏览器保持所选账号登录。"}
+          </p>
+        )}
+        <div className="flex flex-wrap items-center gap-2 border-b px-4 py-2">
+          <Tabs
+            value={filter}
+            onValueChange={(v) => {
+              if (v !== filter) {
+                setFilter(v)
+                setSelected([])
+                changePage(0)
+              }
             }}
           >
-            同步最新
-          </Button>
-          {!!data?.synced && data.next > 0 && !removed && (
+            <TabsList className="h-8">
+              {Object.entries({
+                all: "全部",
+                pending: "待归档",
+                done: "已归档",
+                removed: "已取消",
+              }).map(([key, text]) => (
+                <TabsTrigger key={key} value={key} className="text-xs">
+                  {text}
+                </TabsTrigger>
+              ))}
+            </TabsList>
+          </Tabs>
+          <span className="text-xs text-muted-foreground">
+            {data ? data.total + " 篇" : ""}
+          </span>
+          <div className="flex flex-wrap items-center gap-2 sm:ml-auto">
+            {data?.synced && (
+              <span className="text-xs text-muted-foreground">
+                {formatTime(data.synced)} 同步
+              </span>
+            )}
             <Button
               size="sm"
-              variant="outline"
               disabled={locked || syncActive}
-              onClick={() =>
-                void submit("/sync", { older: true }, "已排队加载更早收藏")
-              }
+              onClick={() => {
+                setFilter("all")
+                setOffset(0)
+                setSelected([])
+                void submit("/sync", { older: false }, "已排队同步最新收藏")
+              }}
             >
-              加载更早收藏
+              同步最新
             </Button>
-          )}
+            {!!data?.synced && data.next > 0 && !removed && (
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={locked || syncActive}
+                onClick={() =>
+                  void submit("/sync", { older: true }, "已排队加载更早收藏")
+                }
+              >
+                加载更早收藏
+              </Button>
+            )}
+          </div>
         </div>
-      </div>
-      {!removed && (
-        <div className="flex flex-wrap items-center gap-2 border-b px-4 py-2">
-          <select
-            aria-label="收藏保存位置"
-            className={selectStyle + " sm:max-w-72"}
-            value={target?.id || ""}
-            onChange={(e) => setRoot(e.target.value)}
-          >
-            {!target && <option value="">请选择保存位置</option>}
-            {roots.map((r) => (
-              <option key={r.id} value={r.id} disabled={r.state !== "online"}>
-                {r.path}
-                {(r.state !== "online" || r.indexReady === false) &&
-                  "（" + rootStatus(r) + "）"}
-              </option>
-            ))}
-          </select>
-          <Button size="xs" variant="ghost" onClick={onRoots}>
-            管理目录
-          </Button>
-          {!!ids.length && (
-            <Button
-              size="xs"
-              variant="outline"
-              onClick={() =>
-                setSelected((prev) =>
-                  all
-                    ? prev.filter((id) => !ids.includes(id))
-                    : Array.from(new Set([...prev, ...ids])).slice(0, 200)
-                )
-              }
+        {!removed && (
+          <div className="flex flex-wrap items-center gap-2 border-b px-4 py-2">
+            <select
+              aria-label="收藏保存位置"
+              className={selectStyle + " sm:max-w-72"}
+              value={target?.id || ""}
+              onChange={(e) => setRoot(e.target.value)}
             >
-              {all ? "取消本页" : "全选本页"}
+              {!target && <option value="">请选择保存位置</option>}
+              {roots.map((r) => (
+                <option key={r.id} value={r.id} disabled={r.state !== "online"}>
+                  {r.path}
+                  {(r.state !== "online" || r.indexReady === false) &&
+                    "（" + rootStatus(r) + "）"}
+                </option>
+              ))}
+            </select>
+            <Button size="xs" variant="ghost" onClick={onRoots}>
+              管理目录
             </Button>
-          )}
-          {!!selected.length && (
-            <>
+            {!!ids.length && (
               <Button
                 size="xs"
-                disabled={locked || downloadActive}
-                onClick={() => download(selected.map((postId) => ({ postId })))}
+                variant="outline"
+                onClick={() =>
+                  setSelected((prev) =>
+                    all
+                      ? prev.filter((id) => !ids.includes(id))
+                      : Array.from(new Set([...prev, ...ids])).slice(0, 200)
+                  )
+                }
               >
-                下载所选 ({selected.length})
+                {all ? "取消本页" : "全选本页"}
               </Button>
-              <Button size="xs" variant="ghost" onClick={() => setSelected([])}>
-                清空选择
-              </Button>
-            </>
-          )}
-        </div>
-      )}
+            )}
+            {!!selected.length && (
+              <>
+                <Button
+                  size="xs"
+                  disabled={locked || downloadActive}
+                  onClick={() => download(selected.map((postId) => ({ postId })))}
+                >
+                  下载所选 ({selected.length})
+                </Button>
+                <Button size="xs" variant="ghost" onClick={() => setSelected([])}>
+                  清空选择
+                </Button>
+              </>
+            )}
+          </div>
+        )}
+      </div>
       {[sync, downloading].map(
         (j) =>
           j &&
@@ -538,20 +541,22 @@ function AccountFavorites({
                 key={p.id}
                 className="flex flex-wrap items-center gap-3 px-4 py-3 hover:bg-muted/20"
               >
-                {pending(p) && !removed && (
-                  <Checkbox
-                    aria-label={`选择收藏 ${p.remotePostId}`}
-                    checked={selected.includes(p.id)}
-                    disabled={
-                      selected.length >= 200 && !selected.includes(p.id)
-                    }
-                    onCheckedChange={(v) =>
-                      setSelected((prev) =>
-                        v ? [...prev, p.id] : prev.filter((id) => id !== p.id)
-                      )
-                    }
-                  />
-                )}
+                <div className="relative w-4 shrink-0">
+                  {pending(p) && !removed && (
+                    <Checkbox
+                      aria-label={`选择收藏 ${p.remotePostId}`}
+                      checked={selected.includes(p.id)}
+                      disabled={
+                        selected.length >= 200 && !selected.includes(p.id)
+                      }
+                      onCheckedChange={(v) =>
+                        setSelected((prev) =>
+                          v ? [...prev, p.id] : prev.filter((id) => id !== p.id)
+                        )
+                      }
+                    />
+                  )}
+                </div>
                 <button
                   className="flex min-w-0 flex-1 items-center gap-3 text-left"
                   onClick={() => setDetail(p.id)}

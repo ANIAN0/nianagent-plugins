@@ -181,6 +181,8 @@ type Checkpoint struct {
 	Oldest                                          string
 	Scanned, Completed, Downloaded, Skipped, Failed int
 	Resumed                                         int64
+	Restricted                                      int
+	CheckAccess                                     bool
 	SingleBatch                                     bool
 	Source, Root, Mode                              string
 	Images, Videos                                  bool

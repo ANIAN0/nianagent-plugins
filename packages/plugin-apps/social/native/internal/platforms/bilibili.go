@@ -25,11 +25,18 @@ func (b *BilibiliAdapter) Capabilities() core.PlatformCapabilities {
 	return core.PlatformCapabilities{Platform: "bilibili", DisplayName: "B 站", Auth: true, ResolveSource: true, ListFeed: ok, DownloadAsset: ok, StatusNote: "视频需要 yt-dlp 和 FFmpeg，图文需要 gallery-dl"}
 }
 func (b *BilibiliAdapter) ResolveSource(_ context.Context, input string) (core.Source, error) {
+	input = strings.TrimSpace(input)
+	switch {
+	case strings.HasPrefix(input, "//"):
+		input = "https:" + input
+	case strings.HasPrefix(strings.ToLower(input), "space.bilibili.com/"):
+		input = "https://" + input
+	}
 	s, err := resolveVideoProfile("bilibili", input)
 	if err != nil {
 		return s, err
 	}
-	u, _ := url.Parse(strings.TrimSpace(input))
+	u, _ := url.Parse(input)
 	if u != nil && (strings.HasSuffix(strings.TrimRight(u.Path, "/"), "/article") || strings.HasSuffix(strings.TrimRight(u.Path, "/"), "/upload/opus") || strings.HasSuffix(strings.TrimRight(u.Path, "/"), "/dynamic")) {
 		s.ProfileURL += "/article"
 		s.RemoteUID += ":opus"

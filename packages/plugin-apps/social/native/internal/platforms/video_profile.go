@@ -41,6 +41,24 @@ func resolveVideoProfile(platform, input string) (core.Source, error) {
 	return core.Source{Platform: platform, RemoteUID: id, ProfileURL: "https://" + host + prefix + id, Name: platform + "_" + id}, nil
 }
 
+func videoCookieHeader(platform, host string, raw []byte) string {
+	var pairs []string
+	for _, line := range strings.Split(string(raw), "\n") {
+		f := strings.Split(strings.TrimSpace(strings.TrimPrefix(line, "#HttpOnly_")), "\t")
+		if len(f) != 7 {
+			continue
+		}
+		domain := strings.TrimPrefix(strings.ToLower(f[0]), ".")
+		if domain == host || domain == platform+".com" && strings.EqualFold(f[1], "TRUE") {
+			pairs = append(pairs, f[5]+"="+f[6])
+		}
+	}
+	if !strings.Contains(string(raw), "\t") {
+		return strings.TrimSpace(string(raw))
+	}
+	return strings.Join(pairs, "; ")
+}
+
 // Scope the saved browser session to the identity endpoint. No cross-host redirects.
 func verifyVideoSession(ctx context.Context, platform string, raw []byte) (VerifyResult, error) {
 	endpoint := "https://api.bilibili.com/x/web-interface/nav"
@@ -53,28 +71,15 @@ func verifyVideoSession(ctx context.Context, platform string, raw []byte) (Verif
 	if err != nil {
 		return VerifyResult{}, err
 	}
-	var pairs []string
-	for _, line := range strings.Split(string(raw), "\n") {
-		f := strings.Split(strings.TrimSpace(strings.TrimPrefix(line, "#HttpOnly_")), "\t")
-		if len(f) != 7 {
-			continue
-		}
-		domain := strings.TrimPrefix(strings.ToLower(f[0]), ".")
-		if domain == req.URL.Hostname() || domain == platform+".com" && strings.EqualFold(f[1], "TRUE") {
-			pairs = append(pairs, f[5]+"="+f[6])
-		}
-	}
-	if !strings.Contains(string(raw), "\t") {
-		pairs = []string{strings.TrimSpace(string(raw))}
-	}
+	cookie := videoCookieHeader(platform, req.URL.Hostname(), raw)
 	login := VerifyResult{State: core.AccountAuthRequired, Message: "请重新登录 B 站并更新登录态"}
 	if platform == "douyin" {
 		login.Message = "请在同一浏览器登录抖音网页版和创作者中心后重试"
 	}
-	if len(pairs) == 0 {
+	if cookie == "" {
 		return login, nil
 	}
-	req.Header.Set("Cookie", strings.Join(pairs, "; "))
+	req.Header.Set("Cookie", cookie)
 	req.Header.Set("Referer", ref)
 	req.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
 	client := http.Client{Timeout: 15 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}

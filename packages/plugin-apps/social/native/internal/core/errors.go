@@ -9,6 +9,7 @@ const (
 	ErrCodeAuthRequired      = "auth_required"
 	ErrCodeRiskPaused        = "risk_paused"
 	ErrCodeRateLimited       = "rate_limited"
+	ErrCodeSupporterOnly     = "supporter_only"
 	ErrCodeSourceUnavailable = "source_unavailable"
 	ErrCodeCoverageUnknown   = "coverage_unknown"
 	ErrCodeDiskFull          = "disk_full"

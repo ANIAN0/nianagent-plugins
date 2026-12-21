@@ -255,6 +255,9 @@ func progress(c core.Checkpoint) string {
 			text += " · 最早 " + date.Local().Format(time.DateOnly)
 		}
 	}
+	if c.Restricted > 0 {
+		text += fmt.Sprintf(" · 充电专属 %d", c.Restricted)
+	}
 	if c.Resumed > 0 {
 		text += fmt.Sprintf(" · 续传复用 %d 字节", c.Resumed)
 	}
@@ -678,12 +681,18 @@ func (s *Server) commit(ctx context.Context, j core.Job, c *core.Checkpoint, ada
 		return err
 	}
 	bg := context.Background()
+	// Count restrictions once when the post leaves Pending, even across budget pauses.
+	restricted := 0
 	for _, a := range p.Assets {
 		if c.Selected != nil {
 			if !slices.Contains(c.Selected[p.ID], a.ID) {
 				continue
 			}
 		} else if (a.Kind == "video" && !c.Videos) || (a.Kind != "video" && !c.Images) {
+			continue
+		}
+		if a.State == core.AssetSupporterOnly && !c.CheckAccess {
+			restricted++
 			continue
 		}
 		if verified(dir, a) {
@@ -706,12 +715,25 @@ func (s *Server) commit(ctx context.Context, j core.Job, c *core.Checkpoint, ada
 		if err := s.validateTransfer(ctx, j, c); err != nil {
 			return err
 		}
-		if err := s.store.UpdateAssetResult(ctx, a.ID, "", "", 0, "", "downloading", ""); err != nil {
-			return err
+		// Preserve a known restriction across interrupted manual permission checks.
+		if a.State != core.AssetSupporterOnly {
+			if err := s.store.UpdateAssetResult(ctx, a.ID, "", "", 0, "", "downloading", ""); err != nil {
+				return err
+			}
 		}
 		res, err := adapter.DownloadAsset(ctx, secret, p, a, dir, seconds)
 		if err != nil {
 			ce := core.AsError(err)
+			if ce.Code == core.ErrCodeSupporterOnly {
+				if e := s.store.UpdateAssetResult(bg, a.ID, "", "", 0, "", core.AssetSupporterOnly, ce.Message); e != nil {
+					return e
+				}
+				restricted++
+				continue
+			}
+			if a.State == core.AssetSupporterOnly {
+				return err
+			}
 			if ctx.Err() != nil || errors.Is(err, context.Canceled) {
 				_ = s.store.UpdateAssetResult(bg, a.ID, "", "", 0, "", "pending", "等待续传")
 				return err
@@ -736,10 +758,13 @@ func (s *Server) commit(ctx context.Context, j core.Job, c *core.Checkpoint, ada
 	if err != nil {
 		return err
 	}
-	if fresh.AssetsCompleted == 0 && fresh.AssetsTotal > 0 {
-		return nil
+	if fresh.AssetsCompleted > 0 || fresh.AssetsTotal == 0 {
+		if err := s.publish(ctx, dir, fresh); err != nil {
+			return err
+		}
 	}
-	return s.publish(ctx, dir, fresh)
+	c.Restricted += restricted
+	return nil
 }
 func (s *Server) publish(ctx context.Context, dir string, fresh core.Post) error {
 	rev := fresh.ManifestRev + 1

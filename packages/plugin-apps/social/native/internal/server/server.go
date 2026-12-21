@@ -941,7 +941,25 @@ func (s *Server) handleRetryPostAssets(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, core.NewError(core.ErrCodeNotFound, 404, false, "account", "check_sub", "未找到该作品关联的订阅账号", nil))
 		return
 	}
-	job, err := s.newTransfer(r.Context(), *matchedSub, "download_post", post.ID, core.Checkpoint{})
+	var c core.Checkpoint
+	if r.URL.Query().Get("checkAccess") == "1" {
+		var ids []string
+		for _, a := range post.Assets {
+			if a.State == core.AssetSupporterOnly {
+				ids = append(ids, a.ID)
+			}
+		}
+		if len(ids) == 0 {
+			writeErr(w, conflict("权限状态已变化，请刷新作品"))
+			return
+		}
+		c.CheckAccess = true
+		c.Selected = map[string][]string{post.ID: ids}
+	} else if post.AssetsRestricted > 0 && post.AssetsRestricted+post.AssetsCompleted == post.AssetsTotal {
+		writeErr(w, conflict("剩余附件为充电专属，请在获得权限后从作品明细重新下载"))
+		return
+	}
+	job, err := s.newTransfer(r.Context(), *matchedSub, "download_post", post.ID, c)
 	if err != nil {
 		writeErr(w, err)
 		return

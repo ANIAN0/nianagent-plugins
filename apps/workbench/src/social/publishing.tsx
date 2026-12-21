@@ -541,8 +541,8 @@ export function Publishing({
     if (p.state !== "cancelled")
       counts.set(day(p), (counts.get(day(p)) || 0) + 1)
   return (
-    <div className="mx-auto max-w-5xl space-y-4 p-4">
-      <div className="flex flex-wrap items-center gap-2">
+    <div className="min-w-0 space-y-4 px-4 pb-4">
+      <div className="sticky top-0 z-10 -mx-4 flex flex-wrap items-center gap-2 border-b bg-card px-4 py-2">
         <Button
           variant={library ? "ghost" : "secondary"}
           onClick={() => setLibrary(false)}

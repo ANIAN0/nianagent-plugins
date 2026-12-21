@@ -45,6 +45,8 @@ import {
 import { Textarea } from "@/ui/textarea"
 import {
   api,
+  canDownloadAsset,
+  canDownloadPost,
   formatBytes,
   formatTime,
   INTERVAL_OPTIONS,
@@ -171,7 +173,7 @@ export function SubscriptionDialog({
     const value = url.trim()
     if (platform !== "bilibili" || editing) return value
     const match = value.match(
-      /^(?:https?:\/\/space\.bilibili\.com\/)?([1-9]\d*)(?:[/?#].*)?$/i
+      /^(?:(?:(?:https?:)?\/\/)?space\.bilibili\.com\/)?([1-9]\d*)(?:[/?#].*)?$/i
     )
     return match ? `https://space.bilibili.com/${match[1]}/${biliFeed}` : value
   })()
@@ -785,6 +787,7 @@ export function PostDetailSheet({
   onOpenMedia,
   onCopyPath,
   onDownload,
+  onCheckAccess,
   favoriteAccount,
   readOnly,
 }: {
@@ -795,6 +798,7 @@ export function PostDetailSheet({
   onClose: () => void
   onOpenMedia: (post: Post, assetId?: string) => void
   onCopyPath: (post: Post) => void
+  onCheckAccess?: (post: Post) => void
   onDownload: (post: Post, ids?: string[]) => void
 }) {
   const rootPath = post?.rootId
@@ -802,7 +806,7 @@ export function PostDetailSheet({
     : undefined
   const [chosen, setChosen] = useState<string[]>([])
   const selected = chosen.filter((id) =>
-    post?.assets?.some((a) => a.id === id && a.state !== "done")
+    post?.assets?.some((a) => a.id === id && canDownloadAsset(a))
   )
 
   return (
@@ -854,7 +858,7 @@ export function PostDetailSheet({
                     原文
                   </a>
                 )}
-                {post.archiveRelDir && (
+                {post.archiveRelDir && post.assetsCompleted > 0 && (
                   <>
                     <Button
                       variant="outline"
@@ -874,7 +878,7 @@ export function PostDetailSheet({
                     </Button>
                   </>
                 )}
-                {!readOnly && post.assetsTotal > post.assetsCompleted && (
+                {!readOnly && canDownloadPost(post) && (
                   <Button
                     size="sm"
                     onClick={() =>
@@ -883,12 +887,28 @@ export function PostDetailSheet({
                   >
                     {selected.length
                       ? `下载所选 (${selected.length})`
-                      : "下载整篇"}
+                      : post.assetsRestricted
+                        ? "下载可用附件"
+                        : "下载整篇"}
                   </Button>
                 )}
               </div>
 
-              {post.archiveRelDir && (
+              {!!post.assetsRestricted && (
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+                  <span>充电专属 · 当前账号暂无观看权限</span>
+                  {!readOnly && onCheckAccess && (
+                    <Button
+                      variant="outline"
+                      size="xs"
+                      onClick={() => onCheckAccess(post)}
+                    >
+                      已获权限，重新下载
+                    </Button>
+                  )}
+                </div>
+              )}
+              {post.archiveRelDir && post.assetsCompleted > 0 && (
                 <div className="rounded-lg bg-muted/50 px-3 py-2 text-xs">
                   <div className="flex items-center justify-between gap-2 text-muted-foreground">
                     <span>归档目录</span>
@@ -933,7 +953,7 @@ export function PostDetailSheet({
                           <div className="flex min-w-0 items-center gap-1.5">
                             {a.state !== "done" && (
                               <>
-                                {!readOnly && (
+                                {!readOnly && canDownloadAsset(a) && (
                                   <Checkbox
                                     aria-label={`选择附件 ${a.order + 1}`}
                                     checked={selected.includes(a.id)}
@@ -996,7 +1016,7 @@ export function PostDetailSheet({
                         </div>
                         <div className="flex flex-wrap items-center gap-3 text-[11px] text-muted-foreground">
                           <span className="tabular-nums">
-                            {formatBytes(a.actualBytes)}
+                            {a.actualBytes ? formatBytes(a.actualBytes) : null}
                           </span>
                           {a.sha256 && (
                             <span className="font-mono">
@@ -1004,7 +1024,7 @@ export function PostDetailSheet({
                             </span>
                           )}
                         </div>
-                        {a.error && (
+                        {a.error && a.state !== "supporter_only" && (
                           <p className="text-[11px] break-all text-destructive">
                             {a.error}
                           </p>

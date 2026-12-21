@@ -205,7 +205,46 @@ CREATE TABLE IF NOT EXISTS requests (
 		return NewError(ErrCodeInternal, 500, false, "storage", "check_disk", "初始化 social.sqlite 失败", err)
 	}
 	_, _ = s.db.Exec(`INSERT OR IGNORE INTO meta(key, value) VALUES ('format_version', '1')`)
-	return nil
+	return s.migrateSupporterOnly()
+}
+
+// The previous adapter recorded supporter-only denials as ordinary failures.
+// Only reassign counters when the original job can be identified unambiguously.
+func (s *Store) migrateSupporterOnly() error {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	result, err := tx.Exec("INSERT OR IGNORE INTO meta(key,value) VALUES ('supporter_only_migrated','1')")
+	if err != nil {
+		return err
+	}
+	if n, e := result.RowsAffected(); e != nil || n == 0 {
+		return e
+	}
+	_, err = tx.Exec(`
+WITH legacy AS (
+ SELECT p.source_id, count(*) AS n FROM assets a JOIN posts p ON p.id=a.post_id
+ WHERE p.platform='bilibili' AND a.state='failed'
+ AND a.error='下载 '||a.asset_key||'失败，该视频为充电专属，当前账号无观看权限'
+ GROUP BY p.source_id
+), matched AS (
+ SELECT min(t.job_id) AS id, l.n FROM legacy l JOIN transfers t
+ ON json_extract(t.checkpoint,'$.Source')=l.source_id
+ WHERE json_extract(t.checkpoint,'$.Failed')>0
+ GROUP BY l.source_id,l.n HAVING count(*)=1 AND max(json_extract(t.checkpoint,'$.Failed'))=l.n
+)
+UPDATE transfers SET checkpoint=json_set(checkpoint,'$.Restricted',json_extract(checkpoint,'$.Failed'),'$.Failed',0)
+WHERE job_id IN (SELECT id FROM matched);
+UPDATE assets SET state='supporter_only',error='当前账号无权观看此充电专属视频'
+WHERE state='failed' AND error='下载 '||asset_key||'失败，该视频为充电专属，当前账号无观看权限'
+AND post_id IN (SELECT id FROM posts WHERE platform='bilibili');
+`)
+	if err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 func makeID(prefix, key string) string {
@@ -633,7 +672,10 @@ func (s *Store) GetSubscription(ctx context.Context, id string) (Subscription, e
 		       sub.history_scope, sub.recent_days, sub.include_images, sub.include_videos,
 		       sub.baseline_at, sub.covered_at, sub.last_attempt_at, sub.last_success_at,
 		       sub.next_run_at, sub.coverage_gap, sub.anchor_json, sub.created_at, sub.updated_at,
-		       src.id, src.platform, src.remote_uid, src.profile_url, src.name, src.avatar_url, src.updated_at
+		       src.id, src.platform, src.remote_uid, src.profile_url,
+		       CASE WHEN src.platform='bilibili' AND src.name IN ('bilibili_'||src.remote_uid||' · 视频','bilibili_'||replace(src.remote_uid,':opus','')||' · 图文')
+		        THEN COALESCE((SELECT author_name FROM posts WHERE source_id=src.id AND author_name!='' ORDER BY published_at DESC LIMIT 1),src.name)
+		        ELSE src.name END, src.avatar_url, src.updated_at
 		FROM subscriptions sub
 		JOIN sources src ON src.id = sub.source_id
 		LEFT JOIN accounts a ON a.id = sub.account_id
@@ -867,6 +909,9 @@ func (s *Store) GetPost(ctx context.Context, id string) (Post, error) {
 		return Post{}, err
 	}
 	p.Pinned = pinned != 0
+	if p.Platform == "bilibili" && p.Title != "" && strings.TrimSpace(strings.TrimPrefix(p.Text, p.Title)) == "-" {
+		p.Text = p.Title
+	}
 
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT id, post_id, asset_key, version, sort_order, kind, remote_url, filename, local_rel_path,
@@ -885,6 +930,8 @@ func (s *Store) GetPost(ctx context.Context, id string) (Post, error) {
 					p.AssetsCompleted++
 				} else if a.State == "failed" {
 					p.AssetsFailed++
+				} else if a.State == AssetSupporterOnly {
+					p.AssetsRestricted++
 				}
 				p.Assets = append(p.Assets, a)
 			}
@@ -910,7 +957,11 @@ func (s *Store) ListPosts(ctx context.Context, sourceID, stateFilter, keyword, b
 	if stateFilter == "text" {
 		where = append(where, "NOT EXISTS (SELECT 1 FROM assets WHERE post_id=posts.id)")
 	} else if stateFilter == "available" {
-		where = append(where, "(EXISTS(SELECT 1 FROM assets WHERE post_id=posts.id AND state!='done') OR manifest_state='partial')")
+		where = append(where, "EXISTS(SELECT 1 FROM assets WHERE post_id=posts.id AND state NOT IN ('done','supporter_only','downloading'))")
+	} else if stateFilter == "restricted" {
+		where = append(where, "EXISTS(SELECT 1 FROM assets WHERE post_id=posts.id AND state='supporter_only')")
+	} else if stateFilter == "partial" {
+		where = append(where, "EXISTS(SELECT 1 FROM assets WHERE post_id=posts.id AND state='done') AND EXISTS(SELECT 1 FROM assets WHERE post_id=posts.id AND state!='done')")
 	} else if stateFilter != "" {
 		where = append(where, "manifest_state = ?")
 		args = append(args, stateFilter)
@@ -1034,7 +1085,8 @@ func (s *Store) ListJobs(ctx context.Context, limit, offset int, filter string) 
 	}
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT id, kind, business_key, account_id, subscription_id, post_id, state, attempt,
-		       summary, error_code, error_message, due_at, created_at, updated_at
+		       summary, error_code, error_message, due_at, created_at, updated_at,
+		(SELECT checkpoint FROM transfers WHERE job_id=jobs.id AND jobs.kind IN ('sync_backfill','sync_incremental','download_selection','download_post'))
 		FROM jobs WHERE ?='all' OR (?='live' AND (state IN ('queued','running','paused','waiting','blocked') OR id IN (SELECT id FROM (SELECT id,row_number() OVER(PARTITION BY account_id,kind ORDER BY updated_at DESC,id DESC) AS position FROM jobs WHERE kind IN ('sync_favorites','download_favorites')) WHERE position=1))) OR `+jobBucket+`=? ORDER BY state IN ('queued','running','paused','waiting') DESC,updated_at DESC,id LIMIT ? OFFSET ?
  `, filter, filter, filter, limit, offset)
 	if err != nil {
@@ -1044,9 +1096,16 @@ func (s *Store) ListJobs(ctx context.Context, limit, offset int, filter string) 
 	out := make([]Job, 0)
 	for rows.Next() {
 		var j Job
+		var checkpoint sql.NullString
 		if err := rows.Scan(&j.ID, &j.Kind, &j.BusinessKey, &j.AccountID, &j.SubscriptionID, &j.PostID,
-			&j.State, &j.Attempt, &j.Summary, &j.ErrorCode, &j.ErrorMessage, &j.DueAt, &j.CreatedAt, &j.UpdatedAt); err != nil {
+			&j.State, &j.Attempt, &j.Summary, &j.ErrorCode, &j.ErrorMessage, &j.DueAt, &j.CreatedAt, &j.UpdatedAt, &checkpoint); err != nil {
 			return nil, err
+		}
+		if checkpoint.Valid {
+			var c Checkpoint
+			if json.Unmarshal([]byte(checkpoint.String), &c) == nil && (j.Kind != "sync_incremental" || c.Mode == SubModeArchive) {
+				j.Progress = &JobProgress{Downloaded: c.Downloaded, Restricted: c.Restricted, Failed: c.Failed, Pending: len(c.Pending), Skipped: c.Skipped, Scanned: c.Scanned}
+			}
 		}
 		out = append(out, j)
 	}

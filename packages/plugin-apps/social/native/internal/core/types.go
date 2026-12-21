@@ -145,46 +145,59 @@ type Asset struct {
 
 // Post represents an archived or recorded social media post.
 type Post struct {
-	ID              string  `json:"id"`
-	Platform        string  `json:"platform"`
-	RemotePostID    string  `json:"remotePostId"`
-	SourceID        string  `json:"sourceId"`
-	AuthorUID       string  `json:"authorUid"`
-	AuthorName      string  `json:"authorName,omitempty"`
-	Title           string  `json:"title,omitempty"`
-	Text            string  `json:"text,omitempty"`
-	PublishedAt     string  `json:"publishedAt,omitempty"`
-	URL             string  `json:"url,omitempty"`
-	Pinned          bool    `json:"pinned"`
-	RootID          string  `json:"rootId,omitempty"`
-	ArchiveRelDir   string  `json:"archiveRelDir,omitempty"`
-	ManifestState   string  `json:"manifestState,omitempty"` // "", pending, complete, partial, failed
-	ManifestDigest  string  `json:"-"`
-	ManifestRev     int64   `json:"manifestRevision,omitempty"`
-	AssetsTotal     int     `json:"assetsTotal"`
-	AssetsCompleted int     `json:"assetsCompleted"`
-	AssetsFailed    int     `json:"assetsFailed"`
-	Assets          []Asset `json:"assets,omitempty"`
-	CreatedAt       string  `json:"createdAt"`
-	UpdatedAt       string  `json:"updatedAt"`
+	ID               string  `json:"id"`
+	Platform         string  `json:"platform"`
+	RemotePostID     string  `json:"remotePostId"`
+	SourceID         string  `json:"sourceId"`
+	AuthorUID        string  `json:"authorUid"`
+	AuthorName       string  `json:"authorName,omitempty"`
+	Title            string  `json:"title,omitempty"`
+	Text             string  `json:"text,omitempty"`
+	PublishedAt      string  `json:"publishedAt,omitempty"`
+	URL              string  `json:"url,omitempty"`
+	Pinned           bool    `json:"pinned"`
+	RootID           string  `json:"rootId,omitempty"`
+	ArchiveRelDir    string  `json:"archiveRelDir,omitempty"`
+	ManifestState    string  `json:"manifestState,omitempty"` // "", pending, complete, partial, failed
+	ManifestDigest   string  `json:"-"`
+	ManifestRev      int64   `json:"manifestRevision,omitempty"`
+	AssetsTotal      int     `json:"assetsTotal"`
+	AssetsCompleted  int     `json:"assetsCompleted"`
+	AssetsRestricted int     `json:"assetsRestricted"`
+	AssetsFailed     int     `json:"assetsFailed"`
+	Assets           []Asset `json:"assets,omitempty"`
+	CreatedAt        string  `json:"createdAt"`
+	UpdatedAt        string  `json:"updatedAt"`
+}
+
+const AssetSupporterOnly = "supporter_only"
+
+type JobProgress struct {
+	Downloaded int `json:"downloaded"`
+	Restricted int `json:"restricted"`
+	Failed     int `json:"failed"`
+	Pending    int `json:"pending"`
+	Skipped    int `json:"skipped"`
+	Scanned    int `json:"scanned"`
 }
 
 // Job records an async sync, download, identity check, or manifest commit task.
 type Job struct {
-	ID             string `json:"id"`
-	Kind           string `json:"kind"` // check_account, sync_incremental, sync_backfill, download_post, commit_manifest
-	BusinessKey    string `json:"businessKey"`
-	AccountID      string `json:"accountId,omitempty"`
-	SubscriptionID string `json:"subscriptionId,omitempty"`
-	PostID         string `json:"postId,omitempty"`
-	State          string `json:"state"`
-	Attempt        int    `json:"attempt"`
-	Summary        string `json:"summary,omitempty"`
-	ErrorCode      string `json:"errorCode,omitempty"`
-	ErrorMessage   string `json:"errorMessage,omitempty"`
-	DueAt          string `json:"dueAt"`
-	CreatedAt      string `json:"createdAt"`
-	UpdatedAt      string `json:"updatedAt"`
+	Progress       *JobProgress `json:"progress,omitempty"`
+	ID             string       `json:"id"`
+	Kind           string       `json:"kind"` // check_account, sync_incremental, sync_backfill, download_post, commit_manifest
+	BusinessKey    string       `json:"businessKey"`
+	AccountID      string       `json:"accountId,omitempty"`
+	SubscriptionID string       `json:"subscriptionId,omitempty"`
+	PostID         string       `json:"postId,omitempty"`
+	State          string       `json:"state"`
+	Attempt        int          `json:"attempt"`
+	Summary        string       `json:"summary,omitempty"`
+	ErrorCode      string       `json:"errorCode,omitempty"`
+	ErrorMessage   string       `json:"errorMessage,omitempty"`
+	DueAt          string       `json:"dueAt"`
+	CreatedAt      string       `json:"createdAt"`
+	UpdatedAt      string       `json:"updatedAt"`
 }
 
 // Overview aggregates status counts and tool availability without making platform requests.

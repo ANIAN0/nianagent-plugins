@@ -10,6 +10,7 @@ import {
   FolderOpen,
   Inbox,
   ListChecks,
+  LockKeyhole,
   Menu,
   MoreHorizontal,
   Newspaper,
@@ -27,7 +28,6 @@ import {
   Users,
   X,
 } from "lucide-react"
-import { Alert, AlertAction, AlertDescription, AlertTitle } from "@/ui/alert"
 import { Badge } from "@/ui/badge"
 import { Checkbox } from "@/ui/checkbox"
 import { Button } from "@/ui/button"
@@ -67,6 +67,7 @@ import {
 } from "./dialogs"
 import {
   accountNeedsAttention,
+  canDownloadPost,
   api,
   formatInterval,
   formatTime,
@@ -81,6 +82,53 @@ import {
   type Subscription,
   type ViewId,
 } from "./types"
+
+function JobDetails({ job }: { job: Job }) {
+  const progress = job.progress
+  const waiting = job.state === "waiting"
+  const quota = waiting && job.errorCode === "budget_wait"
+  const showSummary =
+    !progress ||
+    ["failed", "blocked"].includes(job.state) ||
+    (waiting && !quota) ||
+    (!progress.scanned &&
+      !progress.failed &&
+      !progress.skipped &&
+      !progress.pending &&
+      !progress.downloaded &&
+      !progress.restricted)
+  return (
+    <div className="mt-1.5 space-y-1 break-words text-muted-foreground">
+      {progress && !showSummary && (
+        <div className="flex flex-wrap gap-x-4 gap-y-1 tabular-nums">
+          <span>已下载 {progress.downloaded}</span>
+          {progress.restricted > 0 && (
+            <span className="inline-flex items-center gap-1">
+              <LockKeyhole className="size-3" />
+              充电专属 {progress.restricted}
+            </span>
+          )}
+          {progress.failed > 0 && (
+            <span className="text-destructive">失败 {progress.failed}</span>
+          )}
+          {progress.skipped > 0 && <span>已复用 {progress.skipped}</span>}
+          {progress.pending > 0 && <span>待处理 {progress.pending}</span>}
+        </div>
+      )}
+      {showSummary && <p>{job.summary || job.errorMessage}</p>}
+      {!showSummary &&
+        job.state === "partial" &&
+        job.errorCode === "coverage_unknown" && (
+          <p>已到可见范围末尾，历史完整性未知</p>
+        )}
+      {waiting && job.dueAt && (
+        <p>
+          {formatTime(job.dueAt)} {quota ? "自动继续" : "自动重试"}
+        </p>
+      )}
+    </div>
+  )
+}
 
 export function SocialWorkbench() {
   const [deliveryId, setDeliveryId] = useState<string>()
@@ -150,7 +198,17 @@ export function SocialWorkbench() {
     done: 0,
   })
   const [filteredJobs, setFilteredJobs] = useState<Job[]>([])
-  const [stale, setStale] = useState("")
+  const [stale, setStale] = useState(false)
+  type Resource = ViewId | "overview" | "roots"
+  const loaded = useRef(new Set<Resource>())
+  const [missing, setMissing] = useState<Resource[]>([])
+  const unavailable =
+    missing.includes(view) ||
+    (missing.includes("accounts") &&
+      (view === "subscriptions" || (view === "posts" && !posts.length))) ||
+    (missing.includes("subscriptions") && view === "posts" && !posts.length) ||
+    (missing.includes("roots") && (view === "publishing" || view === "favorites"))
+  const rootWarning = useRef("")
   const loadSeq = useRef(0)
   const fetching = useRef(0)
   const staleFlag = useRef(false)
@@ -158,12 +216,11 @@ export function SocialWorkbench() {
 
   const [loading, setLoading] = useState(true)
   const [refreshing, setRefreshing] = useState(false)
-  const [error, setError] = useState("")
 
   // Post filters
   const [selectedSourceId, setSelectedSourceId] = useState("")
   const [postStateFilter, setPostStateFilter] = useState<
-    "" | "complete" | "available" | "partial" | "text"
+    "" | "complete" | "available" | "partial" | "restricted" | "text"
   >("")
   const [searchInput, setSearchInput] = useState("")
   const [postQuery, setPostQuery] = useState("")
@@ -232,7 +289,13 @@ export function SocialWorkbench() {
         pageRef.current = pages
         setPageStarts(pages)
         setHasOlder((ps.posts?.length ?? 0) > 20)
-        setPosts((ps.posts ?? []).slice(0, 20))
+        const page = (ps.posts ?? []).slice(0, 20)
+        setPosts(page)
+        setSelected((prev) =>
+          prev.filter(
+            (id) => !page.some((p) => p.id === id && !canDownloadPost(p))
+          )
+        )
       }
     },
     []
@@ -243,10 +306,9 @@ export function SocialWorkbench() {
     state?: string
     q?: string
   }) {
-    setError("")
     if (next.q !== undefined) setSearchInput(next.q)
     void loadPosts(next).catch((e) =>
-      setError(e.message || "作品加载失败，请刷新")
+      notifyToast(e.message || "作品加载失败，请刷新", { tone: "error" })
     )
   }
   const changePage = async (next: string[]) => {
@@ -267,36 +329,39 @@ export function SocialWorkbench() {
       fetching.current++
       if (mode === "initial") setLoading(true)
       if (mode === "refresh") setRefreshing(true)
-      if (mode !== "poll") setError("")
       try {
         const wake = mode !== "poll" || !!staleFlag.current
         const id = ++loadSeq.current
-        const issues: string[] = []
+        const failed: Resource[] = []
         async function load<T>(
-          label: string,
+          label: Resource,
           promise: Promise<T>,
           update: (value: T) => void
         ) {
           try {
             const value = await promise
-            if (id === loadSeq.current) update(value)
+            if (id === loadSeq.current) {
+              update(value)
+              loaded.current.add(label)
+            }
           } catch (e) {
-            issues.push(label + " · " + (e as Error).message)
+            failed.push(label)
+            console.warn("[Social] 加载失败", label, e)
           }
         }
         await Promise.all([
           load(
-            "概览",
+            "overview",
             api<Overview>("/v1/overview", undefined, wake),
             setOverview
           ),
           load(
-            "账号",
+            "accounts",
             api<{ accounts: Account[] }>("/v1/accounts", undefined, wake),
             (v) => setAccounts(v.accounts ?? [])
           ),
           load(
-            "目录",
+            "roots",
             api<{ roots: Root[]; warning?: string }>(
               "/v1/roots",
               undefined,
@@ -304,11 +369,13 @@ export function SocialWorkbench() {
             ),
             (v) => {
               setRoots(v.roots ?? [])
-              if (v.warning) issues.push(v.warning)
+              if (v.warning && v.warning !== rootWarning.current)
+                notifyToast(v.warning, { tone: "error" })
+              rootWarning.current = v.warning ?? ""
             }
           ),
           load(
-            "订阅",
+            "subscriptions",
             api<{ subscriptions: Subscription[] }>(
               "/v1/subscriptions",
               undefined,
@@ -317,7 +384,7 @@ export function SocialWorkbench() {
             (v) => setSubs(v.subscriptions ?? [])
           ),
           load(
-            "任务",
+            "jobs",
             api<{ jobs: Job[]; live: Job[]; counts: typeof jobCounts }>(
               "/v1/jobs?limit=60&filter=" + jobTab + "&offset=" + jobOffset,
               undefined,
@@ -330,20 +397,12 @@ export function SocialWorkbench() {
               if (jobOffset && jobOffset >= v.counts[jobTab]) setJobOffset(0)
             }
           ),
-          load("作品", loadPosts(undefined, wake), () => {}),
+          load("posts", loadPosts(undefined, wake), () => {}),
         ])
-        if (id === loadSeq.current) staleFlag.current = issues.length > 0
-        if (id === loadSeq.current)
-          setStale(
-            issues.length
-              ? new Date().toLocaleTimeString() +
-                  " 更新失败，部分内容可能已过期 · " +
-                  [...new Set(issues)].join(" / ")
-              : ""
-          )
-      } catch (e) {
-        if (mode !== "poll")
-          setError(e instanceof Error ? e.message : "加载失败")
+        if (id !== loadSeq.current) return
+        staleFlag.current = failed.length > 0
+        setStale(staleFlag.current)
+        setMissing(failed.filter((key) => !loaded.current.has(key)))
       } finally {
         fetching.current--
         if (mode === "initial") setLoading(false)
@@ -373,7 +432,7 @@ export function SocialWorkbench() {
       () => {
         void loadAll("poll")
       },
-      hasActiveJobs ? 2500 : 15000
+      stale ? 5000 : hasActiveJobs ? 2500 : 15000
     )
     return () => window.clearInterval(timer)
   }, [hasActiveJobs, jobs, loadAll, stale])
@@ -441,14 +500,12 @@ export function SocialWorkbench() {
   }, [selectedSourceId, visibleSubs])
 
   const runAction = async (fn: () => Promise<void>, okMessage?: string) => {
-    setError("")
     try {
       await fn()
       if (okMessage) notifyToast(okMessage)
       await loadAll("refresh")
     } catch (e) {
       const msg = e instanceof Error ? e.message : "操作失败"
-      setError(msg)
       notifyToast(msg, { tone: "error" })
       void loadAll("poll")
     }
@@ -483,9 +540,7 @@ export function SocialWorkbench() {
   }
 
   const author = visibleSubs.find((s) => s.sourceId === selectedSourceId)
-  const pageIds = filteredPosts
-    .filter((p) => p.assetsTotal > p.assetsCompleted)
-    .map((p) => p.id)
+  const pageIds = filteredPosts.filter(canDownloadPost).map((p) => p.id)
   const pageSelected = pageIds.every((id) => selected.includes(id))
   const download = (items: { postId: string; assetIds?: string[] }[]) => {
     void runAction(async () => {
@@ -519,7 +574,7 @@ export function SocialWorkbench() {
   )
 
   const renderSidebarContent = () => (
-    <div className="flex h-full flex-col">
+    <div className="flex h-full min-h-0 flex-col overflow-y-auto overscroll-contain">
       <nav aria-label="主导航" className="flex flex-col gap-0.5 p-2.5">
         {(
           [
@@ -598,7 +653,7 @@ export function SocialWorkbench() {
 
       <Separator />
 
-      <div className="flex min-h-0 flex-1 flex-col gap-1 overflow-auto p-2.5">
+      <div className="flex flex-1 flex-col gap-1 p-2.5">
         <div className="px-2 pb-1 text-[11px] font-medium text-muted-foreground">
           关注作者
         </div>
@@ -656,7 +711,7 @@ export function SocialWorkbench() {
 
         {visibleSubs.length === 0 && !loading && (
           <p className="px-2 py-2 text-xs text-muted-foreground">
-            {overview
+            {overview && !missing.includes("subscriptions")
               ? "暂无订阅"
               : loading || refreshing
                 ? "加载中…"
@@ -714,7 +769,7 @@ export function SocialWorkbench() {
   }
 
   return (
-    <div className="flex h-full min-h-[540px] w-full overflow-hidden rounded-xl border border-border bg-card">
+    <div className="relative flex h-full min-h-0 w-full overflow-hidden rounded-xl border border-border bg-card">
       <aside className="hidden w-56 shrink-0 border-r border-border bg-muted/20 md:block">
         {renderSidebarContent()}
       </aside>
@@ -724,14 +779,14 @@ export function SocialWorkbench() {
           <SheetHeader className="border-b border-border px-4 py-3">
             <SheetTitle>导航</SheetTitle>
           </SheetHeader>
-          <div className="min-h-0 flex-1 overflow-auto">
+          <div className="min-h-0 flex-1 overflow-hidden">
             {renderSidebarContent()}
           </div>
         </SheetContent>
       </Sheet>
 
-      <div className="flex min-w-0 flex-1 flex-col">
-        <header className="flex shrink-0 items-center justify-between gap-2 border-b border-border px-4 py-2.5">
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+        <header className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-2.5">
           <div className="flex min-w-0 items-center gap-2">
             <Button
               variant="ghost"
@@ -786,10 +841,15 @@ export function SocialWorkbench() {
                 绑定账号
               </Button>
             )}
+            {stale && !unavailable && (
+              <span role="status" className="text-xs text-muted-foreground">
+                正在重试
+              </span>
+            )}
             <Button
               variant="ghost"
               size="icon-sm"
-              aria-label="刷新"
+              aria-label={stale ? "重试刷新" : "刷新"}
               disabled={refreshing}
               onClick={() => void loadAll("refresh")}
             >
@@ -800,45 +860,12 @@ export function SocialWorkbench() {
           </div>
         </header>
 
-        {error && (
-          <div className="px-4 pt-3">
-            <Alert className="border-destructive/30 bg-destructive/5 text-destructive">
-              <AlertCircle />
-              <AlertTitle>操作未完成</AlertTitle>
-              <AlertDescription className="[overflow-wrap:anywhere] text-destructive/90">
-                {error}
-              </AlertDescription>
-              <AlertAction>
-                <Button
-                  variant="ghost"
-                  size="xs"
-                  onClick={() => void loadAll("refresh")}
-                >
-                  刷新记录
-                </Button>
-              </AlertAction>
-            </Alert>
-          </div>
-        )}
-
-        <div className="min-h-0 flex-1 overflow-auto">
-          {stale && (
-            <div
-              role="alert"
-              className="flex flex-wrap items-center gap-2 px-4 py-2 text-xs break-all text-destructive"
-            >
-              {stale}
-              <Button
-                size="xs"
-                variant="outline"
-                disabled={refreshing}
-                onClick={() => void loadAll("refresh")}
-              >
-                重试
-              </Button>
-            </div>
-          )}
+        <div
+          key={view}
+          className="relative min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain"
+        >
           {overview &&
+            !unavailable &&
             !loading &&
             !accounts.length &&
             view === "subscriptions" && (
@@ -853,7 +880,23 @@ export function SocialWorkbench() {
                 </Button>
               </div>
             )}
-          {loading || (view === "posts" && !overview && refreshing) ? (
+          {unavailable ? (
+            <Empty className="h-full">
+              <EmptyHeader>
+                <EmptyTitle>暂时无法连接社交服务</EmptyTitle>
+                <EmptyDescription>正在自动重试</EmptyDescription>
+              </EmptyHeader>
+              <EmptyContent>
+                <Button
+                  size="sm"
+                  disabled={refreshing}
+                  onClick={() => void loadAll("refresh")}
+                >
+                  立即重试
+                </Button>
+              </EmptyContent>
+            </Empty>
+          ) : loading ? (
             <div className="flex flex-col gap-3 p-4">
               {Array.from({ length: 5 }).map((_, i) => (
                 <div
@@ -893,11 +936,10 @@ export function SocialWorkbench() {
               onMedia={openMedia}
               onCopy={copyArchivePath}
             />
-          ) : view === "posts" && !overview && error ? null : view ===
-            "posts" ? (
-            <div className="flex h-full flex-col">
-              <div className="flex flex-wrap items-center gap-2 border-b border-border/60 px-4 py-2">
-                <div className="relative min-w-44 flex-1">
+          ) : view === "posts" ? (
+            <div className="flex h-full min-h-0 flex-col">
+              <div className="flex max-h-[45dvh] shrink-0 flex-wrap items-center gap-2 overflow-y-auto border-b bg-card px-4 py-2">
+                <div className="relative min-w-40 flex-1">
                   <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
                   <Input
                     value={searchInput}
@@ -913,6 +955,7 @@ export function SocialWorkbench() {
                   />
                 </div>
                 <Tabs
+                  className="min-w-0 max-w-full"
                   value={postStateFilter || "all"}
                   onValueChange={(next) => {
                     const mapped =
@@ -922,23 +965,27 @@ export function SocialWorkbench() {
                             | "complete"
                             | "available"
                             | "partial"
+                            | "restricted"
                             | "text")
                     setPostStateFilter(mapped)
                     filterPosts({ state: mapped })
                   }}
                 >
-                  <TabsList className="h-7">
+                  <TabsList className="h-auto! max-w-full flex-wrap [&_[role=tab]]:h-7">
                     <TabsTrigger value="all" className="text-xs">
                       全部
                     </TabsTrigger>
                     <TabsTrigger value="complete" className="text-xs">
-                      完整
+                      已下载
                     </TabsTrigger>
                     <TabsTrigger value="available" className="text-xs">
                       可下载
                     </TabsTrigger>
                     <TabsTrigger value="partial" className="text-xs">
                       部分下载
+                    </TabsTrigger>
+                    <TabsTrigger value="restricted" className="text-xs">
+                      受限
                     </TabsTrigger>
                     <TabsTrigger value="text" className="text-xs">
                       纯文字
@@ -1031,7 +1078,7 @@ export function SocialWorkbench() {
               </div>
 
               {filteredPosts.length === 0 ? (
-                <div className="flex flex-1 p-6">
+                <div className="flex min-h-0 flex-1 overflow-y-auto p-6">
                   {accounts.length === 0 ? (
                     <Empty>
                       <EmptyHeader>
@@ -1113,45 +1160,53 @@ export function SocialWorkbench() {
                   )}
                 </div>
               ) : (
-                <div className="divide-y divide-border">
+                <div className="relative min-h-0 flex-1 divide-y divide-border overflow-y-auto overscroll-contain">
                   {filteredPosts.map((p) => {
                     const cover =
                       p.assets?.find(
                         (a) =>
                           a.state === "done" && p.rootId?.startsWith("lib_")
                       ) ?? p.assets?.[0]
-                    const canDownload = p.assetsTotal > p.assetsCompleted
+                    const canDownload = canDownloadPost(p)
+                    const restricted = p.assetsRestricted ?? 0
+                    const multi = p.assetsTotal > 1
+                    const complete =
+                      p.assetsTotal > 0 && p.assetsCompleted === p.assetsTotal
                     return (
                       <article
                         key={p.id}
-                        className="group flex flex-col gap-1.5 px-4 py-3 transition-colors hover:bg-muted/20"
+                        className="group relative flex flex-col gap-1.5 px-4 py-3 transition-colors hover:bg-muted/40"
                       >
-                        <div className="flex items-start justify-between gap-3">
-                          {canDownload && (
-                            <Checkbox
-                              aria-label={`选择作品 ${p.id}`}
-                              checked={selected.includes(p.id)}
-                              disabled={
-                                selected.length >= 200 &&
-                                !selected.includes(p.id)
-                              }
-                              onCheckedChange={(v) =>
-                                setSelected((prev) =>
-                                  v
-                                    ? [...prev, p.id]
-                                    : prev.filter((id) => id !== p.id)
-                                )
-                              }
-                            />
-                          )}
-                          {cover && (
-                            <button
-                              onClick={() => setDetailPostId(p.id)}
-                              className="shrink-0"
-                            >
-                              <MediaThumbnail post={p} assetId={cover.id} />
-                            </button>
-                          )}
+                        <div className="grid grid-cols-[1rem_3.5rem_minmax(0,1fr)] items-center gap-x-2 gap-y-1 sm:grid-cols-[1rem_3.5rem_minmax(0,1fr)_auto] sm:gap-x-3">
+                          <div className="relative self-center">
+                            {canDownload && (
+                              <Checkbox
+                                aria-label={`选择作品 ${p.id}`}
+                                checked={selected.includes(p.id)}
+                                disabled={
+                                  selected.length >= 200 &&
+                                  !selected.includes(p.id)
+                                }
+                                onCheckedChange={(v) =>
+                                  setSelected((prev) =>
+                                    v
+                                      ? [...prev, p.id]
+                                      : prev.filter((id) => id !== p.id)
+                                  )
+                                }
+                              />
+                            )}
+                          </div>
+                          <div className="row-span-2 sm:row-span-1">
+                            {cover && (
+                              <button
+                                onClick={() => setDetailPostId(p.id)}
+                                className="shrink-0"
+                              >
+                                <MediaThumbnail post={p} assetId={cover.id} />
+                              </button>
+                            )}
+                          </div>
                           <button
                             type="button"
                             onClick={() => setDetailPostId(p.id)}
@@ -1167,50 +1222,42 @@ export function SocialWorkbench() {
                               {p.pinned && (
                                 <Badge variant="secondary">置顶</Badge>
                               )}
-                              {p.manifestState === "partial" && (
-                                <Badge variant="outline">部分</Badge>
+                              {restricted > 0 && (
+                                <Badge variant="outline">
+                                  <LockKeyhole className="size-3" />
+                                  充电专属{multi ? " " + restricted : ""}
+                                </Badge>
                               )}
                               {p.assetsFailed > 0 && (
                                 <Badge variant="destructive">
-                                  失败 {p.assetsFailed}
+                                  {multi
+                                    ? "失败 " + p.assetsFailed
+                                    : "下载失败"}
                                 </Badge>
                               )}
+                              {complete ? (
+                                <Badge variant="secondary">已下载</Badge>
+                              ) : multi ? (
+                                <span className="text-xs tabular-nums text-muted-foreground">
+                                  已下载 {p.assetsCompleted}/{p.assetsTotal}
+                                </span>
+                              ) : p.assets?.[0]?.state === "downloading" ? (
+                                <Badge variant="outline">下载中</Badge>
+                              ) : null}
                             </div>
                             <p className="line-clamp-2 text-xs leading-5 break-words whitespace-pre-wrap text-foreground/85">
-                              {p.text || "无正文内容"}
+                              {p.text ||
+                                p.title ||
+                                (!p.assetsTotal ? "无正文内容" : null)}
                             </p>
                           </button>
-
-                          <div className="flex shrink-0 items-center gap-1.5">
-                            <Badge variant="secondary" className="tabular-nums">
-                              {p.assetsTotal === 0
-                                ? "文字"
-                                : `${p.assetsCompleted}/${p.assetsTotal}`}
-                            </Badge>
-                            {p.archiveRelDir && (
-                              <Button
-                                size="xs"
-                                variant="outline"
-                                onClick={() =>
-                                  void runAction(
-                                    () =>
-                                      api(
-                                        "/v1/posts/" + p.id + "/check-archive",
-                                        { method: "POST" }
-                                      ),
-                                    "已核对现有附件与清单"
-                                  )
-                                }
-                              >
-                                检查并修复清单
-                              </Button>
-                            )}
+                          <div className="col-start-3 flex flex-wrap items-center gap-1.5 sm:col-start-4 sm:self-center">
                             {canDownload && (
                               <Button
                                 size="xs"
                                 onClick={() => download([{ postId: p.id }])}
                               >
-                                下载
+                                {p.assetsFailed > 0 ? "重试" : "下载"}
                               </Button>
                             )}
                             {p.archiveRelDir && p.assetsCompleted > 0 && (
@@ -1257,7 +1304,26 @@ export function SocialWorkbench() {
                                       打开原文
                                     </DropdownMenuItem>
                                   )}
-                                  {p.archiveRelDir && (
+                                  {p.archiveRelDir && p.assetsCompleted > 0 && (
+                                    <DropdownMenuItem
+                                      onClick={() =>
+                                        void runAction(
+                                          () =>
+                                            api(
+                                              "/v1/posts/" +
+                                                p.id +
+                                                "/check-archive",
+                                              { method: "POST" }
+                                            ),
+                                          "已核对现有附件与清单"
+                                        )
+                                      }
+                                    >
+                                      <ListChecks />
+                                      检查并修复清单
+                                    </DropdownMenuItem>
+                                  )}
+                                  {p.archiveRelDir && p.assetsCompleted > 0 && (
                                     <DropdownMenuItem
                                       onClick={() => void copyArchivePath(p)}
                                     >
@@ -1321,7 +1387,7 @@ export function SocialWorkbench() {
                   return (
                     <div
                       key={s.id}
-                      className="flex flex-col gap-1.5 px-4 py-3 transition-colors hover:bg-muted/20"
+                      className="flex flex-col gap-1.5 px-4 py-3 transition-colors hover:bg-muted/40"
                     >
                       <div className="flex flex-wrap items-start justify-between gap-2">
                         <div className="min-w-0 flex-1">
@@ -1481,10 +1547,10 @@ export function SocialWorkbench() {
               </div>
             )
           ) : view === "jobs" ? (
-            <div className="flex h-full flex-col">
-              <div className="flex items-center border-b border-border/60 px-4 py-2">
+            <div className="flex h-full min-h-0 flex-col">
+              <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b bg-card px-4 py-2">
                 <Tabs
-                  className="max-w-full overflow-x-auto"
+                  className="min-w-0 max-w-full"
                   value={jobTab}
                   onValueChange={(next) => {
                     setJobOffset(0)
@@ -1492,7 +1558,7 @@ export function SocialWorkbench() {
                     setJobTab(next as typeof jobTab)
                   }}
                 >
-                  <TabsList className="h-7">
+                  <TabsList className="h-auto! max-w-full flex-wrap [&_[role=tab]]:h-7">
                     <TabsTrigger value="all" className="text-xs">
                       全部 ({jobCounts.all})
                     </TabsTrigger>
@@ -1507,32 +1573,31 @@ export function SocialWorkbench() {
                     </TabsTrigger>
                   </TabsList>
                 </Tabs>
+                {jobCounts[jobTab] > 60 && (
+                  <div className="flex items-center gap-2 text-xs">
+                    <Button
+                      size="xs"
+                      variant="outline"
+                      disabled={refreshing || jobOffset === 0}
+                      onClick={() => setJobOffset((v) => Math.max(v - 60, 0))}
+                    >
+                      上一页
+                    </Button>
+                    {jobOffset + 1}–{Math.min(jobOffset + 60, jobCounts[jobTab])}{" "}
+                    / {jobCounts[jobTab]}
+                    <Button
+                      size="xs"
+                      variant="outline"
+                      disabled={refreshing || jobOffset + 60 >= jobCounts[jobTab]}
+                      onClick={() => setJobOffset((v) => v + 60)}
+                    >
+                      下一页
+                    </Button>
+                  </div>
+                )}
               </div>
-
-              {jobCounts[jobTab] > 60 && (
-                <div className="flex items-center gap-2 px-4 py-1 text-xs">
-                  <Button
-                    size="xs"
-                    variant="outline"
-                    disabled={refreshing || jobOffset === 0}
-                    onClick={() => setJobOffset((v) => Math.max(v - 60, 0))}
-                  >
-                    上一页
-                  </Button>
-                  {jobOffset + 1}–{Math.min(jobOffset + 60, jobCounts[jobTab])}{" "}
-                  / {jobCounts[jobTab]}
-                  <Button
-                    size="xs"
-                    variant="outline"
-                    disabled={refreshing || jobOffset + 60 >= jobCounts[jobTab]}
-                    onClick={() => setJobOffset((v) => v + 60)}
-                  >
-                    下一页
-                  </Button>
-                </div>
-              )}
               {filteredJobs.length === 0 ? (
-                <div className="flex flex-1 p-6">
+                <div className="flex min-h-0 flex-1 overflow-y-auto p-6">
                   <Empty>
                     <EmptyHeader>
                       <EmptyMedia variant="icon">
@@ -1543,7 +1608,7 @@ export function SocialWorkbench() {
                   </Empty>
                 </div>
               ) : (
-                <div className="divide-y divide-border">
+                <div className="relative min-h-0 flex-1 divide-y divide-border overflow-y-auto overscroll-contain">
                   {filteredJobs.map((j) => {
                     const isRunning =
                       j.state === "queued" || j.state === "running"
@@ -1571,8 +1636,13 @@ export function SocialWorkbench() {
                         key={j.id}
                         className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-xs"
                       >
-                        <div className="min-w-0 flex-1">
+                        <div className="min-w-0 basis-56 grow">
                           <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="max-w-full break-words text-sm font-medium text-foreground">
+                              {author &&
+                                (author.name || author.remoteUid) + " · "}
+                              {JOB_KIND_LABEL[j.kind] || j.kind}
+                            </span>
                             <Badge
                               variant={
                                 j.state === "succeeded"
@@ -1583,36 +1653,28 @@ export function SocialWorkbench() {
                                     : "outline"
                               }
                             >
-                              {STATE_LABEL[j.state] || j.state}
+                              {j.state === "waiting" &&
+                              j.errorCode === "budget_wait"
+                                ? "等待额度恢复"
+                                : j.state === "succeeded" && j.progress?.restricted
+                                  ? "已完成，含受限内容"
+                                  : STATE_LABEL[j.state] || j.state}
                             </Badge>
-                            <span className="font-medium text-foreground">
-                              {JOB_KIND_LABEL[j.kind] || j.kind}
-                              {author &&
-                                ` · ${author.name || author.remoteUid}`}
-                            </span>
                             {j.attempt > 0 && (
                               <span className="text-muted-foreground">
                                 第 {j.attempt + 1} 次
                               </span>
                             )}
-                            {j.errorCode && (
-                              <span className="font-mono text-[11px] text-muted-foreground">
-                                {j.errorCode}
-                              </span>
-                            )}
                           </div>
-                          <p className="mt-1 break-words text-muted-foreground">
-                            {j.summary || j.errorMessage || "-"}
-                            {j.state === "waiting" &&
-                              j.dueAt &&
-                              ` · 下次尝试 ${formatTime(j.dueAt)}`}
-                          </p>
+                          <JobDetails job={j} />
                         </div>
 
                         <div className="flex shrink-0 items-center gap-1.5">
-                          <span className="mr-1 text-muted-foreground tabular-nums">
-                            {formatTime(j.updatedAt)}
-                          </span>
+                          {j.state !== "waiting" && (
+                            <span className="mr-1 text-muted-foreground tabular-nums">
+                              {formatTime(j.updatedAt)}
+                            </span>
+                          )}
                           {managed && (isRunning || j.state === "waiting") && (
                             <Button
                               variant="outline"
@@ -1751,7 +1813,7 @@ export function SocialWorkbench() {
                   {accounts.map((a) => (
                     <div
                       key={a.id}
-                      className="flex flex-wrap items-center justify-between gap-3 px-4 py-3"
+                      className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 transition-colors hover:bg-muted/40"
                     >
                       <div className="min-w-0 flex-1">
                         <div className="flex flex-wrap items-center gap-1.5">
@@ -1991,6 +2053,15 @@ export function SocialWorkbench() {
         onOpenMedia={openMedia}
         onCopyPath={(p) => void copyArchivePath(p)}
         onDownload={(p, assetIds) => download([{ postId: p.id, assetIds }])}
+        onCheckAccess={(p) =>
+          void runAction(
+            () =>
+              api("/v1/posts/" + p.id + "/retry-assets?checkAccess=1", {
+                method: "POST",
+              }),
+            "已排队重新下载充电专属视频"
+          )
+        }
       />
 
       <UnsubscribeAlertDialog
