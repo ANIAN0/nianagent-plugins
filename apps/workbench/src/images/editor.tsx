@@ -27,9 +27,9 @@ import {
   labels,
   providers,
   roles,
-  subjects,
   type Fields,
   type Item,
+  photoSections,
   type Photo,
 } from "./model"
 
@@ -92,7 +92,7 @@ export function Editor({
     <Text {...{ k, title, long, placeholder, f }} set={setFields} />
   )
   const options =
-    kind === "character" ? subjects : kind === "prompt" ? ["示例"] : roles
+    kind === "character" ? photoSections : kind === "prompt" ? ["示例"] : roles
   const dirty =
     item !== initial ||
     (initial.rev > 0 && items.some((v) => v.id === initial.id && v !== initial))
@@ -246,11 +246,6 @@ export function Editor({
                     add={(p) => set({ ...item, photos: [...photos, ...p] })}
                   />
                 </div>
-                {kind === "character" && (
-                  <p className="text-xs text-muted-foreground">
-                    在角色详情中选择默认身份参考与训练素材。
-                  </p>
-                )}
                 <PhotoList
                   portrait={kind === "character"}
                   photos={photos}

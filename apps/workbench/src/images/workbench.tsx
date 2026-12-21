@@ -1180,7 +1180,7 @@ export function ImageWorkbench() {
                           {
                             ...p,
                             origin: editor.id,
-                            role: c ? "造型" : "风格",
+                            role: c ? "设定图" : "风格",
                           },
                         ],
                   })

@@ -5,7 +5,7 @@ import { Button } from "@/ui/button"
 import { Choose, Picture, Field } from "./controls"
 import { Action, Tools, Modal } from "./gallery"
 import { cropArea, kinds } from "./reference-model"
-import { url, subjects, type Photo } from "./model"
+import { url, photoSections, type Photo } from "./model"
 
 const clamp = (v: number) => Math.max(0, Math.min(1, v))
 export function Region({
@@ -238,7 +238,7 @@ export function Inputs({
                   <Choose
                     label={"用途 " + (i + 1)}
                     options={Array.from(
-                      new Set([...kinds, ...subjects, p.role])
+                      new Set([...kinds, ...photoSections, p.role])
                     )}
                     value={p.role}
                     change={(role) => patch({ role })}

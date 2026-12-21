@@ -41,7 +41,7 @@ export function MediaPicker(props: Props) {
             variant="reader"
             className="max-w-5xl gap-3 overflow-y-auto p-4"
           >
-            <DialogTitle>从媒体库选图</DialogTitle>
+            <DialogTitle>从媒体库选择</DialogTitle>
             <Picker {...props} close={() => toggle(false)} />
           </DialogContent>
         </Dialog>
@@ -51,6 +51,7 @@ export function MediaPicker(props: Props) {
 }
 function Picker({ role, add, close }: Props & { close: () => void }) {
   const [status, setStatus] = useState<MediaStatus>()
+  const [kind, setKind] = useState("image")
   const [lib, setLib] = useState("")
   const [text, type] = useState("")
   const [query, search] = useState("")
@@ -103,7 +104,7 @@ function Picker({ role, add, close }: Props & { close: () => void }) {
     if (!lib || !status) return
     const c = new AbortController()
     const t = setTimeout(() => {
-      operation<Page>("searchAssets", { libraryId: lib, query }, c.signal)
+      operation<Page>("searchAssets", { libraryId: lib, kind, query }, c.signal)
         .then((data) => {
           if (!c.signal.aborted) setPage(data)
         })
@@ -118,7 +119,7 @@ function Picker({ role, add, close }: Props & { close: () => void }) {
       clearTimeout(t)
       c.abort()
     }
-  }, [lib, query, status])
+  }, [lib, kind, query, status])
   function resetPage() {
     setReview(false)
     setPage({ items: [], cursor: "" })
@@ -150,7 +151,7 @@ function Picker({ role, add, close }: Props & { close: () => void }) {
       native &&
       chosen.length &&
       !window.confirm(
-        "确认原生选择后仅加入原生所选图片。取消原生选择将保留网页已选图片。继续？"
+        "确认原生选择后仅加入原生所选素材。取消原生选择将保留网页已选素材。继续？"
       )
     )
       return
@@ -162,6 +163,7 @@ function Picker({ role, add, close }: Props & { close: () => void }) {
           native ? "pickAssets" : "selectAssets",
           {
             libraryId: lib,
+            kind,
             ids: chosen.map((h) => h.id),
             tickets: chosen.map((h) => h.ticket),
           },
@@ -179,6 +181,21 @@ function Picker({ role, add, close }: Props & { close: () => void }) {
   return (
     <div className="iw-picker @container">
       <div className="ig-tools">
+        {["原图", "设定图", "成片"].includes(role) && (
+          <select
+            aria-label="素材类型"
+            disabled={busy}
+            value={kind}
+            onChange={(e) => {
+              resetPage()
+              setKind(e.target.value)
+              select([])
+            }}
+          >
+            <option value="image">图片</option>
+            <option value="video">视频</option>
+          </select>
+        )}
         <select
           aria-label="选择媒体库"
           disabled={busy}
@@ -229,7 +246,7 @@ function Picker({ role, add, close }: Props & { close: () => void }) {
             onClick={() => confirm(true)}
           >
             <ExternalLink />
-            {chosen.length ? "改用原生选图" : "原生选图"}
+            {chosen.length ? "改用原生选择" : "原生选择"}
           </Button>
         )}
       </div>
@@ -239,7 +256,7 @@ function Picker({ role, add, close }: Props & { close: () => void }) {
             <p className="text-destructive">{error.message}</p>
             {error.action === "verify" && invalid.length > 0 && (
               <p className="mt-1 text-muted-foreground">
-                移除标记项后可重新选择，其余图片和顺序会保留。
+                移除标记项后可重新选择，其余素材和顺序会保留。
               </p>
             )}
           </div>
@@ -258,7 +275,7 @@ function Picker({ role, add, close }: Props & { close: () => void }) {
       <div className="iw-media-scroll" key={review ? "chosen" : "results"}>
         {!review && loading && <p role="status">正在读取媒体库…</p>}
         {!review && !loading && !page.items.length && !error && (
-          <p role="status">没有找到图片，请尝试其他搜索词</p>
+          <p role="status">没有找到素材，请尝试其他搜索词</p>
         )}
         <div className="iw-media-grid">
           {(review ? chosen : page.items).map((h) => {
@@ -306,6 +323,7 @@ function Picker({ role, add, close }: Props & { close: () => void }) {
                 const more = await operation<Page>("searchAssets", {
                   libraryId: lib,
                   query,
+                  kind,
                   cursor: page.cursor,
                 })
                 setPage({
@@ -330,9 +348,9 @@ function Picker({ role, add, close }: Props & { close: () => void }) {
           <span role="status" className="mr-auto text-sm wrap-anywhere">
             {pending === "native" ? (
               <>
-                正在等待原生选图
+                正在等待原生选择
                 <span className="block text-xs text-muted-foreground">
-                  {chosen.length > 0 && "仅添加原生窗口所选图片。"}
+                  {chosen.length > 0 && "仅添加原生窗口所选素材。"}
                   停止等待会请求取消本次选择，不影响媒体库主窗口。
                 </span>
               </>

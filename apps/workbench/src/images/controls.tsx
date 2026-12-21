@@ -6,7 +6,14 @@ import { Button } from "@/ui/button"
 import { Input } from "@/ui/input"
 import { Textarea } from "@/ui/textarea"
 import { Dialog, DialogContent, DialogTitle } from "@/ui/dialog"
-import { caption, providers, url, type Fields, type Photo } from "./model"
+import {
+  caption,
+  photoTags,
+  providers,
+  url,
+  type Fields,
+  type Photo,
+} from "./model"
 
 export function Field({
   title,
@@ -230,10 +237,22 @@ export function Picture({
         {...{ photo, className, full }}
       />
     )
+  if (full && photo.mediaType === "video" && broken !== photo.src)
+    return (
+      <video
+        key={photo.src}
+        controls
+        playsInline
+        preload="metadata"
+        className={"h-full w-full " + className}
+        src={url(photo.src)}
+        onError={() => setBroken(photo.src)}
+      />
+    )
   return broken === photo.src ? (
     <span className="flex h-full items-center justify-center gap-1 text-xs text-muted-foreground">
       <ImageOff size={15} />
-      图片不可用
+      {photo.mediaType === "video" ? "视频不可用" : "图片不可用"}
     </span>
   ) : (
     // eslint-disable-next-line @next/next/no-img-element
@@ -373,9 +392,19 @@ export function PhotoList({
               <div className="flex gap-1">
                 <Choose
                   label="图片用途"
-                  options={Array.from(new Set([...options, p.role]))}
-                  value={p.role}
-                  change={(role) => patch({ role })}
+                  options={
+                    portrait
+                      ? options
+                      : Array.from(new Set([...options, p.role]))
+                  }
+                  value={portrait && p.role !== "原图" ? "设定图" : p.role}
+                  change={(role) =>
+                    patch(
+                      portrait
+                        ? { role, tags: photoTags(p).join(",") }
+                        : { role }
+                    )
+                  }
                 />
                 {i > 0 && (
                   <Button
@@ -409,26 +438,12 @@ export function PhotoList({
                 onChange={(e) => patch({ detail: e.target.value })}
               />
               {portrait && (
-                <div className="grid gap-1 sm:grid-cols-3">
-                  <Input
-                    aria-label="角度"
-                    placeholder="角度，如左侧面"
-                    value={p.angle || ""}
-                    onChange={(e) => patch({ angle: e.target.value })}
-                  />
-                  <Input
-                    aria-label="年龄"
-                    placeholder="年龄"
-                    value={p.age || ""}
-                    onChange={(e) => patch({ age: e.target.value })}
-                  />
-                  <Input
-                    aria-label="造型"
-                    placeholder="造型，如白裙"
-                    value={p.look || ""}
-                    onChange={(e) => patch({ look: e.target.value })}
-                  />
-                </div>
+                <Input
+                  aria-label="图片标签"
+                  placeholder="标签，用逗号分隔"
+                  value={p.tags ?? photoTags(p).join(",")}
+                  onChange={(e) => patch({ tags: e.target.value })}
+                />
               )}
             </div>
           </div>

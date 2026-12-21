@@ -11,6 +11,8 @@ export const labels = {
 }
 export type Kind = keyof typeof labels
 export type Photo = {
+  mediaType?: string
+  tags?: string
   caption?: string
   repeat?: string
   split?: string
@@ -57,6 +59,7 @@ export function pendingLabel(item: Item) {
 export function caption(p: Photo) {
   return [
     p.role,
+    p.tags,
     p.angle,
     p.age,
     p.look,
@@ -90,8 +93,38 @@ export type Item = {
   updated: number
   note: string
 }
+// An explicit empty string means the user cleared every tag.
+export function photoTags(p: Photo) {
+  const role = p.role === "角色卡" ? "脸部设定" : p.role
+  const names =
+    p.tags ??
+    [
+      photoSections.includes(role) ? "" : role,
+      p.angle,
+      p.age,
+      p.look,
+      p.expression,
+      p.hair,
+      p.makeup,
+      p.pose,
+    ].join(",")
+  return Array.from(
+    new Set(
+      names
+        .split(/[,，]/)
+        .map((name) => name.trim())
+        .filter(Boolean)
+    )
+  )
+}
+export const settingTags = ["脸部设定", "全身设定", "服装设定", "妆造设定"]
+export const photoSections = ["原图", "设定图"]
+// Retain historical roles for matching saved creation inputs only.
 export const subjects = [
-  "原图",
+  ...photoSections,
+  ...settingTags,
+  "其他设定",
+  "角色卡",
   "证件照",
   "半身照",
   "全身照",

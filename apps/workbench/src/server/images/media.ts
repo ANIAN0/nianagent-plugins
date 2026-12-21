@@ -58,7 +58,11 @@ export const digest = (bytes: Buffer) =>
   createHash("sha256").update(bytes).digest("hex")
 export async function settings(): Promise<Settings> {
   const app = await businessSettings("image-workbench")
-  const directory = resolve(app.managed ? app.directory : process.env.MOON_IMAGES_DATA_DIR || app.directory)
+  const directory = resolve(
+    app.managed
+      ? app.directory
+      : process.env.MOON_IMAGES_DATA_DIR || app.directory
+  )
   await mkdir(directory, { recursive: true })
   const local = await readFile(join(directory, "media.json"), "utf8")
     .then((text): Record<string, string> => JSON.parse(text))
@@ -205,11 +209,11 @@ export const states: Record<string, string> = {
   offline: "媒体库离线",
   error: "读取失败",
 }
-export function check(a: Asset) {
+export function check(a: Asset, kind = "image") {
   if (!a || !usable(a))
     throw new Problem(states[a?.status] || "无法读取原件", 409)
-  if (a.kind !== "image" || !a.sha256 || !a.fileRef || !a.path)
-    throw new Problem("请选择静态图片")
+  if (a.kind !== kind || !a.sha256 || !a.fileRef || !a.path)
+    throw new Problem(kind === "video" ? "请选择视频" : "请选择静态图片")
   return a
 }
 export async function batch(
@@ -370,8 +374,7 @@ async function stageImport(
   }
   const dir = join(base, "upload-" + id)
   await mkdir(dir, { recursive: true })
-  if ((await realpath(dir)) !== dir)
-    throw new Problem("暂存目录路径异常", 409)
+  if ((await realpath(dir)) !== dir) throw new Problem("暂存目录路径异常", 409)
   return {
     dir,
     hashes,
@@ -402,7 +405,11 @@ export async function uploadMany(s: Settings, pending: Map<string, FileData>) {
   return shareImport(base, key, () => importFiles(s, pending, key))
 }
 
-async function importFiles(s: Settings, pending: Map<string, FileData>, key?: string) {
+async function importFiles(
+  s: Settings,
+  pending: Map<string, FileData>,
+  key?: string
+) {
   const out = new Map<string, Asset>()
   if (!pending.size) return out
   const managed = !!key
@@ -571,7 +578,7 @@ export async function resolvedOriginal(
     return await original(a)
   } catch (e) {
     if (!a.libraryId || !s.exe) throw e
-    const current = check((await batch(s, "resolve", [ref(a)]))[0])
+    const current = check((await batch(s, "resolve", [ref(a)]))[0], a.kind)
     if (current.sha256 !== a.sha256 || current.libraryId !== a.libraryId)
       throw new Problem("素材发生变化，请重新核对", 409)
     return original(register(db, current, a.mode, a.id))

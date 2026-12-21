@@ -1,3 +1,13 @@
+import { MenuContextTrigger } from "@ui-sdk/react/menu"
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuTrigger,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuLabel,
+  DropdownMenuGroup,
+} from "@/ui/dropdown-menu"
 import { MediaLink } from "./media-picker"
 import { useState, useRef, type ReactNode } from "react"
 import { Button } from "@/ui/button"
@@ -82,6 +92,9 @@ export function Gallery<T extends Tile>({
   tiles,
   open,
   actions,
+  photoMenu,
+  selectionPanel,
+  flat = false,
   tools,
   placeholder = "搜索图片或标注",
   empty = "暂无图片",
@@ -93,6 +106,9 @@ export function Gallery<T extends Tile>({
   tiles: T[]
   open?: (v: T) => void
   actions?: (v: T[], clear: () => void) => ReactNode
+  selectionPanel?: (v: T[]) => ReactNode
+  photoMenu?: (v: T[], clear: () => void, compact: boolean) => ReactNode
+  flat?: boolean
   tools?: ReactNode
   placeholder?: string
   empty?: string
@@ -109,18 +125,84 @@ export function Gallery<T extends Tile>({
   const [focus, show] = useState("")
   const [compare, pair] = useState(false)
   const [zoom, scale] = useState(1)
+  const [target, aim] = useState("")
   const [menu, context] = useState<number[] | null>(null)
   const [box, draw] = useState<number[] | null>(null)
   const drag = useRef<number[] | null>(null)
   const blocked = useRef(false)
+  const gridRef = useRef<HTMLDivElement>(null)
+  const dragBase = useRef<string[]>([])
+  const scrollFrame = useRef(0)
+  function stopDrag() {
+    cancelAnimationFrame(scrollFrame.current)
+    drag.current = null
+    draw(null)
+  }
+  function marquee(
+    grid: HTMLDivElement,
+    clientX: number,
+    clientY: number,
+    additive: boolean
+  ) {
+    cancelAnimationFrame(scrollFrame.current)
+    if (!drag.current || !grid.isConnected) return
+    const bounds = grid.getBoundingClientRect()
+    const [x, offset] = drag.current
+    const y = offset + bounds.top
+    const l = Math.min(x, clientX),
+      r = Math.max(x, clientX)
+    const t = Math.min(y, clientY),
+      b = Math.max(y, clientY)
+    draw([l, t, r - l, b - t])
+    const hits = Array.from(grid.querySelectorAll<HTMLElement>("[data-tile]"))
+      .filter((el) => {
+        const rect = el.getBoundingClientRect()
+        return (
+          rect.left < r && rect.right > l && rect.top < b && rect.bottom > t
+        )
+      })
+      .map((el) => el.dataset.tile!)
+    if (photoMenu) setAnchor(hits[0] || "")
+    pick(
+      photoMenu && additive
+        ? [...new Set([...dragBase.current, ...hits])]
+        : hits
+    )
+    if (!photoMenu) return
+    const top =
+      grid.parentElement?.querySelector(".ig-bar")?.getBoundingClientRect()
+        .bottom || 0
+    const delta =
+      clientY > innerHeight - 42 && bounds.bottom > innerHeight
+        ? 16
+        : clientY < top + 32 && bounds.top < top
+          ? -16
+          : 0
+    if (delta)
+      scrollFrame.current = requestAnimationFrame(() => {
+        if (!drag.current || !grid.isConnected) return
+        const before = window.scrollY
+        window.scrollBy(0, delta)
+        if (window.scrollY !== before) marquee(grid, clientX, clientY, additive)
+      })
+  }
   const visible = tiles.filter((t) =>
-    [t.title, t.info, t.badge, t.search, t.photo && caption(t.photo)]
+    [
+      t.title,
+      t.info,
+      t.badge,
+      t.search,
+      !photoMenu && t.photo && caption(t.photo),
+    ]
       .join(" ")
       .toLowerCase()
       .includes(query.trim().toLowerCase())
   )
   const allowed = visible.filter(selectable)
-  const selected = allowed.filter((t) => ids.includes(t.id))
+  const picked = new Set(ids)
+  const selected = allowed.filter((t) => picked.has(t.id))
+  const pointed = allowed.find((t) => t.id === target)
+  const targets = !pointed ? [] : ids.includes(target) ? selected : [pointed]
   const photos = visible.filter((t) => t.photo)
   const index = photos.findIndex((t) => t.id === focus)
   const current = photos[index]
@@ -128,6 +210,25 @@ export function Gallery<T extends Tile>({
     pick([])
     context(null)
     setAnchor("")
+  }
+  function selectPhoto(t: T, shift: boolean, additive: boolean) {
+    if (!selectable(t)) return
+    if (shift && anchor) {
+      const a = allowed.findIndex((v) => v.id === anchor),
+        b = allowed.indexOf(t)
+      if (a >= 0) {
+        const range = allowed
+          .slice(Math.min(a, b), Math.max(a, b) + 1)
+          .map((v) => v.id)
+        pick(additive ? [...new Set([...ids, ...range])] : range)
+        return
+      }
+    }
+    if (additive) flip(t, false)
+    else {
+      pick([t.id])
+      setAnchor(t.id)
+    }
   }
   function flip(t: T, shift: boolean) {
     if (!selectable(t)) return
@@ -141,7 +242,7 @@ export function Gallery<T extends Tile>({
         ]),
       ])
     else {
-      pick(ids.includes(t.id) ? ids.filter((i) => i !== t.id) : [...ids, t.id])
+      pick(picked.has(t.id) ? ids.filter((i) => i !== t.id) : [...ids, t.id])
       setAnchor(t.id)
     }
   }
@@ -154,71 +255,354 @@ export function Gallery<T extends Tile>({
     show(photos[(index + n + photos.length) % photos.length].id)
     scale(1)
   }
+  function selectAll() {
+    pick(allowed.map((t) => t.id))
+    if (photoMenu) setAnchor(allowed[0]?.id || "")
+  }
+  function menuItems(v: T[], compact = false) {
+    if (!v.length) return null
+    return (
+      <DropdownMenuGroup>
+        <DropdownMenuLabel className="truncate">
+          {v.length > 1 ? "已选 " + v.length + " 张" : v[0].title}
+        </DropdownMenuLabel>
+        {v.length === 1 ? (
+          <DropdownMenuItem onClick={() => show(v[0].id)}>
+            查看大图
+          </DropdownMenuItem>
+        ) : (
+          !compact && (
+            <DropdownMenuItem onClick={() => pair(true)}>
+              并排对比
+            </DropdownMenuItem>
+          )
+        )}
+        {photoMenu?.(v, v === selected ? clear : () => {}, compact)}
+      </DropdownMenuGroup>
+    )
+  }
   const buttons = (
     <>
       {selected.filter((t) => t.photo).length > 1 && (
         <Action on={() => pair(true)}>并排对比</Action>
       )}
       {selected.length > 0 && actions?.(selected, clear)}
+      {photoMenu && (
+        <DropdownMenu>
+          <DropdownMenuTrigger render={<Button size="sm" variant="outline" />}>
+            更多操作
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" className="w-52">
+            {menuItems(selected, true)}
+            <DropdownMenuSeparator />
+            <DropdownMenuItem onClick={selectAll}>
+              全选当前结果
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              onClick={() =>
+                pick(allowed.filter((t) => !picked.has(t.id)).map((t) => t.id))
+              }
+            >
+              反选
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      )}
       <Action on={clear}>取消选择</Action>
     </>
   )
+  const grid = (
+    <div
+      ref={gridRef}
+      tabIndex={photoMenu ? -1 : undefined}
+      className={"ig-grid " + (list ? "ig-list" : "")}
+      style={{
+        columnWidth: list ? undefined : width,
+        gridTemplateColumns: list
+          ? "1fr"
+          : "repeat(auto-fill,minmax(min(100%," + width + "px),1fr))",
+      }}
+      onPointerDown={(e) => {
+        dragBase.current = ids
+        blocked.current = false
+        if (
+          photoMenu &&
+          e.target === e.currentTarget &&
+          e.button === 0 &&
+          !e.ctrlKey &&
+          !e.metaKey &&
+          !e.shiftKey
+        ) {
+          e.currentTarget.focus({ preventScroll: true })
+          clear()
+        }
+        if (
+          e.pointerType === "mouse" &&
+          e.button === 0 &&
+          !(e.target as HTMLElement).closest(
+            "input,footer,button:not(.ig-main)"
+          )
+        )
+          drag.current = [
+            e.clientX,
+            e.clientY - e.currentTarget.getBoundingClientRect().top,
+          ]
+      }}
+      onPointerMove={(e) => {
+        if (!drag.current || e.buttons !== 1) return
+        const [x, y] = drag.current
+        if (
+          !blocked.current &&
+          Math.abs(e.clientX - x) +
+            Math.abs(
+              e.clientY - y - e.currentTarget.getBoundingClientRect().top
+            ) <
+            8
+        )
+          return
+        if (!blocked.current) {
+          if (photoMenu) e.currentTarget.focus({ preventScroll: true })
+          e.currentTarget.setPointerCapture(e.pointerId)
+          blocked.current = true
+        }
+        marquee(
+          e.currentTarget,
+          e.clientX,
+          e.clientY,
+          e.ctrlKey || e.metaKey || e.shiftKey
+        )
+      }}
+      onPointerUp={stopDrag}
+      onPointerCancel={stopDrag}
+      onLostPointerCapture={stopDrag}
+      onPointerLeave={() => {
+        if (!blocked.current) stopDrag()
+      }}
+    >
+      {visible.map((t) => {
+        const tile = (
+          <article
+            key={t.id}
+            data-tile={t.id}
+            data-picked={picked.has(t.id)}
+            onPointerDownCapture={(e) => {
+              if (photoMenu && e.button === 2 && !picked.has(t.id))
+                selectPhoto(t, false, false)
+            }}
+            onContextMenu={(e) => {
+              if (photoMenu) {
+                if (!picked.has(t.id)) selectPhoto(t, false, false)
+                return
+              }
+              if (!selectable(t)) return
+              e.preventDefault()
+              if (!picked.has(t.id)) pick([t.id])
+              context([
+                Math.max(0, Math.min(innerWidth - 250, e.clientX)),
+                Math.min(innerHeight * 0.4, e.clientY),
+              ])
+            }}
+          >
+            <button
+              className="ig-main"
+              aria-pressed={photoMenu ? picked.has(t.id) : undefined}
+              onDoubleClick={
+                photoMenu
+                  ? (e) => {
+                      if (
+                        !blocked.current &&
+                        !e.ctrlKey &&
+                        !e.metaKey &&
+                        !e.shiftKey
+                      )
+                        show(t.id)
+                    }
+                  : undefined
+              }
+              onDragStart={photoMenu ? (e) => e.preventDefault() : undefined}
+              onClick={(e) => {
+                if (blocked.current && e.detail) return
+                if (photoMenu) {
+                  if (e.detail === 0 && !e.ctrlKey && !e.metaKey && !e.shiftKey)
+                    show(t.id)
+                  else selectPhoto(t, e.shiftKey, e.ctrlKey || e.metaKey)
+                  return
+                }
+                if (
+                  (e.shiftKey || e.ctrlKey || e.metaKey || selected.length) &&
+                  selectable(t)
+                )
+                  flip(t, e.shiftKey)
+                else if (open) open(t)
+                else show(t.id)
+              }}
+            >
+              <div className="ig-cover">
+                {t.photo ? (
+                  <Picture
+                    photo={t.photo}
+                    className={
+                      flat ? "object-contain" : "object-cover object-top"
+                    }
+                  />
+                ) : (
+                  t.content || <UserRound size={42} strokeWidth={1} />
+                )}
+                {t.hoverPhoto && (
+                  <span className="im-hover">
+                    <Picture
+                      photo={t.hoverPhoto}
+                      className="object-cover object-top"
+                    />
+                  </span>
+                )}
+                {(t.badge || t.photo?.mediaType === "video") && (
+                  <small>
+                    {[t.photo?.mediaType === "video" && "▶ 视频", t.badge]
+                      .filter(Boolean)
+                      .join(" · ")}
+                  </small>
+                )}
+              </div>
+              <div className="ig-caption">
+                <strong title={t.title}>{t.title}</strong>
+                <span title={t.info}>{t.info || "—"}</span>
+              </div>
+            </button>
+            {!photoMenu && selectable(t) && (
+              <input
+                type="checkbox"
+                checked={picked.has(t.id)}
+                aria-label={"选择 " + t.title}
+                onChange={() => {}}
+                onClick={(e) => flip(t, e.shiftKey)}
+              />
+            )}
+            {t.photo && (selectable(t) || !open) && (
+              <button
+                className="ig-zoom"
+                aria-label={"预览 " + t.title}
+                onClick={() => show(t.id)}
+              >
+                <ZoomIn size={16} />
+              </button>
+            )}
+            {t.footer && <footer>{t.footer}</footer>}
+          </article>
+        )
+        return photoMenu && selectable(t) ? (
+          <MenuContextTrigger key={t.id} render={tile} payload={t.id} />
+        ) : (
+          tile
+        )
+      })}
+    </div>
+  )
   return (
-    <div className="ig-wrap">
-      <Tools>
-        <Input
-          aria-label={placeholder}
-          className="max-w-sm min-w-36 flex-1"
-          value={query}
-          onChange={(e) => {
-            search(e.target.value)
-            clear()
-          }}
-          placeholder={placeholder}
-        />
-        {tools}
-        <span className="ml-auto text-xs text-muted-foreground">
-          {visible.length} 项
-        </span>
-        {!list && (
-          <input
-            className="w-20 accent-primary"
-            type="range"
-            aria-label="缩略图大小"
-            min="128"
-            max="340"
-            value={width}
-            onChange={(e) => resize(+e.target.value)}
+    <div
+      className={
+        photoMenu
+          ? flat
+            ? "ig-wrap ig-photos ig-settings"
+            : "ig-wrap ig-photos"
+          : "ig-wrap"
+      }
+      onKeyDown={(e) => {
+        if (
+          !photoMenu ||
+          !e.currentTarget.contains(e.target as Node) ||
+          (e.target as HTMLElement).closest(
+            "input:not([type=checkbox]),textarea,select,[contenteditable=true]"
+          )
+        )
+          return
+        if (e.key === "Escape") {
+          stopDrag()
+          clear()
+        }
+        if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "a") {
+          e.preventDefault()
+          selectAll()
+        }
+      }}
+    >
+      {(!photoMenu || !selected.length) && (
+        <Tools>
+          <Input
+            aria-label={placeholder}
+            className="max-w-sm min-w-36 flex-1"
+            value={query}
+            onChange={(e) => {
+              search(e.target.value)
+              clear()
+            }}
+            placeholder={placeholder}
           />
-        )}
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          aria-label="切换视图"
-          onClick={() => toggle(!list)}
-        >
-          {list ? <Grid2x2 /> : <List />}
-        </Button>
-        {!!allowed.length && (
-          <Action on={() => pick(allowed.map((t) => t.id))}>全选</Action>
-        )}
-      </Tools>
+          {tools}
+          {photoMenu && (
+            <span className="hidden text-xs text-muted-foreground xl:inline">
+              拖动框选 · Shift 连选 · 双击预览
+            </span>
+          )}
+          <span className="ml-auto text-xs text-muted-foreground">
+            {visible.length} 项
+          </span>
+          {!list && (
+            <input
+              className="w-20 accent-primary"
+              type="range"
+              aria-label="缩略图大小"
+              min="128"
+              max="340"
+              value={width}
+              onChange={(e) => resize(+e.target.value)}
+            />
+          )}
+          {!flat && (
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              aria-label="切换视图"
+              onClick={() => toggle(!list)}
+            >
+              {list ? <Grid2x2 /> : <List />}
+            </Button>
+          )}
+          {!!allowed.length && (
+            <Action
+              on={
+                photoMenu
+                  ? () => {
+                      gridRef.current?.focus({ preventScroll: true })
+                      selectAll()
+                    }
+                  : selectAll
+              }
+            >
+              全选
+            </Action>
+          )}
+        </Tools>
+      )}
       {children}
       {!!selected.length && (
         <div className="ig-bar">
           <Tools>
             <b>已选 {selected.length}</b>
-            <Action
-              on={() =>
-                pick(
-                  allowed.filter((t) => !ids.includes(t.id)).map((t) => t.id)
-                )
-              }
-            >
-              反选
-            </Action>
+            {!photoMenu && (
+              <Action
+                on={() =>
+                  pick(
+                    allowed.filter((t) => !picked.has(t.id)).map((t) => t.id)
+                  )
+                }
+              >
+                反选
+              </Action>
+            )}
             {buttons}
           </Tools>
+          {selectionPanel?.(selected)}
         </div>
       )}
       {menu && !!selected.length && (
@@ -244,134 +628,24 @@ export function Gallery<T extends Tile>({
           {query && <Action on={() => search("")}>清除搜索</Action>}
         </div>
       )}
-      <div
-        className={"ig-grid " + (list ? "ig-list" : "")}
-        style={{
-          columnWidth: list ? undefined : width,
-          gridTemplateColumns: list
-            ? "1fr"
-            : "repeat(auto-fill,minmax(min(100%," + width + "px),1fr))",
-        }}
-        onPointerDown={(e) => {
-          blocked.current = false
-          if (
-            e.pointerType === "mouse" &&
-            e.button === 0 &&
-            !(e.target as HTMLElement).closest(
-              "input,footer,button:not(.ig-main)"
-            )
-          )
-            drag.current = [e.clientX, e.clientY]
-        }}
-        onPointerMove={(e) => {
-          if (!drag.current || e.buttons !== 1) return
-          const [x, y] = drag.current,
-            l = Math.min(x, e.clientX),
-            r = Math.max(x, e.clientX),
-            t = Math.min(y, e.clientY),
-            b = Math.max(y, e.clientY)
-          if (!blocked.current && b - t + r - l < 8) return
-          blocked.current = true
-          e.currentTarget.setPointerCapture(e.pointerId)
-          draw([l, t, r - l, b - t])
-          const hits = Array.from(
-            e.currentTarget.querySelectorAll<HTMLElement>("[data-tile]")
-          )
-            .filter((el) => {
-              const rect = el.getBoundingClientRect()
-              return (
-                rect.left < r &&
-                rect.right > l &&
-                rect.top < b &&
-                rect.bottom > t
-              )
-            })
-            .map((el) => el.dataset.tile!)
-          pick(hits)
-        }}
-        onPointerUp={() => {
-          drag.current = null
-          draw(null)
-        }}
-        onLostPointerCapture={() => {
-          drag.current = null
-          draw(null)
-        }}
-      >
-        {visible.map((t) => (
-          <article
-            key={t.id}
-            data-tile={t.id}
-            data-picked={ids.includes(t.id)}
-            onContextMenu={(e) => {
-              if (!selectable(t)) return
-              e.preventDefault()
-              if (!ids.includes(t.id)) pick([t.id])
-              context([
-                Math.max(0, Math.min(innerWidth - 250, e.clientX)),
-                Math.min(innerHeight * 0.4, e.clientY),
-              ])
-            }}
-          >
-            <button
-              className="ig-main"
-              onClick={(e) => {
-                if (blocked.current) return
-                if (
-                  (e.shiftKey || e.ctrlKey || e.metaKey || selected.length) &&
-                  selectable(t)
-                )
-                  flip(t, e.shiftKey)
-                else if (open) open(t)
-                else show(t.id)
-              }}
-            >
-              <div className="ig-cover">
-                {t.photo ? (
-                  <Picture
-                    photo={t.photo}
-                    className="object-cover object-top"
-                  />
-                ) : (
-                  t.content || <UserRound size={42} strokeWidth={1} />
-                )}
-                {t.hoverPhoto && (
-                  <span className="im-hover">
-                    <Picture
-                      photo={t.hoverPhoto}
-                      className="object-cover object-top"
-                    />
-                  </span>
-                )}
-                {t.badge && <small>{t.badge}</small>}
-              </div>
-              <div className="ig-caption">
-                <strong title={t.title}>{t.title}</strong>
-                <span title={t.info}>{t.info || "—"}</span>
-              </div>
-            </button>
-            {selectable(t) && (
-              <input
-                type="checkbox"
-                checked={ids.includes(t.id)}
-                aria-label={"选择 " + t.title}
-                onChange={() => {}}
-                onClick={(e) => flip(t, e.shiftKey)}
-              />
-            )}
-            {t.photo && (
-              <button
-                className="ig-zoom"
-                aria-label={"预览 " + t.title}
-                onClick={() => show(t.id)}
-              >
-                <ZoomIn size={16} />
-              </button>
-            )}
-            {t.footer && <footer>{t.footer}</footer>}
-          </article>
-        ))}
-      </div>
+      {photoMenu ? (
+        <DropdownMenu
+          onPayloadChange={(id) => {
+            if (typeof id === "string") {
+              aim(id)
+              const target = allowed.find((t) => t.id === id)
+              if (target && !picked.has(id)) selectPhoto(target, false, false)
+            }
+          }}
+        >
+          {grid}
+          <DropdownMenuContent className="w-52">
+            {menuItems(targets)}
+          </DropdownMenuContent>
+        </DropdownMenu>
+      ) : (
+        grid
+      )}
       {box && (
         <div
           className="pointer-events-none fixed z-30 border border-primary bg-primary/15"

@@ -1,16 +1,9 @@
-import {
-  references,
-  recommended,
-  isIdentity,
-  makeSet,
-  purpose,
-  group,
-  words,
-  withFields,
-} from "./reference-model"
+import { references } from "./reference-model"
+import { byTime, field } from "./creation"
 import { MediaPicker } from "./media-picker"
-import { Fragment, useState, useRef } from "react"
-import { Star, ArrowLeft, Camera, Plus } from "lucide-react"
+import { useState, useRef } from "react"
+import { ArrowLeft, Camera, Plus } from "lucide-react"
+import { DropdownMenuItem, DropdownMenuSeparator } from "@/ui/dropdown-menu"
 import { Button } from "@/ui/button"
 import { Input } from "@/ui/input"
 import { Choose, Picture } from "./controls"
@@ -20,10 +13,8 @@ import {
   blank,
   caption,
   defaultsFor,
-  matchesPrompt,
-  promptVersion,
-  subjects,
-  available,
+  settingTags,
+  photoTags,
   relatedTo,
   renderPrompt,
   type Item,
@@ -39,8 +30,6 @@ export type Workspace = {
   applyItem: (i: Item, p?: Photo) => void
   persist: (items: Item[], done?: () => void) => void
 }
-const angles = ["正面", "左45°", "右45°", "左侧", "右侧", "背面"]
-const frames = ["证件照", "半身照", "全身照"]
 const unique = (a: string[]) => Array.from(new Set(a.filter(Boolean)))
 const split = (s = "") =>
   s
@@ -61,13 +50,52 @@ const fresh = (item: Item, fields: Fields) => ({
 })
 const titleOf = (i: Item) =>
   [
-    i.fields.presetName || i.fields.model,
+    i.fields.model || i.fields.presetName || i.fields.provider || "未记录模型",
     i.fields.seed && "Seed " + i.fields.seed,
   ]
     .filter(Boolean)
     .join(" · ")
-const slot = (p: Photo) => [p.role, p.angle].join(" · ")
-const slots = frames.flatMap((f) => angles.map((a) => f + " · " + a))
+const promptOf = (i: Item) =>
+  (i.fields.resolved || renderPrompt(i.fields)).trim()
+function creationKey(i: Item) {
+  const inputs = i.photos
+    .filter((p) => !p.disabled)
+    .map((p) => JSON.stringify([p.src, p.crop || ""]))
+    .sort()
+  const prompt = promptOf(i)
+  const negative = (i.fields.negative || "").trim()
+  return JSON.stringify([
+    inputs,
+    prompt,
+    negative,
+    !inputs.length && !prompt && !negative ? i.id : "",
+  ])
+}
+function creations(runs: Item[]) {
+  const groups = new Map<string, Item[]>()
+  for (const run of [...runs].sort((a, b) => byTime(b) - byTime(a))) {
+    const key = creationKey(run)
+    const group = groups.get(key)
+    if (group) group.push(run)
+    else groups.set(key, [run])
+  }
+  return [...groups.values()].map((attempts) => {
+    const first = attempts[0]
+    const outputs = attempts.flatMap((i) => i.outputs)
+    return {
+      id: first.id,
+      attempts,
+      photo: outputs[0] || first.photos.find((p) => !p.disabled),
+      title: field(first, "scene") || first.fields.promptName || first.name,
+      info: attempts.length + " 次尝试 · " + outputs.length + " 个成片",
+      search: [
+        promptOf(first),
+        first.fields.negative,
+        ...attempts.flatMap((i) => [i.name, titleOf(i)]),
+      ].join(" "),
+    }
+  })
+}
 function build(c: Item, items: Item[], preset?: Item, prompt?: Item) {
   const model =
     preset ||
@@ -109,22 +137,6 @@ function thumb(p?: Photo) {
 function photoSet(list: Photo[]) {
   return Array.from(new Map(list.map((p) => [p.src, p])).values())
 }
-function Favorite({ c, save }: { c: Item; save: (i: Item) => void }) {
-  return (
-    <Button
-      size="icon-sm"
-      variant="ghost"
-      aria-label={c.fields.star ? "取消收藏" : "收藏角色"}
-      onClick={() => save(fresh(c, { star: c.fields.star ? "" : "1" }))}
-    >
-      <Star
-        fill={c.fields.star ? "currentColor" : "none"}
-        className={c.fields.star ? "text-amber-500" : ""}
-      />
-    </Button>
-  )
-}
-
 function ImportCharacters({
   existing,
   persist,
@@ -291,7 +303,6 @@ export function Characters(
         used,
         footer: (
           <>
-            <Favorite c={item} save={(v) => persist([v])} />
             <Action on={() => start(build(item, items))}>
               <Camera />
               创作
@@ -305,7 +316,6 @@ export function Characters(
         (tag === "所有分组和标签" || tags(i).includes(tag)) &&
         !i.shelf &&
         (filter === "全部角色" ||
-          (filter === "收藏" && i.fields.star) ||
           (filter === "有模型" &&
             (i.fields.recommended ||
               history(items, i).some((r) => r.fields.model))) ||
@@ -324,7 +334,7 @@ export function Characters(
   return (
     <main className="ig-page">
       <Tabs
-        names={["全部角色", "收藏", "有原图", "有设定图", "有模型"]}
+        names={["全部角色", "有原图", "有设定图", "有模型"]}
         value={filter}
         set={set}
       />
@@ -378,20 +388,6 @@ export function Characters(
           return (
             <>
               <Action on={() => edit(cs)}>分组与标签</Action>
-              <Action
-                on={() =>
-                  persist(
-                    cs.map((i) =>
-                      fresh(i, {
-                        star: cs.every((c) => c.fields.star) ? "" : "1",
-                      })
-                    ),
-                    clear
-                  )
-                }
-              >
-                {cs.every((c) => c.fields.star) ? "取消收藏" : "收藏"}
-              </Action>
               <Action on={() => plan(cs)}>批量创作</Action>
               <Action
                 on={() =>
@@ -513,8 +509,7 @@ function Batch({
   persist,
   characters,
   close,
-  missing = [],
-}: Workspace & { characters: Item[]; close: () => void; missing?: string[] }) {
+}: Workspace & { characters: Item[]; close: () => void }) {
   const [ids, set] = useState<string[]>([])
   const [weights, weight] = useState("")
   const [count, num] = useState("1")
@@ -524,32 +519,23 @@ function Batch({
       i.kind === "prompt" && !i.fields.fragment && !!i.fields.prompt && !i.shelf
   )
   const models = items.filter((i) => i.kind === "preset" && !i.shelf)
-  const list = missing.length ? missing : ids
   const ws = weights.trim() ? unique(split(weights)) : [""]
-  const total = characters.length * list.length * ws.length
+  const total = characters.length * ids.length * ws.length
   const jobs =
     total <= 200
       ? characters.flatMap((c) =>
-          list.flatMap((key) =>
+          ids.flatMap((key) =>
             ws.map((w) => {
-              let draft = build(
+              const draft = build(
                 c,
                 items,
                 models.find((v) => v.id === preset),
                 prompts.find((v) => v.id === key)
               )
-              if (missing.length)
-                draft = fresh(draft, {
-                  prompt:
-                    "保持人物身份一致，生成单人" +
-                    key +
-                    "，纯色背景，均匀光照。",
-                  setting: key,
-                })
               const f: Fields = {
                 ...draft.fields,
                 count,
-                stage: missing.length ? "设定补图" : "批量生成",
+                stage: "批量生成",
               }
               if (w) f.weight = w
               f.resolved = renderPrompt(f)
@@ -571,30 +557,26 @@ function Batch({
       ? "当前模型未配置 LoRA"
       : ""
   return (
-    <Modal title={missing.length ? "批量补图" : "批量创作"} close={close}>
+    <Modal title="批量创作" close={close}>
       <p>{characters.map((c) => c.name).join("、")}</p>
-      {missing.length ? (
-        <p>{missing.join("、")}</p>
-      ) : (
-        <div className="grid max-h-64 gap-2 overflow-auto sm:grid-cols-2">
-          {prompts.map((p) => (
-            <label key={p.id}>
-              <input
-                type="checkbox"
-                checked={ids.includes(p.id)}
-                onChange={() =>
-                  set(
-                    ids.includes(p.id)
-                      ? ids.filter((k) => k !== p.id)
-                      : [...ids, p.id]
-                  )
-                }
-              />{" "}
-              {p.name}
-            </label>
-          ))}
-        </div>
-      )}
+      <div className="grid max-h-64 gap-2 overflow-auto sm:grid-cols-2">
+        {prompts.map((p) => (
+          <label key={p.id}>
+            <input
+              type="checkbox"
+              checked={ids.includes(p.id)}
+              onChange={() =>
+                set(
+                  ids.includes(p.id)
+                    ? ids.filter((k) => k !== p.id)
+                    : [...ids, p.id]
+                )
+              }
+            />{" "}
+            {p.name}
+          </label>
+        ))}
+      </div>
       <select
         className="rounded-lg border bg-card p-2"
         value={preset}
@@ -649,78 +631,26 @@ function Batch({
 
 type DetailProps = Workspace & { c: Item; back: () => void }
 function Detail(w: DetailProps) {
-  const { c, items, start, open, persist, back, applyItem } = w
-  const recommend = (list: Item[], enable: boolean, done?: () => void) =>
-    persist(
-      list.map((r) =>
-        withFields(r, {
-          characters: [
-            ...words(r.fields.characters).filter((id) => id !== c.id),
-            ...(enable ? [c.id] : []),
-          ].join(","),
-        })
-      ),
-      done
-    )
-  const [tab, set] = useState("概览")
-  const [batch, plan] = useState<string[] | null>(null)
-  const runs = history(items, c),
-    outputs = runs.flatMap((i) => i.outputs)
+  const { c, items, back, open, start, applyItem } = w
+  const [focus, preview] = useState<Photo | null>(null)
+  const [tab, set] = useState("设定图")
+  const [selected, select] = useState("")
   const photos = live(c),
-    refs = defaultsFor(c)
-  const presets = items.filter((i) => i.kind === "preset" && !i.shelf)
-  const preferred = presets.find((i) => i.id === c.fields.recommended)
-  const gaps = slots.filter((k) => !photos.some((p) => slot(p) === k))
-  const [all, expand] = useState(false)
-  const prompts = items.filter(
-    (i) =>
-      i.kind === "prompt" &&
-      !i.fields.fragment &&
-      !i.shelf &&
-      (all ||
-        runs.some((r) => matchesPrompt(r, i)) ||
-        c.fields["prompt." + i.id])
-  )
-  const save = (i: Item) => persist([i])
-  const link = (i: Item) =>
-    save(
-      fresh(c, { ["prompt." + i.id]: c.fields["prompt." + i.id] ? "" : "1" })
-    )
-  const [binding, bind] = useState<Item | null>(null)
-  const [profile, setProfile] = useState<Item | null>(null)
-  const nav = [
-    "概览",
-    "原图",
-    "设定图",
-    "成片",
-    "模型与训练",
-    "提示词",
-    "推荐参考",
-    "创作记录",
-    "已移除",
-  ]
-  const cards = (list: Item[]) =>
-    list.map((i) => (
-      <button
-        key={i.id}
-        className="flex min-w-0 items-center gap-3 text-left"
-        onClick={() => open(i)}
-      >
-        {thumb(i.outputs[0] || i.photos[0])}
-        <span className="grid min-w-0">
-          <b className="truncate">{i.name}</b>
-          <span className="ig-sub truncate">
-            {i.outputs.length ? titleOf(i) : "待回填"}
-          </span>
-        </span>
-      </button>
-    ))
-  const featured = runs.filter((i) =>
-    i.outputs.some(
-      (p) =>
-        i.meta?.["star." + p.src] || Number(i.meta?.["score." + p.src]) >= 4
-    )
-  )
+    runs = history(items, c)
+  const groups = creations(runs)
+  const group = groups.find((g) => g.attempts.some((i) => i.id === selected))
+  const first = group?.attempts[0]
+  const counts = {
+    原图: photos.filter((p) => p.role === "原图").length,
+    设定图: photos.filter((p) => p.role !== "原图").length,
+    创作: groups.length,
+    成片: runs.reduce((n, i) => n + i.outputs.length, 0),
+  }
+  function visit(name: string, id = "") {
+    set(name)
+    select(id)
+  }
+  const viewCreation = (i: Item) => visit("创作", i.id)
   return (
     <main className="ig-page">
       <Tools>
@@ -728,7 +658,6 @@ function Detail(w: DetailProps) {
           <ArrowLeft />
           角色库
         </Action>
-        <span className="ig-sub">{c.fields.group}</span>
       </Tools>
       <div className="flex flex-wrap items-center gap-4">
         <div className="h-28 w-24 overflow-hidden rounded-xl bg-muted">
@@ -736,444 +665,147 @@ function Detail(w: DetailProps) {
             <Picture photo={cover(c)!} className="object-cover object-top" />
           )}
         </div>
-        <div className="grid min-w-0 flex-1 gap-1">
-          <Tools>
-            <h2 className="text-xl font-semibold">{c.name}</h2>
-            <Favorite c={c} save={save} />
-          </Tools>
-          <p className="ig-sub">
-            {[c.fields.alias, c.fields.tags].filter(Boolean).join(" · ")}
+        <div className="grid min-w-40 flex-1 gap-1">
+          <h2 className="text-xl font-semibold">{c.name}</h2>
+          <p className="line-clamp-3 whitespace-pre-wrap">
+            {[c.fields.age, c.fields.identity, c.note]
+              .filter(Boolean)
+              .join(" · ")}
           </p>
-          <p>
-            {photos.length} 张素材　{outputs.length} 张成片　{runs.length}{" "}
-            次创作
+          <p className="ig-sub">
+            {[c.fields.alias, c.fields.group, c.fields.tags]
+              .filter(Boolean)
+              .join(" · ")}
           </p>
         </div>
         <Tools>
           <Action on={() => open(c)}>编辑角色</Action>
-          <Action on={() => plan([])}>批量创作</Action>
           <Action active on={() => start(build(c, items))}>
             <Camera />
             开始创作
           </Action>
         </Tools>
       </div>
-      <Tabs names={nav} value={tab} set={set} />
-      {tab === "概览" && (
-        <div className="grid gap-4 lg:grid-cols-2">
-          <section className="ig-card">
-            <b>人物档案</b>
-            <p className="whitespace-pre-wrap">
-              {[c.fields.age, c.fields.identity, c.note]
-                .filter(Boolean)
-                .join("\n") || "暂无人物描述"}
-            </p>
-            <b>默认参考 · {refs.length}</b>
-            <Tools>
-              {refs.map((p) => (
-                <button
-                  key={p.src}
-                  title={caption(p)}
-                  onClick={() => set("原图")}
-                >
-                  {thumb(p)}
-                </button>
-              ))}
-              <Action on={() => set("原图")}>管理参考</Action>
-            </Tools>
-          </section>
-          <section className="ig-card">
-            <b>
-              设定完整度　{slots.length - gaps.length} / {slots.length}
-            </b>
-            <progress
-              className="w-full accent-primary"
-              max={slots.length}
-              value={slots.length - gaps.length}
-            />
-            <p className="ig-sub">
-              {frames
-                .map(
-                  (f) =>
-                    f +
-                    " 缺 " +
-                    gaps.filter((s) => s.startsWith(f)).length +
-                    " 个角度"
-                )
-                .join("　")}
-            </p>
-            <Tools>
-              <Action on={() => set("设定图")}>查看矩阵</Action>
-              <Action on={() => set("模型与训练")}>
-                {preferred?.name || "设置推荐模型"}
-              </Action>
-            </Tools>
-          </section>
-          <section className="ig-card">
-            <b>最近创作</b>
-            {runs.length ? cards(runs.slice(0, 3)) : "还没有创作记录"}
-          </section>
-          <section className="ig-card">
-            <b>精选成片</b>
-            {featured.length
-              ? cards(featured.slice(0, 3))
-              : "收藏或评为四星以上的成片将在这里展示"}
-          </section>
-        </div>
-      )}
-      {["原图", "设定图", "成片", "已移除"].includes(tab) && (
-        <Assets key={tab} {...w} tab={tab} runs={runs} plan={plan} />
-      )}
-      {tab === "创作记录" && (
-        <Gallery
-          tiles={runs.map((item) => ({
-            item,
-            id: item.id,
-            title: item.name,
-            photo: item.outputs[0] || item.photos[0],
-            info: titleOf(item),
-            badge: item.outputs.length
-              ? item.outputs.length + " 张成片"
-              : "待回填",
-            search: Object.values(item.fields).join(" "),
-            footer: <Action on={() => applyItem(item)}>复用输入</Action>,
-          }))}
-          open={(v) => open(v.item)}
-          empty="还没有创作记录"
-          actions={(v, clear) => (
-            <Action
-              on={() =>
-                persist(
-                  v.map((t) => ({ ...t.item, shelf: "archive" })),
-                  clear
-                )
-              }
-            >
-              归档
-            </Action>
-          )}
-        />
-      )}
-      {tab === "推荐参考" && (
-        <Gallery
-          open={(t) => open(t.item)}
-          actions={(selected, clear) => {
-            const list = selected.map((t) => t.item)
-            return (
-              <>
-                <Action on={() => recommend(list, true, clear)}>
-                  批量推荐
-                </Action>
-                <Action on={() => recommend(list, false, clear)}>
-                  取消所选推荐
-                </Action>
-                <Action
-                  active
-                  on={() =>
-                    start(
-                      apply(
-                        build(c, items),
-                        list.length === 1 ? list[0] : makeSet(list),
-                        items
-                      )
-                    )
-                  }
-                >
-                  组合创作
-                </Action>
-              </>
-            )
-          }}
-          tiles={references(items)
-            .filter((r) => !isIdentity(r))
-            .sort(
-              (a, b) => Number(recommended(b, c)) - Number(recommended(a, c))
-            )
-            .map((r) => ({
-              id: r.id,
-              title: r.name,
-              photo: r.photos[0],
-              badge: recommended(r, c)
-                ? "已推荐"
-                : group(r)
-                  ? "参考组合"
-                  : purpose(r.photos[0]),
-              info: r.fields.tags,
-              item: r,
-              footer: (
-                <>
-                  <Action on={() => recommend([r], !recommended(r, c))}>
-                    {recommended(r, c) ? "取消推荐" : "推荐"}
-                  </Action>
-                  <Action on={() => start(apply(build(c, items), r, items))}>
-                    创作
-                  </Action>
-                  <Action on={() => open(r)}>详情</Action>
-                </>
-              ),
-            }))}
-        />
-      )}
-      {tab === "提示词" && (
-        <>
-          <Tools>
-            <Action active={!all} on={() => expand(false)}>
-              关联与使用过的提示词
-            </Action>
-            <Action active={all} on={() => expand(true)}>
-              全部提示词
-            </Action>
-          </Tools>
-          <Gallery
-            tiles={prompts.map((item) => {
-              const matches = runs.filter((i) => matchesPrompt(i, item))
-              return {
-                id: item.id,
-                item,
-                title: item.name,
-                info: matches.length + " 次创作 · v" + promptVersion(item),
-                search: item.fields.prompt,
-                photo: matches.find((i) => i.outputs.length)?.outputs[0],
-                content: (
-                  <p className="line-clamp-6 p-4 text-xs">
-                    {item.fields.prompt}
-                  </p>
-                ),
-                footer: (
-                  <>
-                    <Action on={() => link(item)}>
-                      {c.fields["prompt." + item.id] ? "取消固定" : "固定"}
-                    </Action>
-                    <Action on={() => start(build(c, items, undefined, item))}>
-                      创作
-                    </Action>
-                  </>
-                ),
-              }
-            })}
-            placeholder="搜索提示词"
-            open={(v) => open(v.item)}
-            empty="暂无关联，切换到全部提示词即可固定"
-            actions={(v, clear) => (
-              <Action
-                on={() =>
-                  persist(
-                    [
-                      fresh(
-                        c,
-                        Object.fromEntries(
-                          v.map((t) => ["prompt." + t.id, "1"])
-                        )
-                      ),
-                    ],
-                    clear
-                  )
-                }
-              >
-                批量固定
-              </Action>
-            )}
-          />
-        </>
-      )}
-      {tab === "模型与训练" && (
-        <>
-          <Tools>
-            <b>模型配置</b>
-            <Action on={() => open(blank("preset"))}>新建预设</Action>
-          </Tools>
-          <div className="iw-grid">
-            {presets.map((p) => {
-              const f = p.fields
-              return (
-                <section key={p.id} className="ig-card">
-                  <strong>{p.name}</strong>
-                  <span className="ig-sub">
-                    {f.model} ·{" "}
-                    {runs.filter((i) => i.fields.preset === p.id).length} 次创作
-                  </span>
-                  <span className="line-clamp-2 text-xs" title={f.lora}>
-                    {[f.lora, f.weight, f.steps && f.steps + " 步", f.size]
-                      .filter(Boolean)
-                      .join(" · ")}
-                  </span>
-                  <Tools>
-                    {p.fields.characters?.split(",").includes(c.id) && (
-                      <span className="text-primary">推荐搭配</span>
-                    )}
-                    <Action on={() => open(p)}>预设详情</Action>
-                    <Action on={() => setProfile(p)}>角色参数</Action>
-                    <Action on={() => bind(p)}>
-                      参考 {defaultsFor(c, p.id).length}
-                    </Action>
-                  </Tools>
-                  <Tools>
-                    <Action
-                      active={p === preferred}
-                      on={() =>
-                        save(
-                          fresh(c, {
-                            recommended: p === preferred ? "" : p.id,
-                          })
-                        )
-                      }
-                    >
-                      {p === preferred ? "已推荐" : "设为推荐"}
-                    </Action>
-                    <Action on={() => start(build(c, items, p))}>创作</Action>
-                  </Tools>
-                </section>
-              )
-            })}
-          </div>
-          <Tools>
-            <b>
-              训练集 ·{" "}
-              {
-                photos.filter((p) => p.use?.includes("训练") && available(p))
-                  .length
-              }{" "}
-              张
-            </b>
-            <Action on={() => set("原图")}>管理素材</Action>
-          </Tools>
-          <Tools>
-            {photos
-              .filter((p) => p.use?.includes("训练") && available(p))
-              .map((p) => (
-                <div key={p.src}>
-                  {thumb(p)}
-                  <small>{p.dataSet || "默认"}</small>
-                </div>
-              ))}
-          </Tools>
-          <Tools>
-            <Action
-              on={() => {
-                location.hash = "training/" + c.id
-              }}
-            >
-              查看模型训练
-            </Action>
-            <Action
-              on={() =>
-                w.train?.(
-                  photos.filter(available).map((p) => ({ ...p, origin: c.id }))
-                )
-              }
-            >
-              从角色素材建集
-            </Action>
-          </Tools>
-        </>
-      )}
-      {profile && (
-        <EditFields
-          title={profile.name + " · 角色专属配置"}
-          initial={c.fields}
-          fields={{
-            ["params." + profile.id]: "专属参数或补充要求",
-            ["identity." + profile.id]: "专属人物描述",
-            ["negative." + profile.id]: "专属负面提示词",
-          }}
-          close={() => setProfile(null)}
-          submit={(f) => save(fresh(c, f))}
-        />
-      )}
-      {binding && (
-        <Modal title={binding.name + " · 专属参考"} close={() => bind(null)}>
-          <Tools>
-            <Action
-              on={() =>
-                persist([fresh(c, { ["refs." + binding.id]: "" })], () =>
-                  bind(null)
-                )
-              }
-            >
-              恢复通用参考
-            </Action>
-            <Action
-              on={() =>
-                persist([fresh(c, { ["refs." + binding.id]: "none" })], () =>
-                  bind(null)
-                )
-              }
-            >
-              不使用参考
-            </Action>
-          </Tools>
-          <Gallery
-            tiles={photos.filter(available).map((photo) => ({
-              id: photo.src,
-              photo,
-              title: caption(photo),
-              badge: defaultsFor(c, binding.id).some((p) => p.src === photo.src)
-                ? "当前使用"
-                : "",
-            }))}
-            actions={(v) => (
-              <Action
-                on={() =>
-                  persist(
-                    [
-                      fresh(c, {
-                        ["refs." + binding.id]: v.map((t) => t.id).join(","),
-                      }),
-                    ],
-                    () => bind(null)
-                  )
-                }
-              >
-                替换专属参考
-              </Action>
-            )}
-          />
-        </Modal>
-      )}
-      {batch && (
-        <Batch
+      <div className="ig-tabs">
+        {Object.entries(counts).map(([name, count]) => (
+          <button
+            key={name}
+            aria-pressed={tab === name}
+            onClick={() => visit(name)}
+          >
+            {name} <span className="tabular-nums">{count}</span>
+          </button>
+        ))}
+      </div>
+      {tab !== "创作" ? (
+        <Assets
+          key={tab}
           {...w}
-          characters={[c]}
-          missing={batch}
-          close={() => plan(null)}
+          tab={tab}
+          runs={runs}
+          viewCreation={viewCreation}
         />
+      ) : !group || !first ? (
+        <Gallery
+          tiles={groups}
+          open={(g) => select(g.id)}
+          selectable={() => false}
+          size={222}
+          placeholder="搜索创作、提示词或模型"
+          empty="还没有创作"
+        />
+      ) : (
+        <>
+          <Tools>
+            <Action on={() => select("")}>
+              <ArrowLeft />
+              全部创作
+            </Action>
+            <strong className="min-w-0 flex-1">{group.title}</strong>
+            <Action active on={() => applyItem(first)}>
+              再试一次
+            </Action>
+          </Tools>
+          <section className="ig-card">
+            {first.photos.some((p) => !p.disabled) && (
+              <Tools>
+                {first.photos
+                  .filter((p) => !p.disabled)
+                  .map((p, n) => (
+                    <button
+                      key={n}
+                      title={caption(p)}
+                      onClick={() => preview(p)}
+                    >
+                      {thumb(p)}
+                    </button>
+                  ))}
+              </Tools>
+            )}
+            <p className="whitespace-pre-wrap">
+              {promptOf(first) || "未记录提示词"}
+            </p>
+            {first.fields.negative && (
+              <details>
+                <summary>负面提示词</summary>
+                {first.fields.negative}
+              </details>
+            )}
+          </section>
+          <Tools>
+            <b>{group.info}</b>
+          </Tools>
+          <div className="flex gap-2 overflow-x-auto">
+            {group.attempts.map((i, n) => (
+              <button
+                className="ig-card shrink-0 text-left"
+                key={i.id}
+                onClick={() => open(i)}
+              >
+                <b>
+                  尝试 {group.attempts.length - n} · {titleOf(i)}
+                </b>
+                <span className="ig-sub">
+                  {new Date(byTime(i)).toLocaleString()} ·{" "}
+                  {i.outputs.length ? i.outputs.length + " 个成片" : "待回填"}
+                </span>
+              </button>
+            ))}
+          </div>
+          <Assets key={group.id} {...w} tab="成片" runs={group.attempts} />
+        </>
+      )}
+      {focus && (
+        <Modal title={focus.detail || focus.role} close={() => preview(null)}>
+          <div className="h-[68vh]">
+            <Picture full photo={focus} className="object-contain" />
+          </div>
+        </Modal>
       )}
     </main>
   )
 }
 
-const attrs = {
-  role: ["分类", ...subjects],
-  angle: ["角度", ...angles],
-  age: "年龄",
-  look: "服装与造型",
-  expression: "表情",
-  hair: "发型",
-  makeup: "妆容",
-  pose: "姿态",
-  rank: "参考顺序（数字越小越靠前）",
-  dataSet: "训练集与版本",
-  memo: "标注与备注",
-  rating: ["评分", "1", "2", "3", "4", "5"],
-}
-type Asset = Tile & {
-  photo: Photo
-  rating: string
-  favorite: string
-  item?: Item
-}
-function Assets(
-  w: DetailProps & { tab: string; runs: Item[]; plan: (s: string[]) => void }
-) {
-  const { tab, c, items, persist, open, start, applyItem, runs, plan } = w
-  const result = tab === "成片",
-    setting = tab === "设定图",
-    removed = tab === "已移除"
-  const [filter, set] = useState("全部")
-  const [mode, change] = useState(setting ? "设定矩阵" : "图库")
-  const [cells, mark] = useState<string[]>([])
+type Asset = Tile & { photo: Photo; item?: Item }
 
-  const [editing, edit] = useState<Asset[]>([])
+function Assets(
+  w: DetailProps & {
+    tab: string
+    runs: Item[]
+    viewCreation?: (i: Item) => void
+  }
+) {
+  const { tab, c, items, persist, open, runs, viewCreation } = w
+  const result = tab === "成片",
+    setting = tab === "设定图"
+  const [filter, set] = useState("全部")
+  const [tagging, tag] = useState("")
+  const selectionKey = (v: Asset[]) => JSON.stringify(v.map((t) => t.id))
+  const [removing, remove] = useState<{
+    photos: Asset[]
+    clear: () => void
+  } | null>(null)
+  const importRole = setting ? "设定图" : "原图"
   const [library, pick] = useState(false)
   const [status, tell] = useState("")
   const [drag, hover] = useState(false)
@@ -1183,66 +815,42 @@ function Assets(
     setting ? p.role !== "原图" : p.role === "原图"
   )
   const tiles: Asset[] = result
-    ? runs.flatMap((item) =>
-        item.outputs.map((photo, index) => {
-          const rating = item.meta?.["score." + photo.src] || "",
-            favorite = item.meta?.["star." + photo.src] || ""
+    ? runs.flatMap((item, n) =>
+        item.outputs.map((output, index) => {
+          const photo = {
+            ...output,
+            tags: item.meta?.["tags." + output.src] ?? output.tags ?? "",
+          }
           return {
             item,
             photo,
             id: item.id + "-" + index,
-            title: item.name,
-            info: titleOf(item),
+            title: viewCreation
+              ? field(item, "scene") || item.name
+              : "尝试 " + (runs.length - n) + " · " + titleOf(item),
+            info: [viewCreation && titleOf(item), ...photoTags(photo)]
+              .filter(Boolean)
+              .join(" · "),
             search: [
               ...Object.values(item.fields),
               ...item.photos.map(caption),
               item.note,
             ].join(" "),
-            rating,
-            favorite,
-            badge: [favorite && "收藏", rating && rating + " 星"]
-              .filter(Boolean)
-              .join(" · "),
           }
         })
       )
-    : (removed ? c.photos.filter((p) => p.removed) : selected).map((photo) => ({
+    : selected.map((photo) => ({
         id: photo.src,
         photo,
-        title: photo.detail || photo.role,
-        info: caption({ ...photo, detail: "" }),
-        rating: photo.rating || "",
-        favorite: photo.favorite || "",
-        badge: [
-          photo.preferred && "首选",
-          photo.favorite && "收藏",
-          photo.rating && photo.rating + " 星",
-          photo.use,
-        ]
-          .filter(Boolean)
-          .join(" · "),
+        title: photo.detail || (photo.role === "原图" ? "原图" : "设定图"),
+        info: photoTags(photo).join(" · "),
       }))
-  const tags = (t: Asset) =>
-    [
-      t.photo.angle ? slot(t.photo) : "",
-      t.favorite && "收藏",
-      t.rating && t.rating + " 星",
-      ...split(t.photo.use),
-      t.photo.age,
-      t.photo.angle,
-      t.photo.role,
-      t.photo.look,
-      t.photo.dataSet,
-      t.item?.fields.presetName,
-      t.item?.fields.model,
-      t.item?.fields.promptName,
-      t.item?.fields.weight,
-    ].filter(Boolean) as string[]
+  const tags = (t: Asset) => photoTags(t.photo)
   const filters = unique(["全部", ...tiles.flatMap(tags)])
-  const shown = tiles.filter(
-    (t) =>
-      !filters.includes(filter) || filter === "全部" || tags(t).includes(filter)
-  )
+  const shown =
+    filter === "全部" || !filters.includes(filter)
+      ? tiles
+      : tiles.filter((t) => tags(t).includes(filter))
   function update(list: Asset[], fn: (p: Photo) => Photo, done?: () => void) {
     persist(
       [
@@ -1256,41 +864,18 @@ function Assets(
       done
     )
   }
-  function rate(list: Asset[], field: "star" | "score", value: string) {
-    if (!result)
-      return update(list, (p) => ({
-        ...p,
-        [field === "star" ? "favorite" : "rating"]: value,
-      }))
-    persist(
-      [...new Set(list.map((t) => t.item!))].map((i) => ({
-        ...i,
-        meta: {
-          ...i.meta,
-          ...Object.fromEntries(
-            list
-              .filter((t) => t.item === i)
-              .map((t) => [field + "." + t.photo.src, value])
-          ),
-        },
-      }))
-    )
-  }
   function add(photos: Photo[], done?: () => void) {
-    const [role, angle] =
-      cells.length === 1
-        ? cells[0].split(" · ")
-        : [setting ? "造型" : "原图", ""]
+    const role = importRole
     const existing = new Set(live(c).map((p) => p.src))
     const fresh = photoSet(photos)
       .filter((p) => !existing.has(p.src))
-      .map((p) => ({ ...p, role, angle, removed: "", use: "" }))
+      .map((p) => ({ ...p, role, angle: "", removed: "", use: "" }))
     if (!fresh.length) {
       tell("图片都已在角色库中，已跳过重复项")
       done?.()
       return
     }
-    persist([{ ...c, photos: photoSet([...fresh, ...c.photos]) }], () => {
+    persist([{ ...c, photos: photoSet([...c.photos, ...fresh]) }], () => {
       tell(
         "已加入 " +
           fresh.length +
@@ -1298,8 +883,7 @@ function Assets(
           (photos.length - fresh.length) +
           " 张"
       )
-      mark([])
-      change("图库")
+      set("全部")
       done?.()
     })
   }
@@ -1344,143 +928,141 @@ function Assets(
   const source = references(items).flatMap((i) =>
     i.photos.map((p) => ({ ...p, origin: i.id }))
   )
-  function actions(v: Asset[], clear: () => void) {
-    if (removed)
-      return (
-        <Action on={() => update(v, (p) => ({ ...p, removed: "" }), clear)}>
-          恢复
-        </Action>
-      )
-    const first = v[0],
-      fav = v.every((t) => t.favorite)
+  function coverWith(t: Asset, clear: () => void) {
+    const photo = t.photo
+    persist(
+      [
+        {
+          ...fresh(c, { cover: photo.src }),
+          outputs: t.item
+            ? [{ ...photo, role: "封面", origin: t.item.id }]
+            : [],
+        },
+      ],
+      clear
+    )
+  }
+  const destination = setting ? "原图" : "设定图"
+  function move(v: Asset[], clear: () => void) {
+    update(
+      v,
+      (p) => ({ ...p, role: destination, tags: photoTags(p).join(",") }),
+      clear
+    )
+  }
+  function inspect(t: Asset) {
+    if (viewCreation) viewCreation(t.item!)
+    else open(t.item!)
+  }
+  const inspectLabel = viewCreation ? "查看所属创作" : "查看尝试"
+  function photoMenu(v: Asset[], clear: () => void, compact: boolean) {
     return (
       <>
+        {result && v.length === 1 && (
+          <DropdownMenuItem onClick={() => inspect(v[0])}>
+            {inspectLabel}
+          </DropdownMenuItem>
+        )}
+        {!compact && (
+          <>
+            <DropdownMenuItem onClick={() => tag(selectionKey(v))}>
+              编辑标签
+            </DropdownMenuItem>
+            {result ? (
+              <DropdownMenuItem onClick={() => addSettings(v, clear)}>
+                加入设定图
+              </DropdownMenuItem>
+            ) : (
+              <DropdownMenuItem onClick={() => move(v, clear)}>
+                移至{destination}
+              </DropdownMenuItem>
+            )}
+          </>
+        )}
         {v.length === 1 && (
-          <Action
-            on={() => {
-              const photo = first.photo
-              persist(
-                [
-                  {
-                    ...fresh(c, { cover: photo.src }),
-                    outputs: first.item
-                      ? [{ ...photo, role: "封面", origin: first.item.id }]
-                      : [],
-                  },
-                ],
-                clear
-              )
-            }}
-          >
+          <DropdownMenuItem onClick={() => coverWith(v[0], clear)}>
             设为封面
-          </Action>
+          </DropdownMenuItem>
         )}
-        <Action on={() => rate(v, "star", fav ? "" : "1")}>
-          {fav ? "取消收藏" : "收藏"}
-        </Action>
-        <Action
-          on={() =>
-            w.train?.(
-              v.map((t) => ({ ...t.photo, origin: t.item?.id || c.id }))
-            )
-          }
-        >
-          加入训练集
-        </Action>
-        <Action on={() => edit(v)}>{result ? "评分" : "编辑标注"}</Action>
-        {result ? (
+        {!result && (
           <>
-            <Action on={() => addSettings(v, clear)}>转为设定图</Action>
-            {v.length === 1 && (
-              <>
-                <Action on={() => open(first.item!)}>查看记录</Action>
-                <Action on={() => applyItem(first.item!, first.photo)}>
-                  继续创作
-                </Action>
-              </>
-            )}
-          </>
-        ) : (
-          <>
-            {["身份", "体型", "训练", "排除"].map((k) => {
-              const has = v.every((t) => t.photo.use?.includes(k))
-              return (
-                <Action
-                  key={k}
-                  on={() =>
-                    update(v, (p) => ({
-                      ...p,
-                      use: unique([
-                        ...split(p.use).filter(
-                          (u) =>
-                            u !== k && (has || (k !== "排除" && u !== "排除"))
-                        ),
-                        has ? "" : k,
-                      ]).join(","),
-                    }))
-                  }
-                >
-                  {has ? "取消" : ""}
-                  {k}
-                  {k === "训练" ? "素材" : k === "排除" ? "使用" : "参考"}
-                </Action>
-              )
-            })}
-            {setting && v.length === 1 && (
-              <Action
-                on={() =>
-                  persist(
-                    [
-                      {
-                        ...c,
-                        photos: c.photos.map((p) =>
-                          slot(p) === slot(first.photo)
-                            ? { ...p, preferred: p === first.photo ? "1" : "" }
-                            : p
-                        ),
-                      },
-                    ],
-                    clear
-                  )
-                }
-              >
-                设为首选
-              </Action>
-            )}
-            <Action
-              on={() => update(v, (p) => ({ ...p, removed: "1" }), clear)}
+            <DropdownMenuSeparator />
+            <DropdownMenuItem
+              variant="destructive"
+              onClick={() => remove({ photos: v, clear })}
             >
-              移除
-            </Action>
+              从角色移除
+            </DropdownMenuItem>
           </>
         )}
-        <Action
-          active
-          disabled={v.some((t) => !available(t.photo))}
-          on={() =>
-            start({
-              ...build(c, items),
-              photos: v.map((t) => ({
-                ...t.photo,
-                role: result ? "上一步成片" : t.photo.role,
-                origin: t.item?.id || t.photo.origin || c.id,
-              })),
-            })
-          }
-        >
-          选图创作
-        </Action>
       </>
     )
   }
+  function actions(v: Asset[], clear: () => void) {
+    return (
+      <>
+        <Action
+          active={tagging === selectionKey(v)}
+          on={() => tag(tagging === selectionKey(v) ? "" : selectionKey(v))}
+        >
+          编辑标签
+        </Action>
+        {result ? (
+          <Action on={() => addSettings(v, clear)}>加入设定图</Action>
+        ) : (
+          <Action on={() => move(v, clear)}>移至{destination}</Action>
+        )}
+        {result && v.length === 1 && (
+          <Action on={() => inspect(v[0])}>{inspectLabel}</Action>
+        )}
+      </>
+    )
+  }
+  function changeTags(v: Asset[], add: string[], del: Set<string>) {
+    const labels = (p: Photo) =>
+      unique([...photoTags(p).filter((name) => !del.has(name)), ...add]).join(
+        ","
+      )
+    if (!result)
+      return update(
+        v,
+        (p) => ({ ...p, role: importRole, tags: labels(p) }),
+        () => tag("")
+      )
+    const changes = new Map<string, Item>()
+    for (const t of v) {
+      const run = t.item!
+      let next = changes.get(run.id)
+      if (!next) {
+        next = { ...run, meta: { ...run.meta } }
+        changes.set(run.id, next)
+      }
+      next.meta!["tags." + t.photo.src] = labels(t.photo)
+    }
+    persist([...changes.values()], () => tag(""))
+  }
   function addSettings(v: Asset[], clear: () => void) {
-    const ps = v.map((t) => {
-      const [role, angle] = (t.item?.fields.setting || "造型").split(" · ")
-      return { ...t.photo, role, angle, origin: t.item!.id }
-    })
+    const role = "设定图"
+    const ps = v.map((t) => ({ ...t.photo, role, origin: t.item!.id }))
+    const ids = new Set(ps.map((p) => p.src))
     persist(
-      [{ ...c, photos: photoSet([...live(c), ...ps, ...c.photos]) }],
-      clear
+      [
+        {
+          ...c,
+          photos: photoSet([
+            ...ps,
+            ...c.photos.map((p) =>
+              ids.has(p.src)
+                ? { ...p, role, removed: "", tags: photoTags(p).join(",") }
+                : p
+            ),
+          ]),
+        },
+      ],
+      () => {
+        clear()
+        tell("已加入设定图")
+      }
     )
   }
   return (
@@ -1488,7 +1070,7 @@ function Assets(
       className="ig-wrap"
       style={{ outline: drag ? "2px dashed var(--primary)" : "" }}
       onDragOver={(e) => {
-        if (!result && !removed) {
+        if (!result) {
           e.preventDefault()
           hover(true)
         }
@@ -1497,23 +1079,11 @@ function Assets(
       onDrop={(e) => {
         e.preventDefault()
         hover(false)
-        if (!result && !removed) void files(e.dataTransfer.files)
+        if (!result) void files(e.dataTransfer.files)
       }}
     >
-      {!result && !removed && (
+      {!result && (
         <Tools>
-          {setting && (
-            <Choose
-              label="设定视图"
-              value={mode}
-              change={(v) => {
-                change(v)
-                set("全部")
-                mark([])
-              }}
-              options={["设定矩阵", "图库"]}
-            />
-          )}
           <input
             hidden
             type="file"
@@ -1536,153 +1106,100 @@ function Assets(
               e.target.value = ""
             }}
           />
-          <Action
-            active
-            disabled={cells.length > 1}
-            on={() => upload.current?.click()}
-          >
+          <Action active on={() => upload.current?.click()}>
             <Plus />
             上传图片
           </Action>
-          <Action
-            disabled={cells.length > 1}
-            on={() => folder.current?.click()}
-          >
-            导入文件夹
-          </Action>
-          <MediaPicker
-            disabled={cells.length > 1}
-            role={setting ? "造型" : "原图"}
-            add={add}
-          />
-          <Action disabled={cells.length > 1} on={() => pick(true)}>
-            从参考库选择
-          </Action>
-          <span className="ig-sub">{status || "支持拖放和自动去重"}</span>
+          <Action on={() => folder.current?.click()}>导入文件夹</Action>
+          <MediaPicker role={importRole} add={add} />
+          <Action on={() => pick(true)}>从参考库选择</Action>
+          <span role="status" className="ig-sub">
+            {status || "支持拖放和自动去重"}
+          </span>
         </Tools>
       )}
-      {mode === "设定矩阵" ? (
-        <>
-          <Tools>
-            {cells.length ? cells.join("、") : "选择空位上传或创建补图任务"}
-            <Action disabled={!cells.length} on={() => plan(cells)}>
-              批量补图
-            </Action>
-            <Action
-              on={() =>
-                mark(slots.filter((s) => !selected.some((p) => slot(p) === s)))
-              }
-            >
-              选择全部缺失
-            </Action>
-            <Action on={() => mark([])}>清空</Action>
-          </Tools>
-          <div className="overflow-auto">
-            <div className="ig-matrix">
-              <span />
-              {angles.map((a) => (
-                <span key={a}>{a}</span>
-              ))}
-              {frames.map((f) => (
-                <Fragment key={f}>
-                  <b>{f}</b>
-                  {angles.map((a) => {
-                    const key = f + " · " + a,
-                      ps = selected.filter((p) => slot(p) === key),
-                      p = ps.find((p) => p.preferred) || ps[0]
-                    return (
-                      <button
-                        key={a}
-                        aria-label={key}
-                        aria-pressed={cells.includes(key)}
-                        onClick={() => {
-                          if (p) {
-                            set(key)
-                            change("图库")
-                            mark([])
-                          } else
-                            mark(
-                              cells.includes(key)
-                                ? cells.filter((k) => k !== key)
-                                : [...cells, key]
-                            )
-                        }}
-                      >
-                        {p ? (
-                          <>
-                            <Picture photo={p} className="object-cover" />
-                            <small className="absolute right-1 bottom-1 rounded bg-black/60 px-2 text-white">
-                              {ps.length}
-                            </small>
-                          </>
-                        ) : cells.includes(key) ? (
-                          "已选"
-                        ) : (
-                          "＋"
-                        )}
-                      </button>
-                    )
-                  })}
-                </Fragment>
-              ))}
-            </div>
-          </div>
-          <p className="ig-sub">
-            其余设定 {selected.filter((p) => !slots.includes(slot(p))).length}{" "}
-            张，可切换图库查看
-          </p>
-        </>
-      ) : (
-        <Gallery
-          key={filter}
-          tiles={shown}
-          actions={actions}
-          tools={
+      {result && status && <span role="status">{status}</span>}
+      <Gallery
+        key={filter}
+        placeholder={result ? "搜索成片" : "搜索图片或标签"}
+        selectionPanel={
+          tagging
+            ? (v) =>
+                tagging === selectionKey(v) && (
+                  <PhotoTags
+                    key={tagging}
+                    photos={v.map((t) => t.photo)}
+                    suggestions={unique([
+                      ...settingTags,
+                      ...live(c).flatMap(photoTags),
+                      ...tiles.flatMap(tags),
+                    ])}
+                    close={() => tag("")}
+                    save={(add, del) => changeTags(v, add, del)}
+                  />
+                )
+            : undefined
+        }
+        tiles={shown}
+        flat={setting}
+        size={setting ? 272 : 188}
+        photoMenu={photoMenu}
+        actions={actions}
+        tools={
+          filters.length > 1 && (
             <Choose
-              label="筛选"
+              label="按标签筛选"
               options={filters}
               value={filters.includes(filter) ? filter : "全部"}
               change={set}
             />
-          }
-          empty={
-            removed
-              ? "没有已移除的素材"
-              : result
-                ? "尚未回填成片"
-                : "暂无素材，可拖放图片到这里"
-          }
-          previewActions={(t, close) => (
-            <>
-              {result ? (
+          )
+        }
+        empty={result ? "尚未回填成片" : "暂无素材，可拖放图片到这里"}
+        previewActions={
+          result
+            ? (t, close) => (
                 <>
                   <Action
                     on={() => {
                       close()
-                      open(t.item!)
+                      inspect(t)
                     }}
                   >
-                    查看记录
+                    {inspectLabel}
                   </Action>
-                  <Action on={() => applyItem(t.item!, t.photo)}>
-                    继续创作
-                  </Action>
+                  <Action on={() => addSettings([t], close)}>加入设定图</Action>
                 </>
-              ) : (
-                !removed && (
-                  <Action
-                    on={() => {
-                      close()
-                      edit([t])
-                    }}
-                  >
-                    编辑标注
-                  </Action>
+              )
+            : undefined
+        }
+      />
+      {removing && (
+        <Modal
+          title={"从角色移除 " + removing.photos.length + " 张图片？"}
+          close={() => remove(null)}
+        >
+          <p>仅解除与当前角色的关联，媒体库原件和历史创作会保留。</p>
+          <Tools>
+            <Action on={() => remove(null)}>取消</Action>
+            <Button
+              variant="destructive"
+              size="sm"
+              onClick={() =>
+                update(
+                  removing.photos,
+                  (p) => ({ ...p, removed: "1" }),
+                  () => {
+                    removing.clear()
+                    remove(null)
+                  }
                 )
-              )}
-            </>
-          )}
-        />
+              }
+            >
+              确认移除
+            </Button>
+          </Tools>
+        </Modal>
       )}
       {library && (
         <Modal title="从参考素材导入" close={() => pick(false)}>
@@ -1708,27 +1225,102 @@ function Assets(
           />
         </Modal>
       )}
-      {!!editing.length && (
-        <EditFields
-          title={"编辑 " + editing.length + " 张图片"}
-          close={() => edit([])}
-          fields={result ? { rating: attrs.rating } : attrs}
-          initial={
-            editing.length === 1
-              ? { ...editing[0].photo, rating: editing[0].rating }
-              : {}
-          }
-          submit={(values) =>
-            result
-              ? rate(editing, "score", values.rating)
-              : update(editing, (p) => ({
-                  ...p,
-                  ...values,
-                  role: values.role || p.role,
-                }))
-          }
-        />
-      )}
     </div>
+  )
+}
+
+function PhotoTags({
+  photos,
+  suggestions,
+  close,
+  save,
+}: {
+  photos: Photo[]
+  suggestions: string[]
+  close: () => void
+  save: (add: string[], del: Set<string>) => void
+}) {
+  const [input, setInput] = useState("")
+  const [changes, setChanges] = useState(new Map<string, boolean>())
+  const counts = new Map<string, number>()
+  for (const photo of photos)
+    for (const name of photoTags(photo))
+      counts.set(name, (counts.get(name) || 0) + 1)
+  function toggle(name: string, include: boolean) {
+    const next = new Map(changes)
+    if (include ? counts.get(name) === photos.length : !counts.has(name))
+      next.delete(name)
+    else next.set(name, include)
+    setChanges(next)
+  }
+  const pending = split(input)
+  const names = unique([...counts.keys(), ...suggestions])
+  return (
+    <form
+      className="mt-2 grid gap-2"
+      onSubmit={(e) => {
+        e.preventDefault()
+        const add = [...pending],
+          del = new Set<string>()
+        changes.forEach((include, name) =>
+          include ? add.push(name) : del.add(name)
+        )
+        if (add.length || del.size) save(add, del)
+      }}
+    >
+      <Tools>
+        <Input
+          autoFocus
+          className="min-w-32 flex-1"
+          aria-label="新标签"
+          placeholder="输入标签，用逗号分隔，回车应用"
+          value={input}
+          onChange={(e) => setInput(e.target.value)}
+        />
+        <Button
+          type="submit"
+          size="sm"
+          disabled={!pending.length && !changes.size}
+        >
+          应用到 {photos.length} 张
+        </Button>
+        <Button type="button" size="sm" variant="ghost" onClick={close}>
+          取消
+        </Button>
+      </Tools>
+      <div className="flex max-h-32 flex-wrap gap-1 overflow-auto">
+        {names.map((name) => {
+          const count = counts.get(name) || 0
+          const mixed = !changes.has(name) && count > 0 && count < photos.length
+          const active = changes.get(name) ?? count === photos.length
+          return (
+            <span key={name} className="inline-flex max-w-full">
+              <Button
+                type="button"
+                size="sm"
+                aria-pressed={mixed ? "mixed" : active}
+                variant={active || mixed ? "secondary" : "outline"}
+                title={(active ? "移除" : "添加") + "标签 " + name}
+                onClick={() => toggle(name, !active)}
+              >
+                {active ? "✓" : mixed ? count + "/" + photos.length : "+"}{" "}
+                <span className="truncate">{name}</span>
+              </Button>
+              {mixed && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  aria-label={"全部移除标签 " + name}
+                  onClick={() => toggle(name, false)}
+                >
+                  ×
+                </Button>
+              )}
+            </span>
+          )
+        })}
+      </div>
+    </form>
   )
 }

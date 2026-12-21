@@ -3,6 +3,7 @@ import { linkedRun } from "@/images/creation"
 import { prepare, checkTraining } from "@/images/training"
 import { execution, issues } from "@/images/generation"
 import type { Item } from "@/images/model"
+import { Readable } from "node:stream"
 import { createReadStream } from "node:fs"
 import { createHash, randomBytes, createHmac } from "node:crypto"
 import { readFile, stat } from "node:fs/promises"
@@ -144,6 +145,8 @@ async function operation(
     query = "",
     cursor = "",
   } = input
+  const video = kind === "video"
+  const mediaKind = video ? "video" : "image"
   switch (name) {
     case "fingerprints":
       return validIds(input.ids).map((id) => ({
@@ -331,7 +334,7 @@ async function operation(
             "--library",
             libraryId,
             "--type",
-            "image",
+            mediaKind,
             "--limit",
             "36",
             ...(next ? ["--cursor", next] : []),
@@ -347,7 +350,9 @@ async function operation(
             blocked.has(libraryId + "/" + f.relPath) ||
             blocked.has(libraryId + "#" + f.fileRef) ||
             blocked.has("hash:" + f.sha256) ||
-            !/\.(jpg|jpeg|png|webp)$/i.test(f.relPath)
+            !(
+              video ? /\.(mp4|webm|mov|m4v)$/i : /\.(jpg|jpeg|png|webp)$/i
+            ).test(f.relPath)
           )
             continue
           const id = randomUUID()
@@ -418,8 +423,8 @@ async function operation(
               "pick",
               "--multiple",
               "--type",
-              "image",
-              ...(filters ? ["--formats=jpeg,png,webp"] : []),
+              mediaKind,
+              ...(filters && !video ? ["--formats=jpeg,png,webp"] : []),
               ...(initialLibrary && /^lib_[a-z0-9]+$/.test(initialLibrary)
                 ? ["--library", initialLibrary]
                 : []),
@@ -431,8 +436,13 @@ async function operation(
       }
       const blocked = hidden(db)
       for (const a of rows) {
-        check(a)
-        if (!["image/jpeg", "image/png", "image/webp"].includes(a.mime))
+        check(a, mediaKind)
+        if (video && !/\.(mp4|webm|mov|m4v)$/i.test(a.relPath))
+          throw new Problem("请选择 MP4、WebM、MOV 或 M4V 视频")
+        if (
+          !video &&
+          !["image/jpeg", "image/png", "image/webp"].includes(a.mime)
+        )
           throw new Problem("请选择 JPEG、PNG 或 WebP 图片")
         if (
           blocked.has(a.libraryId + "/" + a.relPath) ||
@@ -444,6 +454,7 @@ async function operation(
       db.exec("BEGIN IMMEDIATE")
       const result = rows.map((a) => ({
         src: register(db, a).id,
+        ...(video ? { mediaType: "video" } : {}),
         detail: a.name,
         origin: "",
       }))
@@ -471,7 +482,7 @@ async function operation(
               () => ({ ...a, status: "missing" })
             )
         if (r.status === "moved") register(db, r, a.mode, a.id)
-        if (name === "openAsset") return openMedia(s, check(r))
+        if (name === "openAsset") return openMedia(s, check(r, a.kind))
         output.push({
           id: a.id,
           status: r.status,
@@ -533,7 +544,8 @@ async function binary(
   db: DatabaseSync,
   s: Settings,
   id: string,
-  small: boolean
+  small: boolean,
+  range: string | null
 ) {
   if (legacy(db)) {
     const old = db.prepare("SELECT mime,bytes FROM assets WHERE id=?").get(id)
@@ -549,6 +561,43 @@ async function binary(
     }
   }
   if (!a) throw new Problem("预览不可用", 404)
+  if (a.kind === "video") {
+    if (small) throw new Problem("视频缩略图不可用", 404)
+    const file = check((await batch(s, "resolve", [ref(a)]))[0], "video")
+    if (file.sha256 !== a.sha256 || file.libraryId !== a.libraryId)
+      throw new Problem("视频原件已变更", 409)
+    const { size } = await stat(file.path)
+    const match = range?.match(/^bytes=(\d*)-(\d*)$/)
+    const start = match
+      ? match[1]
+        ? Number(match[1])
+        : Math.max(0, size - Number(match[2]))
+      : 0
+    const end =
+      match?.[1] && match[2] ? Math.min(size - 1, Number(match[2])) : size - 1
+    if (start > end || (range && !match))
+      return new Response(null, {
+        status: 416,
+        headers: { "Content-Range": "bytes */" + size },
+      })
+    const mime = /\.webm$/i.test(file.relPath)
+      ? "video/webm"
+      : /\.mov$/i.test(file.relPath)
+        ? "video/quicktime"
+        : "video/mp4"
+    const stream = createReadStream(file.path, { start, end })
+    return new Response(Readable.toWeb(stream) as ReadableStream<Uint8Array>, {
+      status: range ? 206 : 200,
+      headers: {
+        "Accept-Ranges": "bytes",
+        "Content-Type": mime,
+        "Content-Length": String(end - start + 1),
+        "X-Content-Type-Options": "nosniff",
+        "Cache-Control": "private, no-cache",
+        ...(range ? { "Content-Range": `bytes ${start}-${end}/${size}` } : {}),
+      },
+    })
+  }
   return image(await resolvedOriginal(db, s, a), a.mime)
 }
 
@@ -594,7 +643,14 @@ async function dispatch(request: Request, name?: string) {
     if (request.method === "GET") {
       const p = new URL(request.url).searchParams,
         id = p.get("asset")
-      if (id !== null) return await binary(db, s, id, p.get("size") === "thumb")
+      if (id !== null)
+        return await binary(
+          db,
+          s,
+          id,
+          p.get("size") === "thumb",
+          request.headers.get("range")
+        )
       const scope = (p.get("scope") ?? "active") as Collection
       const result = list(db, scope)
       while (result.next !== null) {
