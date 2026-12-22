@@ -93,6 +93,8 @@ export function Gallery<T extends Tile>({
   open,
   actions,
   photoMenu,
+  removal,
+  openLabel,
   selectionPanel,
   flat = false,
   tools,
@@ -107,6 +109,8 @@ export function Gallery<T extends Tile>({
   open?: (v: T) => void
   actions?: (v: T[], clear: () => void) => ReactNode
   selectionPanel?: (v: T[]) => ReactNode
+  removal?: { label: string; request: (v: T[], clear: () => void) => void }
+  openLabel?: string
   photoMenu?: (v: T[], clear: () => void, compact: boolean) => ReactNode
   flat?: boolean
   tools?: ReactNode
@@ -259,25 +263,39 @@ export function Gallery<T extends Tile>({
     pick(allowed.map((t) => t.id))
     if (photoMenu) setAnchor(allowed[0]?.id || "")
   }
+  function activate(t: T) {
+    if (open) open(t)
+    else if (t.photo) show(t.id)
+  }
   function menuItems(v: T[], compact = false) {
     if (!v.length) return null
     return (
       <DropdownMenuGroup>
         <DropdownMenuLabel className="truncate">
-          {v.length > 1 ? "已选 " + v.length + " 张" : v[0].title}
+          {v.length > 1 ? "已选 " + v.length + " 项" : v[0].title}
         </DropdownMenuLabel>
-        {v.length === 1 ? (
-          <DropdownMenuItem onClick={() => show(v[0].id)}>
-            查看大图
+        {v.length === 1 && (
+          <DropdownMenuItem onClick={() => activate(v[0])}>
+            {openLabel || "查看大图"}
           </DropdownMenuItem>
-        ) : (
-          !compact && (
-            <DropdownMenuItem onClick={() => pair(true)}>
-              并排对比
-            </DropdownMenuItem>
-          )
+        )}
+        {v.length > 1 && !compact && v.filter((t) => t.photo).length > 1 && (
+          <DropdownMenuItem onClick={() => pair(true)}>
+            并排对比
+          </DropdownMenuItem>
         )}
         {photoMenu?.(v, v === selected ? clear : () => {}, compact)}
+        {removal && !compact && (
+          <>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem
+              variant="destructive"
+              onClick={() => removal.request(v, clear)}
+            >
+              {removal.label}
+            </DropdownMenuItem>
+          </>
+        )}
       </DropdownMenuGroup>
     )
   }
@@ -287,6 +305,16 @@ export function Gallery<T extends Tile>({
         <Action on={() => pair(true)}>并排对比</Action>
       )}
       {selected.length > 0 && actions?.(selected, clear)}
+      {removal && (
+        <Button
+          size="sm"
+          variant="ghost"
+          className="text-destructive"
+          onClick={() => removal.request(selected, clear)}
+        >
+          {removal.label}
+        </Button>
+      )}
       {photoMenu && (
         <DropdownMenu>
           <DropdownMenuTrigger render={<Button size="sm" variant="outline" />}>
@@ -415,7 +443,7 @@ export function Gallery<T extends Tile>({
                         !e.metaKey &&
                         !e.shiftKey
                       )
-                        show(t.id)
+                        activate(t)
                     }
                   : undefined
               }
@@ -424,7 +452,7 @@ export function Gallery<T extends Tile>({
                 if (blocked.current && e.detail) return
                 if (photoMenu) {
                   if (e.detail === 0 && !e.ctrlKey && !e.metaKey && !e.shiftKey)
-                    show(t.id)
+                    activate(t)
                   else selectPhoto(t, e.shiftKey, e.ctrlKey || e.metaKey)
                   return
                 }
@@ -516,6 +544,17 @@ export function Gallery<T extends Tile>({
           )
         )
           return
+        if (
+          e.key === "Delete" &&
+          !e.repeat &&
+          removal &&
+          selected.length &&
+          !current &&
+          !compare
+        ) {
+          e.preventDefault()
+          removal.request(selected, clear)
+        }
         if (e.key === "Escape") {
           stopDrag()
           clear()
@@ -541,7 +580,7 @@ export function Gallery<T extends Tile>({
           {tools}
           {photoMenu && (
             <span className="hidden text-xs text-muted-foreground xl:inline">
-              拖动框选 · Shift 连选 · 双击预览
+              拖动框选 · Shift 连选 · 双击{openLabel ? "打开" : "预览"}
             </span>
           )}
           <span className="ml-auto text-xs text-muted-foreground">

@@ -33,7 +33,7 @@ import {
 } from "@/ui/workbench-shell"
 import { Choose, Picture, Preview, useLocalPhotos } from "./controls"
 import { Training } from "./training-page"
-import { Characters, type Workspace } from "./characters"
+import { addCharacterSettings, Characters, type Workspace } from "./characters"
 import { Gallery, Action, EditFields, Modal, Tools } from "./gallery"
 import { linkedRun, statusOf, mark } from "./creation"
 import {
@@ -1169,20 +1169,21 @@ export function ImageWorkbench() {
                   })
                 }
                 promote={(p, c) => {
-                  const base = c || blank("reference")
+                  if (c) {
+                    const output = {
+                      ...p,
+                      origin: editor.id,
+                      tags: editor.meta?.["tags." + p.src] ?? p.tags ?? "",
+                    }
+                    persist([addCharacterSettings(c, [output])], () =>
+                      open(null)
+                    )
+                    return
+                  }
                   open({
-                    ...base,
-                    name: c?.name || editor.name,
-                    photos: base.photos.some((v) => v.src === p.src)
-                      ? base.photos
-                      : [
-                          ...base.photos,
-                          {
-                            ...p,
-                            origin: editor.id,
-                            role: c ? "设定图" : "风格",
-                          },
-                        ],
+                    ...blank("reference"),
+                    name: editor.name,
+                    photos: [{ ...p, origin: editor.id, role: "风格" }],
                   })
                 }}
               />

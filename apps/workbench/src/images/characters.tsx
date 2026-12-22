@@ -3,8 +3,18 @@ import { byTime, field } from "./creation"
 import { MediaPicker } from "./media-picker"
 import { useState, useRef } from "react"
 import { ArrowLeft, Camera, Plus } from "lucide-react"
-import { DropdownMenuItem, DropdownMenuSeparator } from "@/ui/dropdown-menu"
+import { DropdownMenuItem } from "@/ui/dropdown-menu"
 import { Button } from "@/ui/button"
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/ui/alert-dialog"
 import { Input } from "@/ui/input"
 import { Choose, Picture } from "./controls"
 import { Action, Tools, Gallery, Modal, EditFields, type Tile } from "./gallery"
@@ -82,9 +92,12 @@ function creations(runs: Item[]) {
   return [...groups.values()].map((attempts) => {
     const first = attempts[0]
     const outputs = attempts.flatMap((i) => i.outputs)
+    const tags = unique(attempts.flatMap((i) => split(i.meta?.creationTags)))
     return {
       id: first.id,
       attempts,
+      tags,
+      badge: tags.join(" · "),
       photo: outputs[0] || first.photos.find((p) => !p.disabled),
       title: field(first, "scene") || first.fields.promptName || first.name,
       info: attempts.length + " 次尝试 · " + outputs.length + " 个成片",
@@ -133,6 +146,20 @@ function thumb(p?: Photo) {
       {p && <Picture photo={p} className="object-cover object-top" />}
     </div>
   )
+}
+export function addCharacterSettings(c: Item, outputs: Photo[]): Item {
+  const ids = new Set(outputs.map((p) => p.src))
+  return {
+    ...c,
+    photos: photoSet([
+      ...outputs.map((p) => ({ ...p, role: "设定图" })),
+      ...c.photos.map((p) =>
+        ids.has(p.src)
+          ? { ...p, role: "设定图", removed: "", tags: photoTags(p).join(",") }
+          : p
+      ),
+    ]),
+  }
 }
 function photoSet(list: Photo[]) {
   return Array.from(new Map(list.map((p) => [p.src, p])).values())
@@ -387,7 +414,7 @@ export function Characters(
           const cs = v.map((t) => t.item)
           return (
             <>
-              <Action on={() => edit(cs)}>分组与标签</Action>
+              <Action on={() => edit(cs)}>编辑标签</Action>
               <Action on={() => plan(cs)}>批量创作</Action>
               <Action
                 on={() =>
@@ -490,8 +517,8 @@ export function Characters(
           </Modal>
         ) : (
           <EditFields
-            title="批量编辑角色"
-            fields={{ group: "分组", tags: "标签（替换，逗号分隔）" }}
+            title="编辑角色标签"
+            fields={{ tags: "标签（替换，逗号分隔）" }}
             initial={editing.length === 1 ? editing[0].fields : {}}
             close={() => edit([])}
             submit={(f) => persist(editing.map((i) => fresh(i, f)))}
@@ -629,12 +656,148 @@ function Batch({
   )
 }
 
+type Removal = {
+  title: string
+  description: string
+  action: string
+  confirm: () => void
+}
+function ConfirmRemoval({
+  request,
+  close,
+}: {
+  request: Removal
+  close: () => void
+}) {
+  return (
+    <AlertDialog
+      open
+      onOpenChange={(next) => {
+        if (!next) close()
+      }}
+    >
+      <AlertDialogContent size="sm" className="w-[calc(100vw-2rem)]">
+        <AlertDialogHeader className="min-w-0">
+          <AlertDialogTitle className="max-w-full wrap-anywhere">
+            {request.title}
+          </AlertDialogTitle>
+          <AlertDialogDescription>{request.description}</AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogCancel>取消</AlertDialogCancel>
+          <AlertDialogAction variant="destructive" onClick={request.confirm}>
+            {request.action}
+          </AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+  )
+}
+const selectionKey = (v: Tile[]) => JSON.stringify(v.map((t) => t.id))
+type Creation = ReturnType<typeof creations>[number]
+function CreationGallery({
+  groups,
+  visit,
+  persist,
+  trash,
+}: {
+  groups: Creation[]
+  visit: (id: string) => void
+  persist: Workspace["persist"]
+  trash: (runs: Item[], count: number, clear: () => void) => void
+}) {
+  const [tagging, tag] = useState("")
+  const [filter, setFilter] = useState("全部")
+  const tags = unique(groups.flatMap((g) => g.tags))
+  const active = tags.includes(filter) ? filter : "全部"
+  return (
+    <Gallery
+      key={active}
+      tiles={
+        active === "全部"
+          ? groups
+          : groups.filter((g) => g.tags.includes(active))
+      }
+      open={(g) => visit(g.id)}
+      openLabel="查看创作"
+      size={222}
+      placeholder="搜索创作、标签、提示词或模型"
+      empty="还没有创作"
+      tools={
+        tags.length > 0 && (
+          <Choose
+            label="按标签筛选"
+            options={["全部", ...tags]}
+            value={active}
+            change={setFilter}
+          />
+        )
+      }
+      removal={{
+        label: "删除创作",
+        request: (v, clear) =>
+          trash(
+            v.flatMap((g) => g.attempts),
+            v.length,
+            clear
+          ),
+      }}
+      actions={(v) => (
+        <>
+          <Action
+            active={tagging === selectionKey(v)}
+            on={() => tag(tagging === selectionKey(v) ? "" : selectionKey(v))}
+          >
+            编辑标签
+          </Action>
+          {v.length === 1 && (
+            <Action on={() => visit(v[0].id)}>查看创作</Action>
+          )}
+        </>
+      )}
+      photoMenu={(v, _clear, compact) =>
+        !compact && (
+          <DropdownMenuItem onClick={() => tag(selectionKey(v))}>
+            编辑标签
+          </DropdownMenuItem>
+        )
+      }
+      selectionPanel={(v) =>
+        tagging === selectionKey(v) && (
+          <TagEditor
+            key={tagging}
+            rows={v.map((g) => g.tags)}
+            suggestions={tags}
+            close={() => tag("")}
+            save={(add, del) =>
+              persist(
+                v.flatMap((g) => {
+                  const creationTags = unique([
+                    ...g.tags.filter((name) => !del.has(name)),
+                    ...add,
+                  ]).join(",")
+                  return g.attempts.map((i) => ({
+                    ...i,
+                    meta: { ...i.meta, creationTags },
+                  }))
+                }),
+                () => tag("")
+              )
+            }
+          />
+        )
+      }
+    />
+  )
+}
+
 type DetailProps = Workspace & { c: Item; back: () => void }
 function Detail(w: DetailProps) {
   const { c, items, back, open, start, applyItem } = w
   const [focus, preview] = useState<Photo | null>(null)
   const [tab, set] = useState("设定图")
   const [selected, select] = useState("")
+  const [removing, remove] = useState<Removal | null>(null)
   const photos = live(c),
     runs = history(items, c)
   const groups = creations(runs)
@@ -651,6 +814,27 @@ function Detail(w: DetailProps) {
     select(id)
   }
   const viewCreation = (i: Item) => visit("创作", i.id)
+  function trash(list: Item[], count: number, clear: () => void) {
+    const outputs = list.reduce((n, i) => n + i.outputs.length, 0)
+    remove({
+      title: count ? "删除 " + count + " 个创作？" : "删除这次尝试？",
+      description:
+        list.length +
+        " 次尝试及其 " +
+        outputs +
+        " 个成片将移入回收站，可恢复。媒体库原件保留。",
+      action: "移入回收站",
+      confirm: () =>
+        w.persist(
+          list.map((i) => ({
+            ...i,
+            previousShelf: i.shelf,
+            shelf: "trash" as const,
+          })),
+          clear
+        ),
+    })
+  }
   return (
     <main className="ig-page">
       <Tools>
@@ -668,15 +852,9 @@ function Detail(w: DetailProps) {
         <div className="grid min-w-40 flex-1 gap-1">
           <h2 className="text-xl font-semibold">{c.name}</h2>
           <p className="line-clamp-3 whitespace-pre-wrap">
-            {[c.fields.age, c.fields.identity, c.note]
-              .filter(Boolean)
-              .join(" · ")}
+            {[c.fields.identity, c.note].filter(Boolean).join(" · ")}
           </p>
-          <p className="ig-sub">
-            {[c.fields.alias, c.fields.group, c.fields.tags]
-              .filter(Boolean)
-              .join(" · ")}
-          </p>
+          <p className="ig-sub">{c.fields.tags}</p>
         </div>
         <Tools>
           <Action on={() => open(c)}>编辑角色</Action>
@@ -706,13 +884,11 @@ function Detail(w: DetailProps) {
           viewCreation={viewCreation}
         />
       ) : !group || !first ? (
-        <Gallery
-          tiles={groups}
-          open={(g) => select(g.id)}
-          selectable={() => false}
-          size={222}
-          placeholder="搜索创作、提示词或模型"
-          empty="还没有创作"
+        <CreationGallery
+          groups={groups}
+          visit={select}
+          persist={w.persist}
+          trash={trash}
         />
       ) : (
         <>
@@ -754,26 +930,52 @@ function Detail(w: DetailProps) {
           </section>
           <Tools>
             <b>{group.info}</b>
+            <Button
+              size="sm"
+              variant="ghost"
+              className="text-destructive"
+              onClick={() => trash(group.attempts, 1, () => select(""))}
+            >
+              删除创作
+            </Button>
           </Tools>
           <div className="flex gap-2 overflow-x-auto">
             {group.attempts.map((i, n) => (
-              <button
-                className="ig-card shrink-0 text-left"
-                key={i.id}
-                onClick={() => open(i)}
-              >
-                <b>
-                  尝试 {group.attempts.length - n} · {titleOf(i)}
-                </b>
-                <span className="ig-sub">
-                  {new Date(byTime(i)).toLocaleString()} ·{" "}
-                  {i.outputs.length ? i.outputs.length + " 个成片" : "待回填"}
-                </span>
-              </button>
+              <div key={i.id} className="ig-card shrink-0">
+                <button
+                  className="grid gap-1 text-left"
+                  onClick={() => open(i)}
+                >
+                  <b>
+                    尝试 {group.attempts.length - n} · {titleOf(i)}
+                  </b>
+                  <span className="ig-sub">
+                    {new Date(byTime(i)).toLocaleString()} ·{" "}
+                    {i.outputs.length ? i.outputs.length + " 个成片" : "待回填"}
+                  </span>
+                </button>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  className="justify-self-end text-destructive"
+                  onClick={() =>
+                    trash([i], 0, () =>
+                      select(
+                        group.attempts.find((a) => a.id !== i.id)?.id || ""
+                      )
+                    )
+                  }
+                >
+                  删除尝试
+                </Button>
+              </div>
             ))}
           </div>
           <Assets key={group.id} {...w} tab="成片" runs={group.attempts} />
         </>
+      )}
+      {removing && (
+        <ConfirmRemoval request={removing} close={() => remove(null)} />
       )}
       {focus && (
         <Modal title={focus.detail || focus.role} close={() => preview(null)}>
@@ -800,11 +1002,7 @@ function Assets(
     setting = tab === "设定图"
   const [filter, set] = useState("全部")
   const [tagging, tag] = useState("")
-  const selectionKey = (v: Asset[]) => JSON.stringify(v.map((t) => t.id))
-  const [removing, remove] = useState<{
-    photos: Asset[]
-    clear: () => void
-  } | null>(null)
+  const [removing, remove] = useState<Removal | null>(null)
   const importRole = setting ? "设定图" : "原图"
   const [library, pick] = useState(false)
   const [status, tell] = useState("")
@@ -816,7 +1014,7 @@ function Assets(
   )
   const tiles: Asset[] = result
     ? runs.flatMap((item, n) =>
-        item.outputs.map((output, index) => {
+        item.outputs.map((output) => {
           const photo = {
             ...output,
             tags: item.meta?.["tags." + output.src] ?? output.tags ?? "",
@@ -824,7 +1022,7 @@ function Assets(
           return {
             item,
             photo,
-            id: item.id + "-" + index,
+            id: item.id + "-" + output.src,
             title: viewCreation
               ? field(item, "scene") || item.name
               : "尝试 " + (runs.length - n) + " · " + titleOf(item),
@@ -984,17 +1182,6 @@ function Assets(
             设为封面
           </DropdownMenuItem>
         )}
-        {!result && (
-          <>
-            <DropdownMenuSeparator />
-            <DropdownMenuItem
-              variant="destructive"
-              onClick={() => remove({ photos: v, clear })}
-            >
-              从角色移除
-            </DropdownMenuItem>
-          </>
-        )}
       </>
     )
   }
@@ -1017,6 +1204,31 @@ function Assets(
         )}
       </>
     )
+  }
+  function requestRemoval(v: Asset[], clear: () => void) {
+    if (!result) {
+      remove({
+        title: "从「" + c.name + "」移除 " + v.length + " 项素材？",
+        description: "媒体库原件和历史创作都会保留。",
+        action: "移除",
+        confirm: () => update(v, (p) => ({ ...p, removed: "1" }), clear),
+      })
+      return
+    }
+    const changes = new Map<string, Item>()
+    for (const t of v) {
+      const run = t.item!
+      const next = changes.get(run.id) ?? { ...run, meta: { ...run.meta } }
+      next.outputs = next.outputs.filter((p) => p.src !== t.photo.src)
+      delete next.meta?.["tags." + t.photo.src]
+      changes.set(run.id, next)
+    }
+    remove({
+      title: "删除 " + v.length + " 个成片？",
+      description: "只从对应尝试中移除。创作、尝试和媒体库原件都会保留。",
+      action: "删除成片",
+      confirm: () => persist([...changes.values()], clear),
+    })
   }
   function changeTags(v: Asset[], add: string[], del: Set<string>) {
     const labels = (p: Photo) =>
@@ -1042,22 +1254,12 @@ function Assets(
     persist([...changes.values()], () => tag(""))
   }
   function addSettings(v: Asset[], clear: () => void) {
-    const role = "设定图"
-    const ps = v.map((t) => ({ ...t.photo, role, origin: t.item!.id }))
-    const ids = new Set(ps.map((p) => p.src))
     persist(
       [
-        {
-          ...c,
-          photos: photoSet([
-            ...ps,
-            ...c.photos.map((p) =>
-              ids.has(p.src)
-                ? { ...p, role, removed: "", tags: photoTags(p).join(",") }
-                : p
-            ),
-          ]),
-        },
+        addCharacterSettings(
+          c,
+          v.map((t) => ({ ...t.photo, origin: t.item!.id }))
+        ),
       ],
       () => {
         clear()
@@ -1126,9 +1328,9 @@ function Assets(
           tagging
             ? (v) =>
                 tagging === selectionKey(v) && (
-                  <PhotoTags
+                  <TagEditor
                     key={tagging}
-                    photos={v.map((t) => t.photo)}
+                    rows={v.map(tags)}
                     suggestions={unique([
                       ...settingTags,
                       ...live(c).flatMap(photoTags),
@@ -1144,6 +1346,10 @@ function Assets(
         flat={setting}
         size={setting ? 272 : 188}
         photoMenu={photoMenu}
+        removal={{
+          label: result ? "删除成片" : "从角色移除",
+          request: requestRemoval,
+        }}
         actions={actions}
         tools={
           filters.length > 1 && (
@@ -1175,31 +1381,7 @@ function Assets(
         }
       />
       {removing && (
-        <Modal
-          title={"从角色移除 " + removing.photos.length + " 张图片？"}
-          close={() => remove(null)}
-        >
-          <p>仅解除与当前角色的关联，媒体库原件和历史创作会保留。</p>
-          <Tools>
-            <Action on={() => remove(null)}>取消</Action>
-            <Button
-              variant="destructive"
-              size="sm"
-              onClick={() =>
-                update(
-                  removing.photos,
-                  (p) => ({ ...p, removed: "1" }),
-                  () => {
-                    removing.clear()
-                    remove(null)
-                  }
-                )
-              }
-            >
-              确认移除
-            </Button>
-          </Tools>
-        </Modal>
+        <ConfirmRemoval request={removing} close={() => remove(null)} />
       )}
       {library && (
         <Modal title="从参考素材导入" close={() => pick(false)}>
@@ -1229,13 +1411,13 @@ function Assets(
   )
 }
 
-function PhotoTags({
-  photos,
+function TagEditor({
+  rows,
   suggestions,
   close,
   save,
 }: {
-  photos: Photo[]
+  rows: string[][]
   suggestions: string[]
   close: () => void
   save: (add: string[], del: Set<string>) => void
@@ -1243,12 +1425,11 @@ function PhotoTags({
   const [input, setInput] = useState("")
   const [changes, setChanges] = useState(new Map<string, boolean>())
   const counts = new Map<string, number>()
-  for (const photo of photos)
-    for (const name of photoTags(photo))
-      counts.set(name, (counts.get(name) || 0) + 1)
+  for (const row of rows)
+    for (const name of row) counts.set(name, (counts.get(name) || 0) + 1)
   function toggle(name: string, include: boolean) {
     const next = new Map(changes)
-    if (include ? counts.get(name) === photos.length : !counts.has(name))
+    if (include ? counts.get(name) === rows.length : !counts.has(name))
       next.delete(name)
     else next.set(name, include)
     setChanges(next)
@@ -1282,7 +1463,7 @@ function PhotoTags({
           size="sm"
           disabled={!pending.length && !changes.size}
         >
-          应用到 {photos.length} 张
+          应用到 {rows.length} 项
         </Button>
         <Button type="button" size="sm" variant="ghost" onClick={close}>
           取消
@@ -1291,8 +1472,8 @@ function PhotoTags({
       <div className="flex max-h-32 flex-wrap gap-1 overflow-auto">
         {names.map((name) => {
           const count = counts.get(name) || 0
-          const mixed = !changes.has(name) && count > 0 && count < photos.length
-          const active = changes.get(name) ?? count === photos.length
+          const mixed = !changes.has(name) && count > 0 && count < rows.length
+          const active = changes.get(name) ?? count === rows.length
           return (
             <span key={name} className="inline-flex max-w-full">
               <Button
@@ -1303,7 +1484,7 @@ function PhotoTags({
                 title={(active ? "移除" : "添加") + "标签 " + name}
                 onClick={() => toggle(name, !active)}
               >
-                {active ? "✓" : mixed ? count + "/" + photos.length : "+"}{" "}
+                {active ? "✓" : mixed ? count + "/" + rows.length : "+"}{" "}
                 <span className="truncate">{name}</span>
               </Button>
               {mixed && (

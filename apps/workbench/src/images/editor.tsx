@@ -25,7 +25,6 @@ import {
   blank,
   pendingLabel,
   labels,
-  providers,
   roles,
   type Fields,
   type Item,
@@ -66,7 +65,6 @@ export function Editor({
 }) {
   const [item, set] = useState(initial)
   useEditorRecovery(initial, item, set)
-  const [provider, switchModel] = useState("Colab")
   const [confirm, ask] = useState(false)
   const [duplicates, reportDuplicates] = useState(0)
   const { fields: f, photos, outputs, kind } = item
@@ -155,7 +153,10 @@ export function Editor({
         if (!v) dismiss()
       }}
     >
-      <DialogContent variant="reader" className="gap-0">
+      <DialogContent
+        variant="reader"
+        className={kind === "character" ? "max-w-lg gap-0" : "gap-0"}
+      >
         <DialogTitle className="truncate border-b px-5 py-4 pr-12">
           {snapshot
             ? item.name
@@ -176,38 +177,13 @@ export function Editor({
               />
             </Field>
           )}
-          {kind === "character" && (
-            <>
-              {text(
-                "identity",
-                "人物描述",
-                true,
-                "稳定的五官特征、体型和身份描述"
-              )}
-              {text("alias", "别名")}
-              {text("group", "分组")}
-              {text("age", "年龄设定")}
-              {text("negative", "角色负面提示词", true)}
-              <div className="flex flex-wrap gap-2">
-                {providers.map((v) => (
-                  <Button
-                    size="sm"
-                    key={v}
-                    variant={provider === v ? "secondary" : "ghost"}
-                    onClick={() => switchModel(v)}
-                  >
-                    {v}
-                  </Button>
-                ))}
-              </div>
-              {text(
-                "params." + provider,
-                provider + " 专属参数",
-                true,
-                "人物 LoRA、权重、触发词或补充要求"
-              )}
-            </>
-          )}
+          {kind === "character" &&
+            text(
+              "identity",
+              "人物描述",
+              true,
+              "稳定的五官特征、体型和身份描述"
+            )}
           {kind === "prompt" && (
             <>
               {text(
@@ -227,11 +203,7 @@ export function Editor({
           {!snapshot && text("tags", "标签", false, "多个标签用逗号分隔")}
           {!snapshot &&
             kind !== "preset" &&
-            !(
-              kind === "character" &&
-              item.rev &&
-              initial === items.find((v) => v.id === item.id)
-            ) && (
+            !(kind === "character" && item.rev) && (
               <>
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <strong>
@@ -506,7 +478,7 @@ export function Editor({
               onChange={(e) => set({ ...item, note: e.target.value })}
             />
           </Field>
-          {(item.rev > 0 || builtin) && (
+          {kind !== "character" && (item.rev > 0 || builtin) && (
             <section className="grid min-w-0 gap-2">
               <strong>
                 {run ? "后续创作" : "关联生成记录"} · {linked.length}
@@ -647,7 +619,7 @@ export function Editor({
                   导出生成材料
                 </Button>
               )}
-              {item.id && (
+              {kind !== "character" && item.id && (
                 <Button
                   variant="outline"
                   disabled={busy || dirty}
