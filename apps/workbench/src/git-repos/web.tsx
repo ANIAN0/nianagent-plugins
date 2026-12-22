@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Download, FolderOpen, FolderPlus, Plus, RefreshCw, Search, Trash2, X } from "lucide-react";
+import { Download, FolderPlus, Plus, RefreshCw, Search, Trash2, X } from "lucide-react";
 import { notifyToast } from "@/workbench/plugin-client";
 import {
   DialogErrorContext,
@@ -119,9 +119,15 @@ export default function Page() {
     removingRepo ||
     removingRoot
   );
-  useEffect(() => {
-    if (!dialogOpen) setDialogError("");
-  }, [dialogOpen]);
+  function closeDialog() {
+    setDialogError("");
+    setAddRootOpen(false);
+    setAddRepoOpen(false);
+    setCloneOpen(false);
+    setEditingRepo(null);
+    setRemovingRepo(null);
+    setRemovingRoot(null);
+  }
 
   const actionRef = useRef<AbortController | null>(null);
 
@@ -811,7 +817,7 @@ export default function Page() {
                 open={addRootOpen}
                 defaultDepth={status.defaultScanDepth}
                 pending={pending}
-                onOpenChange={setAddRootOpen}
+                onOpenChange={closeDialog}
                 onSubmit={handleAddRoot}
               />
             )}
@@ -819,7 +825,7 @@ export default function Page() {
             <AddRepoDialog
               open={addRepoOpen}
               pending={pending}
-              onOpenChange={setAddRepoOpen}
+              onOpenChange={closeDialog}
               onSubmit={handleAddRepo}
             />
 
@@ -832,7 +838,7 @@ export default function Page() {
                 ghAuthenticated={status.ghAuthenticated}
                 ghVersion={status.ghVersion}
                 pending={pending}
-                onOpenChange={setCloneOpen}
+                onOpenChange={closeDialog}
                 onClone={handleCloneRepo}
               />
             )}
@@ -842,21 +848,21 @@ export default function Page() {
               repo={editingRepo}
               allTags={status.tags}
               pending={pending}
-              onClose={() => setEditingRepo(null)}
+              onClose={closeDialog}
               onSave={handleUpdateRepo}
             />
 
             <ConfirmRemoveRepoDialog
               repo={removingRepo}
               pending={pending}
-              onClose={() => setRemovingRepo(null)}
+              onClose={closeDialog}
               onConfirm={handleRemoveRepo}
             />
 
             <ConfirmRemoveRootDialog
               root={removingRoot}
               pending={pending}
-              onClose={() => setRemovingRoot(null)}
+              onClose={closeDialog}
               onConfirm={handleRemoveRoot}
             />
           </DialogErrorContext.Provider>
