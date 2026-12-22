@@ -1,5 +1,5 @@
-import { useEffect, useState } from "react";
-import { Download, FolderOpen, FolderPlus, Plus, X } from "lucide-react";
+import { createContext, useContext, useEffect, useState } from "react";
+import { Download, FolderPlus, Plus, X } from "lucide-react";
 import {
   deriveFolderName,
   mergeUniqueTags,
@@ -31,21 +31,47 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/ui/dialog";
+import { BrowseDirectoryButton } from "@/workbench/directory-picker";
 import { Input } from "@/ui/input";
 import { tagError } from "./types";
+
+export const DialogErrorContext = createContext("");
+function DialogError() {
+  const error = useContext(DialogErrorContext);
+  return error ? (
+    <p role="alert" className="break-all text-sm text-destructive">
+      {error}
+    </p>
+  ) : null;
+}
+
+function cloneDirectories(roots: RootItem[], repos: RepoItem[]) {
+  const counts = new Map<string, number>();
+  for (const { path, available } of repos) {
+    if (!available) continue;
+    const end = Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\"));
+    if (end <= 0 || (end === 2 && path[1] === ":")) continue;
+    const dir = path.slice(0, end);
+    counts.set(dir, (counts.get(dir) ?? 0) + 1);
+  }
+  const common = [...counts]
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 4)
+    .map(([dir]) => dir);
+  return [...new Set([...roots.map((root) => root.path), ...common])];
+}
+
 export function AddRootDialog({
   open,
   defaultDepth,
   pending,
   onOpenChange,
-  onPickDir,
   onSubmit,
 }: {
   open: boolean;
   defaultDepth: number;
   pending: boolean;
   onOpenChange: (open: boolean) => void;
-  onPickDir?: (setter: (value: string) => void) => void;
   onSubmit: (path: string, maxDepth: number) => Promise<boolean>;
 }) {
   const [path, setPath] = useState("");
@@ -90,23 +116,19 @@ export function AddRootDialog({
                 placeholder="例如 D:\projects"
                 onChange={(e) => setPath(e.target.value)}
                 onKeyDown={(e) => {
-                  if (e.key === "Enter" && path.trim() && !invalidDepth && !pending) {
+                  if (
+                    !e.nativeEvent.isComposing &&
+                    e.key === "Enter" &&
+                    path.trim() &&
+                    !invalidDepth &&
+                    !pending
+                  ) {
                     e.preventDefault();
                     void handleSubmit();
                   }
                 }}
               />
-              <Button
-                type="button"
-                variant="outline"
-                className="h-8 shrink-0 text-xs"
-                disabled={pending || !onPickDir}
-                title={onPickDir ? "浏览本机目录" : "独立工作台请手动输入路径"}
-                onClick={() => onPickDir?.(setPath)}
-              >
-                <FolderOpen data-icon="inline-start" />
-                {onPickDir ? "浏览" : "手动输入"}
-              </Button>
+              <BrowseDirectoryButton value={path} disabled={pending} onSelect={setPath} />
             </div>
           </div>
 
@@ -131,6 +153,7 @@ export function AddRootDialog({
           </div>
         </div>
 
+        <DialogError />
         <DialogFooter>
           <Button
             variant="outline"
@@ -158,13 +181,11 @@ export function AddRepoDialog({
   open,
   pending,
   onOpenChange,
-  onPickDir,
   onSubmit,
 }: {
   open: boolean;
   pending: boolean;
   onOpenChange: (open: boolean) => void;
-  onPickDir?: (setter: (value: string) => void) => void;
   onSubmit: (input: { path: string; tags: string[]; note: string }) => Promise<boolean>;
 }) {
   const [path, setPath] = useState("");
@@ -218,17 +239,7 @@ export function AddRepoDialog({
                 placeholder="包含 .git 的本机绝对路径"
                 onChange={(e) => setPath(e.target.value)}
               />
-              <Button
-                type="button"
-                variant="outline"
-                className="h-8 shrink-0 text-xs"
-                disabled={pending || !onPickDir}
-                title={onPickDir ? "浏览本机目录" : "独立工作台请手动输入路径"}
-                onClick={() => onPickDir?.(setPath)}
-              >
-                <FolderOpen data-icon="inline-start" />
-                {onPickDir ? "浏览" : "手动输入"}
-              </Button>
+              <BrowseDirectoryButton value={path} disabled={pending} onSelect={setPath} />
             </div>
           </div>
 
@@ -261,9 +272,10 @@ export function AddRepoDialog({
             />
           </div>
         </div>
-        <p role="status" className="text-xs text-destructive">
+        <p role="status" className="text-xs text-destructive empty:hidden">
           {tagError(parseTagInput(tagsInput))}
-        </p>{" "}
+        </p>
+        <DialogError />
         <DialogFooter>
           <Button
             variant="outline"
@@ -290,22 +302,22 @@ export function AddRepoDialog({
 export function CloneRepoDialog({
   open,
   roots,
+  repos,
   ghAvailable,
   ghAuthenticated,
   ghVersion,
   pending,
   onOpenChange,
-  onPickDir,
   onClone,
 }: {
   open: boolean;
   roots: RootItem[];
+  repos: RepoItem[];
   ghAvailable: boolean;
   ghAuthenticated: boolean;
   ghVersion: string;
   pending: boolean;
   onOpenChange: (open: boolean) => void;
-  onPickDir?: (setter: (value: string) => void) => void;
   onClone: (input: {
     repo: string;
     parentDir: string;
@@ -315,7 +327,10 @@ export function CloneRepoDialog({
   }) => Promise<boolean>;
 }) {
   const [repo, setRepo] = useState("");
-  const [parentDir, setParentDir] = useState(roots[0]?.path || "");
+  const [directories] = useState(() => cloneDirectories(roots, repos));
+  const [parentDir, setParentDir] = useState(
+    roots[0]?.path ?? (directories.length === 1 ? directories[0] : ""),
+  );
   const [folderName, setFolderName] = useState("");
   const [tagsInput, setTagsInput] = useState("");
   const [noteInput, setNoteInput] = useState("");
@@ -325,6 +340,13 @@ export function CloneRepoDialog({
   const effectiveFolder = folderName.trim() || derivedFolder;
   const finalPath = previewTargetPath(effectiveParent, effectiveFolder);
 
+  const normalizePath = (path: string) => {
+    const value = path.replaceAll("\\", "/").replace(/\/+$/, "");
+    return /^(?:[a-z]:\/|\/\/)/i.test(value) ? value.toLowerCase() : value;
+  };
+  const target = normalizePath(finalPath);
+  const registered =
+    !!target && repos.some((item) => item.available && normalizePath(item.path) === target);
   const cliLabel =
     ghAvailable && ghAuthenticated
       ? `${ghVersion} · 已登录`
@@ -333,7 +355,8 @@ export function CloneRepoDialog({
         : "未检测到 gh（使用本机 Git）";
 
   const handleSubmit = async () => {
-    if (tagError(parseTagInput(tagsInput)) || !repo.trim() || !effectiveParent.trim()) return;
+    if (registered || tagError(parseTagInput(tagsInput)) || !repo.trim() || !effectiveParent.trim())
+      return;
     const ok = await onClone({
       repo: repo.trim(),
       parentDir: effectiveParent.trim(),
@@ -386,33 +409,25 @@ export function CloneRepoDialog({
                 placeholder="存放到的本地父目录路径"
                 onChange={(e) => setParentDir(e.target.value)}
               />
-              <Button
-                type="button"
-                variant="outline"
-                className="h-8 shrink-0 text-xs"
-                disabled={pending || !onPickDir}
-                title={onPickDir ? "浏览本机目录" : "独立工作台请手动输入路径"}
-                onClick={() => onPickDir?.(setParentDir)}
-              >
-                <FolderOpen data-icon="inline-start" />
-                {onPickDir ? "浏览" : "手动输入"}
-              </Button>
+              <BrowseDirectoryButton value={parentDir} disabled={pending} onSelect={setParentDir} />
             </div>
-            {roots.length > 0 && (
+            {directories.length > 0 && (
               <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
-                {roots.map((root) => {
-                  const selected = effectiveParent.trim().toLowerCase() === root.path.toLowerCase();
+                {directories.map((dir) => {
+                  const selected = effectiveParent.trim().toLowerCase() === dir.toLowerCase();
                   return (
                     <Button
-                      key={root.id}
+                      key={dir}
+                      disabled={pending}
+                      title={dir}
                       type="button"
                       size="xs"
                       variant={selected ? "default" : "secondary"}
                       aria-pressed={selected}
                       className="max-w-full rounded-full font-mono text-[11px] font-normal"
-                      onClick={() => setParentDir(root.path)}
+                      onClick={() => setParentDir(dir)}
                     >
-                      <span className="truncate">{root.path}</span>
+                      <span className="truncate">{dir}</span>
                     </Button>
                   );
                 })}
@@ -471,11 +486,17 @@ export function CloneRepoDialog({
             </div>
           )}
 
+          {registered && (
+            <p role="status" className="text-xs text-muted-foreground">
+              目标路径已登记。如需另一份副本，请更换目录名或存放位置。
+            </p>
+          )}
           <p className="font-mono text-[11px] text-muted-foreground">{cliLabel}</p>
         </div>
-        <p role="status" className="text-xs text-destructive">
+        <p role="status" className="text-xs text-destructive empty:hidden">
           {tagError(parseTagInput(tagsInput))}
-        </p>{" "}
+        </p>
+        <DialogError />
         <DialogFooter>
           <Button
             variant="outline"
@@ -491,6 +512,7 @@ export function CloneRepoDialog({
               pending ||
               !!tagError(parseTagInput(tagsInput)) ||
               !repo.trim() ||
+              registered ||
               !effectiveParent.trim()
             }
             onClick={() => void handleSubmit()}
@@ -584,7 +606,7 @@ export function EditRepoDialog({
                 placeholder="输入新标签后按回车（支持逗号分隔）"
                 onChange={(e) => setTagDraft(e.target.value)}
                 onKeyDown={(e) => {
-                  if (e.key === "Enter") {
+                  if (!e.nativeEvent.isComposing && e.key === "Enter") {
                     e.preventDefault();
                     addDraftTags();
                   }
@@ -654,7 +676,7 @@ export function EditRepoDialog({
               placeholder="简述仓库技术栈或参考价值，方便 Agent 匹配"
               onChange={(e) => setNote(e.target.value)}
               onKeyDown={(e) => {
-                if (e.key === "Enter" && !pending) {
+                if (!e.nativeEvent.isComposing && e.key === "Enter" && !pending) {
                   e.preventDefault();
                   void handleSave();
                 }
@@ -702,6 +724,7 @@ export function EditRepoDialog({
             </div>
           )}
         </div>
+        <DialogError />
         <DialogFooter>
           <Button variant="outline" className="h-8 text-xs" disabled={pending} onClick={onClose}>
             取消
@@ -756,6 +779,7 @@ export function ConfirmRemoveRepoDialog({
             仓库索引中移除。磁盘上的仓库文件不会被删除。若仍在扫描范围内，下次扫描会重新发现该仓库，原标签和备注会丢失。
           </AlertDialogDescription>
         </AlertDialogHeader>
+        <DialogError />
         <AlertDialogFooter>
           <AlertDialogCancel disabled={pending} onClick={onClose}>
             取消
@@ -836,6 +860,7 @@ export function ConfirmRemoveRootDialog({
           </label>
         )}
 
+        <DialogError />
         <AlertDialogFooter>
           <AlertDialogCancel disabled={pending} onClick={onClose}>
             取消

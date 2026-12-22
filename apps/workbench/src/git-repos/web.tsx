@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Download, FolderOpen, FolderPlus, Plus, RefreshCw, Search, Trash2, X } from "lucide-react";
 import { notifyToast } from "@/workbench/plugin-client";
 import {
+  DialogErrorContext,
   AddRootDialog,
   AddRepoDialog,
   CloneRepoDialog,
@@ -100,6 +101,8 @@ export default function Page() {
 
   const [addRootOpen, setAddRootOpen] = useState(false);
   const [addRepoOpen, setAddRepoOpen] = useState(false);
+  const startedClones = useRef(new Set<string>());
+  const [hiddenClones, setHiddenClones] = useState<string[]>([]);
   const [cloneOpen, setCloneOpen] = useState(false);
   const [editingRepo, setEditingRepo] = useState<RepoItem | null>(null);
   const [removingRepo, setRemovingRepo] = useState<RepoItem | null>(null);
@@ -107,6 +110,18 @@ export default function Page() {
 
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
+  const [dialogError, setDialogError] = useState("");
+  const dialogOpen = !!(
+    addRootOpen ||
+    addRepoOpen ||
+    cloneOpen ||
+    editingRepo ||
+    removingRepo ||
+    removingRoot
+  );
+  useEffect(() => {
+    if (!dialogOpen) setDialogError("");
+  }, [dialogOpen]);
 
   const actionRef = useRef<AbortController | null>(null);
 
@@ -117,14 +132,18 @@ export default function Page() {
     actionRef.current = ac;
     setPending(true);
     setError("");
+    setDialogError("");
     try {
       return await fn(ac.signal);
     } catch (err) {
       if (!ac.signal.aborted && alive.current) {
         const message = err instanceof Error ? err.message : String(err);
-        setError(message);
-        void refresh();
-        notifyToast(message, { tone: "error" });
+        void refresh(undefined, true);
+        if (dialogOpen) setDialogError(message);
+        else {
+          setError(message);
+          notifyToast(message, { tone: "error" });
+        }
       }
       return undefined;
     } finally {
@@ -133,15 +152,6 @@ export default function Page() {
         if (alive.current) setPending(false);
       }
     }
-  };
-
-  const pickDirectoryInto = (setter: (value: string) => void) => {
-    void run(async (signal) => {
-      const res = await invoke<{ path: string | null }>("pickDirectory", {}, signal);
-      if (!signal.aborted && res.value.path) {
-        setter(res.value.path);
-      }
-    });
   };
 
   const handleAddRoot = async (path: string, maxDepth: number): Promise<boolean> => {
@@ -212,7 +222,8 @@ export default function Page() {
     Boolean(
       await run(async (signal) => {
         if (tagError(input.tags)) throw new Error(tagError(input.tags));
-        await invoke("startClone", input, signal);
+        const result = await invoke<{ id: string }>("startClone", input, signal);
+        startedClones.current.add(result.value.id);
         await refresh(signal);
         notifyToast("已开始后台克隆仓库", { tone: "success" });
         return true;
@@ -309,8 +320,17 @@ export default function Page() {
       .sort((a, b) => compareRepos(a, b, sort));
   }, [status, source, sort, searchQuery, statusFilter, selectedTag, taskByRepo]);
 
+  useEffect(() => {
+    for (const task of status?.tasks ?? []) {
+      if (task.kind !== "clone" || task.running || !startedClones.current.delete(task.id)) continue;
+      if (task.repoId) notifyToast(task.path + " · " + task.message);
+    }
+  }, [status?.tasks]);
   const cloneTasks =
-    status?.tasks.filter((task) => task.kind === "clone" && (!task.repoId || task.running)) || [];
+    status?.tasks.filter(
+      (task) =>
+        task.kind === "clone" && !hiddenClones.includes(task.id) && (!task.repoId || task.running),
+    ) || [];
 
   const hasActiveFilters =
     source !== "all" ||
@@ -395,6 +415,16 @@ export default function Page() {
                     onClick={() => taskAction("cancelTask", { id: task.id })}
                   >
                     取消克隆
+                  </Button>
+                )}
+                {!task.running && (
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    aria-label="收起克隆结果"
+                    onClick={() => setHiddenClones((ids) => [...ids, task.id])}
+                  >
+                    <X />
                   </Button>
                 )}
                 {task.recover && (
@@ -775,61 +805,61 @@ export default function Page() {
             </TabsContent>
           </Tabs>
 
-          {addRootOpen && (
-            <AddRootDialog
-              open={addRootOpen}
-              defaultDepth={status.defaultScanDepth}
+          <DialogErrorContext.Provider value={dialogError}>
+            {addRootOpen && (
+              <AddRootDialog
+                open={addRootOpen}
+                defaultDepth={status.defaultScanDepth}
+                pending={pending}
+                onOpenChange={setAddRootOpen}
+                onSubmit={handleAddRoot}
+              />
+            )}
+
+            <AddRepoDialog
+              open={addRepoOpen}
               pending={pending}
-              onOpenChange={setAddRootOpen}
-              onPickDir={status.managed ? pickDirectoryInto : undefined}
-              onSubmit={handleAddRoot}
+              onOpenChange={setAddRepoOpen}
+              onSubmit={handleAddRepo}
             />
-          )}
 
-          <AddRepoDialog
-            open={addRepoOpen}
-            pending={pending}
-            onOpenChange={setAddRepoOpen}
-            onPickDir={status.managed ? pickDirectoryInto : undefined}
-            onSubmit={handleAddRepo}
-          />
+            {cloneOpen && (
+              <CloneRepoDialog
+                open={cloneOpen}
+                roots={status.roots}
+                repos={status.repos}
+                ghAvailable={status.ghAvailable}
+                ghAuthenticated={status.ghAuthenticated}
+                ghVersion={status.ghVersion}
+                pending={pending}
+                onOpenChange={setCloneOpen}
+                onClone={handleCloneRepo}
+              />
+            )}
 
-          {cloneOpen && (
-            <CloneRepoDialog
-              open={cloneOpen}
-              roots={status.roots}
-              ghAvailable={status.ghAvailable}
-              ghAuthenticated={status.ghAuthenticated}
-              ghVersion={status.ghVersion}
+            <EditRepoDialog
+              latest={status.repos.find((item) => item.id === editingRepo?.id)}
+              repo={editingRepo}
+              allTags={status.tags}
               pending={pending}
-              onOpenChange={setCloneOpen}
-              onPickDir={status.managed ? pickDirectoryInto : undefined}
-              onClone={handleCloneRepo}
+              onClose={() => setEditingRepo(null)}
+              onSave={handleUpdateRepo}
             />
-          )}
 
-          <EditRepoDialog
-            latest={status.repos.find((item) => item.id === editingRepo?.id)}
-            repo={editingRepo}
-            allTags={status.tags}
-            pending={pending}
-            onClose={() => setEditingRepo(null)}
-            onSave={handleUpdateRepo}
-          />
+            <ConfirmRemoveRepoDialog
+              repo={removingRepo}
+              pending={pending}
+              onClose={() => setRemovingRepo(null)}
+              onConfirm={handleRemoveRepo}
+            />
 
-          <ConfirmRemoveRepoDialog
-            repo={removingRepo}
-            pending={pending}
-            onClose={() => setRemovingRepo(null)}
-            onConfirm={handleRemoveRepo}
-          />
-
-          <ConfirmRemoveRootDialog
-            root={removingRoot}
-            pending={pending}
-            onClose={() => setRemovingRoot(null)}
-            onConfirm={handleRemoveRoot}
-          />
+            <ConfirmRemoveRootDialog
+              root={removingRoot}
+              pending={pending}
+              onClose={() => setRemovingRoot(null)}
+              onConfirm={handleRemoveRoot}
+            />
+          </DialogErrorContext.Provider>
         </>
       )}
     </div>
