@@ -20,7 +20,7 @@ export const workbenchModules = [
 
 const moduleRoutes = new Map<string, typeof workbenchModules[number]>()
 const pluginRpcPath = "/api/plugins"
-const reserved = ["/api/health", "/api/modules", pluginRpcPath, "/_next"]
+const reserved = ["/api/health", "/api/modules", "/api/directories", pluginRpcPath, "/_next"]
 const contains = (prefix: string, path: string) => path === prefix || path.startsWith(prefix + "/")
 for (const entry of workbenchModules) {
   if (!/^[a-z][a-z0-9-]{0,63}$/.test(entry.id) || entry.id === "api")

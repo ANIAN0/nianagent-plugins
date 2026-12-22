@@ -26,7 +26,7 @@ import {
 } from "lucide-react";
 import { Alert, AlertDescription } from "@/ui/alert";
 import { Button } from "@/ui/button";
-import { DialogFooter } from "@/ui/dialog";
+import { DirectoryPicker } from "@/workbench/directory-picker";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -131,7 +131,8 @@ export default function Page({ desktop }: { desktop: boolean }) {
   const [editing, setEditing] = useState(false);
   const [agentsView, setAgentsView] = useState<"preview" | "source">("preview");
   const [addDirOpen, setAddDirOpen] = useState(false);
-  const [dirPathInput, setDirPathInput] = useState("");
+  const [directoryError, setDirectoryError] = useState("");
+  const [typingPath, setTypingPath] = useState(false);
   const skillsPanelRef = useRef<SkillsPanelHandle>(null);
   const mcpPanelRef = useRef<McpPanelHandle>(null);
   const agentsComposeRef = useRef<AgentsComposeHandle>(null);
@@ -139,7 +140,7 @@ export default function Page({ desktop }: { desktop: boolean }) {
   const stale = Boolean(listError || detailError || !selected?.available);
   const projectListError = listError;
   const dirty = editing && draft !== detail?.agents.content;
-  useDraftProtection(dirty || (addDirOpen && !!dirPathInput));
+  useDraftProtection(dirty || (addDirOpen && typingPath));
   const { confirm, dialog } = useConfirmation();
 
   const {
@@ -192,40 +193,25 @@ export default function Page({ desktop }: { desktop: boolean }) {
     setActiveTab(next as DetailTab);
   }
 
-  async function registerPickedPath(path: string) {
-    selectProject(await registered(path));
-    setQuery("");
-  }
-
   async function add() {
     if (!(await discard())) return;
-    if (!desktop) {
-      setAddDirOpen(true);
-      return;
-    }
-    await run(async () => {
-      const picked = await invoke<{ cancelled: boolean; path: string }>("chooseDirectory").catch(
-        (error) => {
-          notifyToast(message(error), { tone: "error" });
-          setAddDirOpen(true);
-          return null;
-        },
-      );
-      if (!picked || picked.cancelled) return;
-      await registerPickedPath(picked.path);
-    });
+    setDirectoryError("");
+    setTypingPath(false);
+    setAddDirOpen(true);
   }
 
-  async function submitManualPath() {
-    const trimmed = dirPathInput.trim();
-    if (!trimmed || pending) return;
+  async function registerDirectory(path: string) {
+    if (pending) return;
     await run(async () => {
-      const res = await invoke<{ path: string }>("addDirectory", {
-        path: trimmed,
-      });
-      setAddDirOpen(false);
-      setDirPathInput("");
-      await registerPickedPath(res.path);
+      setDirectoryError("");
+      try {
+        const res = await invoke<{ path: string }>("addDirectory", { path });
+        selectProject(await registered(res.path));
+        setQuery("");
+        setAddDirOpen(false);
+      } catch (error) {
+        setDirectoryError(message(error));
+      }
     });
   }
 
@@ -956,38 +942,19 @@ export default function Page({ desktop }: { desktop: boolean }) {
         }}
         title="添加项目目录"
       >
-        {!desktop && (
-          <p className="text-xs text-muted-foreground">
-            独立运行时请填写本机目录，连接 Moon 后可使用系统目录选择器。
-          </p>
+        {addDirOpen && (
+          <DirectoryPicker
+            confirmLabel="添加项目目录"
+            pending={pending}
+            onEdit={(typing) => {
+              setTypingPath(typing);
+              setDirectoryError("");
+            }}
+            onSelect={registerDirectory}
+            onCancel={() => setAddDirOpen(false)}
+            submitError={directoryError}
+          />
         )}
-        <Input
-          aria-label="项目目录绝对路径"
-          placeholder="输入绝对目录路径，例如 H:\workspace\demo"
-          value={dirPathInput}
-          onChange={(e) => setDirPathInput(e.target.value)}
-          className="h-8 text-xs"
-          onKeyDown={(e) => {
-            if (e.key === "Enter" && dirPathInput.trim() && !pending) void submitManualPath();
-          }}
-        />
-        <DialogFooter>
-          <Button
-            variant="outline"
-            className="h-8 text-xs"
-            disabled={pending}
-            onClick={() => setAddDirOpen(false)}
-          >
-            取消
-          </Button>
-          <Button
-            className="h-8 text-xs"
-            disabled={pending || !dirPathInput.trim()}
-            onClick={() => void submitManualPath()}
-          >
-            添加
-          </Button>
-        </DialogFooter>
       </ProjectDialog>
     </ProjectLayout>
   );
