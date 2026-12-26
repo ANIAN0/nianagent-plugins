@@ -1,5 +1,6 @@
 import { declareNamedTools } from "@moon/plugin-app-kit/named-tools.mjs";
 import { fileOperations } from "./contract.mjs";
+import { fileCapabilityOperations } from "./resource-contract.mjs";
 
 const path = {
   type: "object",
@@ -50,5 +51,10 @@ const captureTarget = {
 };
 
 export const entry = "app-entry.mjs";
-export const operations = { ...fileOperations, ...tools.operations, captureTarget };
+export const operations = {
+  ...fileOperations,
+  ...fileCapabilityOperations,
+  ...tools.operations,
+  captureTarget,
+};
 export const piTools = tools.piTools;

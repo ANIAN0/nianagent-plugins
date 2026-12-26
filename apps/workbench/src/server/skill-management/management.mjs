@@ -2,7 +2,9 @@ import { libraryActions } from "./library-actions.mjs"
 import { libraryLocation } from "./library-location.mjs"
 import { withLibrary } from "./library-lock.mjs"
 import { skillWorkbenchOperations } from "@moon/workbench-shared/plugins/skill-workbench/contract.mjs"
+import { skillCapabilityOperations } from "@moon/workbench-shared/plugins/skill-workbench/resource-contract.mjs"
 import { createProjectSkills } from "./project-skills.mjs"
+import { createSkillResourceResolver } from "./resource-resolver.mjs"
 import { externalLibrary } from "./external-library.mjs"
 import { createPluginStorage } from "@moon/workbench-shared/plugin-storage.mjs"
 import { readRegisteredProjects } from "@moon/workbench-shared/project-registry.mjs"
@@ -28,7 +30,12 @@ function createManagement() {
   )
   const actions = libraryActions(directory, projects, external)
   const location = libraryLocation(directory, external.globalDirectory)
+  const resolver = createSkillResourceResolver({ authored, external, projects })
   const locked = (fn) => withLibrary(directory, fn)
+  const allOperationDefs = {
+    ...skillWorkbenchOperations,
+    ...skillCapabilityOperations,
+  }
   // These operations use the remote market or independently versioned preferences.
   // Library readers share the migration lock: some reads initialize directories.
   const outsideLibrary = new Set([
@@ -36,9 +43,10 @@ function createManagement() {
     "preferences",
     "saveLabels",
     "savePreset",
+    "openSkillPage",
   ])
   const operation = (name, fn) => ({
-    ...skillWorkbenchOperations[name],
+    ...allOperationDefs[name],
     execute: async (input, _context, signal) => ({
       value: await (outsideLibrary.has(name)
         ? fn(input, signal)
@@ -143,6 +151,18 @@ function createManagement() {
     ),
     installResult: operation("installResult", ({ previewId }) =>
       projects.result(previewId)
+    ),
+    skillInspect: operation("skillInspect", (input, signal) =>
+      resolver.inspect(input, signal)
+    ),
+    openSkillPage: operation("openSkillPage", (input) =>
+      resolver.openPage(input)
+    ),
+    resourceResolve: operation("resourceResolve", ({ ref, purpose }, signal) =>
+      resolver.resolveOne(ref, purpose, signal)
+    ),
+    resourceResolveMany: operation("resourceResolveMany", (input, signal) =>
+      resolver.resolveMany(input, signal)
     ),
   }
   return {

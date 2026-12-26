@@ -29,6 +29,99 @@
       "复制到剪贴板的截图也会写入本地历史。贴图及布局保存在插件数据目录。清理历史会删除截图历史及已关闭贴图，保留打开的贴图和手动、自动保存的外部文件。"
     ],
     "operations": {
+      "resourceResolve": {
+        "title": "读取截图引用",
+        "readOnly": true,
+        "remote": false,
+        "input": {
+          "type": "object",
+          "properties": {
+            "ref": {
+              "type": "object",
+              "properties": {
+                "version": {
+                  "type": "integer",
+                  "enum": [
+                    1
+                  ]
+                },
+                "provider": {
+                  "type": "string",
+                  "pattern": "^[a-z][a-z0-9-]{0,63}$",
+                  "maxLength": 64
+                },
+                "kind": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128,
+                  "pattern": "\\S"
+                },
+                "id": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 2048,
+                  "pattern": "\\S"
+                },
+                "revision": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 512,
+                  "pattern": "\\S"
+                },
+                "snapshot": {
+                  "type": "object",
+                  "properties": {
+                    "title": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 512,
+                      "pattern": "\\S"
+                    },
+                    "mimeType": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 256,
+                      "pattern": "\\S"
+                    },
+                    "thumbnail": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "title"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "required": [
+                "version",
+                "provider",
+                "kind",
+                "id"
+              ],
+              "additionalProperties": false
+            },
+            "purpose": {
+              "type": "string",
+              "enum": [
+                "preview",
+                "read",
+                "attach",
+                "open"
+              ]
+            }
+          },
+          "required": [
+            "ref",
+            "purpose"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "additionalProperties": true
+        }
+      },
       "triggerCapture": {
         "title": "触发截图或贴图动作",
         "input": {

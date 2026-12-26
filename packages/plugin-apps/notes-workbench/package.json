@@ -165,6 +165,339 @@
         "condition": "笔记工作台插件已启用，仅本机插件页与 Pi 工具可操作；数据保存在插件数据目录。",
         "errors": "名称冲突、条目缺失、存储故障或服务已停止；不会静默重建数据。"
       },
+      "notesList": {
+        "title": "列出笔记文档并返回标准 ResourceRef",
+        "input": {
+          "type": "object",
+          "properties": {
+            "projectId": {
+              "type": "string",
+              "maxLength": 64
+            },
+            "kind": {
+              "type": "string",
+              "enum": [
+                "markdown",
+                "board",
+                "ui"
+              ]
+            },
+            "archived": {
+              "type": "boolean"
+            },
+            "cursor": {
+              "type": "string",
+              "maxLength": 256
+            }
+          },
+          "required": [],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "additionalProperties": true
+        },
+        "readOnly": true,
+        "module": "Moon 笔记工作台",
+        "remote": false,
+        "effect": "只读列出笔记文档列表及对应的标准 ResourceRef。",
+        "example": {},
+        "condition": "笔记工作台服务已就绪。",
+        "errors": "工作台服务未运行或读取失败。"
+      },
+      "notesRead": {
+        "title": "读取笔记详情与标准 ResourceRef",
+        "input": {
+          "type": "object",
+          "properties": {
+            "documentId": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            },
+            "versionId": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            }
+          },
+          "required": [
+            "documentId"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "additionalProperties": true
+        },
+        "readOnly": true,
+        "module": "Moon 笔记工作台",
+        "remote": false,
+        "effect": "只读获取笔记文档正文/画布内容、修订信息与标准 ResourceRef。",
+        "example": {},
+        "condition": "笔记工作台服务已就绪。",
+        "errors": "文档不存在或工作台服务未运行。"
+      },
+      "openNotesPage": {
+        "title": "定位笔记工作台页面路由",
+        "input": {
+          "type": "object",
+          "properties": {
+            "documentId": {
+              "type": "string",
+              "maxLength": 64
+            },
+            "versionId": {
+              "type": "string",
+              "maxLength": 64
+            },
+            "projectId": {
+              "type": "string",
+              "maxLength": 128
+            }
+          },
+          "required": [],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "path": {
+              "type": "string"
+            },
+            "url": {
+              "type": "string"
+            },
+            "documentId": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "path",
+            "url"
+          ],
+          "additionalProperties": false
+        },
+        "readOnly": true,
+        "module": "Moon 笔记工作台",
+        "remote": false,
+        "effect": "返回目标笔记或工作台页面的深链路径与地址。",
+        "example": {},
+        "condition": "笔记工作台插件已启用。",
+        "errors": "工作台服务未运行。"
+      },
+      "resourceResolve": {
+        "title": "解析单个笔记 ResourceRef",
+        "input": {
+          "type": "object",
+          "properties": {
+            "ref": {
+              "type": "object",
+              "properties": {
+                "version": {
+                  "type": "integer",
+                  "enum": [
+                    1
+                  ]
+                },
+                "provider": {
+                  "type": "string",
+                  "pattern": "^[a-z][a-z0-9-]{0,63}$",
+                  "maxLength": 64
+                },
+                "kind": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128,
+                  "pattern": "\\S"
+                },
+                "id": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 2048,
+                  "pattern": "\\S"
+                },
+                "revision": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 512,
+                  "pattern": "\\S"
+                },
+                "snapshot": {
+                  "type": "object",
+                  "properties": {
+                    "title": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 512,
+                      "pattern": "\\S"
+                    },
+                    "mimeType": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 256,
+                      "pattern": "\\S"
+                    },
+                    "thumbnail": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "title"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "required": [
+                "version",
+                "provider",
+                "kind",
+                "id"
+              ],
+              "additionalProperties": false
+            },
+            "purpose": {
+              "type": "string",
+              "enum": [
+                "preview",
+                "read",
+                "attach",
+                "open"
+              ]
+            },
+            "maxEdge": {
+              "type": "integer",
+              "minimum": 16,
+              "maximum": 4096
+            }
+          },
+          "required": [
+            "ref",
+            "purpose"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "additionalProperties": true
+        },
+        "readOnly": true,
+        "timeoutMs": 60000
+      },
+      "resourceResolveMany": {
+        "title": "批量解析笔记 ResourceRef",
+        "input": {
+          "type": "object",
+          "properties": {
+            "refs": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "version": {
+                    "type": "integer",
+                    "enum": [
+                      1
+                    ]
+                  },
+                  "provider": {
+                    "type": "string",
+                    "pattern": "^[a-z][a-z0-9-]{0,63}$",
+                    "maxLength": 64
+                  },
+                  "kind": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 128,
+                    "pattern": "\\S"
+                  },
+                  "id": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 2048,
+                    "pattern": "\\S"
+                  },
+                  "revision": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 512,
+                    "pattern": "\\S"
+                  },
+                  "snapshot": {
+                    "type": "object",
+                    "properties": {
+                      "title": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 512,
+                        "pattern": "\\S"
+                      },
+                      "mimeType": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 256,
+                        "pattern": "\\S"
+                      },
+                      "thumbnail": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "title"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "required": [
+                  "version",
+                  "provider",
+                  "kind",
+                  "id"
+                ],
+                "additionalProperties": false
+              },
+              "maxItems": 256
+            },
+            "purpose": {
+              "type": "string",
+              "enum": [
+                "preview",
+                "read",
+                "attach",
+                "open"
+              ]
+            },
+            "maxEdge": {
+              "type": "integer",
+              "minimum": 16,
+              "maximum": 4096
+            }
+          },
+          "required": [
+            "refs",
+            "purpose"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": true
+              }
+            }
+          },
+          "required": [
+            "items"
+          ],
+          "additionalProperties": false
+        },
+        "readOnly": true,
+        "timeoutMs": 60000
+      },
       "tool_read": {
         "input": {
           "type": "object",

@@ -1,5 +1,5 @@
-import { readFile } from "node:fs/promises"
-import { join } from "node:path"
+import { readFile, realpath, lstat, open } from "node:fs/promises"
+import { join, dirname } from "node:path"
 import { createInterface } from "node:readline"
 
 const actionCodes = { capture: 1, pin: 2, toggle: 3 }
@@ -26,10 +26,12 @@ export async function activate(host) {
 
   function enqueue(work) {
     const release = host.keepAlive()
-    const pending = queue.then(() => {
-      if (closed) throw new Error("截图贴图正在停用。")
-      return work()
-    }).finally(release)
+    const pending = queue
+      .then(() => {
+        if (closed) throw new Error("截图贴图正在停用。")
+        return work()
+      })
+      .finally(release)
     // Keep the queue usable after failure while preserving this caller's error.
     queue = pending.catch(report)
     return pending
@@ -45,9 +47,17 @@ export async function activate(host) {
   // Only one request is outstanding. Unknown outcomes must never replay a toggle.
   function waitFor(ui, expected, timeout) {
     return new Promise((resolve, reject) => {
-      const timer = setTimeout(() => ui.finish(new Error(
-        expected === "READY" ? "截图界面启动超时。" : "截图操作未确认，请检查当前窗口。"
-      )), timeout)
+      const timer = setTimeout(
+        () =>
+          ui.finish(
+            new Error(
+              expected === "READY"
+                ? "截图界面启动超时。"
+                : "截图操作未确认，请检查当前窗口。",
+            ),
+          ),
+        timeout,
+      )
       ui.expected = expected
       ui.finish = (error) => {
         clearTimeout(timer)
@@ -84,7 +94,10 @@ export async function activate(host) {
         const detail = Buffer.from(line.slice(13), "base64").toString("utf8")
         ui.finish?.(new Error("截图界面启动失败：" + detail))
       } else if (line.startsWith("WARNING ") && !closed) {
-        host.emit("desktop.error", Buffer.from(line.slice(8), "base64").toString("utf8"))
+        host.emit(
+          "desktop.error",
+          Buffer.from(line.slice(8), "base64").toString("utf8"),
+        )
       } else if (line.startsWith("IDLE ") && !closed) {
         const last = Number(line.slice(5))
         enqueue(async () => {
@@ -140,7 +153,10 @@ export async function activate(host) {
       ui.last = sequence = sequence === 2147483647 ? 1 : sequence + 1
       const accepted = waitFor(ui, "ACK " + ui.last, 5000)
       try {
-        await Promise.all([accepted, ui.child.write("ACTION " + ui.last + " " + action + "\n")])
+        await Promise.all([
+          accepted,
+          ui.child.write("ACTION " + ui.last + " " + action + "\n"),
+        ])
       } finally {
         ui.finish?.()
       }
@@ -155,16 +171,85 @@ export async function activate(host) {
 
   return {
     operations: {
+      resourceResolve: {
+        async execute({ ref, purpose }) {
+          const base = { ref, purpose }
+          const match = /^(?:screen-pin\/)?([a-f0-9]{32})(?:\.image)?$/.exec(
+            ref.id,
+          )
+          if (
+            ref.provider !== "screen-pin" ||
+            !["image", "screenshot"].includes(ref.kind) ||
+            !match
+          )
+            return { ...base, status: "error", message: "截图标识无效。" }
+          try {
+            const root = await realpath(host.directory)
+            const dir = join(root, "screen-pin")
+            const file = join(dir, match[1] + ".image")
+            const info = await lstat(file)
+            if (
+              !info.isFile() ||
+              info.nlink !== 1 ||
+              dirname(await realpath(file)) !== dir
+            )
+              return { ...base, status: "error", message: "截图路径无效。" }
+            const handle = await open(file, "r")
+            try {
+              const stat = await handle.stat()
+              if (stat.ino !== info.ino || stat.dev !== info.dev)
+                return { ...base, status: "modified" }
+              const bytes = Buffer.alloc(24)
+              await handle.read(bytes)
+              const mimeType =
+                bytes.toString("hex", 0, 8) === "89504e470d0a1a0a" &&
+                bytes.toString("ascii", 12, 16) === "IHDR"
+                  ? "image/png"
+                  : /^GIF8[79]a/.test(bytes.toString("ascii", 0, 6))
+                    ? "image/gif"
+                    : null
+              if (!mimeType || stat.size < 24)
+                return { ...base, status: "error", message: "截图内容无效。" }
+              const revision = stat.size + "-" + stat.mtimeMs
+              if (ref.revision && ref.revision !== revision)
+                return { ...base, status: "modified" }
+              return {
+                ...base,
+                status: "available",
+                path: file,
+                size: stat.size,
+                mimeType,
+                ref: {
+                  ...ref,
+                  revision,
+                  snapshot: { title: "截图", mimeType },
+                },
+              }
+            } finally {
+              await handle.close()
+            }
+          } catch (error) {
+            return {
+              ...base,
+              status: error?.code === "ENOENT" ? "missing" : "error",
+            }
+          }
+        },
+      },
       triggerCapture: {
         async execute({ action = "capture" } = {}) {
           if (closed) throw new Error("截图贴图正在停用。")
-          if (!Object.hasOwn(actionCodes, action)) throw new Error("无效的截图动作。")
+          if (!Object.hasOwn(actionCodes, action))
+            throw new Error("无效的截图动作。")
           await enqueue(() => dispatch(actionCodes[action]))
           return { accepted: true, action }
         },
       },
     },
-    status: () => lastError ? "截图界面异常：" + lastError : "截图贴图已就绪（原生热键待命）",
+    status: () =>
+      lastError
+        ? "截图界面异常：" + lastError
+        : "截图贴图已就绪（原生热键待命）",
     close: async () => {
       closed = true
       unsubscribe()

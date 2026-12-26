@@ -1,14 +1,12 @@
+import { isResourceRef } from "../../workbench-shared/src/resource-ref.mjs";
+import { gitReposCapabilityOperations, repoToResourceRef } from "./resource-contract.mjs";
 import lockfile from "proper-lockfile";
 import { createHash } from "node:crypto";
 import { join } from "node:path";
 import { normalizeTags, normalizeNote } from "./scanner.mjs";
 import { agentTools } from "./agent-tools.mjs";
 import { toolSpecifications, READ_ONLY_TOOLS } from "./tool-catalog.mjs";
-import {
-  createToolRegistry,
-  formatToolResult,
-  formatToolError,
-} from "@moon/plugin-app-kit/tools.mjs";
+import { createToolRegistry, formatToolResult, formatToolError } from "@moon/plugin-app-kit/tools.mjs";
 import { compareUpstream } from "./upstream.mjs";
 import { redactSensitive } from "@moon/plugin-app-kit/redact.mjs";
 import { detectGhCli, resolveCloneTarget, runClone } from "./clone.mjs";
@@ -176,10 +174,7 @@ export async function activate(host) {
 
   const tasks = new Map();
   async function exclusive(path, signal, action) {
-    const file = join(
-      host.directory,
-      "git-" + createHash("sha256").update(pathKey(path)).digest("hex"),
-    );
+    const file = join(host.directory, "git-" + createHash("sha256").update(pathKey(path)).digest("hex"));
     const release = await lockfile.lock(file, { realpath: false }).catch((e) => {
       if (e.code === "ELOCKED") throw new Error("该仓库正在执行其他任务，请稍后再试。");
       throw e;
@@ -232,9 +227,7 @@ export async function activate(host) {
       path,
       repoId,
       running: true,
-      message: !announce
-        ? "等待检查"
-        : { clone: "正在克隆", check: "正在检查上游", pull: "正在拉取" }[kind],
+      message: !announce ? "等待检查" : { clone: "正在克隆", check: "正在检查上游", pull: "正在拉取" }[kind],
       branch: "",
       upstream: "",
       ahead: 0,
@@ -403,9 +396,7 @@ export async function activate(host) {
             if (!readOnly && config.readOnly) {
               throw new Error("本地 Git 仓库插件当前处于只读模式，已拒绝写入操作。");
             }
-            const combined = signal
-              ? AbortSignal.any([lifecycle.signal, signal])
-              : lifecycle.signal;
+            const combined = signal ? AbortSignal.any([lifecycle.signal, signal]) : lifecycle.signal;
             combined.throwIfAborted();
             const payload = await spec.run(input || {}, ctx || {}, combined);
             return formatToolResult(payload);
@@ -467,14 +458,59 @@ export async function activate(host) {
       tags: snapshot.tags,
       projects: projects.map(({ workspaceId, ...project }) => ({
         ...project,
-        aliases: [...new Set([...project.aliases, workspaceId].filter(
-          (id) => id && resolveProjectRef(id, projects)?.id === project.id,
-        ))],
+        aliases: [
+          ...new Set(
+            [...project.aliases, workspaceId].filter(
+              (id) => id && resolveProjectRef(id, projects)?.id === project.id,
+            ),
+          ),
+        ],
       })),
       projectsError,
       tools: agentTools.describeTools(config.readOnly),
     };
   };
+
+  function resourceOperation(name) {
+    return {
+      ...gitReposCapabilityOperations[name],
+      async execute({ ref, refs, purpose }, _context, signal) {
+        ensureAvailable();
+        const status = await buildStatus(signal);
+        const resolve = (ref) => {
+          const base = { ref, purpose };
+          if (
+            !isResourceRef(ref) ||
+            ref.provider !== "git-repos" ||
+            !["git-repo", "project", "workspace"].includes(ref.kind)
+          )
+            return { ...base, status: "error", message: "仓库引用不匹配。" };
+          const repo = ref.kind === "git-repo";
+          if (!repo && status.projectsError)
+            return { ...base, status: "error", message: status.projectsError };
+          const item = repo
+            ? status.repos.find((r) => r.id === ref.id)
+            : (status.projects.find((p) => p.id === ref.id) ??
+              status.projects.find((p) => p.aliases.includes(ref.id)));
+          if (!item?.available) return { ...base, status: "missing" };
+          const next = repo
+            ? repoToResourceRef(item)
+            : { version: 1, provider: "git-repos", kind: "project", id: item.id };
+          if (ref.revision && ref.revision !== next.revision) return { ...base, status: "modified" };
+          const query = new URLSearchParams(repo ? { repoId: item.id } : { projectId: item.id });
+          return {
+            ...base,
+            ref: next,
+            status: "available",
+            path: item.path,
+            url: "/git-repos?" + query,
+            meta: { projectId: repo ? item.resolvedProjectId : item.id },
+          };
+        };
+        return refs ? { items: refs.map(resolve) } : resolve(ref);
+      },
+    };
+  }
 
   const businessState = () => {
     const suffix = config.readOnly ? "（只读）" : "";
@@ -497,6 +533,8 @@ export async function activate(host) {
     tools,
     sharedTools,
     operations: {
+      resourceResolve: resourceOperation("resourceResolve"),
+      resourceResolveMany: resourceOperation("resourceResolveMany"),
       status: operation("status", (_input, signal) => buildStatus(signal)),
       pickDirectory: operation("pickDirectory", async (_input, signal) => {
         if (typeof host.workspaces?.pickDirectory !== "function") {
@@ -666,8 +704,7 @@ export async function activate(host) {
       closed = true;
       frozen = true;
       lifecycle.abort();
-      for (const { view, handle } of tasks.values())
-        if (view.running && view.cancellable) handle.cancel();
+      for (const { view, handle } of tasks.values()) if (view.running && view.cancellable) handle.cancel();
       await Promise.all(Array.from(tasks.values(), (entry) => entry.handle.done));
     },
   };

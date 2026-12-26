@@ -104,6 +104,7 @@ export default function Page() {
     }
   }
   const [activeTab, setActiveTab] = useState<TabId>("repos");
+  const [repoFilter, setRepoFilter] = useState(() => typeof window === "undefined" ? "" : new URLSearchParams(window.location.search).get("repoId") || "");
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
   const [source, setSource] = useState<"all" | RepoItem["source"]>("all");
@@ -115,6 +116,7 @@ export default function Page() {
     setSort((prev) => ({ key, descending: prev.key === key && !prev.descending }));
   }
   function clearFilters() {
+    setRepoFilter("");
     setSearchQuery("");
     setSource("all");
     setSelectedTag("");
@@ -342,6 +344,7 @@ export default function Page() {
     const tagLower = selectedTag.toLowerCase();
     return status.repos
       .filter((repo) => {
+        if (repoFilter && repo.id !== repoFilter) return false;
         if (source !== "all" && repo.source !== source) return false;
         if (statusFilter === "available" && !repo.available) return false;
         if (statusFilter === "updates" && !(taskByRepo.get(repo.id)?.behind || 0)) return false;
@@ -370,6 +373,7 @@ export default function Page() {
       .sort((a, b) => compareRepos(a, b, sort));
   }, [
     status,
+    repoFilter,
     source,
     sort,
     searchQuery,
@@ -391,7 +395,7 @@ export default function Page() {
         task.kind === "clone" && !hiddenClones.includes(task.id) && (!task.repoId || task.running),
     ) || [];
 
-  const hasActiveFilters =
+  const hasActiveFilters = Boolean(repoFilter) ||
     source !== "all" ||
     Boolean(searchQuery.trim()) ||
     statusFilter !== "all" ||

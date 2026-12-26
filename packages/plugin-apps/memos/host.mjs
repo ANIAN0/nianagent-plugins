@@ -10,6 +10,12 @@ import {
 import { redactSensitive } from "@moon/plugin-app-kit/redact.mjs";
 import { createMemosClient, normalizeBaseUrl } from "./client.mjs";
 import { memosOperations } from "./contract.mjs";
+import {
+  attachmentToResourceRef,
+  memosCapabilityOperations,
+  memoToResourceRef,
+  validateMemoRefInput,
+} from "./resource-contract.mjs";
 
 function instanceKeyFor(url) {
   if (typeof url !== "string") return "";
@@ -231,19 +237,195 @@ export async function activate(host) {
     },
   });
 
+  const prefix = createHash("sha256").update(instanceKey).digest("base64url") + ":";
+  const scoped = (ref) => ({ ...ref, id: prefix + ref.id });
+  async function attachment(id, cache, signal) {
+    while (!cache.done && !cache.rows.has(id)) {
+      const page = await client.listAttachments({ pageToken: cache.token }, signal);
+      for (const item of page.attachments ?? []) {
+        if (item.name) cache.rows.set(item.name, item);
+        if (item.id) cache.rows.set("attachments/" + item.id, item);
+      }
+      cache.token = page.nextPageToken;
+      cache.done = !cache.token;
+      if (!cache.done && cache.seen.has(cache.token)) throw new Error("附件分页标识重复。");
+      cache.seen.add(cache.token);
+    }
+    return cache.rows.get(id);
+  }
+  const pages = () => ({ rows: new Map(), seen: new Set() });
+  const resolveMemoResource = async (ref, purpose, signal, cache = pages()) => {
+    const validationError = validateMemoRefInput(ref);
+    if (validationError) {
+      return { status: "error", ref, purpose, message: validationError };
+    }
+    if (closed || frozen) {
+      return {
+        status: "disabled",
+        ref,
+        purpose,
+        message: closed ? "Memos 插件已停用。" : "Memos 插件暂不接受新请求。",
+      };
+    }
+    if (!instanceKey || !accessToken) {
+      return {
+        status: "offline",
+        ref,
+        purpose,
+        message: "Memos 尚未配置服务地址或 Access Token。",
+      };
+    }
+    const combined = AbortSignal.any([
+      lifecycle.signal,
+      credentialLifetime.signal,
+      ...(signal ? [signal] : []),
+    ]);
+    try {
+      if (!ref.id.startsWith(prefix))
+        return { status: "offline", ref, purpose, message: "Memos 实例不匹配。" };
+      const id = ref.id.slice(prefix.length);
+      if (ref.kind === "attachment") {
+        const matched = await attachment(id, cache, combined);
+        if (!matched) {
+          return {
+            status: "missing",
+            ref,
+            purpose,
+            message: "未找到指定的 Memos 附件。",
+          };
+        }
+        const updatedRef = attachmentToResourceRef(matched);
+        const url =
+          typeof matched.externalLink === "string" && matched.externalLink
+            ? matched.externalLink
+            : `${instanceKey}/file/${matched.name}/${encodeURIComponent(matched.filename || "attachment")}`;
+        return {
+          status: "available",
+          ref: scoped(updatedRef),
+          purpose,
+          url,
+          ...(typeof matched.type === "string" && matched.type ? { mimeType: matched.type } : {}),
+          ...(typeof matched.size === "number" ? { size: matched.size } : {}),
+          meta: {
+            name: matched.name,
+            filename: matched.filename,
+            instanceUrl: instanceKey,
+          },
+        };
+      }
+      const memo = await client.getMemo(id, 0, combined);
+      while (purpose === "read" && memo.nextOffset !== undefined) {
+        const more = await client.getMemo(id, memo.nextOffset, combined);
+        if (more.updateTime !== memo.updateTime) return { status: "modified", ref, purpose };
+        if (!more.content || more.nextOffset <= memo.nextOffset) throw new Error("正文分页失败。");
+        memo.content += more.content;
+        memo.nextOffset = more.nextOffset;
+      }
+      const updatedRef = memoToResourceRef(memo);
+      if (ref.revision && ref.revision !== updatedRef.revision) return { status: "modified", ref, purpose };
+      const url = `${instanceKey}/${updatedRef.id}`;
+      const content = typeof memo?.content === "string" ? memo.content : "";
+      const data =
+        purpose === "read" || purpose === "preview"
+          ? {
+              content: purpose === "preview" ? content.slice(0, 8192) : content,
+              visibility: memo?.visibility,
+              createTime: memo?.createTime,
+              updateTime: memo?.updateTime,
+            }
+          : undefined;
+      return {
+        status: "available",
+        ref: scoped(updatedRef),
+        purpose,
+        url,
+        mimeType: "text/markdown",
+        ...(data ? { data } : {}),
+        meta: {
+          name: updatedRef.id,
+          visibility: memo?.visibility,
+          instanceUrl: instanceKey,
+        },
+      };
+    } catch (error) {
+      if (signal?.aborted) throw error;
+      const message = redactSensitive(error instanceof Error ? error.message : String(error));
+      const status =
+        error?.status === 404 || /HTTP 404|未找到/i.test(message)
+          ? "missing"
+          : error?.status === 401 || error?.status === 403
+            ? "offline"
+            : "error";
+      return { status, ref, purpose, message };
+    }
+  };
+
   return {
     tools,
     sharedTools,
     operations: {
+      memoList: {
+        ...memosCapabilityOperations.memoList,
+        async execute(input = {}, _context, signal) {
+          ensureAvailable();
+          const combined = AbortSignal.any([
+            lifecycle.signal,
+            credentialLifetime.signal,
+            ...(signal ? [signal] : []),
+          ]);
+          const page =
+            typeof input.query === "string" && input.query.trim()
+              ? await client.searchMemos(
+                  {
+                    query: input.query.trim(),
+                    pageSize: input.pageSize,
+                    pageToken: input.pageToken,
+                  },
+                  combined,
+                )
+              : await client.listMemos(
+                  {
+                    pageSize: input.pageSize,
+                    pageToken: input.pageToken,
+                    filter: input.filter,
+                  },
+                  combined,
+                );
+          const memos = Array.isArray(page?.memos) ? page.memos : [];
+          return {
+            items: memos.map((memo) => ({
+              ref: scoped(memoToResourceRef(memo)),
+              memo,
+            })),
+            nextPageToken: page?.nextPageToken || "",
+          };
+        },
+      },
+      resourceResolve: {
+        ...memosCapabilityOperations.resourceResolve,
+        async execute(input, _context, signal) {
+          return resolveMemoResource(input.ref, input.purpose, signal);
+        },
+      },
+      resourceResolveMany: {
+        ...memosCapabilityOperations.resourceResolveMany,
+        async execute(input, _context, signal) {
+          const refs = Array.isArray(input?.refs) ? input.refs : [];
+          const items = [],
+            cache = pages();
+          for (const ref of refs) {
+            signal?.throwIfAborted();
+            items.push(await resolveMemoResource(ref, input.purpose, signal, cache));
+          }
+          return { items };
+        },
+      },
       createPrivateMemo: {
         ...memosOperations.createPrivateMemo,
         preflight: (_input, context, signal) => checkTarget(context, signal),
         async execute({ content }, context, signal) {
           const active = AbortSignal.any([signal, lifecycle.signal, credentialLifetime.signal]);
-          const target = await checkTarget(
-            context,
-            AbortSignal.any([active, AbortSignal.timeout(15000)]),
-          );
+          const target = await checkTarget(context, AbortSignal.any([active, AbortSignal.timeout(15000)]));
           if (target.fingerprint !== context.task.fingerprint)
             throw taskError("Memos 账号已变化，请重新核对任务。");
           active.throwIfAborted();
@@ -254,13 +436,8 @@ export async function activate(host) {
             if (error.status === 401 || error.status === 403)
               throw taskError("Memos 拒绝写入，请检查账号权限。");
             if ([400, 404, 405, 410, 413, 415, 422, 429].includes(error.status))
-              throw taskError(
-                "Memos 拒绝创建笔记（HTTP " + error.status + "），请检查内容和服务配置。",
-              );
-            throw taskError(
-              "未确认私密笔记是否创建，请先检查 Memos，避免重复写入。",
-              "task_uncertain",
-            );
+              throw taskError("Memos 拒绝创建笔记（HTTP " + error.status + "），请检查内容和服务配置。");
+            throw taskError("未确认私密笔记是否创建，请先检查 Memos，避免重复写入。", "task_uncertain");
           }
           if (
             typeof memo?.name !== "string" ||
@@ -274,16 +451,11 @@ export async function activate(host) {
       status: operation("status", () => buildStatus()),
       setCredentials: operation("setCredentials", async (input, signal) => {
         const nextToken = String(input.accessToken || "").trim();
-        if (!nextToken || /[\r\n]/.test(nextToken))
-          throw new Error("Access Token 不能为空或包含换行。");
+        if (!nextToken || /[\r\n]/.test(nextToken)) throw new Error("Access Token 不能为空或包含换行。");
         const result = await changeCredentials(signal, async () => {
           requireInstance(input);
           const instanceUrl = normalizeBaseUrl(config.instanceUrl);
-          await host.secrets.setGroup(
-            "default",
-            { accessToken: nextToken, instanceUrl },
-            { signal },
-          );
+          await host.secrets.setGroup("default", { accessToken: nextToken, instanceUrl }, { signal });
           return nextToken;
         });
         host.emit?.("status-changed", { reason: "credentials-updated" });
