@@ -2,6 +2,7 @@ import { useEffect, useState } from "react"
 import {
   ChevronLeft,
   ChevronRight,
+  Download,
   FolderOpen,
   RefreshCw,
   Sparkles,
@@ -166,12 +167,14 @@ function DocumentView({
 export function Preview({
   root,
   post,
+  onExported,
   onTask,
   onManage,
   onRules,
 }: {
   root: Root
   post: Post
+  onExported: () => Promise<void>
   onTask: () => void
   onRules: () => void
   onManage: () => void
@@ -188,6 +191,49 @@ export function Preview({
   const [index, setIndex] = useState(0)
   const [reload, setReload] = useState(0)
   const [error, setError] = useState("")
+
+  const [exporting, setExporting] = useState(false)
+  const [notice, setNotice] = useState("")
+
+  async function exportPictures() {
+    if (exporting) return
+    const confirmReplace = () =>
+      window.confirm("该作品已有导出图片，确定替换上一次导出的批次吗？")
+    const replace = post.images.length > 0
+    if (replace && !confirmReplace()) return
+    setError("")
+    setNotice("")
+    setExporting(true)
+    const run = (replace: boolean) =>
+      request<{ images: unknown[]; warnings?: string[] }>(
+        "export",
+        root,
+        post.path,
+        { replace }
+      )
+    try {
+      const result = await run(replace).catch((e) => {
+        if (replace || e.status !== 422 || !message(e).includes("明确确认替换"))
+          throw e
+        return confirmReplace() ? run(true) : null
+      })
+      if (!result) return
+      await onExported()
+      setIndex(0)
+      setReload((n) => n + 1)
+      setTab("图片")
+      setNotice(
+        [
+          "已导出 " + result.images.length + " 张图片",
+          ...(result.warnings ?? []),
+        ].join(" · ")
+      )
+    } catch (e) {
+      setError(message(e))
+    } finally {
+      setExporting(false)
+    }
+  }
 
   const options = [
     ...(post.md ? ["Markdown"] : []),
@@ -251,6 +297,17 @@ export function Preview({
         >
           <FolderOpen />
         </Button>
+        {post.html && (
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={exporting}
+            onClick={exportPictures}
+          >
+            <Download />
+            {exporting ? "导出中…" : "导出图片"}
+          </Button>
+        )}
         <Button size="sm" variant="outline" onClick={onTask}>
           <Sparkles />
           交给 Agent
@@ -306,7 +363,19 @@ export function Preview({
         <Button variant="ghost" size="sm" onClick={onManage}>
           管理目录
         </Button>
-        {error && <span role="alert">{error}</span>}
+        {notice && (
+          <span role="status" className="max-h-20 overflow-auto wrap-anywhere">
+            {notice}
+          </span>
+        )}
+        {error && (
+          <span
+            role="alert"
+            className="max-h-20 overflow-auto wrap-anywhere text-destructive"
+          >
+            {error}
+          </span>
+        )}
       </div>
     </>
   )

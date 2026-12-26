@@ -28,15 +28,53 @@ import { Button } from "@/ui/button"
 import { Dialog, DialogContent, DialogTitle } from "@/ui/dialog"
 import { Input } from "@/ui/input"
 import { watchPlugin } from "@/workbench/plugin-client"
-import { endpoint, message, request } from "./client"
+import {
+  bindCreatorProject,
+  listCreatorProjects,
+  endpoint,
+  message,
+  request,
+} from "./client"
 import { Manage, Rules, SelectRoot, Task } from "./forms"
 import { Picture, Preview } from "./preview"
-import { child, leaf, parent, within, type Root, type Tree } from "./model"
+import {
+  child,
+  leaf,
+  parent,
+  within,
+  type CreatorProjects,
+  type Root,
+  type Tree,
+} from "./model"
 
 type Panel = "space" | "rules" | "manage" | "task" | "preview" | "navigation"
 type Library = "resources" | "templates" | ""
 
+function sameRoot(a: Root | null, b: Root | null) {
+  return (
+    a?.rootId === b?.rootId &&
+    a?.path === b?.path &&
+    a?.name === b?.name &&
+    a?.identity === b?.identity &&
+    a?.projectId === b?.projectId
+  )
+}
+
 export function Creator() {
+  const [projects, setProjects] = useState<CreatorProjects>()
+  const [binding, setBinding] = useState(false)
+  const [bindingError, setBindingError] = useState("")
+  const projectSeq = useRef(0)
+  const projectChanges = useRef<BroadcastChannel | null>(null)
+  const refreshProjects = useCallback(async () => {
+    const ticket = ++projectSeq.current
+    const result = await listCreatorProjects().catch((e) => ({
+      available: false,
+      items: [],
+      error: message(e),
+    }))
+    if (ticket === projectSeq.current) setProjects(result)
+  }, [])
   const [root, setRoot] = useState<Root | null>(null)
   const [tree, setTree] = useState<Tree>()
   const [error, setError] = useState("")
@@ -54,14 +92,10 @@ export function Creator() {
   const activeRoot = useRef("")
   const search = useRef<HTMLInputElement>(null)
   const view = useRef<HTMLElement>(null)
-  const load = useCallback(async (next?: Root, quiet = false) => {
+  const load = useCallback(async (quiet = true) => {
     const ticket = ++seq.current
-    if (!quiet) {
-      setLoading(true)
-      setRetry((v) => v + 1)
-    }
     try {
-      const space = next || (await request<Root | null>("root"))
+      const space = await request<Root | null>("root")
       if (ticket !== seq.current) return
       if (quiet && activeRoot.current && activeRoot.current !== space?.rootId) {
         setTree(undefined)
@@ -69,6 +103,7 @@ export function Creator() {
         return
       }
       if (activeRoot.current !== space?.rootId) {
+        setBindingError("")
         setDir("")
         setQuery("")
         setLibrary("")
@@ -76,7 +111,7 @@ export function Creator() {
         setPanel(undefined)
         activeRoot.current = space?.rootId || ""
       }
-      setRoot((old) => (old?.rootId === space?.rootId ? old : space))
+      setRoot((old) => (sameRoot(old, space) ? old : space))
       if (!space) {
         setTree(undefined)
         setError("")
@@ -84,9 +119,10 @@ export function Creator() {
       }
       const data = await request<Tree>("tree", space)
       if (ticket !== seq.current) return
-      setTree((old) =>
-        old?.root.rootId === space.rootId ? { ...data, root: old.root } : data
-      )
+      setTree((old) => ({
+        ...data,
+        root: old && sameRoot(old.root, space) ? old.root : space,
+      }))
       setDir((old) => (data.folders.includes(old) ? old : ""))
       setError("")
     } catch (e) {
@@ -99,8 +135,32 @@ export function Creator() {
       if (ticket === seq.current) setLoading(false)
     }
   }, [])
+  function refresh() {
+    setLoading(true)
+    setRetry((v) => v + 1)
+    void refreshProjects()
+    void load(false)
+  }
   useEffect(() => {
-    void load()
+    // Skip the initial requests if this mount is immediately disposed.
+    let disposed = false
+    queueMicrotask(() => {
+      if (!disposed) {
+        void load()
+        void refreshProjects()
+      }
+    })
+    // Bindings live outside the watched artwork directory. Re-read on peer writes.
+    const channel =
+      typeof BroadcastChannel === "function"
+        ? new BroadcastChannel("creator.project")
+        : null
+    projectChanges.current = channel
+    if (channel)
+      channel.onmessage = () => {
+        void load()
+      }
+    window.addEventListener("focus", refreshProjects)
     function key(e: KeyboardEvent) {
       if (
         e.key === "/" &&
@@ -113,17 +173,23 @@ export function Creator() {
     }
     window.addEventListener("keydown", key)
     return () => {
+      disposed = true
+      channel?.close()
+      projectChanges.current = null
       seq.current++
+      projectSeq.current++
+      window.removeEventListener("focus", refreshProjects)
       window.removeEventListener("keydown", key)
     }
-  }, [load])
+  }, [load, refreshProjects])
+  const rootId = root?.rootId
   useEffect(() => {
-    if (!root) return
+    if (!rootId) return
     let fallback: (() => void) | undefined
     const refresh = () => {
-      if (!document.hidden) void load(undefined, true)
+      if (!document.hidden) void load()
     }
-    const source = new EventSource(endpoint("events", root, ""))
+    const source = new EventSource(endpoint("events", { rootId }, ""))
     source.onmessage = refresh
     source.onerror = () => {
       source.close()
@@ -138,8 +204,31 @@ export function Creator() {
       window.removeEventListener("focus", refresh)
       document.removeEventListener("visibilitychange", refresh)
     }
-  }, [root, load])
+  }, [rootId, load])
   const space = tree && root?.rootId === tree.root.rootId ? tree : undefined
+  const invalid =
+    root?.projectId &&
+    projects?.available &&
+    !projects.items.some(
+      (item) => item.projectId === root.projectId && item.available
+    )
+
+  async function updateProject(projectId: string) {
+    if (!root || binding) return
+    setBinding(true)
+    setBindingError("")
+    try {
+      const updated = await bindCreatorProject(root, projectId || null)
+      projectChanges.current?.postMessage("changed")
+      if (activeRoot.current === updated.rootId) await load()
+    } catch (e) {
+      setBindingError(message(e))
+      void refreshProjects()
+      await load()
+    } finally {
+      setBinding(false)
+    }
+  }
   function show(name: Panel, path = dir) {
     setPanel({ name, path })
   }
@@ -244,6 +333,69 @@ export function Creator() {
         </span>
         <ChevronsUpDown />
       </Button>
+      {root && (
+        <div className="mb-2 grid min-w-0 gap-1 text-xs text-muted-foreground">
+          <select
+            aria-label="关联项目"
+            className="h-8 w-full min-w-0 rounded-md border border-input bg-background px-2"
+            disabled={
+              binding || !space || (!root.projectId && !projects?.items.length)
+            }
+            value={root.projectId ?? ""}
+            onChange={(event) => void updateProject(event.target.value)}
+          >
+            <option value="">
+              {!projects
+                ? "正在读取项目…"
+                : projects.available &&
+                    !projects.items.length &&
+                    !root.projectId
+                  ? "暂无项目"
+                  : "不关联项目"}
+            </option>
+            {root.projectId &&
+              !projects?.items.some((p) => p.projectId === root.projectId) && (
+                <option disabled value={root.projectId}>
+                  {root.projectId}
+                </option>
+              )}
+            {projects?.items.map((p) => (
+              <option
+                key={p.projectId}
+                value={p.projectId}
+                disabled={!p.available}
+              >
+                {p.name}
+                {!p.available && "（不可用）"}
+              </option>
+            ))}
+          </select>
+          {projects && (!projects.available || invalid || bindingError) && (
+            <div className="flex flex-wrap items-center gap-1">
+              <span
+                role="alert"
+                className="min-w-0 flex-1 wrap-anywhere text-destructive"
+              >
+                {bindingError ||
+                  (!projects.available
+                    ? "项目名录读取失败：" + projects.error
+                    : "关联项目已失效，可解除关联或重新选择。")}
+              </span>
+              <Button
+                size="xs"
+                variant="outline"
+                onClick={() => {
+                  setBindingError("")
+                  void refreshProjects()
+                  void load()
+                }}
+              >
+                重试
+              </Button>
+            </div>
+          )}
+        </div>
+      )}
       {space && (
         <>
           <button
@@ -334,7 +486,7 @@ export function Creator() {
             variant="ghost"
             size="icon"
             aria-label="刷新"
-            onClick={() => void load()}
+            onClick={refresh}
           >
             <RefreshCw className={loading ? "animate-spin" : ""} />
           </Button>
@@ -357,7 +509,7 @@ export function Creator() {
             className="mb-4 flex flex-wrap items-center gap-2 text-destructive"
           >
             {error}
-            <Button variant="outline" onClick={() => void load()}>
+            <Button variant="outline" onClick={refresh}>
               重试
             </Button>
             <Button variant="outline" onClick={() => show("space")}>
@@ -625,10 +777,10 @@ export function Creator() {
           {panel?.name === "space" && (
             <SelectRoot
               root={root}
-              done={(next) => {
+              done={() => {
                 navigate("")
                 setTree(undefined)
-                void load(next)
+                refresh()
               }}
             />
           )}
@@ -641,7 +793,7 @@ export function Creator() {
               path={panel.path}
               done={(p) => {
                 navigate(p)
-                void load()
+                refresh()
               }}
             />
           )}
@@ -652,6 +804,7 @@ export function Creator() {
             <Preview
               root={space.root}
               post={selected}
+              onExported={() => load()}
               onRules={() => show("rules", selected.path)}
               onTask={() => show("task", selected.path)}
               onManage={() => show("manage", selected.path)}

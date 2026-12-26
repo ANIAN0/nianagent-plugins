@@ -1,8 +1,19 @@
 export type Root = {
   rootId: string
-  identity?: string
   path: string
   name: string
+  identity?: string
+  projectId?: string
+}
+export type CreatorProjectOption = {
+  projectId: string
+  name: string
+  available: boolean
+}
+export type CreatorProjects = {
+  available: boolean
+  items: CreatorProjectOption[]
+  error?: string
 }
 export type Post = {
   path: string

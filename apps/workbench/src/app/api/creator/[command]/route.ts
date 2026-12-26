@@ -2,6 +2,7 @@ import { stat } from "node:fs/promises"
 import { openSystemPath } from "@/server/open-system-path"
 import { binary, content, preview, renew } from "@/server/creator/preview"
 import {
+  bindProject,
   catalogTree,
   invalidate,
   location,
@@ -17,6 +18,7 @@ import {
   textFile,
 } from "@/server/creator/files"
 import { leaf } from "@/creator/model"
+import { listCreatorProjects } from "@/server/creator/projects"
 import { events } from "@/server/creator/events"
 import { exportCreator, readCreator } from "@/server/creator/tools"
 
@@ -38,6 +40,8 @@ async function handle(request: Request, context: Context) {
   const action = request.method + " " + command
   if (action === "GET capabilities") return json({ api: 1 })
   if (action === "GET root") return json(await current())
+  if (action === "GET projects")
+    return json(await listCreatorProjects(request.signal))
   const input =
     request.method === "GET"
       ? Object.fromEntries(new URL(request.url).searchParams)
@@ -51,12 +55,28 @@ async function handle(request: Request, context: Context) {
       fail(409, "空间已被其他窗口更改，请刷新。")
     return json(await select(field(input, "path")))
   }
+  if (action === "PUT project") {
+    if (!field(input, "rootId").trim()) fail(400, "需要创作空间 ID。")
+    for (const key of ["projectId", "expectedProjectId"]) {
+      if (input[key] !== null && !field(input, key).trim())
+        fail(400, "无效参数 " + key)
+    }
+  }
   const root = await current()
   if (!root) fail(404, "请先选择创作目录。")
   if (action === "GET content") return content(request, root)
   if (action === "POST read") return json(await readCreator(root, input))
   if (root.rootId !== input.rootId)
     fail(409, "当前创作空间已切换，请重新加载。")
+  if (action === "PUT project")
+    return json(
+      await bindProject(
+        root,
+        input.projectId,
+        input.expectedProjectId,
+        request.signal
+      )
+    )
   if (action === "POST export")
     return json(await exportCreator(root, input, request.signal))
   if (action === "GET tree") return json(await catalogTree(root))
@@ -118,7 +138,7 @@ async function route(request: Request, context: Context) {
     const { command } = await context.params
     if (
       request.method === "GET" ||
-      !["folders", "rules", "root"].includes(command)
+      !["folders", "rules", "root", "project"].includes(command)
     ) {
       try {
         return await handle(request, context)

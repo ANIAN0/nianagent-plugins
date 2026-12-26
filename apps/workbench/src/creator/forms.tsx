@@ -199,12 +199,13 @@ function RuleEditor({
     )
     setDraft({ file, text })
   }
+  const rootId = tree.root.rootId
   useEffect(() => {
     let alive = true
-    setError("")
-    request<Rule>("rules", tree.root, at)
+    request<Rule>("rules", { rootId }, at)
       .then((file) => {
         if (!alive) return
+        setError("")
         const raw = recall(key)
         const local = raw ? JSON.parse(raw) : null
         if (
@@ -222,7 +223,7 @@ function RuleEditor({
     return () => {
       alive = false
     }
-  }, [tree.root, at, key, attempt])
+  }, [rootId, at, key, attempt])
   return (
     <Form
       dirty={dirty}
@@ -423,6 +424,7 @@ export function Task({ tree, path }: { tree: Tree; path: string }) {
   const [copied, setCopied] = useState(false)
   const instruction = [
     "创作根目录 " + tree.root.path,
+    ...(tree.root.projectId ? ["关联项目 ID " + tree.root.projectId] : []),
     (post ? "修改作品 " : "在此目录下新建独立作品 ") + (dir || "."),
     brief.trim(),
     "在创作根目录内依次阅读下列规范，缺失可跳过。",

@@ -20,6 +20,7 @@ import {
   resolve,
 } from "node:path"
 import { replaceJson } from "@moon/workbench-shared/atomic-file.mjs"
+import { legacyProjectId, listCreatorProjects } from "./projects"
 import { businessSettings } from "@/server/workbench-modules"
 import {
   identity,
@@ -71,10 +72,58 @@ async function settings() {
   const { directory } = await businessSettings("creator-workbench")
   return join(directory, "creator-root.json")
 }
-export async function current(): Promise<Root | null> {
+type Spaces = { version: 1; currentRootId: string; roots: Root[] }
+
+async function spaces(): Promise<Spaces> {
   const raw = await readFile(await settings(), "utf8").catch(missing)
-  return raw ? JSON.parse(raw) : null
+  if (raw === undefined) return { version: 1, currentRootId: "", roots: [] }
+  const data = JSON.parse(raw)
+  if (
+    data?.version === 1 &&
+    Array.isArray(data.roots) &&
+    data.roots.some((root: Root) => root.rootId === data.currentRootId)
+  )
+    return data
+  if (data?.version !== undefined || !data?.rootId || !data.path)
+    fail(500, "创作空间配置无效，请核对 creator-root.json。")
+  const { workspaceId, ...root } = data
+  if (!root.projectId && workspaceId)
+    root.projectId = await legacyProjectId(workspaceId)
+  return { version: 1, currentRootId: root.rootId, roots: [root] }
 }
+
+export async function current(): Promise<Root | null> {
+  const { currentRootId, roots } = await spaces()
+  return roots.find((root) => root.rootId === currentRootId) ?? null
+}
+
+export async function bindProject(
+  root: Root,
+  projectId: string | null,
+  expectedProjectId: string | null,
+  signal: AbortSignal
+) {
+  const state = await spaces()
+  const target = state.roots.find((item) => item.rootId === state.currentRootId)
+  if (
+    !target ||
+    target.rootId !== root.rootId ||
+    (target.projectId ?? null) !== expectedProjectId
+  )
+    fail(409, "创作空间或关联项目已更改，请刷新后重试。")
+  await checked(target, "")
+  if (projectId === null) delete target.projectId
+  else {
+    const projects = await listCreatorProjects(signal)
+    if (!projects.available) fail(503, projects.error || "项目名录读取失败。")
+    if (!projects.items.some((p) => p.projectId === projectId && p.available))
+      fail(422, "项目不存在或已不可用，请重新选择。")
+    target.projectId = projectId
+  }
+  await replaceJson(await settings(), state)
+  return target
+}
+
 export async function select(path: string) {
   if (
     !isAbsolute(path) ||
@@ -93,18 +142,21 @@ export async function select(path: string) {
   }
   const canonical = await realpath(dir)
   const id = await identity(canonical)
-  const existing = await current()
-  if (existing?.path === canonical && existing.identity === id) return existing
-  const root = {
-    rootId:
-      existing?.path === canonical && !existing.identity
-        ? existing.rootId
-        : randomUUID(),
-    path: canonical,
-    name: basename(canonical),
-    identity: id,
+  const state = await spaces()
+  let root = state.roots.find(
+    (item) => item.path === canonical && item.identity === id
+  )
+  if (!root) {
+    root = {
+      rootId: randomUUID(),
+      path: canonical,
+      name: basename(canonical),
+      identity: id,
+    }
+    state.roots.push(root)
   }
-  await replaceJson(await settings(), root)
+  state.currentRootId = root.rootId
+  await replaceJson(await settings(), state)
   return root
 }
 

@@ -1,6 +1,10 @@
-import type { Root } from "./model"
+import type { CreatorProjects, Root } from "./model"
 
-export function endpoint(command: string, root: Root, path: string) {
+export function endpoint(
+  command: string,
+  root: Pick<Root, "rootId">,
+  path: string
+) {
   return (
     "/api/creator/" +
     command +
@@ -11,7 +15,7 @@ export function endpoint(command: string, root: Root, path: string) {
 
 export async function request<T>(
   command: string,
-  root?: Root,
+  root?: Pick<Root, "rootId">,
   path = "",
   data?: object
 ): Promise<T> {
@@ -20,9 +24,13 @@ export async function request<T>(
   const response = await fetch(url, {
     cache: "no-store",
     ...(data && {
-      method: command === "rules" ? "PUT" : "POST",
+      method: command === "rules" || command === "project" ? "PUT" : "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ rootId: root?.rootId, path, ...data }),
+      body: JSON.stringify({
+        rootId: root?.rootId,
+        ...(command !== "project" && { path }),
+        ...data,
+      }),
     }),
   })
   const result = await response.json().catch(() => {
@@ -34,6 +42,13 @@ export async function request<T>(
     })
   return result
 }
+
+export const listCreatorProjects = () => request<CreatorProjects>("projects")
+export const bindCreatorProject = (root: Root, projectId: string | null) =>
+  request<Root>("project", root, "", {
+    projectId,
+    expectedProjectId: root.projectId ?? null,
+  })
 
 export async function pickDirectory() {
   const result = await fetch("/api/plugins/creator-workbench/chooseDirectory", {
