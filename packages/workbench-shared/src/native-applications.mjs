@@ -104,14 +104,14 @@ async function checkedApplication(cacheKey, id, executable, buildId, source) {
  * Server only. Directory and command names must come from trusted configuration.
  * Only Moon writes native-applications.json. Re-read its selection on each lookup.
  * @param {string} id
- * @param {{directory: string, allowMoonRegistry?: boolean, commandNames?: string[]}} options
+ * @param {{directory: string, allowMoonRegistry?: boolean, commandNames?: string[], executable?: string}} options
  * @returns {Promise<NativeApplication | null>}
  */
-export async function resolveApplication(id, { directory, allowMoonRegistry = true, commandNames = [] }) {
+export async function resolveApplication(id, { directory, allowMoonRegistry = true, commandNames = [], executable }) {
   if (typeof id !== "string" || !/^[a-z][a-z0-9-]{0,63}$/.test(id) || !isAbsolute(directory))
     throw new TypeError("应用标识或插件数据目录无效。")
   const cacheKey = join(directory, id)
-  const override = process.env["MOON_APPLICATION_" + id.toUpperCase().replaceAll("-", "_")]
+  const override = executable ?? process.env["MOON_APPLICATION_" + id.toUpperCase().replaceAll("-", "_")]
   try {
     if (override !== undefined) {
       return await checkedApplication(cacheKey, id, override, null, "standalone")

@@ -15,13 +15,15 @@ const STANDALONE_COMMANDS: Record<string, string[]> = {
 
 export async function resolveApplication(
   id: string,
-  { commandNames = [] }: { commandNames?: string[] } = {},
+  { commandNames = [], executable }: { commandNames?: string[]; executable?: string } = {},
 ): Promise<NativeApplication | null> {
   const active = await activePluginConfig()
   const allowMoonRegistry = !active || (await isWorkbenchPluginEnabled(id))
   const config = active || connectionConfig()
   const defaults = Object.hasOwn(STANDALONE_COMMANDS, id) ? STANDALONE_COMMANDS[id] : []
   return resolveNative(id, {
+    // Only trusted server settings may supply an explicit executable.
+    executable,
     allowMoonRegistry,
     directory: config ? dirname(config) : join(workbenchDataRoot(), "plugins"),
     commandNames: [...new Set([...commandNames, ...defaults])],

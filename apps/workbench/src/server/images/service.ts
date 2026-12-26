@@ -1,3 +1,4 @@
+import { pickMediaAssets } from "../ecosystem-media"
 import { copyFilesToClipboard } from "./clipboard"
 import { readRegisteredProjects } from "@moon/workbench-shared/project-registry.mjs"
 import { readWorkspaceDocument } from "@moon/workbench-shared/workspace-document.mjs"
@@ -29,6 +30,7 @@ import {
   Problem,
   check,
   publicRef,
+  mediaApplication,
   mediaVersion,
   type Settings,
   type Asset,
@@ -210,7 +212,7 @@ async function operation(
       }
     }
     case "storage":
-      return { library: s.library, scope: s.managedScope, configured: !!s.exe }
+      return { library: s.library, scope: s.managedScope, configured: !!s.media }
     case "checkTrash":
     case "purgeTrash": {
       const { detached, ...result } = trash(
@@ -454,7 +456,7 @@ async function operation(
         rows = await batch(
           s,
           "resolve",
-          refs.filter((ref): ref is Ref => ref !== null)
+          refs.filter((ref): ref is Ref => ref !== null), signal
         )
         rows.forEach((row, index) => {
           if (row.status === "offline" || row.status === "error") check(row)
@@ -466,27 +468,13 @@ async function operation(
         })
         if (invalid.length) throw new SelectionError(invalid)
       } else {
-        const filters = (await mediaVersion(s, signal)).capabilities.includes(
-          "pickFilters"
-        )
         const initialLibrary = s.library || libraryId
-        rows = (
-          await cli<{ items: Asset[] }>(
-            s,
-            [
-              "pick",
-              "--multiple",
-              "--type",
-              mediaKind,
-              ...(filters && !video ? ["--formats=jpeg,png,webp"] : []),
-              ...(initialLibrary && /^lib_[a-z0-9]+$/.test(initialLibrary)
-                ? ["--library", initialLibrary]
-                : []),
-            ],
-            undefined,
-            signal
-          )
-        ).items
+        rows = await pickMediaAssets(mediaApplication(s), {
+          kind: mediaKind,
+          formats: video ? [] : ["jpeg", "png", "webp"],
+          libraryId: initialLibrary && /^lib_[a-z0-9]+$/.test(initialLibrary)
+            ? initialLibrary : undefined,
+        }, signal)
       }
       const blocked = hidden(db)
       for (const a of rows) {
@@ -537,7 +525,7 @@ async function operation(
       const results = await batch(
         s,
         "resolve",
-        rows.filter((a) => a.libraryId).map(ref)
+        rows.filter((a) => a.libraryId).map(ref), signal
       )
       const output = []
       for (const a of rows) {
@@ -618,7 +606,7 @@ async function binary(
     if (old) return image(old.bytes as Uint8Array, String(old.mime))
   }
   const a = id.includes("-") ? null : asset(db, id)
-  if (!a || (small && a.libraryId && s.exe)) {
+  if (!a || (small && a.libraryId && s.media)) {
     try {
       const result = await thumbnail(s, a ? publicRef(a) : publicRef(temp(id)))
       if (usable(result)) return image(await readFile(result.path), result.mime)
