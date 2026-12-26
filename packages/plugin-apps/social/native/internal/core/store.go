@@ -673,7 +673,9 @@ func (s *Store) GetSubscription(ctx context.Context, id string) (Subscription, e
 		       sub.baseline_at, sub.covered_at, sub.last_attempt_at, sub.last_success_at,
 		       sub.next_run_at, sub.coverage_gap, sub.anchor_json, sub.created_at, sub.updated_at,
 		       src.id, src.platform, src.remote_uid, src.profile_url,
-		       CASE WHEN src.platform='bilibili' AND src.name IN ('bilibili_'||src.remote_uid||' · 视频','bilibili_'||replace(src.remote_uid,':opus','')||' · 图文')
+		       CASE WHEN src.platform='douyin' AND src.name IN ('','douyin_'||src.remote_uid)
+		        THEN COALESCE((SELECT author_name FROM posts WHERE source_id=src.id AND author_uid=src.remote_uid AND trim(author_name)!='' ORDER BY published_at DESC LIMIT 1),src.name)
+		        WHEN src.platform='bilibili' AND src.name IN ('bilibili_'||src.remote_uid||' · 视频','bilibili_'||replace(src.remote_uid,':opus','')||' · 图文')
 		        THEN COALESCE((SELECT author_name FROM posts WHERE source_id=src.id AND author_name!='' ORDER BY published_at DESC LIMIT 1),src.name)
 		        ELSE src.name END, src.avatar_url, src.updated_at
 		FROM subscriptions sub
@@ -1104,7 +1106,7 @@ func (s *Store) ListJobs(ctx context.Context, limit, offset int, filter string) 
 		if checkpoint.Valid {
 			var c Checkpoint
 			if json.Unmarshal([]byte(checkpoint.String), &c) == nil && (j.Kind != "sync_incremental" || c.Mode == SubModeArchive) {
-				j.Progress = &JobProgress{Downloaded: c.Downloaded, Restricted: c.Restricted, Failed: c.Failed, Pending: len(c.Pending), Skipped: c.Skipped, Scanned: c.Scanned}
+				j.Progress = &JobProgress{VisibleEnd: c.VisibleEnd, Downloaded: c.Downloaded, Restricted: c.Restricted, Failed: c.Failed, Pending: len(c.Pending), Skipped: c.Skipped, Scanned: c.Scanned}
 			}
 		}
 		out = append(out, j)

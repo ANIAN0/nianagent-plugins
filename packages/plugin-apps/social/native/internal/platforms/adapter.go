@@ -50,6 +50,11 @@ type Adapter interface {
 	DownloadAsset(ctx context.Context, rawCookie []byte, post core.Post, asset core.Asset, dstDir string, seconds int) (core.DownloadResult, error)
 }
 
+// PostDownloader shares transient media links only within one post and account.
+type PostDownloader interface {
+	ForPost(ctx context.Context, raw []byte, p core.Post, dir string, reserveDetail func() (int, error)) func(core.Asset) (core.DownloadResult, error)
+}
+
 // CursorFeed supplies an opaque continuation instead of ordinal ranges.
 type CursorFeed interface {
 	FetchPage(context.Context, []byte, core.Source, int, int, int) ([]DiscoveredPost, int, error)

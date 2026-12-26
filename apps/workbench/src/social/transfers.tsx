@@ -16,6 +16,9 @@ import { api, PLATFORM_LABEL, type Account, type Subscription } from "./types"
 
 type Target = { account: Account } | { subscription: Subscription }
 type Limits = {
+  pages: number
+  downloadMinutes: number
+  downloadSeconds: number
   favoritePages: number
   posts: number
   assets: number
@@ -24,17 +27,25 @@ type Limits = {
   seconds: number
 }
 type Budget = Limits & {
-  usage: { favoritePages: number; today: number; posts: number; assets: number }
+  usage: { pages: number; favoritePages: number; today: number; posts: number; assets: number }
 }
 
-const fields = [
-  ["posts", "每批作品上限", 100],
+const collection = [
+  ["minutes", "采集周期（分钟）", 1440],
+  ["seconds", "请求间隔（秒）", 120],
+  ["pages", "每批作品列表页数", 20],
+  ["favoritePages", "每批收藏页数", 20],
+] as const
+
+const downloads = [
+  ["downloadMinutes", "下载周期（分钟）", 1440],
+  ["downloadSeconds", "文件间隔（秒）", 120],
+  ["posts", "每批下载作品上限", 100],
   ["assets", "每批附件上限", 300],
   ["daily", "每日附件上限", 2000],
-  ["favoritePages", "每批收藏页数", 20],
-  ["minutes", "批次周期（分钟）", 1440],
-  ["seconds", "请求间隔（秒）", 120],
 ] as const
+
+const fields = [...collection, ...downloads]
 
 export function TransferDialog({
   target,
@@ -58,7 +69,8 @@ export function TransferDialog({
     let active = true
     api<Budget>(path)
       .then((data) => {
-        if (active) setBudget(data)
+        if (!active) return
+        setBudget(data)
       })
       .catch((e) => {
         if (active) setError(e.message)
@@ -76,7 +88,9 @@ export function TransferDialog({
       const body = sub
         ? { from: form.get("from"), to: form.get("to"), singleBatch: single }
         : Object.fromEntries(
-            fields.map(([key]) => [key, Number(form.get(key))])
+            fields
+              .filter(([key]) => form.has(key))
+              .map(([key]) => [key, Number(form.get(key))])
           )
       await api(sub ? `/v1/subscriptions/${sub.id}/backfill` : path, {
         method: "POST",
@@ -99,7 +113,7 @@ export function TransferDialog({
     >
       <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-md">
         <DialogHeader>
-          <DialogTitle>{sub ? "补采历史" : "采集频率"}</DialogTitle>
+          <DialogTitle>{sub ? "补采历史" : "采集与下载"}</DialogTitle>
           <DialogDescription className="break-all">
             {sub ? sub.source?.name : PLATFORM_LABEL[account?.platform ?? ""]}
             {" · "}
@@ -153,41 +167,58 @@ export function TransferDialog({
                     checked={single}
                     onCheckedChange={(v) => setSingle(v === true)}
                   />
-                  本批额度用完后暂停
+                  采集或下载额度用完后暂停
                 </label>
                 <p className="text-xs text-muted-foreground">
-                  每 {budget.minutes} 分钟最多 {budget.posts} 篇、
-                  {budget.assets} 个附件，间隔 {budget.seconds} 秒。
+                  每 {budget.minutes} 分钟采集 {budget.pages ?? 2} 页作品列表。
+                  每 {budget.downloadMinutes ?? budget.minutes} 分钟最多下载{" "}
+                  {budget.posts} 篇、{budget.assets} 个附件。
                 </p>
               </>
             ) : (
-              <div className="grid grid-cols-2 gap-3">
-                {fields.map(([key, label, max]) => (
-                  <label key={key} className="grid gap-1.5 text-xs">
-                    {label}
-                    <Input
-                      name={key}
-                      type="number"
-                      required
-                      min={1}
-                      max={max}
-                      defaultValue={String(budget[key])}
-                    />
-                  </label>
+              <>
+                {!budget.downloadMinutes && (
+                  <p className="text-xs text-muted-foreground">
+                    当前后台共用采集和下载周期，更新 Social 后可单独设置。
+                  </p>
+                )}
+                {([
+                  ["列表采集", collection],
+                  ["文件下载", downloads],
+                ] as const).map(([title, group]) => (
+                  <fieldset key={title} className="min-w-0">
+                    <legend className="mb-2 text-sm font-medium">{title}</legend>
+                    <div className="grid grid-cols-1 gap-3 min-[360px]:grid-cols-2">
+                      {group.map(([key, label, max]) =>
+                        budget[key] == null ? null : (
+                          <label key={key} className="grid min-w-0 gap-1.5 text-xs">
+                            {label}
+                            <Input
+                              name={key}
+                              type="number"
+                              required
+                              min={1}
+                              max={max}
+                              defaultValue={String(budget[key])}
+                            />
+                          </label>
+                        )
+                      )}
+                    </div>
+                  </fieldset>
                 ))}
-              </div>
+              </>
             )}
             <div className="rounded-lg bg-muted/50 p-3 text-xs leading-5 text-muted-foreground">
-              今日已用 {budget.usage.today} / {budget.daily}{" "}
-              个附件额度，本批已用 {budget.usage.posts} 篇、
-              {budget.usage.assets} 个附件。
-              同一账号共享请求间隔，每批最多读取两段作品列表。
-              {!sub && (
-                <>
-                  本批收藏已读 {budget.usage.favoritePages} /{" "}
-                  {budget.favoritePages} 页，单独计量。
-                </>
-              )}
+              <p>
+                本批采集 · 作品列表 {budget.usage.pages} / {budget.pages ?? 2} 页，
+                收藏 {budget.usage.favoritePages} / {budget.favoritePages} 页
+              </p>
+              <p>
+                本批下载 · {budget.usage.posts} / {budget.posts} 篇，
+                {budget.usage.assets} / {budget.assets} 个附件
+              </p>
+              <p>今日下载额度 · {budget.usage.today} / {budget.daily} 个附件</p>
             </div>
             <DialogFooter>
               <Button
@@ -199,7 +230,7 @@ export function TransferDialog({
                 取消
               </Button>
               <Button disabled={busy} type="submit">
-                {busy ? "正在提交…" : sub ? "开始补采" : "保存频率"}
+                {busy ? "正在提交…" : sub ? "开始补采" : "保存设置"}
               </Button>
             </DialogFooter>
           </form>

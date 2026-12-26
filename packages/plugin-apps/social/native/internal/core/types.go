@@ -173,12 +173,13 @@ type Post struct {
 const AssetSupporterOnly = "supporter_only"
 
 type JobProgress struct {
-	Downloaded int `json:"downloaded"`
-	Restricted int `json:"restricted"`
-	Failed     int `json:"failed"`
-	Pending    int `json:"pending"`
-	Skipped    int `json:"skipped"`
-	Scanned    int `json:"scanned"`
+	VisibleEnd bool `json:"visibleEnd,omitempty"`
+	Downloaded int  `json:"downloaded"`
+	Restricted int  `json:"restricted"`
+	Failed     int  `json:"failed"`
+	Pending    int  `json:"pending"`
+	Skipped    int  `json:"skipped"`
+	Scanned    int  `json:"scanned"`
 }
 
 // Job records an async sync, download, identity check, or manifest commit task.

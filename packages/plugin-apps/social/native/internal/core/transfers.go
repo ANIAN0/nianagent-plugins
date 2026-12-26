@@ -24,15 +24,32 @@ CREATE UNIQUE INDEX IF NOT EXISTS one_live_transfer ON jobs(business_key)
  WHERE state IN ('queued','running','paused','waiting') AND substr(business_key,1,9)='transfer:';
 `
 
+const (
+	CollectPosts     = ""
+	CollectFavorites = "@favorites"
+	RemoveFavorite   = "@remove"
+	PreviewAsset     = "@preview"
+	FetchDetail      = "@detail"
+
+	// Collection window limits are independent of file download policy.
+	removalLimit = 10
+	previewLimit = 30
+)
+
 type Limits struct {
-	FavoritePages int `json:"favoritePages"`
-	Posts         int `json:"posts"`
-	Assets        int `json:"assets"`
-	Daily         int `json:"daily"`
-	Minutes       int `json:"minutes"`
-	Seconds       int `json:"seconds"`
+	Pages           int `json:"pages"`
+	DownloadMinutes int `json:"downloadMinutes"`
+	DownloadSeconds int `json:"downloadSeconds"`
+	FavoritePages   int `json:"favoritePages"`
+	Posts           int `json:"posts"`
+	Assets          int `json:"assets"`
+	Daily           int `json:"daily"`
+	Minutes         int `json:"minutes"`
+	Seconds         int `json:"seconds"`
 }
 type Usage struct {
+	DownloadStart int64  `json:"downloadStart"`
+	DownloadLast  int64  `json:"downloadLast"`
 	FavoritePages int    `json:"favoritePages"`
 	Removals      int    `json:"removals"`
 	Previews      int    `json:"previews"`
@@ -51,7 +68,7 @@ type Budget struct {
 }
 
 func (s *Store) Budget(ctx context.Context, id string) (Budget, error) {
-	b := Budget{Limits: Limits{FavoritePages: 2, Posts: 10, Assets: 30, Daily: 100, Minutes: 30, Seconds: 3}}
+	b := Budget{Limits: Limits{Pages: 2, DownloadSeconds: 1, FavoritePages: 2, Posts: 10, Assets: 30, Daily: 100, Minutes: 30, Seconds: 3}}
 	var policy, usage string
 	err := s.db.QueryRowContext(ctx, "SELECT policy,usage FROM account_budget WHERE account_id=?", id).Scan(&policy, &usage)
 	if err != nil && err != sql.ErrNoRows {
@@ -65,9 +82,20 @@ func (s *Store) Budget(ctx context.Context, id string) (Budget, error) {
 			return b, err
 		}
 	}
+	if b.DownloadMinutes == 0 {
+		b.DownloadMinutes = b.Minutes
+	}
+	u := &b.Usage
+	// Existing accounts used a single window. Carry forward outstanding usage.
+	if u.DownloadStart == 0 && u.Assets > 0 {
+		u.DownloadStart, u.DownloadLast = u.Start, u.Last
+	}
 	now := time.Now()
-	if now.Unix() >= b.Usage.Start+int64(b.Minutes*60) {
-		b.Usage = Usage{Today: b.Usage.Today, Day: b.Usage.Day, Last: b.Usage.Last}
+	if now.Unix() >= u.Start+int64(b.Minutes*60) {
+		u.Start, u.Pages, u.FavoritePages, u.Removals, u.Previews = 0, 0, 0, 0, 0
+	}
+	if now.Unix() >= u.DownloadStart+int64(b.DownloadMinutes*60) {
+		u.DownloadStart, u.Posts, u.Assets, u.LastPost = 0, 0, 0, ""
 	}
 	if day := now.Format(time.DateOnly); day != b.Usage.Day {
 		b.Usage.Day = day
@@ -77,28 +105,49 @@ func (s *Store) Budget(ctx context.Context, id string) (Budget, error) {
 }
 
 func (s *Store) SetLimits(ctx context.Context, id string, l Limits) error {
-	if l.FavoritePages == 0 {
+	if l.FavoritePages == 0 || l.Pages == 0 || l.DownloadMinutes == 0 || l.DownloadSeconds == 0 {
 		b, err := s.Budget(ctx, id)
 		if err != nil {
 			return err
 		}
-		l.FavoritePages = b.FavoritePages
+		if l.FavoritePages == 0 {
+			l.FavoritePages = b.FavoritePages
+		}
+		if l.Pages == 0 {
+			l.Pages = b.Pages
+		}
+		if l.DownloadMinutes == 0 {
+			l.DownloadMinutes = b.DownloadMinutes
+		}
+		if l.DownloadSeconds == 0 {
+			l.DownloadSeconds = b.DownloadSeconds
+		}
 	}
-	if l.FavoritePages < 1 || l.FavoritePages > 20 || l.Posts < 1 || l.Posts > 100 || l.Assets < 1 || l.Assets > 300 || l.Daily < 1 || l.Daily > 2000 || l.Minutes < 1 || l.Minutes > 1440 || l.Seconds < 1 || l.Seconds > 120 {
+	if l.Pages < 1 || l.Pages > 20 || l.DownloadMinutes < 1 || l.DownloadMinutes > 1440 || l.DownloadSeconds < 1 || l.DownloadSeconds > 120 || l.FavoritePages < 1 || l.FavoritePages > 20 || l.Posts < 1 || l.Posts > 100 || l.Assets < 1 || l.Assets > 300 || l.Daily < 1 || l.Daily > 2000 || l.Minutes < 1 || l.Minutes > 1440 || l.Seconds < 1 || l.Seconds > 120 {
 		return NewError(ErrCodeInvalidArgument, 400, false, "account", "limits", "频率参数超出允许范围", nil)
 	}
 	p, _ := json.Marshal(l)
 	_, err := s.db.ExecContext(ctx, `INSERT INTO account_budget VALUES(?,?,'{}') ON CONFLICT(account_id) DO UPDATE SET policy=excluded.policy`, id, string(p))
 	if err == nil {
 		// Reevaluate a quota wait with the new policy. Preserve platform cooldowns.
-		_, err = s.db.ExecContext(ctx, "UPDATE jobs SET due_at=? WHERE account_id=? AND kind='sync_favorites' AND state='waiting' AND error_code='budget_wait'", nowISO(), id)
+		_, err = s.db.ExecContext(ctx, "UPDATE jobs SET due_at=? WHERE account_id=? AND state='waiting' AND error_code IN ('budget_wait','download_wait')", nowISO(), id)
 	}
 	return err
 }
 
 // Reserve before contacting a remote service. All workers hold the account lock.
 // An interrupted attempt counts, even if no bytes were received.
-func (s *Store) Reserve(ctx context.Context, id, post string) (int, error) {
+func (s *Store) Reserve(ctx context.Context, id, operation string) (int, error) {
+	return s.reserve(ctx, id, operation, false)
+}
+
+// ReserveDownload spaces file starts independently. The returned interval is
+// for platform API requests made inside extractors, not an extra file delay.
+func (s *Store) ReserveDownload(ctx context.Context, id, post string) (int, error) {
+	return s.reserve(ctx, id, post, true)
+}
+
+func (s *Store) reserve(ctx context.Context, id, post string, download bool) (int, error) {
 	for {
 		b, err := s.Budget(ctx, id)
 		if err != nil {
@@ -106,34 +155,59 @@ func (s *Store) Reserve(ctx context.Context, id, post string) (int, error) {
 		}
 		u := b.Usage
 		now := time.Now()
-		if u.Start == 0 {
-			u.Start = now.Unix()
+		start, last, minutes, seconds, code := &u.Start, &u.Last, b.Minutes, b.Seconds, "budget_wait"
+		if download {
+			start, last, minutes, seconds, code = &u.DownloadStart, &u.DownloadLast, b.DownloadMinutes, b.DownloadSeconds, "download_wait"
 		}
-		next := time.Unix(u.Start+int64(b.Minutes*60), 0)
+		if *start == 0 {
+			*start = now.Unix()
+		}
+		next := time.Unix(*start+int64(minutes*60), 0)
 		wait := func(t time.Time, reason string) (int, error) {
-			e := NewError("budget_wait", 429, true, "account", "wait", reason, nil)
+			e := NewError(code, 429, true, "account", "wait", reason, nil)
 			e.RetryAt = t.UTC().Format(time.RFC3339)
 			return 0, e
 		}
-		if post == "@favorites" {
+		switch {
+		case download:
+			if u.Today >= b.Daily {
+				return wait(time.Date(now.Year(), now.Month(), now.Day()+1, 0, 0, 0, 0, now.Location()), "已达每日附件额度")
+			}
+			if u.Assets >= b.Assets || u.Posts >= b.Posts && post != u.LastPost {
+				return wait(next, "已达本批下载额度")
+			}
+			if post != u.LastPost {
+				u.Posts++
+				u.LastPost = post
+			}
+			u.Assets++
+			u.Today++
+		case post == CollectFavorites:
 			if u.FavoritePages >= b.FavoritePages {
 				return wait(next, "本批收藏页数已用完")
 			}
-		} else if post == "@remove" {
-			if u.Removals >= b.Posts {
+			u.FavoritePages++
+		case post == RemoveFavorite:
+			if u.Removals >= removalLimit {
 				return wait(next, "本批取消收藏次数已用完")
 			}
-		} else if post == "@preview" {
-			if u.Previews >= b.Assets {
+			u.Removals++
+		case post == PreviewAsset:
+			if u.Previews >= previewLimit {
 				return wait(next, "本批预览额度已用完")
 			}
-		} else if u.Today >= b.Daily {
-			return wait(time.Date(now.Year(), now.Month(), now.Day()+1, 0, 0, 0, 0, now.Location()), "已达每日附件额度")
+			u.Previews++
+		case post == CollectPosts:
+			if u.Pages >= b.Pages {
+				return wait(next, "本批作品列表采集额度已用完")
+			}
+			u.Pages++
+		case post == FetchDetail:
+			// Respect the platform request interval without consuming a list page.
+		default:
+			return 0, NewError(ErrCodeInvalidArgument, 400, false, "account", "limits", "未知采集操作", nil)
 		}
-		if post != "@favorites" && post != "@remove" && post != "@preview" && (u.Assets >= b.Assets || (u.Posts >= b.Posts && post != u.LastPost) || (post == "" && u.Pages >= 2)) {
-			return wait(next, "已达本批额度")
-		}
-		if delay := time.Until(time.UnixMilli(u.Last).Add(time.Duration(b.Seconds) * time.Second)); delay > 0 {
+		if delay := time.Until(time.UnixMilli(*last).Add(time.Duration(seconds) * time.Second)); delay > 0 {
 			select {
 			case <-ctx.Done():
 				return 0, ctx.Err()
@@ -141,23 +215,7 @@ func (s *Store) Reserve(ctx context.Context, id, post string) (int, error) {
 				continue
 			}
 		}
-		if post == "@favorites" {
-			u.FavoritePages++
-		} else if post == "@remove" {
-			u.Removals++
-		} else if post == "@preview" {
-			u.Previews++
-		} else if post == "" {
-			u.Pages++
-		} else {
-			if post != u.LastPost {
-				u.Posts++
-				u.LastPost = post
-			}
-			u.Assets++
-			u.Today++
-		}
-		u.Last = now.UnixMilli()
+		*last = now.UnixMilli()
 		p, _ := json.Marshal(b.Limits)
 		v, _ := json.Marshal(u)
 		_, err = s.db.ExecContext(ctx, `INSERT INTO account_budget VALUES(?,?,?) ON CONFLICT(account_id) DO UPDATE SET usage=excluded.usage`, id, string(p), string(v))
@@ -177,7 +235,7 @@ type Checkpoint struct {
 	Next                                            int
 	Pending                                         []string
 	Overlap, Anchors                                []string
-	End, Uncertain                                  bool
+	End, Uncertain, VisibleEnd                      bool
 	Oldest                                          string
 	Scanned, Completed, Downloaded, Skipped, Failed int
 	Resumed                                         int64

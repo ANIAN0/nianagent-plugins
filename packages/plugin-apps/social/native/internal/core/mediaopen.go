@@ -13,65 +13,128 @@ import (
 	"time"
 )
 
-// Re-read Moon's active launcher for each operation. A configured CLI is independent.
-func ResolveMediaExe(configured string) string {
-	if configured != "" {
-		return configured
+// Explicit choices are authoritative. Automatic candidates must speak the
+// media CLI protocol before they can shadow a later PATH entry or Moon.
+func ResolveMediaExe(ctx context.Context, configured string) (string, error) {
+	override, set := os.LookupEnv("MOON_APPLICATION_MEDIA_LIBRARY")
+	if configured != "" || set {
+		if configured == "" {
+			configured = override
+		}
+		if !validMediaExecutable(configured) {
+			return "", NewError(ErrCodeInvalidArgument, 400, false, "media_library", "configure_media_exe", "请指定媒体库程序的绝对路径", nil)
+		}
+		if _, err := mediaCapabilities(ctx, configured); err != nil {
+			return "", err
+		}
+		return configured, nil
 	}
-	if registry := os.Getenv("MOON_NATIVE_APPLICATIONS"); registry != "" {
-		var snapshot struct {
-			SchemaVersion int
-			Applications  map[string]struct {
-				Executable string
-				BuildID    string
+	dirs := filepath.SplitList(os.Getenv("PATH"))
+	for _, name := range []string{"media-library", "media"} {
+		if filepath.Separator == '\\' {
+			name += ".exe"
+		}
+		for _, dir := range dirs {
+			if ctx.Err() != nil {
+				return "", ctx.Err()
+			}
+			exe := filepath.Join(dir, name)
+			if !validMediaExecutable(exe) {
+				continue
+			}
+			if _, err := mediaCapabilities(ctx, exe); err == nil {
+				return exe, nil
 			}
 		}
-		raw, err := os.ReadFile(registry)
-		if err != nil || json.Unmarshal(raw, &snapshot) != nil || snapshot.SchemaVersion != 1 {
-			return ""
-		}
-		app := snapshot.Applications["media-library"]
-		if app.BuildID == "" || !filepath.IsAbs(app.Executable) || len(filepath.VolumeName(app.Executable)) != 2 || !strings.EqualFold(filepath.Ext(app.Executable), ".exe") {
-			return ""
-		}
-		return app.Executable
 	}
-	p, _ := exec.LookPath("media")
-	return p
+	if ctx.Err() != nil {
+		return "", ctx.Err()
+	}
+	registry := os.Getenv("MOON_NATIVE_APPLICATIONS")
+	if registry == "" {
+		return "", nil
+	}
+	var snapshot struct {
+		SchemaVersion int
+		Applications  map[string]struct{ Executable, BuildID string }
+	}
+	raw, err := os.ReadFile(registry)
+	if os.IsNotExist(err) {
+		return "", nil
+	}
+	if err == nil {
+		err = json.Unmarshal(raw, &snapshot)
+	}
+	invalid := func() error {
+		return NewError(ErrCodeInvalidArgument, 500, false, "media_library", "check_registry", "无法读取 Moon 原生应用清单，请检查 native-applications.json", err)
+	}
+	if err != nil || snapshot.SchemaVersion != 1 || snapshot.Applications == nil {
+		return "", invalid()
+	}
+	app, ok := snapshot.Applications["media-library"]
+	if !ok {
+		return "", nil
+	}
+	if app.BuildID == "" || !validMediaExecutable(app.Executable) {
+		return "", invalid()
+	}
+	if _, err := mediaCapabilities(ctx, app.Executable); err != nil {
+		return "", ctx.Err()
+	}
+	return app.Executable, nil
 }
 
-var versionCache struct {
-	sync.Mutex
-	path         string
+func validMediaExecutable(path string) bool {
+	if !filepath.IsAbs(path) {
+		return false
+	}
+	if filepath.Separator == '\\' {
+		return len(filepath.VolumeName(path)) == 2 && strings.EqualFold(filepath.Ext(path), ".exe")
+	}
+	return true
+}
+
+type mediaProbe struct {
 	file         os.FileInfo
 	capabilities []string
+	err          error
+	checked      time.Time
 }
 
+// Serialize probes so concurrent thumbnails don't start duplicate processes.
+// Retry transient failures after a minute, or immediately on file replacement.
+var versionCache = struct {
+	sync.Mutex
+	entries map[string]mediaProbe
+}{entries: make(map[string]mediaProbe)}
+
 func mediaCapabilities(ctx context.Context, exe string) ([]string, error) {
-	file, err := os.Stat(exe)
-	if err != nil || !file.Mode().IsRegular() {
-		return nil, NewError(ErrCodeDesktopMissing, 503, true, "media_library", "configure_media_exe", "媒体库未启用或程序不可用", nil)
-	}
 	versionCache.Lock()
 	defer versionCache.Unlock()
-	old := versionCache.file
-	if versionCache.path == exe && old != nil && os.SameFile(old, file) && old.Size() == file.Size() && old.ModTime().Equal(file.ModTime()) {
-		return versionCache.capabilities, nil
+	if ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
+	file, err := os.Stat(exe)
+	if err != nil || !file.Mode().IsRegular() {
+		delete(versionCache.entries, exe)
+		return nil, NewError(ErrCodeDesktopMissing, 503, true, "media_library", "configure_media_exe", "媒体库未启用或程序不可用", err)
+	}
+	if old, ok := versionCache.entries[exe]; ok && os.SameFile(old.file, file) && old.file.Size() == file.Size() && old.file.ModTime().Equal(file.ModTime()) && (old.err == nil || time.Since(old.checked) < time.Minute) {
+		return old.capabilities, old.err
 	}
 	var v struct {
 		ProtocolVersion int
 		Capabilities    []string
 	}
-	if err = mediaCall(ctx, exe, nil, &v, "version"); err != nil {
-		return nil, err
+	err = mediaCall(ctx, exe, nil, &v, "version")
+	if ctx.Err() != nil {
+		return nil, ctx.Err()
 	}
-	if v.ProtocolVersion != 1 {
-		return nil, NewError(ErrCodeUnsupported, 503, false, "media_library", "update", "媒体库协议不兼容，请检查程序版本", nil)
+	if err == nil && v.ProtocolVersion != 1 {
+		err = NewError(ErrCodeUnsupported, 503, false, "media_library", "update", "媒体库协议不兼容，请检查程序版本", nil)
 	}
-	versionCache.file = file
-	versionCache.path = exe
-	versionCache.capabilities = v.Capabilities
-	return v.Capabilities, nil
+	versionCache.entries[exe] = mediaProbe{file, v.Capabilities, err, time.Now()}
+	return v.Capabilities, err
 }
 
 func mediaCall(ctx context.Context, exe string, input, result any, args ...string) error {

@@ -209,28 +209,78 @@ func (d *DouyinAdapter) FetchFeedWindow(ctx context.Context, raw []byte, src cor
 	return posts, e
 }
 func (d *DouyinAdapter) DownloadAsset(ctx context.Context, raw []byte, p core.Post, a core.Asset, dir string, seconds int) (core.DownloadResult, error) {
-	// Signed CDN URLs expire. Refresh by stable post and attachment identity.
-	page, e := d.request(ctx, raw, p.AuthorUID, 0, 1, seconds, p.RemotePostID)
-	if e != nil {
-		return core.DownloadResult{}, e
-	}
-	if page.Detail == nil || page.Detail.ID != p.RemotePostID {
-		return core.DownloadResult{}, dyError(13)
-	}
-	fresh, e := page.Detail.post(p.AuthorUID)
-	if e != nil {
-		return core.DownloadResult{}, e
-	}
-	for _, v := range fresh.Assets {
-		if v.AssetKey == a.AssetKey && v.RemoteURL != "" {
-			a.RemoteURL = v.RemoteURL
-			select {
-			case <-ctx.Done():
-				return core.DownloadResult{}, ctx.Err()
-			case <-time.After(time.Duration(seconds) * time.Second):
+	return d.ForPost(ctx, raw, p, dir, func() (int, error) { return seconds, nil })(a)
+}
+
+func (d *DouyinAdapter) ForPost(ctx context.Context, raw []byte, p core.Post, dir string, reserveDetail func() (int, error)) func(core.Asset) (core.DownloadResult, error) {
+	var refreshed map[string][]string
+	return func(a core.Asset) (core.DownloadResult, error) {
+		var zero core.DownloadResult
+		tried := make(map[string]bool)
+		var transient error
+		attempt := func(link string) (core.DownloadResult, error, bool) {
+			if tried[link] || !dyMediaURL(link) {
+				return zero, nil, false
 			}
-			return downloadCDN(ctx, a, dir, "https://www.douyin.com/", dyMediaURL)
+			tried[link] = true
+			a.RemoteURL = link
+			result, err := downloadCDN(ctx, a, dir, "https://www.douyin.com/", dyMediaURL)
+			if err == nil {
+				return result, nil, true
+			}
+			ce := core.AsError(err)
+			// A CDN denial can be an expired signature. Only the browser can
+			// establish account state. Never retry throttling or disk errors here.
+			if ce.Scope != "download" || ctx.Err() != nil {
+				return zero, err, true
+			}
+			switch {
+			case ce.Code == core.ErrCodeAuthRequired, ce.Code == core.ErrCodeSourceUnavailable:
+				return zero, nil, false
+			case ce.Code == core.ErrCodeInternal && ce.Status >= 500, ce.Code == "short_download":
+				transient = err
+				return zero, nil, false
+			default:
+				return zero, err, true
+			}
 		}
+		if refreshed == nil {
+			if result, err, done := attempt(a.RemoteURL); done {
+				return result, err
+			}
+			seconds, err := reserveDetail()
+			if err != nil {
+				return zero, err
+			}
+			page, err := d.request(ctx, raw, p.AuthorUID, 0, 1, seconds, p.RemotePostID)
+			if err != nil {
+				return zero, err
+			}
+			item := page.Detail
+			if item == nil || item.ID != p.RemotePostID {
+				return zero, dyError(13)
+			}
+			fresh, err := item.post(p.AuthorUID)
+			if err != nil {
+				return zero, err
+			}
+			refreshed = make(map[string][]string, len(fresh.Assets))
+			for i, v := range fresh.Assets {
+				if v.Kind == "image" {
+					refreshed[v.AssetKey] = item.Images[i].URLs
+				} else {
+					refreshed[v.AssetKey] = item.Video.Play.URLs
+				}
+			}
+		}
+		for _, link := range refreshed[a.AssetKey] {
+			if result, err, done := attempt(link); done {
+				return result, err
+			}
+		}
+		if transient != nil {
+			return zero, transient
+		}
+		return zero, core.NewError(core.ErrCodeSourceUnavailable, 502, true, "douyin", "refresh", "所选附件暂不可用", nil)
 	}
-	return core.DownloadResult{}, core.NewError(core.ErrCodeSourceUnavailable, 502, true, "douyin", "refresh", "所选附件暂不可用", nil)
 }

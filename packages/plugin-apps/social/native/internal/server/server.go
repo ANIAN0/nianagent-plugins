@@ -288,13 +288,17 @@ func (s *Server) handleHealth(w http.ResponseWriter, _ *http.Request) {
 func (s *Server) handleOverview(w http.ResponseWriter, r *http.Request) {
 	acc, subs, posts, blocked, running := s.store.CountOverview(r.Context())
 	gAvail := fileExists(s.galleryDLPath)
-	mAvail := fileExists(core.ResolveMediaExe(s.mediaExePath))
+	exe, err := core.ResolveMediaExe(r.Context(), s.mediaExePath)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
 	writeJSON(w, 200, core.Overview{
 		Version:            core.AppVersion,
 		ProtocolVersion:    core.ProtocolVersion,
 		GalleryDLPath:      s.galleryDLPath,
 		GalleryDLAvailable: gAvail,
-		MediaExeAvailable:  mAvail,
+		MediaExeAvailable:  exe != "",
 
 		AccountsCount:    acc,
 		ActiveSubsCount:  subs,
@@ -523,7 +527,11 @@ func (s *Server) handleSetAccountState(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) resolveRoot(ctx context.Context, id string) (core.Root, error) {
 	if strings.HasPrefix(id, "lib_") {
-		return core.MediaRoot(ctx, core.ResolveMediaExe(s.mediaExePath), id)
+		exe, err := core.ResolveMediaExe(ctx, s.mediaExePath)
+		if err != nil {
+			return core.Root{}, err
+		}
+		return core.MediaRoot(ctx, exe, id)
 	}
 	return s.store.GetRoot(ctx, id)
 }
@@ -535,7 +543,9 @@ func (s *Server) handleListRoots(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	warning := ""
-	if exe := core.ResolveMediaExe(s.mediaExePath); exe != "" {
+	if exe, err := core.ResolveMediaExe(r.Context(), s.mediaExePath); err != nil {
+		warning = core.AsError(err).Message
+	} else if exe != "" {
 		s.libraryMu.Lock()
 		libs := s.libraries
 		var lookupErr error
@@ -1005,7 +1015,12 @@ func (s *Server) handleThumbnail(w http.ResponseWriter, r *http.Request) {
 			if a.ID != r.PathValue("asset") || a.State != "done" {
 				continue
 			}
-			thumb, err := core.Thumbnail(r.Context(), core.ResolveMediaExe(s.mediaExePath), p, a)
+			exe, err := core.ResolveMediaExe(r.Context(), s.mediaExePath)
+			if err != nil {
+				writeErr(w, err)
+				return
+			}
+			thumb, err := core.Thumbnail(r.Context(), exe, p, a)
 			if err != nil {
 				writeErr(w, err)
 				return
@@ -1047,7 +1062,12 @@ func (s *Server) handleOpenMedia(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if err := core.OpenInMediaLibrary(r.Context(), core.ResolveMediaExe(s.mediaExePath), root, post, key); err != nil {
+	exe, err := core.ResolveMediaExe(r.Context(), s.mediaExePath)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+	if err := core.OpenInMediaLibrary(r.Context(), exe, root, post, key); err != nil {
 		if issue := s.checkArchive(r.Context(), post.ID, false); issue != nil {
 			writeErr(w, issue)
 			return

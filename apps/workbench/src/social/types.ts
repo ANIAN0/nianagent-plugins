@@ -135,6 +135,7 @@ export function canDownloadPost(post: Post) {
 
 export type Job = {
   progress?: {
+    visibleEnd?: boolean
     downloaded: number
     restricted: number
     failed: number

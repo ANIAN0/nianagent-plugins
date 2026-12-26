@@ -248,7 +248,7 @@ func progress(c core.Checkpoint) string {
 	}
 	text := fmt.Sprintf("已检查 %d 篇，处理 %d 篇，复用 %d 篇，下载 %d 个附件", c.Scanned, c.Completed, c.Skipped, c.Downloaded)
 	if len(c.Pending) > 0 {
-		text += fmt.Sprintf("，本页待处理 %d 篇", len(c.Pending))
+		text += fmt.Sprintf("，队列待处理 %d 篇", len(c.Pending))
 	}
 	if c.Oldest != "" {
 		if date, ok := parsePostTime(c.Oldest); ok {
@@ -322,10 +322,13 @@ func (s *Server) runTransfer(parent context.Context, id string) {
 		summary = fmt.Sprintf("已读取 %d 篇收藏", c.Scanned)
 	}
 	now := time.Now()
+	if c.VisibleEnd {
+		summary += " · 已到可见范围末尾"
+	}
 	if c.Uncertain {
 		state = core.JobPartial
 		code = core.ErrCodeCoverageUnknown
-		summary += " · 可见范围结束，历史完整性未知"
+		summary += " · 采集范围未能核实"
 	}
 	if c.Failed > 0 {
 		state = core.JobPartial
@@ -344,7 +347,7 @@ func (s *Server) runTransfer(parent context.Context, id string) {
 			}
 		}
 		switch ce.Code {
-		case "budget_wait":
+		case "budget_wait", "download_wait":
 			state = "waiting"
 			due = ce.RetryAt
 			if c.SingleBatch {
@@ -477,6 +480,29 @@ func (s *Server) transfer(ctx context.Context, j core.Job, sub core.Subscription
 				return nil
 			}()
 			if err != nil {
+				// Allow one bounded page of lookahead during a file quota wait.
+				// Never delay already queued work for a later collection window.
+				if core.AsError(err).Code == "download_wait" && !c.SingleBatch && !c.End && c.Selected == nil && len(c.Pending) < discoveryWindowSize {
+					next := *c
+					next.Pending = slices.Clone(c.Pending)
+					next.Overlap = slices.Clone(c.Overlap)
+					next.Anchors = slices.Clone(c.Anchors)
+					// Selected is nil here. Discovery never touches favorite history.
+					if e := s.discover(ctx, j, sub, &next, adapter, secret, root); e != nil {
+						if ctx.Err() != nil {
+							return ctx.Err()
+						}
+						switch core.AsError(e).Code {
+						case core.ErrCodeAuthRequired, core.ErrCodeRiskPaused, core.ErrCodeRateLimited:
+							return e
+						}
+					} else {
+						if e := s.save(ctx, j.ID, next); e != nil {
+							return e
+						}
+						*c = next
+					}
+				}
 				return err
 			}
 			c.Completed++
@@ -497,7 +523,7 @@ func (s *Server) save(ctx context.Context, id string, c core.Checkpoint) error {
 }
 
 func (s *Server) discover(ctx context.Context, j core.Job, sub core.Subscription, c *core.Checkpoint, adapter platforms.Adapter, secret []byte, root core.Root) error {
-	seconds, err := s.store.Reserve(ctx, j.AccountID, "")
+	seconds, err := s.store.Reserve(ctx, j.AccountID, core.CollectPosts)
 	if err != nil {
 		return err
 	}
@@ -507,14 +533,7 @@ func (s *Server) discover(ctx context.Context, j core.Job, sub core.Subscription
 	first := c.Next
 	end := first + discoveryWindowSize - 1
 	history := j.Kind == "sync_backfill" || c.Browse
-	if history {
-		// Bound prefetch by the download budget, keeping five entries for overlap.
-		b, e := s.store.Budget(ctx, j.AccountID)
-		if e != nil {
-			return e
-		}
-		end = first + min(discoveryWindowSize, max(15, b.Posts+5)) - 1
-	} else {
+	if !history {
 		end = min(end, discoveryMaxPosts)
 	}
 	if err := s.store.Transition(ctx, j.ID, "running", "running", "", fmt.Sprintf("正在检查第 %d–%d 篇 · %s", first, end, progress(*c)), ""); err != nil {
@@ -621,7 +640,8 @@ func (s *Server) discover(ctx context.Context, j core.Job, sub core.Subscription
 	if c.Browse {
 		c.End = true
 		if exhausted || newCount == 0 {
-			c.Uncertain = true
+			c.VisibleEnd = exhausted
+			c.Uncertain = c.Uncertain || !exhausted
 			return s.store.SaveBrowsePosition(ctx, sub.ID, 0, core.PageBoundary{})
 		}
 		return s.store.SaveBrowsePosition(ctx, sub.ID, c.Next, boundary)
@@ -639,7 +659,8 @@ func (s *Server) discover(ctx context.Context, j core.Job, sub core.Subscription
 		c.End = true
 	case exhausted || newCount == 0:
 		c.End = true
-		c.Uncertain = c.Uncertain || history || newCount == 0
+		c.VisibleEnd = history && exhausted
+		c.Uncertain = c.Uncertain || !exhausted || !history && newCount == 0
 	case !history && (usesCursor && c.Next > discoveryMaxPosts || !usesCursor && end >= discoveryMaxPosts):
 		c.End = true
 		c.Uncertain = true
@@ -681,6 +702,12 @@ func (s *Server) commit(ctx context.Context, j core.Job, c *core.Checkpoint, ada
 		return err
 	}
 	bg := context.Background()
+	var download func(core.Asset) (core.DownloadResult, error)
+	if scoped, ok := adapter.(platforms.PostDownloader); ok {
+		download = scoped.ForPost(ctx, secret, p, dir, func() (int, error) {
+			return s.store.Reserve(ctx, j.AccountID, core.FetchDetail)
+		})
+	}
 	// Count restrictions once when the post leaves Pending, even across budget pauses.
 	restricted := 0
 	for _, a := range p.Assets {
@@ -701,9 +728,9 @@ func (s *Server) commit(ctx context.Context, j core.Job, c *core.Checkpoint, ada
 		if err := s.accountReady(ctx, j.AccountID); err != nil {
 			return err
 		}
-		seconds, err := s.store.Reserve(ctx, j.AccountID, p.ID)
+		seconds, err := s.store.ReserveDownload(ctx, j.AccountID, p.ID)
 		if err != nil {
-			if core.AsError(err).Code == "budget_wait" {
+			if core.AsError(err).Code == "download_wait" {
 				if fresh, e := s.store.GetPost(ctx, p.ID); e == nil && fresh.AssetsCompleted > 0 && fresh.AssetsCompleted < fresh.AssetsTotal && fresh.ManifestRev == 0 {
 					if e := s.publish(ctx, dir, fresh); e != nil {
 						return e
@@ -721,7 +748,12 @@ func (s *Server) commit(ctx context.Context, j core.Job, c *core.Checkpoint, ada
 				return err
 			}
 		}
-		res, err := adapter.DownloadAsset(ctx, secret, p, a, dir, seconds)
+		var res core.DownloadResult
+		if download != nil {
+			res, err = download(a)
+		} else {
+			res, err = adapter.DownloadAsset(ctx, secret, p, a, dir, seconds)
+		}
 		if err != nil {
 			ce := core.AsError(err)
 			if ce.Code == core.ErrCodeSupporterOnly {
@@ -782,8 +814,14 @@ func (s *Server) publish(ctx context.Context, dir string, fresh core.Post) error
 	if err := s.store.UpdatePostManifest(context.Background(), fresh.ID, "partial", rev, digest); err != nil {
 		return err
 	}
-	if err := core.IndexPost(ctx, core.ResolveMediaExe(s.mediaExePath), fresh); err != nil {
-		return err
+	if strings.HasPrefix(fresh.RootID, "lib_") {
+		exe, err := core.ResolveMediaExe(ctx, s.mediaExePath)
+		if err != nil {
+			return err
+		}
+		if err := core.IndexPost(ctx, exe, fresh); err != nil {
+			return err
+		}
 	}
 	return s.store.UpdatePostManifest(context.Background(), fresh.ID, state, rev, digest)
 }

@@ -142,7 +142,11 @@ func runOverview(ctx context.Context, args []string) {
 	_ = fs.Parse(args)
 
 	dir := defaultDataDir(*dataDir)
-	*mediaExe = core.ResolveMediaExe(*mediaExe)
+	resolvedMedia, err := core.ResolveMediaExe(ctx, *mediaExe)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
 	resolvedGallery := platforms.ResolveGalleryDLPath(*galleryDL)
 
 	store, err := core.OpenStore(dir)
@@ -156,14 +160,14 @@ func runOverview(ctx context.Context, args []string) {
 
 	acc, subs, posts, blocked, running := store.CountOverview(ctx)
 	gStat, gErr := os.Stat(resolvedGallery)
-	mStat, mErr := os.Stat(*mediaExe)
+
 	_ = json.NewEncoder(os.Stdout).Encode(core.Overview{
 		Version:            core.AppVersion,
 		ProtocolVersion:    core.ProtocolVersion,
 		GalleryDLPath:      resolvedGallery,
 		GalleryDLAvailable: resolvedGallery != "" && gErr == nil && !gStat.IsDir(),
-		MediaExePath:       *mediaExe,
-		MediaExeAvailable:  *mediaExe != "" && mErr == nil && !mStat.IsDir(),
+		MediaExePath:       resolvedMedia,
+		MediaExeAvailable:  resolvedMedia != "",
 
 		AccountsCount:    acc,
 		ActiveSubsCount:  subs,
@@ -183,7 +187,11 @@ func runSyncDue(ctx context.Context, args []string) {
 	_ = fs.Parse(args)
 
 	dir := defaultDataDir(*dataDir)
-	*mediaExe = core.ResolveMediaExe(*mediaExe)
+	resolvedMedia, err := core.ResolveMediaExe(ctx, *mediaExe)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
 	resolvedGallery := platforms.ResolveGalleryDLPath(*galleryDL)
 
 	store, err := core.OpenStore(dir)
@@ -194,7 +202,7 @@ func runSyncDue(ctx context.Context, args []string) {
 	defer store.Close()
 
 	reg := platforms.NewRegistry(resolvedGallery)
-	srv := server.New(store, reg, "", resolvedGallery, *mediaExe)
+	srv := server.New(store, reg, "", resolvedGallery, resolvedMedia)
 	executed, err := srv.RunDueOnce(ctx)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err.Error())

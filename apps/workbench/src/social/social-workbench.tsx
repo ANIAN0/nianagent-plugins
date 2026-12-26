@@ -4,41 +4,21 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import {
   AlertCircle,
   Bookmark,
-  Copy,
-  Edit3,
-  ExternalLink,
   FolderOpen,
   Inbox,
   ListChecks,
-  LockKeyhole,
   Menu,
-  MoreHorizontal,
   Newspaper,
-  Pause,
-  Play,
   Plus,
   RefreshCw,
-  RotateCcw,
-  Search,
   Send,
   ShieldAlert,
-  Square,
-  Trash2,
   UserCheck,
   Users,
   X,
 } from "lucide-react"
 import { Badge } from "@/ui/badge"
-import { Checkbox } from "@/ui/checkbox"
 import { Button } from "@/ui/button"
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuGroup,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from "@/ui/dropdown-menu"
 import {
   Empty,
   EmptyContent,
@@ -47,21 +27,20 @@ import {
   EmptyMedia,
   EmptyTitle,
 } from "@/ui/empty"
-import { Input } from "@/ui/input"
 import { Separator } from "@/ui/separator"
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/ui/sheet"
 import { Skeleton } from "@/ui/skeleton"
-import { Tabs, TabsList, TabsTrigger } from "@/ui/tabs"
 import { TransferDialog } from "./transfers"
 import { Favorites } from "./favorites"
 import { Publishing } from "./publishing"
-import { PublisherAccounts } from "./publisher-accounts"
+import { PostsView } from "./posts-view"
+import { SubscriptionsView } from "./subscriptions-view"
+import { AccountsView, JobsView } from "./jobs-accounts-view"
 import { notifyToast } from "@/workbench/plugin-client"
 import {
   AddAccountDialog,
   PostDetailSheet,
   RootsDialog,
-  MediaThumbnail,
   SubscriptionDialog,
   UnsubscribeAlertDialog,
 } from "./dialogs"
@@ -69,11 +48,7 @@ import {
   accountNeedsAttention,
   canDownloadPost,
   api,
-  formatInterval,
-  formatTime,
-  JOB_KIND_LABEL,
   PLATFORM_LABEL,
-  STATE_LABEL,
   type Account,
   type Job,
   type Overview,
@@ -83,55 +58,11 @@ import {
   type ViewId,
 } from "./types"
 
-function JobDetails({ job }: { job: Job }) {
-  const progress = job.progress
-  const waiting = job.state === "waiting"
-  const quota = waiting && job.errorCode === "budget_wait"
-  const showSummary =
-    !progress ||
-    ["failed", "blocked"].includes(job.state) ||
-    (waiting && !quota) ||
-    (!progress.scanned &&
-      !progress.failed &&
-      !progress.skipped &&
-      !progress.pending &&
-      !progress.downloaded &&
-      !progress.restricted)
-  return (
-    <div className="mt-1.5 space-y-1 break-words text-muted-foreground">
-      {progress && !showSummary && (
-        <div className="flex flex-wrap gap-x-4 gap-y-1 tabular-nums">
-          <span>已下载 {progress.downloaded}</span>
-          {progress.restricted > 0 && (
-            <span className="inline-flex items-center gap-1">
-              <LockKeyhole className="size-3" />
-              充电专属 {progress.restricted}
-            </span>
-          )}
-          {progress.failed > 0 && (
-            <span className="text-destructive">失败 {progress.failed}</span>
-          )}
-          {progress.skipped > 0 && <span>已复用 {progress.skipped}</span>}
-          {progress.pending > 0 && <span>待处理 {progress.pending}</span>}
-        </div>
-      )}
-      {showSummary && <p>{job.summary || job.errorMessage}</p>}
-      {!showSummary &&
-        job.state === "partial" &&
-        job.errorCode === "coverage_unknown" && (
-          <p>已到可见范围末尾，历史完整性未知</p>
-        )}
-      {waiting && job.dueAt && (
-        <p>
-          {formatTime(job.dueAt)} {quota ? "自动继续" : "自动重试"}
-        </p>
-      )}
-    </div>
-  )
-}
-
 export function SocialWorkbench() {
   const [deliveryId, setDeliveryId] = useState<string>()
+  const [view, setView] = useState<ViewId>(
+    deliveryId === undefined ? "posts" : "publishing"
+  )
   useEffect(() => {
     let last = ""
     function syncTarget() {
@@ -153,9 +84,6 @@ export function SocialWorkbench() {
       window.removeEventListener("focus", syncTarget)
     }
   }, [])
-  const [view, setView] = useState<ViewId>(
-    deliveryId === undefined ? "posts" : "publishing"
-  )
   const [publicationAttention, setPublicationAttention] = useState(0)
   useEffect(() => {
     let live = true
@@ -249,11 +177,13 @@ export function SocialWorkbench() {
   const pageRef = useRef<string[]>([])
   const postRequest = useRef(0)
   const postFilterRef = useRef({ sourceId: "", state: "", q: "" })
-  postFilterRef.current = {
-    sourceId: selectedSourceId,
-    state: postStateFilter,
-    q: postQuery,
-  }
+  useEffect(() => {
+    postFilterRef.current = {
+      sourceId: selectedSourceId,
+      state: postStateFilter,
+      q: postQuery,
+    }
+  }, [selectedSourceId, postStateFilter, postQuery])
 
   const loadPosts = useCallback(
     async (
@@ -499,7 +429,7 @@ export function SocialWorkbench() {
     return hit?.source?.name || hit?.source?.remoteUid || selectedSourceId
   }, [selectedSourceId, visibleSubs])
 
-  const runAction = async (fn: () => Promise<void>, okMessage?: string) => {
+  const runAction = async (fn: () => Promise<unknown>, okMessage?: string) => {
     try {
       await fn()
       if (okMessage) notifyToast(okMessage)
@@ -937,1053 +867,85 @@ export function SocialWorkbench() {
               onCopy={copyArchivePath}
             />
           ) : view === "posts" ? (
-            <div className="flex h-full min-h-0 flex-col">
-              <div className="flex max-h-[45dvh] shrink-0 flex-wrap items-center gap-2 overflow-y-auto border-b bg-card px-4 py-2">
-                <div className="relative min-w-40 flex-1">
-                  <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
-                  <Input
-                    value={searchInput}
-                    onChange={(e) => setSearchInput(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter" && !e.nativeEvent.isComposing) {
-                        setPostQuery(searchInput)
-                        filterPosts({ q: searchInput })
-                      }
-                    }}
-                    placeholder="搜索正文、作者或 ID"
-                    className="h-7 pl-8 text-xs"
-                  />
-                </div>
-                <Tabs
-                  className="min-w-0 max-w-full"
-                  value={postStateFilter || "all"}
-                  onValueChange={(next) => {
-                    const mapped =
-                      next === "all"
-                        ? ""
-                        : (next as
-                            | "complete"
-                            | "available"
-                            | "partial"
-                            | "restricted"
-                            | "text")
-                    setPostStateFilter(mapped)
-                    filterPosts({ state: mapped })
-                  }}
-                >
-                  <TabsList className="h-auto! max-w-full flex-wrap [&_[role=tab]]:h-7">
-                    <TabsTrigger value="all" className="text-xs">
-                      全部
-                    </TabsTrigger>
-                    <TabsTrigger value="complete" className="text-xs">
-                      已下载
-                    </TabsTrigger>
-                    <TabsTrigger value="available" className="text-xs">
-                      可下载
-                    </TabsTrigger>
-                    <TabsTrigger value="partial" className="text-xs">
-                      部分下载
-                    </TabsTrigger>
-                    <TabsTrigger value="restricted" className="text-xs">
-                      受限
-                    </TabsTrigger>
-                    <TabsTrigger value="text" className="text-xs">
-                      纯文字
-                    </TabsTrigger>
-                  </TabsList>
-                </Tabs>
-                {pageStarts.length > 0 && (
-                  <Button
-                    size="xs"
-                    variant="outline"
-                    onClick={() => void changePage(pageStarts.slice(0, -1))}
-                  >
-                    上一页
-                  </Button>
-                )}
-                {hasOlder && (
-                  <Button
-                    size="xs"
-                    variant="outline"
-                    onClick={() =>
-                      void changePage([
-                        ...pageStarts,
-                        posts[posts.length - 1].id,
-                      ])
-                    }
-                  >
-                    更早作品
-                  </Button>
-                )}
-                {author?.state === "active" && !hasOlder && (
-                  <Button
-                    size="xs"
-                    variant="outline"
-                    onClick={() =>
-                      void runAction(
-                        () =>
-                          api(`/v1/subscriptions/${author.id}/browse`, {
-                            method: "POST",
-                          }),
-                        "已排队加载历史作品，不下载附件"
-                      )
-                    }
-                  >
-                    加载作者历史
-                  </Button>
-                )}
-                {pageIds.length > 0 && (
-                  <Button
-                    size="xs"
-                    variant="outline"
-                    onClick={() =>
-                      setSelected((prev) =>
-                        pageSelected
-                          ? prev.filter((id) => !pageIds.includes(id))
-                          : Array.from(new Set([...prev, ...pageIds])).slice(
-                              0,
-                              200
-                            )
-                      )
-                    }
-                  >
-                    {pageSelected ? "取消本页" : "全选本页"}
-                  </Button>
-                )}
-                {selected.length > 0 && (
-                  <>
-                    <Button
-                      size="xs"
-                      onClick={() =>
-                        download(selected.map((postId) => ({ postId })))
-                      }
-                    >
-                      下载所选 ({selected.length}，本页{" "}
-                      {pageIds.filter((id) => selected.includes(id)).length})
-                    </Button>
-                    <Button
-                      size="xs"
-                      variant="ghost"
-                      onClick={() => setSelected([])}
-                    >
-                      取消选择
-                    </Button>
-                  </>
-                )}
-                {hasPostFilters && (
-                  <Button variant="ghost" size="xs" onClick={clearPostFilters}>
-                    清除
-                  </Button>
-                )}
-              </div>
-
-              {filteredPosts.length === 0 ? (
-                <div className="flex min-h-0 flex-1 overflow-y-auto p-6">
-                  {accounts.length === 0 ? (
-                    <Empty>
-                      <EmptyHeader>
-                        <EmptyMedia variant="icon">
-                          <UserCheck />
-                        </EmptyMedia>
-                        <EmptyTitle>尚未绑定账号</EmptyTitle>
-                        <EmptyDescription>
-                          绑定平台账号后，即可添加需要跟踪的作者。
-                        </EmptyDescription>
-                      </EmptyHeader>
-                      <EmptyContent>
-                        <Button
-                          size="sm"
-                          onClick={() => setAccountDialog("new")}
-                        >
-                          绑定账号
-                        </Button>
-                      </EmptyContent>
-                    </Empty>
-                  ) : visibleSubs.length === 0 ? (
-                    <Empty>
-                      <EmptyHeader>
-                        <EmptyMedia variant="icon">
-                          <Users />
-                        </EmptyMedia>
-                        <EmptyTitle>尚未添加订阅</EmptyTitle>
-                        <EmptyDescription>
-                          粘贴作者主页后即可持续跟踪并归档到本地目录。
-                        </EmptyDescription>
-                      </EmptyHeader>
-                      <EmptyContent>
-                        <Button
-                          size="sm"
-                          onClick={() => {
-                            setEditingSub(null)
-                            setSubDialogOpen(true)
-                          }}
-                        >
-                          新增订阅
-                        </Button>
-                      </EmptyContent>
-                    </Empty>
-                  ) : (
-                    <Empty>
-                      <EmptyHeader>
-                        <EmptyMedia variant="icon">
-                          <Newspaper />
-                        </EmptyMedia>
-                        <EmptyTitle>
-                          {hasPostFilters ? "没有匹配的作品" : "暂无作品记录"}
-                        </EmptyTitle>
-                        <EmptyDescription>
-                          {hasPostFilters
-                            ? "尝试调整筛选条件或清除搜索词。"
-                            : "可在「订阅」中点击「立即同步」拉取最新内容。"}
-                        </EmptyDescription>
-                      </EmptyHeader>
-                      <EmptyContent>
-                        {hasPostFilters ? (
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            onClick={clearPostFilters}
-                          >
-                            清除筛选
-                          </Button>
-                        ) : (
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            onClick={() => setView("subscriptions")}
-                          >
-                            前往订阅
-                          </Button>
-                        )}
-                      </EmptyContent>
-                    </Empty>
-                  )}
-                </div>
-              ) : (
-                <div className="relative min-h-0 flex-1 divide-y divide-border overflow-y-auto overscroll-contain">
-                  {filteredPosts.map((p) => {
-                    const cover =
-                      p.assets?.find(
-                        (a) =>
-                          a.state === "done" && p.rootId?.startsWith("lib_")
-                      ) ?? p.assets?.[0]
-                    const canDownload = canDownloadPost(p)
-                    const restricted = p.assetsRestricted ?? 0
-                    const multi = p.assetsTotal > 1
-                    const complete =
-                      p.assetsTotal > 0 && p.assetsCompleted === p.assetsTotal
-                    return (
-                      <article
-                        key={p.id}
-                        className="group relative flex flex-col gap-1.5 px-4 py-3 transition-colors hover:bg-muted/40"
-                      >
-                        <div className="grid grid-cols-[1rem_3.5rem_minmax(0,1fr)] items-center gap-x-2 gap-y-1 sm:grid-cols-[1rem_3.5rem_minmax(0,1fr)_auto] sm:gap-x-3">
-                          <div className="relative self-center">
-                            {canDownload && (
-                              <Checkbox
-                                aria-label={`选择作品 ${p.id}`}
-                                checked={selected.includes(p.id)}
-                                disabled={
-                                  selected.length >= 200 &&
-                                  !selected.includes(p.id)
-                                }
-                                onCheckedChange={(v) =>
-                                  setSelected((prev) =>
-                                    v
-                                      ? [...prev, p.id]
-                                      : prev.filter((id) => id !== p.id)
-                                  )
-                                }
-                              />
-                            )}
-                          </div>
-                          <div className="row-span-2 sm:row-span-1">
-                            {cover && (
-                              <button
-                                onClick={() => setDetailPostId(p.id)}
-                                className="shrink-0"
-                              >
-                                <MediaThumbnail post={p} assetId={cover.id} />
-                              </button>
-                            )}
-                          </div>
-                          <button
-                            type="button"
-                            onClick={() => setDetailPostId(p.id)}
-                            className="flex min-w-0 flex-1 flex-col gap-1 text-left"
-                          >
-                            <div className="flex flex-wrap items-center gap-1.5">
-                              <span className="truncate text-sm font-medium text-foreground">
-                                {p.authorName || p.authorUid}
-                              </span>
-                              <span className="text-xs text-muted-foreground">
-                                {formatTime(p.publishedAt)}
-                              </span>
-                              {p.pinned && (
-                                <Badge variant="secondary">置顶</Badge>
-                              )}
-                              {restricted > 0 && (
-                                <Badge variant="outline">
-                                  <LockKeyhole className="size-3" />
-                                  充电专属{multi ? " " + restricted : ""}
-                                </Badge>
-                              )}
-                              {p.assetsFailed > 0 && (
-                                <Badge variant="destructive">
-                                  {multi
-                                    ? "失败 " + p.assetsFailed
-                                    : "下载失败"}
-                                </Badge>
-                              )}
-                              {complete ? (
-                                <Badge variant="secondary">已下载</Badge>
-                              ) : multi ? (
-                                <span className="text-xs tabular-nums text-muted-foreground">
-                                  已下载 {p.assetsCompleted}/{p.assetsTotal}
-                                </span>
-                              ) : p.assets?.[0]?.state === "downloading" ? (
-                                <Badge variant="outline">下载中</Badge>
-                              ) : null}
-                            </div>
-                            <p className="line-clamp-2 text-xs leading-5 break-words whitespace-pre-wrap text-foreground/85">
-                              {p.text ||
-                                p.title ||
-                                (!p.assetsTotal ? "无正文内容" : null)}
-                            </p>
-                          </button>
-                          <div className="col-start-3 flex flex-wrap items-center gap-1.5 sm:col-start-4 sm:self-center">
-                            {canDownload && (
-                              <Button
-                                size="xs"
-                                onClick={() => download([{ postId: p.id }])}
-                              >
-                                {p.assetsFailed > 0 ? "重试" : "下载"}
-                              </Button>
-                            )}
-                            {p.archiveRelDir && p.assetsCompleted > 0 && (
-                              <Button
-                                variant="ghost"
-                                size="icon-sm"
-                                title="在媒体库打开"
-                                aria-label="在媒体库打开"
-                                onClick={() => openMedia(p)}
-                              >
-                                <FolderOpen className="size-3.5" />
-                              </Button>
-                            )}
-                            <DropdownMenu>
-                              <DropdownMenuTrigger
-                                render={
-                                  <Button
-                                    variant="ghost"
-                                    size="icon-sm"
-                                    aria-label="更多操作"
-                                  >
-                                    <MoreHorizontal className="size-3.5" />
-                                  </Button>
-                                }
-                              />
-                              <DropdownMenuContent align="end">
-                                <DropdownMenuGroup>
-                                  <DropdownMenuItem
-                                    onClick={() => setDetailPostId(p.id)}
-                                  >
-                                    查看明细
-                                  </DropdownMenuItem>
-                                  {p.url && (
-                                    <DropdownMenuItem
-                                      onClick={() =>
-                                        window.open(
-                                          p.url,
-                                          "_blank",
-                                          "noopener,noreferrer"
-                                        )
-                                      }
-                                    >
-                                      <ExternalLink />
-                                      打开原文
-                                    </DropdownMenuItem>
-                                  )}
-                                  {p.archiveRelDir && p.assetsCompleted > 0 && (
-                                    <DropdownMenuItem
-                                      onClick={() =>
-                                        void runAction(
-                                          () =>
-                                            api(
-                                              "/v1/posts/" +
-                                                p.id +
-                                                "/check-archive",
-                                              { method: "POST" }
-                                            ),
-                                          "已核对现有附件与清单"
-                                        )
-                                      }
-                                    >
-                                      <ListChecks />
-                                      检查并修复清单
-                                    </DropdownMenuItem>
-                                  )}
-                                  {p.archiveRelDir && p.assetsCompleted > 0 && (
-                                    <DropdownMenuItem
-                                      onClick={() => void copyArchivePath(p)}
-                                    >
-                                      <Copy />
-                                      复制归档路径
-                                    </DropdownMenuItem>
-                                  )}
-                                </DropdownMenuGroup>
-                              </DropdownMenuContent>
-                            </DropdownMenu>
-                          </div>
-                        </div>
-                      </article>
-                    )
-                  })}
-                </div>
-              )}
-            </div>
+            <PostsView
+              posts={posts}
+              filteredPosts={filteredPosts}
+              accounts={accounts}
+              visibleSubs={visibleSubs}
+              author={author}
+              searchInput={searchInput}
+              setSearchInput={setSearchInput}
+              setPostQuery={setPostQuery}
+              postStateFilter={postStateFilter}
+              setPostStateFilter={setPostStateFilter}
+              filterPosts={filterPosts}
+              pageStarts={pageStarts}
+              hasOlder={hasOlder}
+              changePage={changePage}
+              pageIds={pageIds}
+              pageSelected={pageSelected}
+              selected={selected}
+              setSelected={setSelected}
+              hasPostFilters={hasPostFilters}
+              clearPostFilters={clearPostFilters}
+              download={download}
+              openMedia={openMedia}
+              copyArchivePath={copyArchivePath}
+              setDetailPostId={setDetailPostId}
+              setAccountDialog={setAccountDialog}
+              openNewSubDialog={() => {
+                setEditingSub(null)
+                setSubDialogOpen(true)
+              }}
+              setView={setView}
+              runAction={runAction}
+            />
           ) : view === "subscriptions" ? (
-            visibleSubs.length === 0 ? (
-              <div className="flex h-full p-6">
-                <Empty>
-                  <EmptyHeader>
-                    <EmptyMedia variant="icon">
-                      <Users />
-                    </EmptyMedia>
-                    <EmptyTitle>暂无订阅规则</EmptyTitle>
-                    <EmptyDescription>
-                      添加作者后，可按周期自动发现并归档到本地目录。
-                    </EmptyDescription>
-                  </EmptyHeader>
-                  <EmptyContent>
-                    <div className="flex gap-2">
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        onClick={() => setRootsDialogOpen(true)}
-                      >
-                        管理目录
-                      </Button>
-                      <Button
-                        size="sm"
-                        onClick={() => {
-                          setEditingSub(null)
-                          setSubDialogOpen(true)
-                        }}
-                      >
-                        新增订阅
-                      </Button>
-                    </div>
-                  </EmptyContent>
-                </Empty>
-              </div>
-            ) : (
-              <div className="divide-y divide-border">
-                {visibleSubs.map((s) => {
-                  const rootPath =
-                    roots.find((r) => r.id === s.rootId)?.path || s.rootPath
-                  const acc = accountById[s.accountId]
-                  const accAlert = accountNeedsAttention(acc?.state)
-                  return (
-                    <div
-                      key={s.id}
-                      className="flex flex-col gap-1.5 px-4 py-3 transition-colors hover:bg-muted/40"
-                    >
-                      <div className="flex flex-wrap items-start justify-between gap-2">
-                        <div className="min-w-0 flex-1">
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            <button
-                              type="button"
-                              onClick={() => selectAuthor(s.sourceId)}
-                              className="truncate text-sm font-medium text-foreground hover:underline"
-                            >
-                              {s.source?.name || s.source?.remoteUid}
-                            </button>
-                            <Badge variant="outline">
-                              {PLATFORM_LABEL[s.source?.platform || ""] ||
-                                s.source?.platform}
-                            </Badge>
-                            <Badge
-                              variant={
-                                s.state === "active" ? "secondary" : "outline"
-                              }
-                            >
-                              {STATE_LABEL[s.state] || s.state}
-                            </Badge>
-                            <Badge variant="outline">
-                              {s.mode === "archive" ? "自动下载" : "仅关注"}
-                            </Badge>
-                            {accAlert && (
-                              <Badge variant="destructive">
-                                账号{STATE_LABEL[acc.state] || acc.state}
-                              </Badge>
-                            )}
-                          </div>
-                          <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-muted-foreground">
-                            <span>{formatInterval(s.intervalMinutes)}</span>
-                            <span>上次成功：{formatTime(s.lastSuccessAt)}</span>
-                            <span>下次：{formatTime(s.nextRunAt)}</span>
-                            <span className="truncate">
-                              账号：
-                              {s.accountName || acc?.loginUid || s.accountId}
-                            </span>
-                            {rootPath && (
-                              <span className="truncate font-mono text-[11px]">
-                                {rootPath}
-                              </span>
-                            )}
-                          </div>
-                        </div>
-
-                        <div className="flex shrink-0 items-center gap-1">
-                          <Button
-                            size="xs"
-                            variant="outline"
-                            onClick={() =>
-                              void runAction(
-                                () =>
-                                  api(`/v1/subscriptions/${s.id}/sync`, {
-                                    method: "POST",
-                                  }),
-                                "已入队同步任务"
-                              )
-                            }
-                          >
-                            <RefreshCw className="size-3" />
-                            立即同步
-                          </Button>
-                          <DropdownMenu>
-                            <DropdownMenuTrigger
-                              render={
-                                <Button
-                                  variant="ghost"
-                                  size="icon-sm"
-                                  aria-label="更多操作"
-                                >
-                                  <MoreHorizontal className="size-3.5" />
-                                </Button>
-                              }
-                            />
-                            <DropdownMenuContent align="end">
-                              <DropdownMenuGroup>
-                                <DropdownMenuItem
-                                  onClick={() => {
-                                    setEditingSub(s)
-                                    setSubDialogOpen(true)
-                                  }}
-                                >
-                                  <Edit3 />
-                                  编辑规则
-                                </DropdownMenuItem>
-                                <DropdownMenuItem
-                                  disabled={s.state !== "active"}
-                                  onClick={() =>
-                                    setTransfer({
-                                      subscription: {
-                                        ...s,
-                                        accountName:
-                                          s.accountName || acc?.loginUid,
-                                      },
-                                    })
-                                  }
-                                >
-                                  <RotateCcw />
-                                  补采历史
-                                </DropdownMenuItem>
-                                {s.state === "active" ? (
-                                  <DropdownMenuItem
-                                    onClick={() =>
-                                      void runAction(() =>
-                                        api(`/v1/subscriptions/${s.id}/state`, {
-                                          method: "POST",
-                                          body: JSON.stringify({
-                                            action: "pause",
-                                          }),
-                                        })
-                                      )
-                                    }
-                                  >
-                                    <Pause />
-                                    暂停
-                                  </DropdownMenuItem>
-                                ) : (
-                                  <DropdownMenuItem
-                                    onClick={() =>
-                                      void runAction(() =>
-                                        api(`/v1/subscriptions/${s.id}/state`, {
-                                          method: "POST",
-                                          body: JSON.stringify({
-                                            action: "resume",
-                                          }),
-                                        })
-                                      )
-                                    }
-                                  >
-                                    <Play />
-                                    恢复
-                                  </DropdownMenuItem>
-                                )}
-                              </DropdownMenuGroup>
-                              <DropdownMenuSeparator />
-                              <DropdownMenuItem
-                                variant="destructive"
-                                onClick={() => setUnsubTarget(s)}
-                              >
-                                <Trash2 />
-                                退订
-                              </DropdownMenuItem>
-                            </DropdownMenuContent>
-                          </DropdownMenu>
-                        </div>
-                      </div>
-                      {s.coverageGap && (
-                        <p className="rounded-md bg-amber-500/10 px-2.5 py-1 text-xs text-amber-700 dark:text-amber-300">
-                          覆盖缺口：{s.coverageGap}
-                        </p>
-                      )}
-                    </div>
-                  )
-                })}
-              </div>
-            )
+            <SubscriptionsView
+              visibleSubs={visibleSubs}
+              roots={roots}
+              accountById={accountById}
+              selectAuthor={selectAuthor}
+              onOpenRoots={() => setRootsDialogOpen(true)}
+              onNewSubscription={() => {
+                setEditingSub(null)
+                setSubDialogOpen(true)
+              }}
+              onEditSubscription={(s) => {
+                setEditingSub(s)
+                setSubDialogOpen(true)
+              }}
+              onBackfillSubscription={(s) => setTransfer({ subscription: s })}
+              onUnsubscribe={setUnsubTarget}
+              runAction={runAction}
+            />
           ) : view === "jobs" ? (
-            <div className="flex h-full min-h-0 flex-col">
-              <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b bg-card px-4 py-2">
-                <Tabs
-                  className="min-w-0 max-w-full"
-                  value={jobTab}
-                  onValueChange={(next) => {
-                    setJobOffset(0)
-                    setFilteredJobs([])
-                    setJobTab(next as typeof jobTab)
-                  }}
-                >
-                  <TabsList className="h-auto! max-w-full flex-wrap [&_[role=tab]]:h-7">
-                    <TabsTrigger value="all" className="text-xs">
-                      全部 ({jobCounts.all})
-                    </TabsTrigger>
-                    <TabsTrigger value="attention" className="text-xs">
-                      需处理 ({attentionJobsCount})
-                    </TabsTrigger>
-                    <TabsTrigger value="active" className="text-xs">
-                      进行中 ({activeJobsCount})
-                    </TabsTrigger>
-                    <TabsTrigger value="done" className="text-xs">
-                      已完成
-                    </TabsTrigger>
-                  </TabsList>
-                </Tabs>
-                {jobCounts[jobTab] > 60 && (
-                  <div className="flex items-center gap-2 text-xs">
-                    <Button
-                      size="xs"
-                      variant="outline"
-                      disabled={refreshing || jobOffset === 0}
-                      onClick={() => setJobOffset((v) => Math.max(v - 60, 0))}
-                    >
-                      上一页
-                    </Button>
-                    {jobOffset + 1}–{Math.min(jobOffset + 60, jobCounts[jobTab])}{" "}
-                    / {jobCounts[jobTab]}
-                    <Button
-                      size="xs"
-                      variant="outline"
-                      disabled={refreshing || jobOffset + 60 >= jobCounts[jobTab]}
-                      onClick={() => setJobOffset((v) => v + 60)}
-                    >
-                      下一页
-                    </Button>
-                  </div>
-                )}
-              </div>
-              {filteredJobs.length === 0 ? (
-                <div className="flex min-h-0 flex-1 overflow-y-auto p-6">
-                  <Empty>
-                    <EmptyHeader>
-                      <EmptyMedia variant="icon">
-                        <ListChecks />
-                      </EmptyMedia>
-                      <EmptyTitle>当前分类暂无任务</EmptyTitle>
-                    </EmptyHeader>
-                  </Empty>
-                </div>
-              ) : (
-                <div className="relative min-h-0 flex-1 divide-y divide-border overflow-y-auto overscroll-contain">
-                  {filteredJobs.map((j) => {
-                    const isRunning =
-                      j.state === "queued" || j.state === "running"
-                    const managed = j.businessKey?.startsWith("transfer:")
-                    const author = subs.find(
-                      (sub) => sub.id === j.subscriptionId
-                    )?.source
-                    const control = (action: string) =>
-                      void runAction(() =>
-                        api(`/v1/jobs/${j.id}/control`, {
-                          method: "POST",
-                          body: JSON.stringify({ action }),
-                        })
-                      )
-                    const canRetry =
-                      (managed && j.state === "failed") ||
-                      (!managed &&
-                        !isRunning &&
-                        j.state !== "succeeded" &&
-                        (j.kind === "sync_incremental" ||
-                          j.kind === "sync_backfill" ||
-                          j.kind === "download_post"))
-                    return (
-                      <div
-                        key={j.id}
-                        className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-xs"
-                      >
-                        <div className="min-w-0 basis-56 grow">
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            <span className="max-w-full break-words text-sm font-medium text-foreground">
-                              {author &&
-                                (author.name || author.remoteUid) + " · "}
-                              {JOB_KIND_LABEL[j.kind] || j.kind}
-                            </span>
-                            <Badge
-                              variant={
-                                j.state === "succeeded"
-                                  ? "secondary"
-                                  : j.state === "failed" ||
-                                      j.state === "blocked"
-                                    ? "destructive"
-                                    : "outline"
-                              }
-                            >
-                              {j.state === "waiting" &&
-                              j.errorCode === "budget_wait"
-                                ? "等待额度恢复"
-                                : j.state === "succeeded" && j.progress?.restricted
-                                  ? "已完成，含受限内容"
-                                  : STATE_LABEL[j.state] || j.state}
-                            </Badge>
-                            {j.attempt > 0 && (
-                              <span className="text-muted-foreground">
-                                第 {j.attempt + 1} 次
-                              </span>
-                            )}
-                          </div>
-                          <JobDetails job={j} />
-                        </div>
-
-                        <div className="flex shrink-0 items-center gap-1.5">
-                          {j.state !== "waiting" && (
-                            <span className="mr-1 text-muted-foreground tabular-nums">
-                              {formatTime(j.updatedAt)}
-                            </span>
-                          )}
-                          {managed && (isRunning || j.state === "waiting") && (
-                            <Button
-                              variant="outline"
-                              size="xs"
-                              onClick={() => control("pause")}
-                            >
-                              <Pause />
-                              暂停
-                            </Button>
-                          )}
-                          {managed &&
-                            (j.state === "paused" || j.state === "blocked") && (
-                              <Button
-                                size="xs"
-                                onClick={() => control("resume")}
-                              >
-                                <Play />
-                                继续
-                              </Button>
-                            )}
-                          {(isRunning ||
-                            (managed &&
-                              ["paused", "waiting", "blocked"].includes(
-                                j.state
-                              ))) && (
-                            <Button
-                              variant="outline"
-                              size="xs"
-                              onClick={() =>
-                                void runAction(
-                                  () =>
-                                    api(`/v1/jobs/${j.id}/control`, {
-                                      method: "POST",
-                                      body: JSON.stringify({
-                                        action: "cancel",
-                                      }),
-                                    }),
-                                  "已发送取消指令"
-                                )
-                              }
-                            >
-                              <Square className="size-3" />
-                              取消
-                            </Button>
-                          )}
-                          {canRetry && (
-                            <Button
-                              size="xs"
-                              onClick={() =>
-                                void runAction(
-                                  () =>
-                                    api(`/v1/jobs/${j.id}/control`, {
-                                      method: "POST",
-                                      body: JSON.stringify({ action: "retry" }),
-                                    }),
-                                  "已重新入队"
-                                )
-                              }
-                            >
-                              <RotateCcw className="size-3" />
-                              重试
-                            </Button>
-                          )}
-                          {!managed && j.state === "blocked" && (
-                            <Button
-                              variant="outline"
-                              size="xs"
-                              onClick={() =>
-                                void runAction(
-                                  () =>
-                                    api(`/v1/jobs/${j.id}/control`, {
-                                      method: "POST",
-                                      body: JSON.stringify({
-                                        action: "reconcile",
-                                      }),
-                                    }),
-                                  "已完成核对"
-                                )
-                              }
-                            >
-                              核对
-                            </Button>
-                          )}
-                        </div>
-                      </div>
-                    )
-                  })}
-                </div>
-              )}
-            </div>
+            <JobsView
+              jobTab={jobTab}
+              setJobTab={(next) => {
+                setJobOffset(0)
+                setFilteredJobs([])
+                setJobTab(next)
+              }}
+              jobCounts={jobCounts}
+              attentionJobsCount={attentionJobsCount}
+              activeJobsCount={activeJobsCount}
+              jobOffset={jobOffset}
+              setJobOffset={setJobOffset}
+              refreshing={refreshing}
+              filteredJobs={filteredJobs}
+              subs={subs}
+              runAction={runAction}
+            />
           ) : (
-            <div className="flex flex-col gap-4 p-4">
-              <PublisherAccounts />
-              <h3 className="text-sm font-medium">采集账号</h3>
-              {availablePlatforms.length > 0 && (
-                <div className="flex flex-wrap items-center gap-2 rounded-lg border border-border bg-muted/20 px-3 py-2 text-xs">
-                  {availablePlatforms.map((pl) => (
-                    <div
-                      key={pl.platform}
-                      className="inline-flex items-center gap-1.5 pr-2"
-                    >
-                      <span className="font-medium text-foreground">
-                        {pl.displayName}
-                      </span>
-                      {pl.listFeed && pl.downloadAsset ? (
-                        <Badge variant="secondary">可用</Badge>
-                      ) : (
-                        <Badge variant="outline" title={pl.statusNote}>
-                          采集不可用
-                        </Badge>
-                      )}
-                    </div>
-                  ))}
-                </div>
-              )}
-
-              {accounts.length === 0 ? (
-                <Empty>
-                  <EmptyHeader>
-                    <EmptyMedia variant="icon">
-                      <UserCheck />
-                    </EmptyMedia>
-                    <EmptyTitle>尚未绑定账号</EmptyTitle>
-                    <EmptyDescription>
-                      从 OpenCLI 连接的浏览器绑定平台账号。
-                    </EmptyDescription>
-                  </EmptyHeader>
-                  <EmptyContent>
-                    <Button size="sm" onClick={() => setAccountDialog("new")}>
-                      绑定账号
-                    </Button>
-                  </EmptyContent>
-                </Empty>
-              ) : (
-                <div className="divide-y divide-border overflow-hidden rounded-xl border border-border">
-                  {accounts.map((a) => (
-                    <div
-                      key={a.id}
-                      className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 transition-colors hover:bg-muted/40"
-                    >
-                      <div className="min-w-0 flex-1">
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <span className="text-sm font-medium text-foreground">
-                            {a.displayName || a.loginUid}
-                          </span>
-                          <Badge variant="outline">
-                            {PLATFORM_LABEL[a.platform] || a.platform}
-                          </Badge>
-                          <Badge
-                            variant={
-                              a.state === "ready"
-                                ? "secondary"
-                                : accountNeedsAttention(a.state)
-                                  ? "destructive"
-                                  : "outline"
-                            }
-                          >
-                            {STATE_LABEL[a.state] || a.state}
-                          </Badge>
-                        </div>
-                        <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-muted-foreground">
-                          <span className="font-mono">UID {a.loginUid}</span>
-                          <span>
-                            关联 {subCountByAccount[a.id] ?? 0} 个订阅
-                          </span>
-                          <span>最近核验：{formatTime(a.lastVerifiedAt)}</span>
-                          {a.blockedUntil && (
-                            <span className="text-destructive">
-                              冷却至：{formatTime(a.blockedUntil)}
-                            </span>
-                          )}
-                        </div>
-                        {a.lastError && (
-                          <p className="mt-1 text-xs break-all text-destructive">
-                            {a.lastError}
-                          </p>
-                        )}
-                      </div>
-
-                      <div className="flex shrink-0 items-center gap-1.5">
-                        <Button
-                          size="xs"
-                          variant="outline"
-                          onClick={() => setTransfer({ account: a })}
-                        >
-                          采集频率
-                        </Button>
-                        <Button
-                          size="xs"
-                          variant="outline"
-                          onClick={() =>
-                            void runAction(
-                              () =>
-                                api(`/v1/accounts/${a.id}/check`, {
-                                  method: "POST",
-                                }),
-                              "已完成身份核验"
-                            )
-                          }
-                        >
-                          核验
-                        </Button>
-                        {availablePlatforms.some(
-                          (pl) => pl.platform === a.platform
-                        ) &&
-                          a.state !== "risk_paused" && (
-                            <Button
-                              size="xs"
-                              onClick={() => setAccountDialog(a)}
-                            >
-                              更新登录态
-                            </Button>
-                          )}
-                        {a.state === "risk_paused" && (
-                          <Button
-                            size="xs"
-                            variant="outline"
-                            onClick={() =>
-                              void runAction(
-                                () =>
-                                  api(`/v1/accounts/${a.id}/state`, {
-                                    method: "POST",
-                                    body: JSON.stringify({
-                                      action: "acknowledgeRisk",
-                                    }),
-                                  }),
-                                "已标记待核验"
-                              )
-                            }
-                          >
-                            确认风险
-                          </Button>
-                        )}
-                        <DropdownMenu>
-                          <DropdownMenuTrigger
-                            render={
-                              <Button
-                                variant="ghost"
-                                size="icon-sm"
-                                aria-label="更多操作"
-                              >
-                                <MoreHorizontal className="size-3.5" />
-                              </Button>
-                            }
-                          />
-                          <DropdownMenuContent align="end">
-                            <DropdownMenuGroup>
-                              {a.state === "disabled" ? (
-                                <DropdownMenuItem
-                                  onClick={() =>
-                                    void runAction(() =>
-                                      api(`/v1/accounts/${a.id}/state`, {
-                                        method: "POST",
-                                        body: JSON.stringify({
-                                          action: "enable",
-                                        }),
-                                      })
-                                    )
-                                  }
-                                >
-                                  <Play />
-                                  启用
-                                </DropdownMenuItem>
-                              ) : (
-                                a.state !== "disconnected" && (
-                                  <DropdownMenuItem
-                                    onClick={() =>
-                                      void runAction(() =>
-                                        api(`/v1/accounts/${a.id}/state`, {
-                                          method: "POST",
-                                          body: JSON.stringify({
-                                            action: "disable",
-                                          }),
-                                        })
-                                      )
-                                    }
-                                  >
-                                    <Pause />
-                                    禁用
-                                  </DropdownMenuItem>
-                                )
-                              )}
-                            </DropdownMenuGroup>
-                            <DropdownMenuSeparator />
-                            <DropdownMenuItem
-                              variant="destructive"
-                              onClick={() =>
-                                void runAction(
-                                  () =>
-                                    api(`/v1/accounts/${a.id}/state`, {
-                                      method: "POST",
-                                      body: JSON.stringify({
-                                        action: "disconnect",
-                                      }),
-                                    }),
-                                  "已断开授权并清理凭据"
-                                )
-                              }
-                            >
-                              断开授权
-                            </DropdownMenuItem>
-                          </DropdownMenuContent>
-                        </DropdownMenu>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
+            <AccountsView
+              availablePlatforms={availablePlatforms}
+              accounts={accounts}
+              subCountByAccount={subCountByAccount}
+              setAccountDialog={setAccountDialog}
+              onEditLimits={(a) => setTransfer({ account: a })}
+              runAction={runAction}
+            />
           )}
         </div>
       </div>
