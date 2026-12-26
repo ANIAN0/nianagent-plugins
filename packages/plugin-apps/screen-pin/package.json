@@ -28,7 +28,51 @@
       "快捷键统一在 Moon 设置中管理，默认 F1 截图，F3 贴图（无图片时恢复最近关闭的贴图），Shift+F3 显隐，Ctrl+Alt+F3 解除鼠标穿透",
       "复制到剪贴板的截图也会写入本地历史。贴图及布局保存在插件数据目录。清理历史会删除截图历史及已关闭贴图，保留打开的贴图和手动、自动保存的外部文件。"
     ],
-    "operations": {},
+    "operations": {
+      "triggerCapture": {
+        "title": "触发截图或贴图动作",
+        "input": {
+          "type": "object",
+          "properties": {
+            "action": {
+              "type": "string",
+              "enum": [
+                "capture",
+                "pin",
+                "toggle"
+              ]
+            }
+          },
+          "required": [],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "accepted": {
+              "type": "boolean"
+            },
+            "action": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "accepted",
+            "action"
+          ],
+          "additionalProperties": false
+        },
+        "readOnly": false,
+        "module": "截图贴图",
+        "remote": false,
+        "effect": "唤醒原生截图或贴图界面，收到受理回执后返回。",
+        "example": {
+          "action": "capture"
+        },
+        "condition": "Windows 桌面环境且截图贴图插件已启用。",
+        "errors": "插件停用、启动失败、界面忙碌或操作未确认。"
+      }
+    },
     "schemaVersion": 2,
     "name": "截图贴图",
     "version": "0.3.0",

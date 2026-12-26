@@ -2,6 +2,8 @@ import { readFile } from "node:fs/promises"
 import { join } from "node:path"
 import { createInterface } from "node:readline"
 
+const actionCodes = { capture: 1, pin: 2, toggle: 3 }
+
 export async function activate(host) {
   if (process.platform !== "win32")
     throw new Error("截图贴图需要 Windows 桌面。")
@@ -24,9 +26,13 @@ export async function activate(host) {
 
   function enqueue(work) {
     const release = host.keepAlive()
-    queue = queue.then(() => {
-      if (!closed) return work()
-    }).catch(report).finally(release)
+    const pending = queue.then(() => {
+      if (closed) throw new Error("截图贴图正在停用。")
+      return work()
+    }).finally(release)
+    // Keep the queue usable after failure while preserving this caller's error.
+    queue = pending.catch(report)
+    return pending
   }
 
   async function stop(ui) {
@@ -129,7 +135,7 @@ export async function activate(host) {
       if (closed || current) throw error
       ui = await start()
     }
-    if (closed) return
+    if (closed) throw new Error("截图贴图正在停用。")
     if (action !== "restore") {
       ui.last = sequence = sequence === 2147483647 ? 1 : sequence + 1
       const accepted = waitFor(ui, "ACK " + ui.last, 5000)
@@ -148,6 +154,16 @@ export async function activate(host) {
   host.scope.onDispose(unsubscribe)
 
   return {
+    operations: {
+      triggerCapture: {
+        async execute({ action = "capture" } = {}) {
+          if (closed) throw new Error("截图贴图正在停用。")
+          if (!Object.hasOwn(actionCodes, action)) throw new Error("无效的截图动作。")
+          await enqueue(() => dispatch(actionCodes[action]))
+          return { accepted: true, action }
+        },
+      },
+    },
     status: () => lastError ? "截图界面异常：" + lastError : "截图贴图已就绪（原生热键待命）",
     close: async () => {
       closed = true

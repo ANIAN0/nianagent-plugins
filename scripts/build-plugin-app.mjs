@@ -8,7 +8,7 @@ const root = resolve(import.meta.dirname, "..");
 const id = process.argv[2];
 if (!/^[a-z][a-z0-9-]{0,63}$/.test(id || "")) throw new Error("请选择一个已登记插件。");
 const catalog = JSON.parse(await readFile(join(root, "moon.plugins.json"), "utf8"));
-const entries = [...(catalog.backends || []), ...catalog.packages];
+const entries = [...(catalog.backends ?? []), ...(catalog.optionalBackends ?? []), ...catalog.packages];
 const registered = entries.find(
   (entry) => entry === `packages/plugin-apps/${id}` || entry === `plugins/${id}`,
 );

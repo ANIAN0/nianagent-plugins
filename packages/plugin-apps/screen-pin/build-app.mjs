@@ -3,7 +3,35 @@ import { mkdirSync, readdirSync } from "node:fs"
 import { join } from "node:path"
 
 export const entry = "host.mjs"
-export const operations = {}
+export const operations = {
+  triggerCapture: {
+    title: "触发截图或贴图动作",
+    input: {
+      type: "object",
+      properties: {
+        action: { type: "string", enum: ["capture", "pin", "toggle"] },
+      },
+      required: [],
+      additionalProperties: false,
+    },
+    output: {
+      type: "object",
+      properties: {
+        accepted: { type: "boolean" },
+        action: { type: "string" },
+      },
+      required: ["accepted", "action"],
+      additionalProperties: false,
+    },
+    readOnly: false,
+    module: "截图贴图",
+    remote: false,
+    effect: "唤醒原生截图或贴图界面，收到受理回执后返回。",
+    example: { action: "capture" },
+    condition: "Windows 桌面环境且截图贴图插件已启用。",
+    errors: "插件停用、启动失败、界面忙碌或操作未确认。",
+  },
+}
 export const piTools = undefined
 export const assets = ["screen-pin.exe"]
 

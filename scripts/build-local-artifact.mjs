@@ -8,7 +8,10 @@ if (!/^[a-z][a-z0-9-]{0,63}$/.test(id || "") || !["plugin", "backend"].includes(
 const index = JSON.parse(await readFile(join(root, "moon.plugins.json"), "utf8"));
 const backend = role === "backend";
 const source = (backend ? "packages/plugin-apps/" : "plugins/") + id;
-if (!(backend ? index.backends : index.packages).includes(source))
+const entries = backend
+  ? [...(index.backends ?? []), ...(index.optionalBackends ?? [])]
+  : index.packages;
+if (!entries.includes(source))
   throw new Error("插件未登记：" + id);
 const local = join(root, ".dev", "artifacts");
 await mkdir(local, { recursive: true });

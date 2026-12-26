@@ -1,9 +1,9 @@
 {
   "name": "@moon/eagle-app",
-  "displayName": "Eagle 操作指引与审片",
+  "displayName": "Eagle 操作指引与审片（可选外部连接器）",
   "version": "0.5.0",
   "private": true,
-  "description": "为 Agent 直接使用 Eagle API 和脚本提供操作指引，附只读审片、RAW 分析和试渲染工具。",
+  "description": "[可选外部连接器 · 已移出默认平台主干] 为 Agent 直接使用 Eagle API 和脚本提供操作指引，附只读审片、RAW 分析和试渲染工具。",
   "type": "module",
   "scripts": {
     "build:app": "node ../../../scripts/build-plugin-app.mjs eagle",
@@ -22,7 +22,7 @@
     "appRuntime": "on-demand-process",
     "appPolicy": "demand",
     "ui": {
-      "summary": "为 Agent 直接使用 Eagle API 和脚本提供操作指引，附只读审片、RAW 分析和试渲染工具。",
+      "summary": "[可选外部连接器] 为 Agent 直接使用 Eagle API 和脚本提供操作指引，附只读审片、RAW 分析和试渲染工具。",
       "icon": "images",
       "category": "integration",
       "repository": "https://github.com/ANIAN0/nianagent-plugins/tree/main/packages/plugin-apps/eagle"

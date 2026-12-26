@@ -1,9 +1,9 @@
 {
   "name": "@moon/filebrowser-app",
-  "displayName": "FileBrowser",
+  "displayName": "FileBrowser（已冻结/弃用）",
   "version": "0.2.0",
   "private": true,
-  "description": "连接已有的 filebrowser/filebrowser 实例，用于浏览、搜索、传输和分享文件。上游已归档并停止缺陷与安全修复，仅供既有实例兼容使用。",
+  "description": "[已冻结/弃用] 连接已有的 filebrowser/filebrowser 实例。上游 filebrowser/filebrowser 已归档并停止缺陷与安全修复，本插件已冻结维护、不做功能重构，仅供既有实例兼容使用。",
   "type": "module",
   "scripts": {
     "build:app": "node ../../../scripts/build-plugin-app.mjs filebrowser"
@@ -1776,7 +1776,7 @@
     "name": "FileBrowser",
     "version": "0.2.0",
     "ui": {
-      "summary": "连接已有的 filebrowser/filebrowser 实例，用于浏览、搜索、传输和分享文件。上游已归档并停止缺陷与安全修复，仅供既有实例兼容使用。",
+      "summary": "[已冻结/弃用] 上游 filebrowser/filebrowser 已归档，本插件已冻结维护、不做功能重构，仅供既有实例兼容使用。",
       "icon": "folder",
       "category": "integration",
       "repository": "https://github.com/ANIAN0/nianagent-plugins/tree/main/packages/plugin-apps/filebrowser"

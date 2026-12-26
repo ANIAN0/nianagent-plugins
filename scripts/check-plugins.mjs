@@ -12,12 +12,24 @@ const readJson = async (rel) => JSON.parse(await readFile(join(root, rel), "utf8
 const index = await readJson("moon.plugins.json");
 const packageDirs = new Set(index.packages ?? []);
 const backendDirs = new Set(index.backends ?? []);
+const optionalBackendDirs = new Set(index.optionalBackends ?? []);
+const allBackendDirs = new Set([...backendDirs, ...optionalBackendDirs]);
 
-const listSubdirs = async (rel) =>
-  (await readdir(join(root, rel), { withFileTypes: true }))
-    .filter((entry) => entry.isDirectory())
-    .map((entry) => `${rel}/${entry.name}`)
-    .sort();
+async function listSubdirs(rel) {
+  const directories = [];
+  for (const entry of await readdir(join(root, rel), { withFileTypes: true })) {
+    if (!entry.isDirectory()) continue;
+    const dir = `${rel}/${entry.name}`;
+    // Removed plugins can leave ignored dependencies and build output behind.
+    if (!existsSync(join(root, dir, "package.json"))) {
+      const files = await readdir(join(root, dir));
+      if (files.every(name => ["node_modules", ".moon-builds", ".moon-ready.json"].includes(name)))
+        continue;
+    }
+    directories.push(dir);
+  }
+  return directories.sort();
+}
 
 const actualPlugins = await listSubdirs("plugins");
 const actualBackends = await listSubdirs("packages/plugin-apps");
@@ -30,15 +42,15 @@ for (const dir of packageDirs) {
     failures.push(`moon.plugins.json 中的 packages 路径不存在：${dir}`);
 }
 for (const dir of actualBackends) {
-  if (!backendDirs.has(dir)) failures.push(`moon.plugins.json 缺少后端应用登记：${dir}`);
+  if (!allBackendDirs.has(dir)) failures.push(`moon.plugins.json 缺少后端应用登记：${dir}`);
 }
-for (const dir of backendDirs) {
+for (const dir of allBackendDirs) {
   if (!existsSync(join(root, dir, "package.json")))
-    failures.push(`moon.plugins.json 中的 backends 路径不存在：${dir}`);
+    failures.push(`moon.plugins.json 中的后端路径不存在：${dir}`);
 }
 
 const byPluginId = new Map();
-for (const dir of [...packageDirs, ...backendDirs, "apps/workbench"]) {
+for (const dir of [...packageDirs, ...allBackendDirs, "apps/workbench"]) {
   const pkgPath = join(root, dir, "package.json");
   if (!existsSync(pkgPath)) continue;
   const pkg = JSON.parse(await readFile(pkgPath, "utf8"));

@@ -1,5 +1,8 @@
 # Eagle 操作指引与审片
 
+> **状态说明：可选外部连接器（Optional External Connector）**
+> 本插件已从 `moon.plugins.json` 默认主干 `backends` 移至 `optionalBackends`，不随默认平台主干自动构建或装配；需要对接本机 Eagle 图库时可按需手动构建与启用。
+
 Agent 可直接使用本机 Eagle API、自编脚本或选用插件工具。操作前先确认库、素材 ID、用户授权和变更范围，保护原件，保留原有相册、备注和标签。写入结果不明时先回读。指引仅供查阅，不能拦截 Agent 独立执行的命令。
 
 ## 按任务查阅
