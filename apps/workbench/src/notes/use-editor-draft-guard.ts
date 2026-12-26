@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useState, useRef } from "react"
+import { useCallback, useEffect, useState, useRef } from "react"
 
 /** 编辑态未保存离开提醒：阻止误关或刷新标签页丢失内容。 */
 export function useBeforeUnloadGuard(dirty: boolean) {
@@ -31,7 +31,8 @@ export function useBackup<T>(
   revision: string,
   dirty: boolean,
   content: T,
-  summary: string
+  summary: string,
+  deletedExternally = false
 ) {
   const [key] = useState(() => prefix + (writer ||= crypto.randomUUID()))
   const [saved, setSaved] = useState<boolean | null>(null)
@@ -65,7 +66,7 @@ export function useBackup<T>(
   })
   const candidate = copies[0]
   const adopted = useRef<typeof candidate | undefined>(undefined)
-  function remove(copy: typeof candidate) {
+  const remove = useCallback((copy: typeof candidate) => {
     try {
       if (
         copy &&
@@ -76,7 +77,7 @@ export function useBackup<T>(
     } catch {
       setSaved(false)
     }
-  }
+  }, [])
   function choose(restore: boolean) {
     if (restore) {
       adopted.current = candidate
@@ -87,11 +88,11 @@ export function useBackup<T>(
     }
   }
   useEffect(() => {
-    if (candidate) return
+    if (candidate || deletedExternally) return
     try {
       if (!dirty) {
         localStorage.removeItem(key)
-        setSaved(null)
+        queueMicrotask(() => setSaved(null))
         return
       }
       localStorage.setItem(
@@ -101,15 +102,16 @@ export function useBackup<T>(
       if (adopted.current && adopted.current.key !== key)
         remove(adopted.current)
       adopted.current = undefined
-      setSaved(true)
+      queueMicrotask(() => setSaved(true))
     } catch {
-      setSaved(false)
+      queueMicrotask(() => setSaved(false))
     }
-  }, [key, candidate, revision, dirty, content, summary])
+  }, [key, candidate, revision, dirty, content, summary, deletedExternally, remove])
   return {
     candidate: candidate?.data,
     choose,
     status:
+      deletedExternally ? "" :
       saved === false
         ? "本地暂存失败，请勿关闭页面"
         : saved
@@ -117,6 +119,20 @@ export function useBackup<T>(
           : "",
   }
 }
+export function clearDraftBackups(id: string) {
+  const markdown = buildLocalDraftKey(id, "markdown")
+  const board = buildLocalDraftKey(id, "board")
+  try {
+    for (const key of Object.keys(localStorage)) {
+      if (key.startsWith(markdown) || key.startsWith(board))
+        localStorage.removeItem(key)
+    }
+    return true
+  } catch {
+    return false
+  }
+}
+
 export function clearBackup(id: string, kind: "markdown" | "board") {
   try {
     localStorage.removeItem(buildLocalDraftKey(id, kind) + writer)
@@ -124,26 +140,23 @@ export function clearBackup(id: string, kind: "markdown" | "board") {
 }
 
 export function useSessionDraft<T>(name: string, empty: T) {
-  const [state, set] = useState<T>(empty)
-  const [failed, fail] = useState(false)
-  const [loaded, ready] = useState(false)
-  useEffect(() => {
+  const [state, set] = useState<T>(() => {
     try {
       const saved = sessionStorage.getItem(name)
-      if (saved) set(JSON.parse(saved))
+      if (saved) return JSON.parse(saved)
     } catch {
-      fail(true)
+      // SSR 或浏览器禁用存储时继续使用内存草稿。
     }
-    ready(true)
-  }, [name])
+    return empty
+  })
+  const [failed, fail] = useState(false)
   useEffect(() => {
-    if (!loaded) return
     try {
       sessionStorage.setItem(name, JSON.stringify(state))
-      fail(false)
+      queueMicrotask(() => fail(false))
     } catch {
-      fail(true)
+      queueMicrotask(() => fail(true))
     }
-  }, [name, state, loaded])
+  }, [name, state])
   return [state, set, failed] as const
 }

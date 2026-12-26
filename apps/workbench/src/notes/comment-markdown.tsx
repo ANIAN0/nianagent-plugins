@@ -1,9 +1,9 @@
 "use client"
 
-import { MarkdownHtml } from "./markdown-html"
+import { MarkdownHtml } from "@/workbench/markdown-html"
 import { useMemo } from "react"
-import { renderCommentMarkdown } from "./markdown-renderer"
-export { safeCommentUrl, renderCommentMarkdown } from "./markdown-renderer"
+import { renderCommentMarkdown } from "@/workbench/markdown-renderer"
+export { safeCommentUrl, renderCommentMarkdown } from "@/workbench/markdown-renderer"
 import { cn } from "cn"
 
 import { assetUrl, openLocalPath } from "./v2-api"

@@ -135,35 +135,38 @@ export const NavigationSidebar = memo(function NavigationSidebar(
       props.drafts.find((item) => item.id === props.draftId) ??
       props.archivedDrafts.find((item) => item.id === props.draftId)
     if (!target) return
-    if (
-      target.archivedAt ||
-      props.archivedDrafts.some((item) => item.id === target.id)
-    ) {
-      setArchivedOpen(true)
-    }
-    setCollapsedProjects((prev) =>
-      prev[target.projectId] ? { ...prev, [target.projectId]: false } : prev
-    )
-    const ancestorIds: string[] = []
-    let currentId: string | null = target.directoryId
-    const visited = new Set<string>()
-    while (currentId && !visited.has(currentId)) {
-      visited.add(currentId)
-      ancestorIds.push(currentId)
-      const dir = props.directories.find((item) => item.id === currentId)
-      currentId = dir?.parentId ?? null
-    }
-    if (ancestorIds.length > 0) {
-      setCollapsedDirs((prev) => {
-        if (!ancestorIds.some((id) => prev[id])) return prev
-        const next = { ...prev }
-        for (const id of ancestorIds) next[id] = false
-        return next
+    let frame = requestAnimationFrame(() => {
+      if (
+        target.archivedAt ||
+        props.archivedDrafts.some((item) => item.id === target.id)
+      ) {
+        setArchivedOpen(true)
+      }
+      setCollapsedProjects((prev) =>
+        prev[target.projectId] ? { ...prev, [target.projectId]: false } : prev
+      )
+      const ancestorIds: string[] = []
+      let currentId: string | null = target.directoryId
+      const visited = new Set<string>()
+      while (currentId && !visited.has(currentId)) {
+        visited.add(currentId)
+        ancestorIds.push(currentId)
+        const dir = props.directories.find((item) => item.id === currentId)
+        currentId = dir?.parentId ?? null
+      }
+      if (ancestorIds.length > 0) {
+        setCollapsedDirs((prev) => {
+          if (!ancestorIds.some((id) => prev[id])) return prev
+          const next = { ...prev }
+          for (const id of ancestorIds) next[id] = false
+          return next
+        })
+      }
+      frame = requestAnimationFrame(() => {
+        activeRowRef.current?.scrollIntoView({ block: "nearest" })
       })
-    }
-    requestAnimationFrame(() => {
-      activeRowRef.current?.scrollIntoView({ block: "nearest" })
     })
+    return () => cancelAnimationFrame(frame)
   }, [props.draftId, props.drafts, props.archivedDrafts, props.directories])
   const kinds: ("" | "markdown" | "board" | "ui")[] = [
     "",
@@ -597,7 +600,7 @@ export const NavigationSidebar = memo(function NavigationSidebar(
 })
 
 function DraftRow(
-  props: SidebarProps & {
+  { activeRowRef, ...props }: SidebarProps & {
     draft: V2Draft
     depth: number
     activeRowRef?: React.RefObject<HTMLDivElement | null>
@@ -669,7 +672,7 @@ function DraftRow(
   const active = props.draftId === draft.id
 
   return (
-    <div ref={props.activeRowRef}>
+    <div ref={activeRowRef}>
       <div
         className={cn(
           "group flex h-8 items-center gap-1 rounded-lg pr-1 transition-colors duration-150",

@@ -1,1 +1,1 @@
-export { NotesWorkbench as default } from "@/workbench/notes-workbench"
+export { NotesWorkbench as default } from "@/notes/notes-workbench"

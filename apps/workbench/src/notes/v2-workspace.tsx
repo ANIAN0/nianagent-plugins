@@ -3,7 +3,7 @@
 // 工作台 v2 协作视图（唯一产品入口，Q01/Q02）：
 // 项目/目录/草稿导航 → 版本阅读（冻结块投影 + 锚点高亮 + 授权图片）→ 划选评论/整篇评论 →
 // 回复与状态 → 版本比较与两版分别评论。未提交评论在切换版本与失败重试时保留。
-import { loadVersions, VersionManager } from "./version-manager"
+import { loadVersions, VersionManager, type VersionPage } from "./version-manager"
 import { Alert, AlertAction, AlertDescription } from "@/ui/alert"
 import { Button } from "@/ui/button"
 import {
@@ -50,7 +50,6 @@ import {
   type V2Page,
   type V2Thread,
   type V2ThreadFilter,
-  type V2VersionItem,
 } from "./v2-api"
 import {
   kindLabel,
@@ -82,6 +81,7 @@ import {
 import {
   buildLocalDraftKey,
   clearBackup,
+  clearDraftBackups,
   useSessionDraft,
   useBeforeUnloadGuard,
 } from "./use-editor-draft-guard"
@@ -127,7 +127,12 @@ export function V2Workspace() {
     "" | "markdown" | "board" | "ui"
   >("")
   const [search, setSearch] = useState("")
-  const [versions, setVersions] = useState<V2VersionItem[]>([])
+  const [historyPage, setHistoryPage] = useState<VersionPage>({
+    items: [],
+    complete: true,
+    nextCursor: null,
+  })
+  const versions = historyPage.items
   const [commentsOpen, setCommentsOpen] = useState(false)
   const [version, setVersion] = useState<{
     revision: string
@@ -212,8 +217,12 @@ export function V2Workspace() {
     []
   )
 
-  const draft =
-    [...drafts, ...archivedDrafts].find((item) => item.id === draftId) ?? null
+  // 编辑会话保留笔记元数据，导航同步移除条目时不卸载未保存的编辑器。
+  const [editorDraft, setEditorDraft] = useState<V2Draft | null>(null)
+  const editingContent = editorDraft !== null
+  const listedDraft = [...drafts, ...archivedDrafts].find((item) => item.id === draftId)
+  const deletedExternally = editingContent && !listedDraft
+  const draft = listedDraft ?? editorDraft
   const draftProject = draft
     ? (projects.find((item) => item.id === draft.projectId) ?? null)
     : null
@@ -271,7 +280,6 @@ export function V2Workspace() {
   const [staleNotice, setStaleNotice] = useState(false)
   const [syncIssue, setSyncIssue] = useState("")
   const [navigationOpen, setNavigationOpen] = useState(false)
-  const [editingContent, setEditingContent] = useState(false)
   const [editorDirty, setEditorDirty] = useState(false)
   const hasReplies = Object.values(replyDrafts).some((x) => x.body.trim())
   useBeforeUnloadGuard(
@@ -450,14 +458,14 @@ export function V2Workspace() {
           return
         }
         setDraftId(target)
-        const [versionItems, threadPage] = await Promise.all([
+        const [versionPage, threadPage] = await Promise.all([
           loadVersions(target, false, [
             linkedVersion,
             params.get("compare") ?? undefined,
           ]),
           v2Api.listThreads(target),
         ])
-        setVersions(versionItems)
+        setHistoryPage(versionPage)
         setThreads(threadPage.items)
         setThreadAuthors(threadPage.authorActors)
         setThreadPages({
@@ -465,18 +473,18 @@ export function V2Workspace() {
           nextCursor: threadPage.nextCursor,
         })
         setReviewRevision(threadPage.reviewRevision)
-        if (versionItems.length > 0)
+        if (versionPage.items.length > 0)
           if (
             linkedVersion &&
-            !versionItems.some((item) => item.id === linkedVersion)
+            !versionPage.items.some((item) => item.id === linkedVersion)
           ) {
             setError(
               "指定版本不存在或已移入回收站。请返回工作稿后从版本管理中恢复。"
             )
-          } else await loadVersion(target, linkedVersion ?? versionItems[0]?.id)
+          } else await loadVersion(target, linkedVersion ?? versionPage.items[0]?.id)
         if (
           linkedVersion &&
-          versionItems.some((item) => item.id === linkedVersion) &&
+          versionPage.items.some((item) => item.id === linkedVersion) &&
           params.get("compare")
         ) {
           const compareResult = await v2Api.compare(
@@ -535,7 +543,7 @@ export function V2Workspace() {
       setError("")
       setContentLoading(true)
       try {
-        const [versionItems] = await Promise.all([
+        const [versionPage] = await Promise.all([
           loadVersions(targetDraftId, false, [
             versionId,
             threadQuery.current.versionId,
@@ -543,8 +551,8 @@ export function V2Workspace() {
           refreshThreads(targetDraftId, revision),
         ])
         if (revision !== navigationRevision.current) return
-        setVersions(versionItems)
-        if (versionItems.length > 0)
+        setHistoryPage(versionPage)
+        if (versionPage.items.length > 0)
           await loadVersion(targetDraftId, versionId, revision)
         else setVersion(null)
         if (comparison && revision === navigationRevision.current)
@@ -555,7 +563,7 @@ export function V2Workspace() {
           )
         if (revision !== navigationRevision.current) return
         setStaleNotice(false)
-        return versionItems.length > 0
+        return versionPage.items.length > 0
       } catch (err) {
         if (revision === navigationRevision.current) setError(v2Message(err))
       } finally {
@@ -1081,11 +1089,54 @@ export function V2Workspace() {
     }
   }, [fetchNavigationTree])
 
+  const applySelectDraft = useCallback(
+    (next: string | null, startEditing?: V2Draft) => {
+      navigationRevision.current++
+      window.history.replaceState(
+        null,
+        "",
+        `${window.location.pathname}#v2${next ? `?draft=${encodeURIComponent(next)}` : ""}`
+      )
+      setError("")
+      setStaleNotice(false)
+      setContentLoading(false)
+      setNavigationOpen(false)
+      setCommentsOpen(false)
+      setEditorDraft(null)
+      setEditorDirty(false)
+      setDraftId(next)
+      threadQuery.current = {}
+      threadQueryRevision.current++
+      setThreadFilters({})
+      setThreadAuthors([])
+      setThreads([])
+      setDetails({})
+      setHistoryPage({ items: [], complete: true, nextCursor: null })
+      setThreadPages({ complete: true, nextCursor: null })
+      setVersion(null)
+      setCompare(null)
+      setMergeBase(null)
+      setConflict(null)
+      setSelectionConfirm(null)
+      setFocusRequest(null)
+      if (next) {
+        const loaded = reloadDraft(next)
+        const revision = navigationRevision.current
+        void loaded.then((ready) => {
+          if (ready && startEditing && revision === navigationRevision.current)
+            setEditorDraft(startEditing)
+        })
+      }
+    },
+    [reloadDraft]
+  )
+
   const liveStateRef = useRef({
     draftId,
     version,
     versions,
     editingContent,
+    editorDirty,
     compare,
     reviewRevision,
   })
@@ -1095,6 +1146,7 @@ export function V2Workspace() {
       version,
       versions,
       editingContent,
+      editorDirty,
       compare,
       reviewRevision,
     }
@@ -1150,7 +1202,11 @@ export function V2Workspace() {
               (d) => d.id === id
             )
             if (!meta) {
-              setError("该笔记已被删除。请保留本地草稿。")
+              const current = liveStateRef.current
+              if (current.draftId === id && !(current.editingContent && current.editorDirty)) {
+                applySelectDraft(null)
+                flashNotice("该笔记已被删除。")
+              }
             } else {
               const pins = [
                 snap.version?.versionId,
@@ -1173,8 +1229,8 @@ export function V2Workspace() {
                   timer = setTimeout(() => void poll(), 500)
                 return
               }
-              setVersions(latest)
-              const visible = new Set(latest.map((item) => item.id))
+              setHistoryPage(latest)
+              const visible = new Set(latest.items.map((item) => item.id))
               const invalid =
                 threadQuery.current.versionId &&
                 !visible.has(threadQuery.current.versionId) &&
@@ -1185,7 +1241,7 @@ export function V2Workspace() {
               }
               if (invalid || meta.reviewRevision !== snap.reviewRevision)
                 await refreshThreads(id, revision)
-              const head = latest[0]
+              const head = latest.items[0]
               const current = liveStateRef.current
               if (
                 head &&
@@ -1239,7 +1295,7 @@ export function V2Workspace() {
       controller.abort()
       if (timer) clearTimeout(timer)
     }
-  }, [loading, reloadNavigation, loadVersion, flashNotice, refreshThreads])
+  }, [loading, reloadNavigation, loadVersion, flashNotice, refreshThreads, applySelectDraft])
 
   const patchDraft = useCallback(
     async (
@@ -1321,7 +1377,7 @@ export function V2Workspace() {
       canvas?: BoardCanvas
       summary: string
     }) => {
-      if (!draft || (draft.kind !== "markdown" && draft.kind !== "board"))
+      if (deletedExternally || !draft || (draft.kind !== "markdown" && draft.kind !== "board"))
         return false
       if (
         version &&
@@ -1334,7 +1390,7 @@ export function V2Workspace() {
       ) {
         clearBackup(draft.id, draft.kind)
         setConflict(null)
-        setEditingContent(false)
+        setEditorDraft(null)
         setEditorDirty(false)
         return true
       }
@@ -1365,10 +1421,10 @@ export function V2Workspace() {
         setConflict(null)
         setMergeBase(null)
         setEditorDirty(false)
-        setEditingContent(false)
-        const versionItems = await loadVersions(draft.id)
+        setEditorDraft(null)
+        const versionPage = await loadVersions(draft.id)
         if (revision !== navigationRevision.current) return true
-        setVersions(versionItems)
+        setHistoryPage(versionPage)
         await loadVersion(draft.id, result.versionId, revision)
         await reloadNavigation()
         return true
@@ -1400,49 +1456,7 @@ export function V2Workspace() {
       }
       return false
     },
-    [draft, version, loadVersion, reloadNavigation, mergeBase, archived]
-  )
-
-  const applySelectDraft = useCallback(
-    (next: string | null, startEditing = false) => {
-      navigationRevision.current++
-      window.history.replaceState(
-        null,
-        "",
-        `${window.location.pathname}#v2${next ? `?draft=${encodeURIComponent(next)}` : ""}`
-      )
-      setError("")
-      setStaleNotice(false)
-      setContentLoading(false)
-      setNavigationOpen(false)
-      setCommentsOpen(false)
-      setEditingContent(false)
-      setEditorDirty(false)
-      setDraftId(next)
-      threadQuery.current = {}
-      threadQueryRevision.current++
-      setThreadFilters({})
-      setThreadAuthors([])
-      setThreads([])
-      setDetails({})
-      setVersions([])
-      setThreadPages({ complete: true, nextCursor: null })
-      setVersion(null)
-      setCompare(null)
-      setMergeBase(null)
-      setConflict(null)
-      setSelectionConfirm(null)
-      setFocusRequest(null)
-      if (next) {
-        const loaded = reloadDraft(next)
-        const revision = navigationRevision.current
-        void loaded.then((ready) => {
-          if (ready && startEditing && revision === navigationRevision.current)
-            setEditingContent(true)
-        })
-      }
-    },
-    [reloadDraft]
+    [draft, version, loadVersion, reloadNavigation, mergeBase, archived, deletedExternally]
   )
 
   const requestCancelEditing = useCallback(() => {
@@ -1455,21 +1469,29 @@ export function V2Workspace() {
         onConfirm: () => {
           if (draft && (draft.kind === "markdown" || draft.kind === "board"))
             clearBackup(draft.id, draft.kind)
+          if (deletedExternally) {
+            applySelectDraft(null)
+            return
+          }
           setMergeBase(null)
           setConflict(null)
-          setEditingContent(false)
+          setEditorDraft(null)
           setEditorDirty(false)
         },
       })
       return
     }
+    if (deletedExternally) {
+      applySelectDraft(null)
+      return
+    }
     setConflict(null)
     setMergeBase(null)
-    setEditingContent(false)
-  }, [editorDirty, draft])
+    setEditorDraft(null)
+  }, [editorDirty, draft, deletedExternally, applySelectDraft])
 
   const selectDraft = useCallback(
-    (next: string | null, startEditing = false) => {
+    (next: string | null, startEditing?: V2Draft) => {
       // AC19：切换草稿不丢未提交正文与未保存编辑内容——有输入先确认
       if ((editingContent && editorDirty) || pending?.body.trim()) {
         setConfirmState({
@@ -1508,6 +1530,7 @@ export function V2Workspace() {
             return false
         }
         await v2Api.deleteDraft({ draftId: targetDraftId, requestKey })
+        const cleared = clearDraftBackups(targetDraftId)
         setReplyDrafts((old) =>
           Object.fromEntries(
             Object.entries(old).filter(
@@ -1522,7 +1545,8 @@ export function V2Workspace() {
         })
         if (draftId === targetDraftId) applySelectDraft(null)
         await reloadNavigation()
-        flashNotice("草稿已永久删除")
+        if (cleared) flashNotice("草稿已永久删除")
+        else setError("草稿已删除，但浏览器暂存清理失败。")
         return true
       } catch (err) {
         setError(v2Message(err))
@@ -1573,7 +1597,7 @@ export function V2Workspace() {
         result.right.revision !== rightVersion.revision
       )
         throw new Error("比较期间正文已变化，请重新比较。")
-      setVersions(all)
+      setHistoryPage(all)
       syncLocation(draftId, rightVersionId, leftVersionId)
       setStaleNotice(false)
       setCompare({
@@ -1878,11 +1902,11 @@ export function V2Workspace() {
           )}
           {draft && version && !compare && !editingContent && (
             <VersionManager
-              onVersions={setVersions}
+              onVersions={setHistoryPage}
               key={draft.id}
               draftId={draft.id}
               current={version}
-              versions={versions}
+              historyPage={historyPage}
               disabled={publishing || contentLoading}
               archived={archived}
               onView={(id) => {
@@ -1953,7 +1977,7 @@ export function V2Workspace() {
               <Button
                 type="button"
                 className="px-3 text-xs max-sm:px-2"
-                onClick={() => setEditingContent(true)}
+                onClick={() => setEditorDraft(draft)}
               >
                 <Pencil className="size-3.5 max-sm:hidden" />
                 编辑
@@ -2102,12 +2126,17 @@ export function V2Workspace() {
         {(commentIssue || replyIssue) && (
           <p role="alert">评论暂存失败，请在离开前复制输入内容。</p>
         )}
-        {editingContent && staleNotice && (
+        {deletedExternally && (
+          <p className="shrink-0 px-4 py-2 text-sm text-destructive" role="alert">
+            原笔记已被删除，无法继续保存。请先复制内容，退出后将丢失本地修改。
+          </p>
+        )}
+        {!deletedExternally && editingContent && staleNotice && (
           <p className="px-4 py-2 text-xs" role="status">
             工作稿已更新。本地修改已保留，保存时将检查冲突。
           </p>
         )}
-        {conflict && editingContent && draft && (
+        {!deletedExternally && conflict && editingContent && draft && (
           <section className="max-h-[45vh] shrink-0 overflow-auto border-b p-3 text-sm">
             <p role="alert">
               保存冲突。对照最新内容，在编辑器中合并。采用本地内容也需再次保存。
@@ -2277,6 +2306,7 @@ export function V2Workspace() {
               }
               draftStorageKey={buildLocalDraftKey(draft.id, "markdown")}
               saving={publishing}
+              deletedExternally={deletedExternally}
               onDirtyChange={setEditorDirty}
               onSave={(markdown, summary) =>
                 saveWorkingCopy({ markdown, summary })
@@ -2305,6 +2335,7 @@ export function V2Workspace() {
                 }
               }
               saving={publishing}
+              deletedExternally={deletedExternally}
               onDirtyChange={setEditorDirty}
               onSave={(canvas, summary) =>
                 saveWorkingCopy({ canvas, summary }).then(() => undefined)
@@ -2428,7 +2459,7 @@ export function V2Workspace() {
                           draft.kind === "board") && (
                           <Button
                             size="sm"
-                            onClick={() => setEditingContent(true)}
+                            onClick={() => setEditorDraft(draft)}
                           >
                             <Plus data-icon="inline-start" />
                             开始编写
@@ -2468,7 +2499,7 @@ export function V2Workspace() {
                     onReport={reportFocus}
                     onEdit={
                       !archived && draft.kind === "board" && viewingHead
-                        ? () => setEditingContent(true)
+                        ? () => setEditorDraft(draft)
                         : undefined
                     }
                   />
@@ -2478,12 +2509,12 @@ export function V2Workspace() {
             <ThreadPanel
               readOnly={archived}
               onOpenFilters={() => {
-                if (!draftId || versions.length < 50) return
+                if (!draftId || historyPage.complete) return
                 const revision = navigationRevision.current
                 void loadVersions(draftId, false, [], undefined, Infinity)
                   .then((items) => {
                     if (revision === navigationRevision.current)
-                      setVersions(items)
+                      setHistoryPage(items)
                   })
                   .catch((err) => {
                     if (revision === navigationRevision.current)
@@ -2649,8 +2680,8 @@ export function V2Workspace() {
             directoryId={createDraftTarget.directoryId}
             onCreated={async (createdId) => {
               setCreateDraftTarget(null)
-              await reloadNavigation()
-              selectDraft(createdId, true)
+              const tree = await reloadNavigation()
+              selectDraft(createdId, tree?.drafts.find((item) => item.id === createdId))
             }}
             onClose={() => setCreateDraftTarget(null)}
           />

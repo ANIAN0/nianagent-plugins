@@ -13,6 +13,12 @@ import {
   type V2VersionItem,
 } from "./v2-api"
 
+export type VersionPage = {
+  items: V2VersionItem[]
+  complete: boolean
+  nextCursor: number | null
+}
+
 export async function loadVersions(
   draftId: string,
   deleted = false,
@@ -22,24 +28,28 @@ export async function loadVersions(
 ) {
   const items: V2VersionItem[] = []
   let cursor: number | undefined
-  do {
+  while (true) {
     const page = await v2Api.listVersions(draftId, cursor, signal, deleted)
     if (cursor === undefined && page.workingCopy) items.push(page.workingCopy)
     items.push(...page.items)
-    cursor = typeof page.nextCursor === "number" ? page.nextCursor : undefined
-  } while (
-    cursor !== undefined &&
-    (items.length < limit ||
-      pins.some((id) => id && !items.some((item) => item.id === id)))
-  )
-  return items
+    const { complete, nextCursor } = page
+    if (
+      complete ||
+      (items.length >= limit &&
+        pins.every((id) => !id || items.some((item) => item.id === id)))
+    )
+      return { items, complete, nextCursor }
+    if (nextCursor === null || nextCursor === cursor)
+      throw new Error("版本分页游标无效，请刷新后重试。")
+    cursor = nextCursor
+  }
 }
 
 type Props = {
-  onVersions: (versions: V2VersionItem[]) => void
+  onVersions: (page: VersionPage) => void
   draftId: string
   current: { versionId: string; sequence: number; revision: string }
-  versions: V2VersionItem[]
+  historyPage: VersionPage
   disabled: boolean
   archived: boolean
   onView: (id: string) => void
@@ -51,7 +61,7 @@ export function VersionManager({
   onVersions,
   draftId,
   current,
-  versions,
+  historyPage,
   disabled,
   archived,
   onView,
@@ -61,15 +71,17 @@ export function VersionManager({
   const [restored, setRestored] = useState<V2VersionItem | null>(null)
   const [open, setOpen] = useState(false)
   const [baseRevision, setBaseRevision] = useState(current.revision)
-  const [trash, setTrash] = useState<V2VersionItem[] | null>(null)
+  const [trash, setTrash] = useState<VersionPage | null>(null)
   const [summary, setSummary] = useState("")
   const [confirm, setConfirm] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState("")
   const pending = useRef<{ signature: string; key: string } | null>(null)
+  const versions = historyPage.items
   const working = versions.find((item) => item.sequence === 0)
   const history = versions.filter((item) => item.sequence > 0)
-  const items = trash ?? history
+  const items = trash?.items ?? history
+  const { complete, nextCursor } = trash ?? historyPage
   const locked = disabled || busy
   const stale =
     working?.artifactId !== baseRevision || current.revision !== baseRevision
@@ -124,7 +136,9 @@ export function VersionManager({
       pending.current = null
       if (item && !deleting) {
         setRestored(item)
-        setTrash((old) => old?.filter((v) => v.id !== item.id) ?? null)
+        setTrash((old) =>
+          old ? { ...old, items: old.items.filter((v) => v.id !== item.id) } : null
+        )
       } else setOpen(false)
       if (!item) setSummary("")
       onChange(
@@ -360,7 +374,7 @@ export function VersionManager({
                 </div>
               )
             })}
-            {items.length >= 50 && items.at(-1)!.sequence > 1 && (
+            {!complete && nextCursor !== null && (
               <Button
                 variant="outline"
                 size="sm"
@@ -369,16 +383,17 @@ export function VersionManager({
                   void run(async () => {
                     const page = await v2Api.listVersions(
                       draftId,
-                      items.at(-1)!.sequence,
+                      nextCursor,
                       undefined,
                       !!trash
                     )
-                    if (!page.items.length) {
-                      setError("已加载全部版本。")
-                      return
+                    const next = {
+                      items: [...(trash ?? historyPage).items, ...page.items],
+                      complete: page.complete,
+                      nextCursor: page.nextCursor,
                     }
-                    if (trash) setTrash([...trash, ...page.items])
-                    else onVersions([...versions, ...page.items])
+                    if (trash) setTrash(next)
+                    else onVersions(next)
                   })
                 }
               >

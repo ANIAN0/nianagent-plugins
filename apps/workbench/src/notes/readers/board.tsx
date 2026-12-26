@@ -30,7 +30,7 @@ import {
   useBoardViewport,
 } from "../use-board-viewport"
 import type { BoardCanvas } from "../v2-api"
-import { MarkdownResourceContext } from "../markdown-html"
+import { MarkdownResourceContext } from "@/workbench/markdown-html"
 import { CommentMarkdown, useNoteResources } from "../comment-markdown"
 import {
   buildEdgeMarkers,

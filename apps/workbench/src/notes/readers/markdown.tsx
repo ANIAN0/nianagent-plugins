@@ -3,7 +3,7 @@
 import { useNoteResources } from "../comment-markdown"
 // Markdown 阅读器（T06/T09 呈现层）：渲染冻结块投影、锚点高亮、授权图片资源。
 // 定位/评论提交由工作台壳负责；本组件只消费 ReaderProps 契约。
-import { MarkdownHtml } from "../markdown-html"
+import { MarkdownHtml } from "@/workbench/markdown-html"
 import { useEffect, useMemo, useRef, useState, type RefObject } from "react"
 import { ListTree } from "lucide-react"
 import { Button } from "@/ui/button"

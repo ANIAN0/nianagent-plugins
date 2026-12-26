@@ -450,6 +450,7 @@ function BoardEditorInner({
   revision,
   initialCanvas,
   saving,
+  deletedExternally,
   onDirtyChange,
   onSave,
   onCancel,
@@ -458,6 +459,7 @@ function BoardEditorInner({
   revision: string
   initialCanvas: BoardCanvas
   saving: boolean
+  deletedExternally: boolean
   onDirtyChange?: (dirty: boolean) => void
   onSave: (canvas: BoardCanvas, summary: string) => Promise<void>
   onCancel: () => void
@@ -822,10 +824,11 @@ function BoardEditorInner({
     revision,
     dirty,
     snapshot,
-    summary
+    summary,
+    deletedExternally
   )
   const handleSave = useCallback(() => {
-    if (candidate || saving || nodesRef.current.length === 0) return
+    if (deletedExternally || candidate || saving || nodesRef.current.length === 0) return
     // 若用户正在就地编辑某个节点且未先失焦，将最新输入合并后再导出
     const pendingDraft = liveDraftRef.current
     const finalNodes = pendingDraft
@@ -843,7 +846,7 @@ function BoardEditorInner({
     setLive(null)
     setEditingNodeId(null)
     void onSave(toCanvasExport(finalNodes, edgesRef.current), summary.trim())
-  }, [saving, onSave, summary, candidate])
+  }, [deletedExternally, saving, onSave, summary, candidate, setNodes])
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -951,6 +954,11 @@ function BoardEditorInner({
           : "flex min-h-0 flex-1 flex-col bg-background"
       }
     >
+      {deletedExternally && fullscreen && (
+        <p role="alert" className="px-4 py-2 text-sm text-destructive">
+          原笔记已被删除，无法继续保存。请在退出前复制白板内容。
+        </p>
+      )}
       {status && (
         <p role="status" className="px-4 text-xs">
           {status}
@@ -1063,16 +1071,31 @@ function BoardEditorInner({
             disabled={saving}
             onClick={onCancel}
           >
-            取消
+            {deletedExternally ? "放弃退出" : "取消"}
           </Button>
-          <Button
-            type="button"
-            className="px-2 text-xs"
-            disabled={saving || nodes.length === 0}
-            onClick={handleSave}
-          >
-            {saving ? "保存中…" : "保存工作稿"}
-          </Button>
+          {deletedExternally ? (
+            <Button
+              type="button"
+              onClick={async () => {
+                try {
+                  await navigator.clipboard.writeText(JSON.stringify(snapshot, null, 2))
+                } catch {
+                  window.alert("复制失败，请检查浏览器剪贴板权限。")
+                }
+              }}
+            >
+              复制白板 JSON
+            </Button>
+          ) : (
+            <Button
+              type="button"
+              className="px-2 text-xs"
+              disabled={saving || nodes.length === 0}
+              onClick={handleSave}
+            >
+              {saving ? "保存中…" : "保存工作稿"}
+            </Button>
+          )}
         </div>
       </div>
 
@@ -1331,6 +1354,7 @@ export function BoardEditor(props: {
   revision: string
   initialCanvas: BoardCanvas
   saving: boolean
+  deletedExternally: boolean
   onDirtyChange?: (dirty: boolean) => void
   onSave: (canvas: BoardCanvas, summary: string) => Promise<void>
   onCancel: () => void

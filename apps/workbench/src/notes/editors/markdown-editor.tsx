@@ -1,7 +1,8 @@
 "use client"
 
 import { useNoteResources } from "../comment-markdown"
-import { MarkdownHtml } from "../markdown-html"
+import { MarkdownHtml } from "@/workbench/markdown-html"
+import { CodeMirrorMarkdownSurface } from "@/workbench/codemirror-markdown-surface"
 import {
   useCallback,
   useEffect,
@@ -11,7 +12,6 @@ import {
   type ComponentType,
 } from "react"
 import type { EditorView } from "@codemirror/view"
-import { CodeMirrorMarkdownSurface } from "../codemirror-markdown-surface"
 import {
   Bold,
   Code,
@@ -25,9 +25,10 @@ import {
 import { Button } from "@/ui/button"
 import { Input } from "@/ui/input"
 import { WorkbenchSegmented } from "@/ui/workbench-shell"
-import { renderCommentMarkdown } from "../markdown-renderer"
+import { renderCommentMarkdown } from "@/workbench/markdown-renderer"
 import { markdownReaderStyles } from "../readers/markdown"
 import { useBackup } from "../use-editor-draft-guard"
+
 type EditorMode = "edit" | "split" | "preview"
 
 type FormatTool = {
@@ -127,6 +128,7 @@ export function MarkdownEditor({
   initialMarkdown,
   draftStorageKey,
   saving,
+  deletedExternally,
   onDirtyChange,
   onSave,
   onCancel,
@@ -136,6 +138,7 @@ export function MarkdownEditor({
   initialMarkdown: string
   draftStorageKey: string
   saving: boolean
+  deletedExternally: boolean
   onDirtyChange?: (dirty: boolean) => void
   onSave: (markdown: string, summary: string) => Promise<boolean>
   onCancel: () => void
@@ -160,7 +163,7 @@ export function MarkdownEditor({
     candidate: recoverableDraft,
     choose,
     status,
-  } = useBackup(draftStorageKey, revision ?? "empty", dirty, content, summary)
+  } = useBackup(draftStorageKey, revision ?? "empty", dirty, content, summary, deletedExternally)
   const viewRef = useRef<EditorView | null>(null)
   const previewRef = useRef<HTMLDivElement>(null)
   const syncingScrollRef = useRef<"editor" | "preview" | null>(null)
@@ -178,9 +181,9 @@ export function MarkdownEditor({
   }, [onDirtyChange])
 
   const handleSave = useCallback(async () => {
-    if (readOnly || !content.trim()) return
+    if (deletedExternally || readOnly || !content.trim()) return
     await onSave(content, summary.trim())
-  }, [readOnly, content, summary, onSave])
+  }, [deletedExternally, readOnly, content, summary, onSave])
 
   // Ctrl/Cmd + S 快捷保存
   useEffect(() => {
@@ -252,17 +255,32 @@ export function MarkdownEditor({
             disabled={saving}
             onClick={onCancel}
           >
-            取消
+            {deletedExternally ? "放弃退出" : "取消"}
           </Button>
-          <Button
-            type="button"
-            className="px-2 text-xs"
-            title="保存工作稿 (Ctrl+S)"
-            disabled={readOnly || !content.trim()}
-            onClick={() => void handleSave()}
-          >
-            {saving ? "保存中…" : "保存工作稿"}
-          </Button>
+          {deletedExternally ? (
+            <Button
+              type="button"
+              onClick={async () => {
+                try {
+                  await navigator.clipboard.writeText(content)
+                } catch {
+                  window.alert("复制失败，请检查浏览器剪贴板权限。")
+                }
+              }}
+            >
+              复制正文
+            </Button>
+          ) : (
+            <Button
+              type="button"
+              className="px-2 text-xs"
+              title="保存工作稿 (Ctrl+S)"
+              disabled={readOnly || !content.trim()}
+              onClick={() => void handleSave()}
+            >
+              {saving ? "保存中…" : "保存工作稿"}
+            </Button>
+          )}
         </div>
       </div>
 
@@ -290,7 +308,7 @@ export function MarkdownEditor({
             )
           })}
           <span className="ml-auto hidden text-[11px] text-muted-foreground sm:inline">
-            Ctrl+S 保存{dirty ? " · 未保存" : ""}
+            {deletedExternally ? "无法保存" : "Ctrl+S 保存"}{dirty ? " · 未保存" : ""}
           </span>
         </div>
       )}

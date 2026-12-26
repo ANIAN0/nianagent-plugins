@@ -1,7 +1,7 @@
 "use client"
 
 import { useNoteResources } from "./comment-markdown"
-import { MarkdownHtml } from "./markdown-html"
+import { MarkdownHtml } from "@/workbench/markdown-html"
 import { versionOptionLabel, versionLabel } from "./v2-api"
 import type { RefObject } from "react"
 import { Button } from "@/ui/button"

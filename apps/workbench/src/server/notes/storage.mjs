@@ -497,7 +497,7 @@ export class WorkbenchStore {
       })
     // 仅在轮换备份后刷新引用集，普通保存不重复扫描全部数据库。
     this.recoveryReferences = undefined
-    await this.collectRetiredArtifacts().catch(() => {})
+    await this.tryCollectRetiredArtifacts()
     return backupId
   }
 
@@ -1567,7 +1567,16 @@ export class WorkbenchStore {
     return receipt
   }
 
-  // 数据库备份与主库共享内容目录，仅回收替换下来的工作稿，保留所有恢复点引用。
+  // 删除事务已提交。回收失败时保留登记，启动或下一次备份后重试。
+  async tryCollectRetiredArtifacts() {
+    try {
+      await this.collectRetiredArtifacts()
+    } catch (error) {
+      console.warn("笔记产物回收延后", error)
+    }
+  }
+
+  // 工作稿替换与永久删除共用回收表，保留所有恢复点引用。
   async collectRetiredArtifacts() {
     const candidates = new Set(
       this.db
@@ -1578,8 +1587,14 @@ export class WorkbenchStore {
     if (!candidates.size) return
     const referenced =
       this.recoveryReferences ?? (await this.recoveryArtifactIds())
-    for (const id of candidates)
-      if (!referenced.has(id)) await this.discardUnpublishedArtifact(id)
+    for (const id of candidates) {
+      if (referenced.has(id)) continue
+      try {
+        await this.discardUnpublishedArtifact(id)
+      } catch (error) {
+        console.warn("笔记产物清理失败，将重试", id, error)
+      }
+    }
   }
 
   async recoveryArtifactIds() {
@@ -1606,14 +1621,28 @@ export class WorkbenchStore {
   }
 
   async discardUnpublishedArtifact(artifactId) {
-    const artifact = this.db
+    // 未发布的临时产物也先登记，避免清理期间被发布或失败后失去重试入口。
+    const artifact = this.tx(() => {
+      const row = this.db
+        .prepare(
+          `SELECT path FROM artifacts WHERE id = ?
+           AND NOT EXISTS (SELECT 1 FROM versions WHERE artifact_id = ?)`
+        )
+        .get(artifactId, artifactId)
+      if (row)
+        this.db
+          .prepare("INSERT OR IGNORE INTO retired_working_artifacts (id) VALUES (?)")
+          .run(artifactId)
+      return row
+    })
+    if (!artifact) return
+    await rm(artifact.path, { recursive: true, force: true })
+    this.db
       .prepare(
         `DELETE FROM artifacts WHERE id = ?
-         AND NOT EXISTS (SELECT 1 FROM versions WHERE artifact_id = ?)
-         RETURNING path`
+         AND NOT EXISTS (SELECT 1 FROM versions WHERE artifact_id = ?)`
       )
-      .get(artifactId, artifactId)
-    if (artifact) await rm(artifact.path, { recursive: true, force: true })
+      .run(artifactId, artifactId)
   }
 
   // ---- 版本读取 / 比较 ----
@@ -2415,7 +2444,6 @@ export class WorkbenchStore {
       requestKey,
     })
     if (previous) return { ...previous, replayed: true }
-    const artifactIds = []
     const receipt = this.writeReceipt(
       "delete_draft",
       actor,
@@ -2444,10 +2472,10 @@ export class WorkbenchStore {
         this.db.prepare("DELETE FROM threads WHERE draft_id = ?").run(draftId)
         this.db.prepare("DELETE FROM versions WHERE draft_id = ?").run(draftId)
         this.db.prepare("DELETE FROM drafts WHERE id = ?").run(draftId)
-        for (const artifactId of new Set(versions.map((v) => v.artifactId))) {
-          artifactIds.push(artifactId)
-          this.db.prepare("DELETE FROM artifacts WHERE id = ?").run(artifactId)
-        }
+        const retire = this.db.prepare(
+          "INSERT OR IGNORE INTO retired_working_artifacts (id) VALUES (?)"
+        )
+        for (const { artifactId } of versions) retire.run(artifactId)
         return {
           draftId,
           deletedVersions: versions.length,
@@ -2455,14 +2483,7 @@ export class WorkbenchStore {
         }
       }
     )
-    if (!receipt.replayed) {
-      for (const artifactId of artifactIds) {
-        await rm(join(this.root, "artifacts", artifactId), {
-          recursive: true,
-          force: true,
-        }).catch(() => {})
-      }
-    }
+    if (!receipt.replayed) await this.tryCollectRetiredArtifacts()
     return receipt
   }
 
