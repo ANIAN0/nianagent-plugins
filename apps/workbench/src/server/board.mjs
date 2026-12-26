@@ -150,6 +150,7 @@ export async function activate(host) {
     return guarded(object({ ...spec.properties, target }, [...spec.required, "target"]), run);
   };
   return {
+    sharedTools: app.sharedTools,
     async close() {
       lifetime.abort();
       await app.close();

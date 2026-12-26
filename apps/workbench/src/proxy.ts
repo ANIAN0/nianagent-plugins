@@ -58,6 +58,7 @@ export async function proxy(request: NextRequest) {
     }
     const origin = request.headers.get("origin")
     const pluginRpc = isPluginRpcPath(request.nextUrl.pathname)
+    const standaloneMcp = request.nextUrl.pathname === "/api/mcp"
     const headers = new Headers(request.headers)
     const token = process.env.MOON_WORKBENCH_LINK_TOKEN
     const site = headers.get("sec-fetch-site")
@@ -82,6 +83,7 @@ export async function proxy(request: NextRequest) {
       ((origin !== null && origin !== `http://${host}`) ||
         (site !== null && site !== "same-origin") ||
         (!trusted &&
+          !standaloneMcp &&
           !["GET", "HEAD"].includes(request.method) &&
           origin === null))
     )

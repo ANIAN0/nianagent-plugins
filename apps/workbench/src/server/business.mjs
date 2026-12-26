@@ -71,6 +71,8 @@ async function activate(id, settings) {
   })
   return {
     operations: application.operations,
+    sharedTools: new Map((application.sharedTools ?? []).map(tool => [tool.name, tool])),
+    readOnly: Boolean(configuration?.readOnly),
     storage,
     close() {
       closed = true
@@ -82,15 +84,23 @@ async function activate(id, settings) {
 // Serialize activation and disposal per application, including configuration
 // changes that arrive while an old instance is still starting.
 const pending = (globalThis.__moonBusinessPending ??= new Map())
+async function resolveSettings(id) {
+  const settings = await businessSettings(id)
+  const domain = await loaders.get(id)()
+  return domain.resolveSettings ? domain.resolveSettings(settings) : settings
+}
+
+export async function businessReadOnly(id) {
+  return Boolean((await resolveSettings(id)).configuration?.readOnly)
+}
+
 function instance(id, refreshOnly = false) {
   const next = (pending.get(id) ?? Promise.resolve()).catch(() => {}).then(async () => {
     const old = instances.get(id)
     if (!old && refreshOnly) return
     let settings
     try {
-      settings = await businessSettings(id)
-      const domain = await loaders.get(id)()
-      if (domain.resolveSettings) settings = await domain.resolveSettings(settings)
+      settings = await resolveSettings(id)
     } catch (error) {
       instances.delete(id)
       await old?.app.close()
@@ -128,9 +138,14 @@ if (!globalThis.__moonBusinessWatching) {
   }
 }
 
-async function execute(id, operation, input, signal) {
+export async function executeBusinessOperation(id, operation, input, signal, writing = false) {
+  if (desktopOperation(id, operation) ||
+    (id === "project-manager" && operation === "previewChange" &&
+      String(input?.change?.kind).startsWith("mcp.")))
+    throw problem("此操作需要连接 Moon 桌面端。", 424)
   if (await workbenchIsUpdating(id)) throw problem("工作台正在更新。", 503)
-  const { operations, storage } = await instance(id)
+  const { operations, storage, readOnly } = await instance(id)
+  if (writing && readOnly) throw problem("应用处于只读模式。", 403)
   const spec = Object.hasOwn(operations, operation) && operations[operation]
   if (!spec || spec.toolOnly) throw problem("未知的应用操作。", 404)
   if (!ajv.validate(spec.input, input))
@@ -160,6 +175,22 @@ const desktop = new Set([
   "importMcp",
 ])
 
+export function desktopOperation(id, operation) {
+  return (id === "git-repos" && operation === "pickDirectory") ||
+    (id === "project-manager" && desktop.has(operation))
+}
+
+// Only the MCP dispatcher can reach shared tools. HTTP remains operation-only.
+export async function executeBusinessTool(id, name, input, signal) {
+  if (await workbenchIsUpdating(id)) throw problem("工作台正在更新。", 503)
+  const { sharedTools, readOnly } = await instance(id)
+  const tool = sharedTools.get(name)
+  if (!tool || tool.shareable === false) throw problem("未知的共享工具。", 404)
+  if (readOnly && !tool.annotations?.readOnlyHint) throw problem("应用处于只读模式。", 403)
+  signal.throwIfAborted()
+  return tool.execute(input, { source: "mcp", actorId: "workbench-mcp", signal }, signal)
+}
+
 export function businessRoute(id) {
   return async function POST(request, context) {
     const { operation } = await context.params
@@ -175,14 +206,7 @@ export function businessRoute(id) {
       )
     try {
       const input = await request.json()
-      const requiresDesktop =
-        (id === "git-repos" && operation === "pickDirectory") ||
-        (id === "project-manager" &&
-          (desktop.has(operation) ||
-            (operation === "previewChange" &&
-              input?.change?.kind?.startsWith("mcp."))))
-      if (requiresDesktop) throw problem("此操作需要连接 Moon 桌面端。", 424)
-      const data = await execute(id, operation, input, request.signal)
+      const data = await executeBusinessOperation(id, operation, input, request.signal)
       return Response.json(data, { headers: { "cache-control": "no-store" } })
     } catch (error) {
       const status =

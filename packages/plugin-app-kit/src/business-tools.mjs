@@ -36,6 +36,8 @@ export function businessTools({
         execute: command.execute,
         project: command.project,
         maxChars: command.maxChars,
+        shareable: command.shareable,
+        timeoutMs: command.timeoutMs ?? original?.timeoutMs ?? 120000,
         annotations: { readOnlyHint: effect === "read" },
       })
     }
@@ -375,4 +377,41 @@ export function workbenchCommand(description, input, request) {
       return formatToolResult(project ? project(value) : value, { maxChars: 1024 * 1024 })
     },
   }
+}
+
+// Publish leaf declarations without binding a Moon host or exposing raw operations.
+export function collectDeclaredTools(exported) {
+  const root = exported.agentTools ?? exported.tools ?? exported.business ?? exported
+  const parts = root._mergedMeta?.parts ?? [root]
+  const respectReadOnly = parts.some(part =>
+    part._businessMeta?.respectReadOnly || part._commandMeta?.options.respectReadOnly
+  )
+  const declarations = new Map()
+  function add(spec) {
+    if (spec.shareable === false) return
+    const name = spec.sharedName ?? spec.name
+    if (!name || declarations.has(name)) throw new Error("无效或重复的工具名：" + name)
+    declarations.set(name, { ...spec, name, respectReadOnly })
+  }
+  for (const part of parts) {
+    if (part._businessMeta) {
+      for (const spec of part._businessMeta.specs) add(spec)
+    } else if (part._operationMeta) {
+      for (const spec of part._operationMeta.specs) add(spec)
+    } else if (part._commandMeta) {
+      const { source } = part._commandMeta
+      for (const tool of source.piTools) {
+        const op = source.operations[tool.operation]
+        add({
+          ...tool,
+          name: tool.sharedName ?? tool.operation,
+          target: tool.operation,
+          inputSchema: op.input,
+          timeoutMs: op.timeoutMs ?? tool.timeoutMs,
+          annotations: { readOnlyHint: tool.effect === "read", ...tool.annotations },
+        })
+      }
+    } else throw new Error("无法识别的工具声明。")
+  }
+  return [...declarations.values()]
 }
