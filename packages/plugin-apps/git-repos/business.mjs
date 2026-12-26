@@ -35,7 +35,7 @@ export const business = businessTools({
     ],
     tasks: [
       "write",
-      "后台克隆及取消任务",
+      "后台克隆、关联项目及取消任务",
       {
         start_clone: "startClone",
         cancel_task: "cancelTask",
@@ -43,7 +43,7 @@ export const business = businessTools({
     ],
     metadata: [
       "write",
-      "更新标签与备注",
+      "更新标签、备注和项目关联（projectId）",
       {
         update_repo: "updateRepo",
       },

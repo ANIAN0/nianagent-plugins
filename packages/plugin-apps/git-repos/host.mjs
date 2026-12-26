@@ -13,10 +13,12 @@ import { compareUpstream } from "./upstream.mjs";
 import { redactSensitive } from "@moon/plugin-app-kit/redact.mjs";
 import { detectGhCli, resolveCloneTarget, runClone } from "./clone.mjs";
 import { gitReposOperations } from "./contract.mjs";
+import { normalizeProjectId, resolveProjectRef, resolveRepoProject } from "./project-association.mjs";
 import { clampDepth, DEFAULT_SCAN_DEPTH, pathKey } from "./scanner.mjs";
 import { createRepoStore } from "./store.mjs";
 
 function toCompactRepo(repo) {
+  const projectId = normalizeProjectId(repo.projectId);
   return {
     id: repo.id,
     name: repo.name,
@@ -26,6 +28,7 @@ function toCompactRepo(repo) {
     branch: repo.branch,
     tags: repo.tags,
     note: repo.note,
+    projectId,
     available: repo.available,
   };
 }
@@ -36,7 +39,7 @@ export async function activate(host) {
     readOnly: Boolean(host.configuration?.readOnly),
   };
 
-  const store = createRepoStore(host.directory);
+  const store = createRepoStore(host.directory, readProjects);
   let closed = false;
   let frozen = false;
   const lifecycle = new AbortController();
@@ -71,7 +74,46 @@ export async function activate(host) {
     host.emit?.("catalog-changed", { reason });
   };
 
-  const cloneOnce = async ({ tags = [], note = "" }, signal, target) => {
+  async function readProjects(signal) {
+    signal?.throwIfAborted();
+    if (typeof host.projects?.list !== "function") return { projects: [], projectsError: null };
+    try {
+      const rows = await host.projects.list(signal);
+      signal?.throwIfAborted();
+      if (!Array.isArray(rows)) throw new Error("项目列表格式错误。");
+      const projects = rows.map((p) => ({
+        id: p.id,
+        aliases: p.aliases ?? [],
+        workspaceId: p.workspaceId,
+        name: p.metadata?.label || p.name || p.path || p.id,
+        path: p.path,
+        available: Boolean(p.available),
+      }));
+      return { projects, projectsError: null };
+    } catch (error) {
+      signal?.throwIfAborted();
+      if (error?.name === "AbortError") throw error;
+      return { projects: [], projectsError: redactSensitive(error?.message || "项目读取失败。") };
+    }
+  }
+
+  async function checkProject(raw, signal) {
+    const id = normalizeProjectId(raw);
+    if (!id) return { projectId: raw === undefined ? undefined : "", projects: [] };
+    const { projects, projectsError } = await readProjects(signal);
+    if (projectsError) throw Object.assign(new Error(projectsError), { status: 503 });
+    const project = resolveProjectRef(id, projects);
+    if (!project)
+      throw Object.assign(new Error("关联项目已失效，请重新选择项目或取消关联后登记。"), { status: 409 });
+    return { projectId: project.id, projects };
+  }
+
+  async function registerRepo(input, signal) {
+    const { projectId, projects } = await checkProject(input.projectId, signal);
+    return store.addRepo({ ...input, projectId }, signal, projects);
+  }
+
+  const cloneOnce = async ({ tags = [], note = "", projectId }, signal, target) => {
     if (target.exists) {
       const snapshot = await store.readSnapshot(signal);
       const targetKey = pathKey(target.targetPath);
@@ -107,7 +149,7 @@ export async function activate(host) {
     await runClone(host.processes.exec, target.repo, target.targetPath, signal);
 
     try {
-      const res = await store.addRepo({ path: target.targetPath, tags, note }, signal);
+      const res = await registerRepo({ path: target.targetPath, tags, note, projectId }, signal);
       await notifyChanged("repo-cloned", signal);
       return {
         outcome: "cloned",
@@ -150,6 +192,10 @@ export async function activate(host) {
     }
   }
   const executeCloneRepo = async (input, signal, resolved) => {
+    if (!resolved) {
+      const { projectId } = await checkProject(input.projectId, signal);
+      input = { ...input, projectId };
+    }
     const target = resolved ?? (await resolveCloneTarget(input));
     normalizeTags(input.tags);
     normalizeNote(input.note);
@@ -198,6 +244,7 @@ export async function activate(host) {
       recover: false,
       tags: input.tags || [],
       note: input.note || "",
+      projectId: input.projectId || "",
     };
     const handle = host.tasks.run({
       key,
@@ -245,7 +292,9 @@ export async function activate(host) {
   }
   const runners = {
     list_repos: async (input, _ctx, signal) => {
-      const result = await store.listRepos(input, signal);
+      const { projects, projectsError } = await readProjects(signal);
+      if (input.projectId && projectsError) throw new Error(projectsError);
+      const result = await store.listRepos({ ...input, projects }, signal);
       return {
         total: result.total,
         truncated: result.truncated,
@@ -278,8 +327,8 @@ export async function activate(host) {
       if (!input.id && !input.name && !input.ownerRepo && !input.path) {
         throw new Error("请至少提供 id、name、ownerRepo 或 path 之一以定位仓库。");
       }
-      if (input.tags === undefined && input.note === undefined) {
-        throw new Error("请至少提供 tags 或 note 之一。");
+      if (input.tags === undefined && input.note === undefined && input.projectId === undefined) {
+        throw new Error("请至少提供 tags、note 或 projectId 之一。");
       }
       const res = await store.updateRepo(
         {
@@ -290,6 +339,7 @@ export async function activate(host) {
           tags: input.tags,
           tagMode: input.mode || "replace",
           note: input.note,
+          projectId: (await checkProject(input.projectId, signal)).projectId,
         },
         signal,
       );
@@ -309,7 +359,7 @@ export async function activate(host) {
       return res;
     },
     add_repo: async (input, _ctx, signal) => {
-      const res = await store.addRepo(input, signal);
+      const res = await registerRepo(input, signal);
       await notifyChanged("repo-added", signal);
       return { repo: toCompactRepo(res.repo), created: res.created };
     },
@@ -379,7 +429,8 @@ export async function activate(host) {
     return cliProbe;
   }
   const buildStatus = async (signal) => {
-    const [snapshot, gh] = await Promise.all([store.readSnapshot(signal), probeCli()]);
+    const [{ projects, projectsError }, gh] = await Promise.all([readProjects(signal), probeCli()]);
+    const snapshot = await store.readSnapshot(signal, projects);
     const indexed = new Map(snapshot.repos.map((repo) => [repo.id, repo]));
     for (const [key, { view }] of tasks) {
       const repo = indexed.get(view.repoId);
@@ -404,8 +455,23 @@ export async function activate(host) {
       ghVersion: gh.version,
       lastScannedAt: snapshot.lastScannedAt,
       roots: snapshot.roots,
-      repos: snapshot.repos,
+      repos: snapshot.repos.map((repo) => {
+        const { projectId, matchType } = resolveRepoProject(repo, projects);
+        return {
+          ...repo,
+          projectId: matchType === "explicit" ? projectId : repo.projectId,
+          resolvedProjectId: projectId,
+          projectMatchType: matchType,
+        };
+      }),
       tags: snapshot.tags,
+      projects: projects.map(({ workspaceId, ...project }) => ({
+        ...project,
+        aliases: [...new Set([...project.aliases, workspaceId].filter(
+          (id) => id && resolveProjectRef(id, projects)?.id === project.id,
+        ))],
+      })),
+      projectsError,
       tools: agentTools.describeTools(config.readOnly),
     };
   };
@@ -482,7 +548,7 @@ export async function activate(host) {
         return res;
       }),
       addRepo: operation("addRepo", async (input, signal) => {
-        const res = await store.addRepo(input, signal);
+        const res = await registerRepo(input, signal);
         const entry = tasks.get(pathKey(res.repo.path));
         if (entry?.view.recover)
           Object.assign(entry.view, {
@@ -519,13 +585,16 @@ export async function activate(host) {
             expected: input.expected,
             tagMode: "replace",
             note: input.note,
+            projectId: (await checkProject(input.projectId, signal)).projectId,
           },
           signal,
         );
         await notifyChanged("repo-updated", signal);
         return res;
       }),
-      startClone: operation("startClone", async (input) => {
+      startClone: operation("startClone", async (input, signal) => {
+        const { projectId } = await checkProject(input.projectId, signal);
+        input = { ...input, projectId };
         const target = await resolveCloneTarget(input);
         normalizeTags(input.tags);
         normalizeNote(input.note);

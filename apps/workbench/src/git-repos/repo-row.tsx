@@ -42,6 +42,7 @@ function remotePage(remote: string) {
 
 export function RepoRow({
   directory,
+  projectName,
   repo,
   pending,
   copied,
@@ -54,6 +55,7 @@ export function RepoRow({
   onRemove,
 }: {
   directory: string;
+  projectName?: string;
   repo: RepoItem;
   pending: boolean;
   copied: boolean;
@@ -101,6 +103,12 @@ export function RepoRow({
             </Badge>
           )}
         </div>
+        {repo.resolvedProjectId && (
+          <div className="break-all text-xs text-muted-foreground">
+            {repo.projectMatchType === "path" ? "所在项目" : projectName ? "关联项目" : "项目待核对"}
+            {" · "}{projectName || repo.resolvedProjectId}
+          </div>
+        )}
         {href ? (
           <a
             href={href}
@@ -117,7 +125,7 @@ export function RepoRow({
             <div className="break-all text-xs text-muted-foreground">{repo.ownerRepo}</div>
           )
         )}
-        {task && !task.running && task.message && (
+        {task && task.kind !== "clone" && !task.running && task.message && (
           <div role="status" className="break-all text-[11px] text-muted-foreground">
             {task.checkedAt &&
               task.branch +
@@ -215,8 +223,8 @@ export function RepoRow({
           <Button
             variant="ghost"
             size="icon-sm"
-            aria-label={`编辑 ${repo.name} 标签与备注`}
-            title="编辑标签与备注"
+            aria-label={`编辑 ${repo.name} 仓库信息`}
+            title="编辑仓库信息"
             disabled={pending}
             onClick={() => onEdit(repo)}
           >
@@ -255,7 +263,7 @@ export function RepoRow({
                 )}
                 <DropdownMenuItem onClick={() => onEdit(repo)}>
                   <Pencil />
-                  编辑标签与备注
+                  编辑仓库信息
                 </DropdownMenuItem>
                 <DropdownMenuItem onClick={() => onCopy(repo)}>
                   <Copy />

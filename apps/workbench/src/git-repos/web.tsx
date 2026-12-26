@@ -53,6 +53,27 @@ import { Settings } from "./settings";
 import { invoke, useCatalog } from "./use-catalog";
 import { tagError } from "./types";
 
+const UNLINKED_PROJECT = "__unlinked__";
+
+function readInitialProjectContext(): string {
+  if (typeof window === "undefined") return "";
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const direct = params.get("projectId")?.trim() || params.get("workspaceId")?.trim();
+    if (direct) return direct;
+    const raw = params.get("moonContext");
+    if (raw) {
+      const bytes = Uint8Array.from(atob(raw.replaceAll("-", "+").replaceAll("_", "/")), (c) => c.charCodeAt(0));
+      const ctx = JSON.parse(new TextDecoder().decode(bytes));
+      for (const id of [ctx?.projectId, ctx?.workspaceId])
+        if (typeof id === "string" && id.trim()) return id.trim();
+    }
+  } catch {
+    /* Ignore malformed context query. */
+  }
+  return "";
+}
+
 export default function Page() {
   const { status, refresh, stale, alive } = useCatalog();
   const [report, setReport] = useState<string>("");
@@ -86,6 +107,9 @@ export default function Page() {
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
   const [source, setSource] = useState<"all" | RepoItem["source"]>("all");
+  const [projectFilter, setSelectedProject] = useState<string>(() =>
+    readInitialProjectContext(),
+  );
   const [sort, setSort] = useState<Sort>({ key: "name", descending: false });
   function changeSort(key: SortKey) {
     setSort((prev) => ({ key, descending: prev.key === key && !prev.descending }));
@@ -94,6 +118,7 @@ export default function Page() {
     setSearchQuery("");
     setSource("all");
     setSelectedTag("");
+    setSelectedProject("");
     setStatusFilter("all");
   }
   const [selectedTag, setSelectedTag] = useState("");
@@ -204,13 +229,14 @@ export default function Page() {
     path: string;
     tags: string[];
     note: string;
+    projectId?: string;
   }): Promise<boolean> => {
     const res = await run(async (signal) => {
       if (tagError(input.tags)) throw new Error(tagError(input.tags));
       const result = await invoke<{ created: boolean }>("addRepo", input, signal);
       await refresh(signal);
       notifyToast(
-        result.value.created ? "仓库已登记到列表" : "仓库已存在，已保留原记录并合并标签和登记来源",
+        result.value.created ? "仓库已登记到列表" : "仓库已存在，已更新登记信息",
         { tone: "success" },
       );
       return true;
@@ -224,6 +250,7 @@ export default function Page() {
     folderName: string;
     tags: string[];
     note: string;
+    projectId?: string;
   }): Promise<boolean> =>
     Boolean(
       await run(async (signal) => {
@@ -245,7 +272,7 @@ export default function Page() {
 
   const handleUpdateRepo = async (
     repo: RepoItem,
-    patch: { tags: string[]; note: string },
+    patch: { tags: string[]; note: string; projectId: string },
   ): Promise<boolean> => {
     const res = await run(async (signal) => {
       if (tagError(patch.tags) || patch.note.length > 500)
@@ -257,11 +284,13 @@ export default function Page() {
           expected: repo.updatedAt,
           tags: JSON.stringify(patch.tags) === JSON.stringify(repo.tags) ? undefined : patch.tags,
           note: patch.note === repo.note ? undefined : patch.note,
+          projectId:
+            patch.projectId === (repo.projectId ?? "") ? undefined : patch.projectId,
         },
         signal,
       );
       await refresh(signal);
-      notifyToast("标签与备注已更新", { tone: "success" });
+      notifyToast("仓库信息已更新", { tone: "success" });
       return true;
     });
     return Boolean(res);
@@ -303,6 +332,10 @@ export default function Page() {
   const availableCount = status?.repos.filter((repo) => repo.available).length || 0;
   const checkingAny = status?.tasks.some((task) => task.kind === "check" && task.running) || false;
 
+  const projects = useMemo(() => status?.projects ?? [], [status?.projects]);
+  const selectedProject = projects.find((p) => p.aliases.includes(projectFilter))?.id ?? projectFilter;
+  const defaultProjectId = projects.find((p) => p.id === selectedProject)?.id ?? "";
+
   const filteredRepos = useMemo(() => {
     if (!status) return [];
     const q = searchQuery.trim().toLowerCase().replaceAll("\\", "/");
@@ -313,18 +346,38 @@ export default function Page() {
         if (statusFilter === "available" && !repo.available) return false;
         if (statusFilter === "updates" && !(taskByRepo.get(repo.id)?.behind || 0)) return false;
         if (statusFilter === "missing" && repo.available) return false;
+        if (selectedProject === UNLINKED_PROJECT) {
+          if (repo.projectMatchType !== "unlinked") return false;
+        } else if (selectedProject && repo.resolvedProjectId !== selectedProject) return false;
         if (tagLower && !repo.tags.some((item) => item.toLowerCase() === tagLower)) {
           return false;
         }
         if (!q) return true;
-        const hay = [repo.name, repo.ownerRepo, repo.path, repo.branch, repo.note, ...repo.tags]
+        const hay = [
+          repo.name,
+          repo.ownerRepo,
+          repo.path,
+          repo.branch,
+          repo.note,
+          repo.resolvedProjectId ?? "",
+          ...repo.tags,
+        ]
           .join(" ")
           .toLowerCase()
           .replaceAll("\\", "/");
         return hay.includes(q);
       })
       .sort((a, b) => compareRepos(a, b, sort));
-  }, [status, source, sort, searchQuery, statusFilter, selectedTag, taskByRepo]);
+  }, [
+    status,
+    source,
+    sort,
+    searchQuery,
+    statusFilter,
+    selectedTag,
+    selectedProject,
+    taskByRepo,
+  ]);
 
   useEffect(() => {
     for (const task of status?.tasks ?? []) {
@@ -342,7 +395,8 @@ export default function Page() {
     source !== "all" ||
     Boolean(searchQuery.trim()) ||
     statusFilter !== "all" ||
-    Boolean(selectedTag);
+    Boolean(selectedTag) ||
+    Boolean(selectedProject);
 
   const cliStatusText = !status
     ? ""
@@ -362,6 +416,15 @@ export default function Page() {
             <Button variant="outline" onClick={() => void refresh()}>
               重试
             </Button>
+          </AlertDescription>
+        </Alert>
+      )}
+      {status?.projectsError && (
+        <Alert>
+          <AlertTitle>项目列表读取失败</AlertTitle>
+          <AlertDescription className="break-all">
+            {status.projectsError}
+            <Button variant="outline" onClick={() => void refresh()}>重试</Button>
           </AlertDescription>
         </Alert>
       )}
@@ -442,6 +505,7 @@ export default function Page() {
                         path: task.path,
                         tags: task.tags,
                         note: task.note,
+                        projectId: task.projectId,
                       })
                     }
                   >
@@ -544,6 +608,24 @@ export default function Page() {
                           ["scan", "目录扫描"],
                         ]}
                       />
+                      {(projects.length > 0 || selectedProject) && (
+                        <CatalogMenu<string>
+                          label="项目"
+                          value={selectedProject}
+                          active={!!selectedProject}
+                          onSelect={setSelectedProject}
+                          options={[
+                            ["", "全部项目"],
+                            [UNLINKED_PROJECT, "未关联项目"],
+                            ...(selectedProject &&
+                            selectedProject !== UNLINKED_PROJECT &&
+                            !projects.some((item) => item.id === selectedProject)
+                              ? ([[selectedProject, selectedProject]] as [string, string][])
+                              : []),
+                            ...projects.map((ws): [string, string] => [ws.id, ws.name]),
+                          ]}
+                        />
+                      )}
                       {(status.tags.length > 0 || selectedTag) && (
                         <CatalogMenu<string>
                           label="标签"
@@ -724,6 +806,7 @@ export default function Page() {
                               directory={displayDirectory(repo, status.roots)}
                               key={repo.id}
                               repo={repo}
+                              projectName={projects.find((p) => p.id === repo.resolvedProjectId)?.name}
                               pending={pending}
                               copied={copiedId === repo.id}
                               task={taskByRepo.get(repo.id)}
@@ -822,18 +905,26 @@ export default function Page() {
               />
             )}
 
-            <AddRepoDialog
-              open={addRepoOpen}
-              pending={pending}
-              onOpenChange={closeDialog}
-              onSubmit={handleAddRepo}
-            />
+            {addRepoOpen && (
+              <AddRepoDialog
+                open={addRepoOpen}
+                projects={projects}
+                projectsError={status.projectsError}
+                defaultProjectId={defaultProjectId}
+                pending={pending}
+                onOpenChange={closeDialog}
+                onSubmit={handleAddRepo}
+              />
+            )}
 
             {cloneOpen && (
               <CloneRepoDialog
                 open={cloneOpen}
                 roots={status.roots}
                 repos={status.repos}
+                projects={projects}
+                projectsError={status.projectsError}
+                defaultProjectId={defaultProjectId}
                 ghAvailable={status.ghAvailable}
                 ghAuthenticated={status.ghAuthenticated}
                 ghVersion={status.ghVersion}
@@ -843,14 +934,18 @@ export default function Page() {
               />
             )}
 
-            <EditRepoDialog
-              latest={status.repos.find((item) => item.id === editingRepo?.id)}
-              repo={editingRepo}
-              allTags={status.tags}
-              pending={pending}
-              onClose={closeDialog}
-              onSave={handleUpdateRepo}
-            />
+            {editingRepo && (
+              <EditRepoDialog
+                latest={status.repos.find((item) => item.id === editingRepo?.id)}
+                repo={editingRepo}
+                allTags={status.tags}
+                projects={projects}
+                projectsError={status.projectsError}
+                pending={pending}
+                onClose={closeDialog}
+                onSave={handleUpdateRepo}
+              />
+            )}
 
             <ConfirmRemoveRepoDialog
               repo={removingRepo}
@@ -859,12 +954,14 @@ export default function Page() {
               onConfirm={handleRemoveRepo}
             />
 
-            <ConfirmRemoveRootDialog
-              root={removingRoot}
-              pending={pending}
-              onClose={closeDialog}
-              onConfirm={handleRemoveRoot}
-            />
+            {removingRoot && (
+              <ConfirmRemoveRootDialog
+                root={removingRoot}
+                pending={pending}
+                onClose={closeDialog}
+                onConfirm={handleRemoveRoot}
+              />
+            )}
           </DialogErrorContext.Provider>
         </>
       )}

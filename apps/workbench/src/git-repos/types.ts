@@ -23,6 +23,9 @@ export type RepoItem = {
   branch: string;
   tags: string[];
   note: string;
+  projectId: string;
+  resolvedProjectId: string | null;
+  projectMatchType: "explicit" | "path" | "unresolved" | "unlinked";
   source: "scan" | "manual";
   rootIds: string[];
   available: boolean;
@@ -33,6 +36,14 @@ export type RepoItem = {
 export type TagSummary = {
   tag: string;
   count: number;
+};
+
+export type ProjectSummary = {
+  id: string;
+  aliases: string[];
+  name: string;
+  path: string;
+  available: boolean;
 };
 
 export type ToolItem = {
@@ -58,6 +69,7 @@ export type RepoTask = {
   behind: number;
   ahead?: number;
   recover: boolean;
+  projectId: string;
   tags: string[];
   note: string;
 };
@@ -75,6 +87,8 @@ export type GitReposStatus = {
   roots: RootItem[];
   repos: RepoItem[];
   tags: TagSummary[];
+  projects: ProjectSummary[];
+  projectsError: string | null;
   tools: ToolItem[];
 };
 

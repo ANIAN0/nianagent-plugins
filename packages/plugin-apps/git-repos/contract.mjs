@@ -43,6 +43,7 @@ const repoItem = object({
     maxItems: 32,
   },
   note: str("仓库备注说明"),
+  projectId: str("可选：关联的项目 ID；未关联时为空"),
   source: str("来源类型", { enum: ["scan", "manual"] }),
   rootIds: { type: "array", items: str("关联扫描根目录 ID") },
   available: bool("本机路径当前是否可访问且包含 .git"),
@@ -53,6 +54,14 @@ const repoItem = object({
 const tagSummary = object({
   tag: str("标签名称"),
   count: int("关联的可用仓库数量", 0),
+});
+
+const projectSummary = object({
+  id: str("项目登记 ID"),
+  aliases: { type: "array", items: str("兼容入口的历史标识") },
+  name: str("项目名称"),
+  path: str("项目目录路径"),
+  available: bool("项目目录当前是否可访问"),
 });
 
 const toolItem = object({
@@ -72,6 +81,7 @@ const cloneInput = object(
     folderName: str("可选：自定义目标文件夹名，留空默认使用仓库名"),
     tags: { type: "array", items: str("初始标签"), maxItems: 32 },
     note: str("仓库备注说明", { maxLength: 500 }),
+    projectId: str("可选：关联的项目 ID", { maxLength: 128 }),
   },
   ["repo", "parentDir"],
 );
@@ -80,6 +90,7 @@ const task = object({
   kind: str("操作类型", { enum: ["clone", "check", "pull"] }),
   path: str("目标路径"),
   repoId: str("仓库 ID"),
+  projectId: str("克隆补登记使用的项目 ID"),
   running: bool("运行中"),
   message: str("操作结果"),
   branch: str("检查的分支"),
@@ -105,8 +116,18 @@ export const gitReposStatus = object({
   ghVersion: str("本机 gh 版本说明；未安装时为空"),
   lastScannedAt: nullable(str("最近扫描时间 ISO 8601")),
   roots: { type: "array", items: rootItem, maxItems: 200 },
-  repos: { type: "array", items: repoItem, maxItems: 2000 },
+  repos: {
+    type: "array",
+    items: object({
+      ...repoItem.properties,
+      resolvedProjectId: nullable(str("按显式关联或最深层项目目录解析的项目 ID")),
+      projectMatchType: str("关联来源", { enum: ["explicit", "path", "unresolved", "unlinked"] }),
+    }),
+    maxItems: 2000,
+  },
+  projectsError: nullable(str("项目列表读取错误")),
   tags: { type: "array", items: tagSummary, maxItems: 500 },
+  projects: { type: "array", items: projectSummary, maxItems: 500 },
   tools: { type: "array", items: toolItem, maxItems: 64 },
 });
 
@@ -187,14 +208,14 @@ const operation = (title, input, value, effect, example = {}) => ({
   effect,
   example,
   condition: "本地 Git 仓库插件已启用，仅本机插件管理页可调用。",
-  errors: "目录不存在、不是有效 Git 仓库、索引锁定失败或系统目录选择器不可用。",
+  errors: "目录不存在、不是有效 Git 仓库、项目关联冲突、索引锁定失败或系统目录选择器不可用。",
 });
 
 export const gitReposModule = {
   source: "backend/plugins/git-repos/host.mjs",
-  storage: "插件私有数据目录 catalog.json（保存扫描根目录、仓库路径索引、标签与备注）",
+  storage: "插件私有数据目录 catalog.json（保存扫描根目录、仓库路径索引、标签、备注与 projectId）",
   responsibility:
-    "扫描并索引本机 Git 仓库路径，维护自定义标签与备注，向 Pi 会话与 MCP 网关提供读写分离的仓库查询与标签管理工具。",
+    "扫描并索引本机 Git 仓库路径，维护自定义标签、备注与项目关联，向 Pi 会话与 MCP 网关提供读写分离的仓库查询与标签管理工具。",
 };
 
 export const gitReposOperations = {
@@ -256,11 +277,12 @@ export const gitReposOperations = {
         path: str("Git 仓库本机绝对路径", { minLength: 1 }),
         tags: { type: "array", items: str("初始标签"), maxItems: 32 },
         note: str("仓库备注说明", { maxLength: 500 }),
+        projectId: str("可选：关联的项目 ID", { maxLength: 128 }),
       },
       ["path"],
     ),
     addRepoResult,
-    "将单个本机 Git 仓库登记到索引中，可选同时附加标签与备注。",
+    "将单个本机 Git 仓库登记到索引中，可选附加标签、备注和 projectId。重复登记保留原关联，改绑请通过编辑操作。",
     { path: "D:\\projects\\demo", tags: ["reference"], note: "" },
   ),
   removeRepo: operation(
@@ -278,14 +300,15 @@ export const gitReposOperations = {
         expected: str("编辑时的更新时间"),
         tags: { type: "array", items: str("仓库标签"), maxItems: 32 },
         note: str("仓库备注说明", { maxLength: 500 }),
+        projectId: str("可选：关联的项目 ID；传空字符串解除关联", { maxLength: 128 }),
       },
       ["id"],
     ),
     updateRepoResult,
-    "更新指定仓库的标签集合或备注说明。",
+    "更新指定仓库的标签集合、备注说明或可选项目关联。",
     { id: "repo-id", tags: ["agent", "react"], note: "前端参考项目" },
   ),
-  startClone: operation("后台克隆并登记", cloneInput, task, "受理后返回任务；同一目标路径互斥。"),
+  startClone: operation("后台克隆并登记", cloneInput, task, "任务保留 projectId 供补登记使用，同一目标路径互斥。"),
   checkAllUpdates: operation(
     "检查全部仓库更新",
     object(),
@@ -314,7 +337,7 @@ export const gitReposOperations = {
     "克隆 Git 仓库并登记",
     cloneInput,
     cloneRepoResult,
-    "使用本机 Git 或 GitHub CLI 将仓库拉取到指定本地父目录并自动登记；若目标目录已存在则保留原内容并提示本地登记。",
+    "使用本机 Git 或 GitHub CLI 将仓库拉取到指定本地父目录并按可选 projectId 自动登记；若目标目录已存在则保留原内容并提示本地登记。",
     {
       repo: "owner/repo",
       parentDir: "D:\\projects",

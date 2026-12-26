@@ -10,7 +10,7 @@ export const toolSpecifications = [
     shareable: true,
     name: "list_repos",
     description:
-      "列出本机已索引的 Git 仓库及其绝对路径、远程 owner/repo、当前分支、标签与备注。支持按标签（tag/tags）或关键词（query）过滤，便于直接获取本地参考代码的目录路径。",
+      "列出本机已索引的 Git 仓库及其绝对路径、远程 owner/repo、当前分支、标签与备注。支持按标签（tag/tags）或关键词（query）过滤，可按 projectId 筛选，显式关联优先，否则匹配最深层项目目录。",
     inputSchema: object({
       tag: str("按单个标签精确过滤（不区分大小写）"),
       tags: {
@@ -23,6 +23,7 @@ export const toolSpecifications = [
         enum: ["all", "any"],
       }),
       query: str("关键词模糊过滤（匹配仓库名、owner/repo、路径、标签或备注）"),
+      projectId: str("可选：按关联的项目 ID 过滤", { maxLength: 128 }),
       includeUnavailable: bool("是否包含本地已失联的仓库，默认 false"),
       limit: int("最多返回条数（1-200，默认 50）", 1, 200),
     }),
@@ -66,7 +67,7 @@ export const toolSpecifications = [
   {
     shareable: true,
     name: "set_repo_tags",
-    description: "为指定的本地 Git 仓库设置、追加或移除标签，并可选更新备注说明。",
+    description: "为指定的本地 Git 仓库设置、追加或移除标签，可更新备注和 projectId，空字符串解除显式关联。",
     inputSchema: object({
       id: str("仓库 ID"),
       name: str("仓库目录名称"),
@@ -82,6 +83,9 @@ export const toolSpecifications = [
         enum: ["replace", "add", "remove"],
       }),
       note: str("可选：更新仓库备注说明", { maxLength: 500 }),
+      projectId: str("可选：设置或清空关联的项目 ID（空字符串表示解除关联）", {
+        maxLength: 128,
+      }),
     }),
   },
   {
@@ -99,7 +103,7 @@ export const toolSpecifications = [
   {
     shareable: true,
     name: "add_repo",
-    description: "手动登记单个本地 Git 仓库，并可选附加初始标签和备注。",
+    description: "手动登记单个本地 Git 仓库，可附加标签、备注与 projectId。重复登记不能覆盖已有项目关联。",
     inputSchema: object(
       {
         path: str("Git 仓库本机绝对路径", { minLength: 1 }),
@@ -110,6 +114,7 @@ export const toolSpecifications = [
           maxItems: 32,
         },
         note: str("备注说明", { maxLength: 500 }),
+        projectId: str("可选：关联的项目 ID", { maxLength: 128 }),
       },
       ["path"],
     ),
@@ -118,7 +123,7 @@ export const toolSpecifications = [
     shareable: true,
     name: "clone_repo",
     description:
-      "使用本机 Git 或 GitHub CLI 将仓库克隆到指定本地父目录并自动登记到索引（不覆盖已存在目录）。",
+      "使用本机 Git 或 GitHub CLI 将仓库克隆到指定本地父目录并按可选 projectId 自动登记到索引（不覆盖已存在目录）。",
     inputSchema: object(
       {
         repo: str("GitHub owner/repo 或任意 Git 服务的 HTTPS、SSH 地址", {
@@ -133,6 +138,7 @@ export const toolSpecifications = [
           maxItems: 32,
         },
         note: str("备注说明", { maxLength: 500 }),
+        projectId: str("可选：关联的项目 ID", { maxLength: 128 }),
       },
       ["repo", "parentDir"],
     ),

@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useState } from "react";
+import { createContext, useContext, useState } from "react";
 import { Download, FolderPlus, Plus, X } from "lucide-react";
 import {
   deriveFolderName,
@@ -8,6 +8,7 @@ import {
   type RepoItem,
   type RootItem,
   type TagSummary,
+  type ProjectSummary,
 } from "./types";
 
 import {
@@ -177,28 +178,75 @@ export function AddRootDialog({
   );
 }
 
+function ProjectSelect({
+  id,
+  value,
+  projects,
+  projectsError,
+  disabled,
+  onChange,
+}: {
+  id: string;
+  value: string;
+  projects: ProjectSummary[];
+  projectsError: string | null;
+  disabled: boolean;
+  onChange: (value: string) => void;
+}) {
+  if (projects.length === 0 && !value && !projectsError) return null;
+  const known = projects.some((item) => item.id === value);
+  return (
+    <div className="flex flex-col gap-1.5">
+      <label htmlFor={id} className="text-xs font-medium text-foreground">
+        关联项目（可选）
+      </label>
+      <select
+        id={id}
+        value={value}
+        disabled={disabled || !!projectsError}
+        onChange={(e) => onChange(e.target.value)}
+        className="h-8 w-full rounded-md border border-input bg-transparent px-2.5 text-xs text-foreground outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50"
+      >
+        <option value="">无显式关联（按目录匹配）</option>
+        {value && !known && <option value={value}>待核对 · {value}</option>}
+        {projects.map((ws) => (
+          <option key={ws.id} value={ws.id}>
+            {ws.name}
+            {ws.path ? ` (${ws.path})` : ""}
+          </option>
+        ))}
+      </select>
+      {projectsError && <span className="text-xs text-destructive">项目列表暂不可用</span>}
+    </div>
+  );
+}
+
 export function AddRepoDialog({
   open,
+  projects = [],
+  projectsError,
+  defaultProjectId = "",
   pending,
   onOpenChange,
   onSubmit,
 }: {
   open: boolean;
+  projects?: ProjectSummary[];
+  projectsError: string | null;
+  defaultProjectId?: string;
   pending: boolean;
   onOpenChange: (open: boolean) => void;
-  onSubmit: (input: { path: string; tags: string[]; note: string }) => Promise<boolean>;
+  onSubmit: (input: {
+    path: string;
+    tags: string[];
+    note: string;
+    projectId?: string;
+  }) => Promise<boolean>;
 }) {
   const [path, setPath] = useState("");
   const [tagsInput, setTagsInput] = useState("");
   const [note, setNote] = useState("");
-
-  useEffect(() => {
-    if (open) {
-      setPath("");
-      setTagsInput("");
-      setNote("");
-    }
-  }, [open]);
+  const [projectId, setProjectId] = useState(defaultProjectId);
 
   const handleSubmit = async () => {
     const trimmed = path.trim();
@@ -207,6 +255,7 @@ export function AddRepoDialog({
       path: trimmed,
       tags: parseTagInput(tagsInput),
       note: note.trim(),
+      ...(projectId ? { projectId } : {}),
     });
     if (ok) onOpenChange(false);
   };
@@ -271,6 +320,15 @@ export function AddRepoDialog({
               onChange={(e) => setNote(e.target.value)}
             />
           </div>
+
+          <ProjectSelect
+            id="git-add-repo-project"
+            value={projectId}
+            projects={projects}
+            projectsError={projectsError}
+            disabled={pending}
+            onChange={setProjectId}
+          />
         </div>
         <p role="status" className="text-xs text-destructive empty:hidden">
           {tagError(parseTagInput(tagsInput))}
@@ -303,6 +361,9 @@ export function CloneRepoDialog({
   open,
   roots,
   repos,
+  projects = [],
+  projectsError,
+  defaultProjectId = "",
   ghAvailable,
   ghAuthenticated,
   ghVersion,
@@ -313,6 +374,9 @@ export function CloneRepoDialog({
   open: boolean;
   roots: RootItem[];
   repos: RepoItem[];
+  projects?: ProjectSummary[];
+  projectsError: string | null;
+  defaultProjectId?: string;
   ghAvailable: boolean;
   ghAuthenticated: boolean;
   ghVersion: string;
@@ -324,6 +388,7 @@ export function CloneRepoDialog({
     folderName: string;
     tags: string[];
     note: string;
+    projectId?: string;
   }) => Promise<boolean>;
 }) {
   const [repo, setRepo] = useState("");
@@ -334,6 +399,7 @@ export function CloneRepoDialog({
   const [folderName, setFolderName] = useState("");
   const [tagsInput, setTagsInput] = useState("");
   const [noteInput, setNoteInput] = useState("");
+  const [projectId, setProjectId] = useState(defaultProjectId);
 
   const effectiveParent = parentDir;
   const derivedFolder = deriveFolderName(repo);
@@ -363,6 +429,7 @@ export function CloneRepoDialog({
       folderName: folderName.trim(),
       tags: parseTagInput(tagsInput),
       note: noteInput.trim(),
+      ...(projectId ? { projectId } : {}),
     });
     if (ok) onOpenChange(false);
   };
@@ -479,6 +546,15 @@ export function CloneRepoDialog({
             />
           </div>
 
+          <ProjectSelect
+            id="git-clone-project"
+            value={projectId}
+            projects={projects}
+            projectsError={projectsError}
+            disabled={pending}
+            onChange={setProjectId}
+          />
+
           {finalPath && (
             <div className="flex flex-wrap items-center gap-1.5 rounded-lg border bg-muted/40 px-3 py-2 text-xs">
               <span className="shrink-0 text-muted-foreground">落盘路径</span>
@@ -530,6 +606,8 @@ export function EditRepoDialog({
   repo,
   latest,
   allTags,
+  projects = [],
+  projectsError,
   pending,
   onClose,
   onSave,
@@ -537,24 +615,21 @@ export function EditRepoDialog({
   repo: RepoItem | null;
   latest?: RepoItem;
   allTags: TagSummary[];
+  projects?: ProjectSummary[];
+  projectsError: string | null;
   pending: boolean;
   onClose: () => void;
-  onSave: (repo: RepoItem, patch: { tags: string[]; note: string }) => Promise<boolean>;
+  onSave: (
+    repo: RepoItem,
+    patch: { tags: string[]; note: string; projectId: string },
+  ) => Promise<boolean>;
 }) {
   const [base, setBase] = useState(repo);
   const conflict = base && latest && base.updatedAt !== latest.updatedAt;
-  const [tags, setTags] = useState<string[]>([]);
+  const [tags, setTags] = useState<string[]>(repo?.tags ?? []);
   const [tagDraft, setTagDraft] = useState("");
-  const [note, setNote] = useState("");
-
-  useEffect(() => {
-    if (repo) {
-      setBase(repo);
-      setTags(repo.tags);
-      setTagDraft("");
-      setNote(repo.note);
-    }
-  }, [repo]);
+  const [note, setNote] = useState(repo?.note ?? "");
+  const [projectId, setProjectId] = useState(repo?.projectId ?? "");
 
   const addDraftTags = () => {
     const incoming = parseTagInput(tagDraft);
@@ -573,7 +648,7 @@ export function EditRepoDialog({
   const handleSave = async () => {
     if (!base || !latest || conflict) return;
     const finalTags = tagDraft.trim() ? mergeUniqueTags(tags, parseTagInput(tagDraft)) : tags;
-    const ok = await onSave(base, { tags: finalTags, note: note.trim() });
+    const ok = await onSave(base, { tags: finalTags, note: note.trim(), projectId });
     if (ok) onClose();
   };
 
@@ -586,7 +661,7 @@ export function EditRepoDialog({
     >
       <DialogContent className="flex max-h-[85dvh] flex-col gap-4 overflow-y-auto sm:max-w-md">
         <DialogHeader>
-          <DialogTitle>编辑标签与备注</DialogTitle>
+          <DialogTitle>编辑仓库信息</DialogTitle>
           <DialogDescription className="font-mono text-xs break-all">
             {repo ? `${repo.name} · ${repo.path}` : ""}
           </DialogDescription>
@@ -683,6 +758,15 @@ export function EditRepoDialog({
               }}
             />
           </div>
+
+          <ProjectSelect
+            id="git-edit-project-select"
+            value={projectId}
+            projects={projects}
+            projectsError={projectsError}
+            disabled={pending}
+            onChange={setProjectId}
+          />
         </div>
 
         <div className="text-xs break-all" role="status">
@@ -691,7 +775,9 @@ export function EditRepoDialog({
           {!latest && "仓库已移出索引，草稿仍可复制。"}
           {conflict && latest && (
             <div className="grid gap-2">
-              标签或备注已更新。当前标签为 {latest.tags.join("、") || "无"}，备注为{" "}
+              仓库信息已更新。最新显式关联为{" "}
+              {projects.find((p) => p.id === latest.projectId)?.name || latest.projectId || "无"}。
+              当前标签为 {latest.tags.join("、") || "无"}，备注为{" "}
               {latest.note || "空"}。
               <div className="flex flex-wrap gap-2">
                 <Button
@@ -700,6 +786,7 @@ export function EditRepoDialog({
                     setTags(latest.tags);
                     setTagDraft("");
                     setNote(latest.note);
+                    setProjectId(latest.projectId ?? "");
                     setBase(latest);
                   }}
                 >
@@ -708,6 +795,7 @@ export function EditRepoDialog({
                 <Button
                   variant="outline"
                   onClick={() => {
+                    if (projectId === (base?.projectId ?? "")) setProjectId(latest.projectId ?? "");
                     setTags(mergeUniqueTags(latest.tags, tags));
                     if (base?.note === note) setNote(latest.note);
                     else if (latest.note && latest.note !== base?.note && latest.note !== note)
@@ -812,10 +900,6 @@ export function ConfirmRemoveRootDialog({
   onConfirm: (root: RootItem, removeRepos: boolean) => void;
 }) {
   const [removeRepos, setRemoveRepos] = useState(false);
-
-  useEffect(() => {
-    if (root) setRemoveRepos(false);
-  }, [root]);
 
   return (
     <AlertDialog

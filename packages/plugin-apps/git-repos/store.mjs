@@ -15,7 +15,16 @@ import {
   scanRootDirectory,
 } from "./scanner.mjs";
 
+import { normalizeProjectId, resolveProjectRef, resolveRepoProject } from "./project-association.mjs";
+
 const CATALOG_VERSION = 2;
+
+function normalizeRepoRecord(repo, projects = []) {
+  const { workspaceId, ...record } = repo;
+  const id = normalizeProjectId(repo.projectId || workspaceId);
+  return { ...record, projectId: resolveProjectRef(id, projects)?.id ?? id };
+}
+
 function rootSummary(doc, root) {
   const linked = doc.repos.filter((repo) => repo.rootIds.includes(root.id));
   const removable = linked.filter((repo) => repo.rootIds.length === 1 && repo.source === "scan");
@@ -106,10 +115,10 @@ export function buildTagSummary(repos, includeUnavailable = false) {
   );
 }
 
-export function createRepoStore(directory) {
+export function createRepoStore(directory, readProjects) {
   const file = join(directory, "catalog.json");
 
-  async function locked(action, signal) {
+  async function locked(action, signal, knownProjects) {
     await mkdir(directory, { recursive: true });
     const release = await lockfile.lock(file, {
       realpath: false,
@@ -124,6 +133,10 @@ export function createRepoStore(directory) {
         committed();
       }
       validateCatalog(doc);
+      // Resolve historical IDs before any write, preserving unknown references offline.
+      const linked = doc.repos.some((repo) => repo.projectId || repo.workspaceId);
+      const projects = knownProjects ?? (linked && readProjects ? (await readProjects(signal)).projects : []);
+      doc.repos = doc.repos.map((repo) => normalizeRepoRecord(repo, projects));
       return action(doc, async () => {
         doc.change = randomUUID();
         await replaceJson(file, doc, { signal });
@@ -132,7 +145,7 @@ export function createRepoStore(directory) {
     });
   }
 
-  async function readSnapshot(signal) {
+  async function readSnapshot(signal, projects) {
     return locked((doc) => {
       const repos = sortRepos(doc.repos);
       const roots = doc.roots.map((root) => rootSummary(doc, root));
@@ -143,7 +156,7 @@ export function createRepoStore(directory) {
         tags: buildTagSummary(repos, false),
         lastScannedAt: doc.lastScannedAt || null,
       };
-    }, signal);
+    }, signal, projects);
   }
 
   function mergeDiscovered(doc, root, scanResult, now) {
@@ -176,6 +189,7 @@ export function createRepoStore(directory) {
           branch: item.branch,
           tags: [],
           note: "",
+          projectId: "",
           source: "scan",
           rootIds: [root.id],
           available: true,
@@ -410,13 +424,14 @@ export function createRepoStore(directory) {
     }, signal);
   }
 
-  async function addRepo({ path: rawPath, tags = [], note = "" }, signal) {
+  async function addRepo({ path: rawPath, tags = [], note = "", projectId }, signal, projects = []) {
     const info = await inspectGitRepo(rawPath);
     if (!info) {
       throw new Error(`该目录不是 Git 仓库（未找到 .git）：${rawPath}`);
     }
     const cleanTags = normalizeTags(tags);
     const cleanNote = normalizeNote(note);
+    const cleanProjectId = resolveProjectRef(projectId, projects)?.id ?? normalizeProjectId(projectId);
 
     return locked(async (doc, save) => {
       const now = new Date().toISOString();
@@ -436,12 +451,16 @@ export function createRepoStore(directory) {
         if (cleanNote && existing.note && cleanNote !== existing.note)
           throw new Error("仓库已登记且备注不同。请保留空白后登记，再通过编辑修改原备注。");
         if (cleanNote) existing.note = cleanNote;
+        const previous = normalizeRepoRecord(existing, projects).projectId;
+        if (previous && cleanProjectId && previous !== cleanProjectId)
+          throw Object.assign(new Error("仓库已关联其他项目，请通过编辑修改关联。"), { status: 409 });
+        existing.projectId = previous || cleanProjectId;
         existing.lastScannedAt = now;
         existing.updatedAt = new Date(
           Math.max(Date.now(), Date.parse(existing.updatedAt) + 1),
         ).toISOString();
         await save();
-        return { repo: existing, created: false };
+        return { repo: normalizeRepoRecord(existing), created: false };
       }
 
       const created = {
@@ -453,6 +472,7 @@ export function createRepoStore(directory) {
         branch: info.branch,
         tags: cleanTags,
         note: cleanNote,
+        projectId: cleanProjectId,
         source: "manual",
         rootIds: [],
         available: true,
@@ -461,7 +481,7 @@ export function createRepoStore(directory) {
       };
       doc.repos.push(created);
       await save();
-      return { repo: created, created: true };
+      return { repo: normalizeRepoRecord(created), created: true };
     }, signal);
   }
 
@@ -473,7 +493,7 @@ export function createRepoStore(directory) {
       if (index < 0) throw new Error("未找到指定仓库。");
       const [removed] = doc.repos.splice(index, 1);
       await save();
-      return { removed };
+      return { removed: normalizeRepoRecord(removed) };
     }, signal);
   }
 
@@ -517,7 +537,7 @@ export function createRepoStore(directory) {
   }
 
   async function updateRepo(
-    { id, path: rawPath, name, ownerRepo, tags, tagMode = "replace", note, expected },
+    { id, path: rawPath, name, ownerRepo, tags, tagMode = "replace", note, projectId, expected },
     signal,
   ) {
     const selector = await resolveSelector({ id, path: rawPath, name, ownerRepo });
@@ -526,7 +546,7 @@ export function createRepoStore(directory) {
       if (!repo) throw new Error("未找到匹配的本地 Git 仓库。");
 
       if (expected !== undefined && expected !== repo.updatedAt)
-        throw Object.assign(new Error("标签或备注已变化，请对照最新内容合并后保存。"), {
+        throw Object.assign(new Error("标签、备注或项目关联已变化，请对照最新内容合并后保存。"), {
           status: 409,
         });
       if (tags !== undefined) {
@@ -543,9 +563,12 @@ export function createRepoStore(directory) {
       if (note !== undefined) {
         repo.note = normalizeNote(note);
       }
+      if (projectId !== undefined) {
+        repo.projectId = normalizeProjectId(projectId);
+      }
       repo.updatedAt = new Date(Math.max(Date.now(), Date.parse(repo.updatedAt) + 1)).toISOString();
       await save();
-      return { repo };
+      return { repo: normalizeRepoRecord(repo) };
     }, signal);
   }
 
@@ -555,22 +578,26 @@ export function createRepoStore(directory) {
       tags = [],
       matchMode = "all",
       query = "",
+      projectId = "",
+      projects = [],
       includeUnavailable = false,
       limit = 50,
     } = {},
     signal,
   ) {
-    const snapshot = await readSnapshot(signal);
+    const snapshot = await readSnapshot(signal, projects);
     const wantedTags = normalizeTags([...(tag ? [tag] : []), ...(tags || [])]).map((t) =>
       t.toLowerCase(),
     );
     const cleanQuery = String(query || "")
       .trim()
       .toLowerCase();
+    const cleanProjectId = resolveProjectRef(projectId, projects)?.id ?? normalizeProjectId(projectId);
     const maxItems = Math.max(1, Math.min(200, Math.trunc(Number(limit) || 50)));
 
     const filtered = snapshot.repos.filter((repo) => {
       if (!includeUnavailable && !repo.available) return false;
+      if (cleanProjectId && resolveRepoProject(repo, projects).projectId !== cleanProjectId) return false;
       if (wantedTags.length > 0) {
         const repoTagSet = new Set(repo.tags.map((t) => t.toLowerCase()));
         const matched =
@@ -586,6 +613,7 @@ export function createRepoStore(directory) {
           repo.path,
           repo.branch,
           repo.note,
+          repo.projectId,
           ...repo.tags,
         ]
           .join(" ")
@@ -609,7 +637,7 @@ export function createRepoStore(directory) {
     if (!found) throw new Error("未找到匹配的本地 Git 仓库。");
     const available = await checkPathAvailable(found.path);
     return {
-      ...found,
+      ...normalizeRepoRecord(found),
       available,
     };
   }

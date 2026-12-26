@@ -110,6 +110,10 @@
                         "type": "string",
                         "description": "仓库 ID"
                       },
+                      "projectId": {
+                        "type": "string",
+                        "description": "克隆补登记使用的项目 ID"
+                      },
                       "running": {
                         "type": "boolean",
                         "description": "运行中"
@@ -177,6 +181,7 @@
                       "kind",
                       "path",
                       "repoId",
+                      "projectId",
                       "running",
                       "message",
                       "branch",
@@ -326,6 +331,10 @@
                         "type": "string",
                         "description": "仓库备注说明"
                       },
+                      "projectId": {
+                        "type": "string",
+                        "description": "可选：关联的项目 ID；未关联时为空"
+                      },
                       "source": {
                         "type": "string",
                         "description": "来源类型",
@@ -352,6 +361,27 @@
                       "updatedAt": {
                         "type": "string",
                         "description": "最近标签或备注更新时间 ISO 8601"
+                      },
+                      "resolvedProjectId": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "description": "按显式关联或最深层项目目录解析的项目 ID"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "projectMatchType": {
+                        "type": "string",
+                        "description": "关联来源",
+                        "enum": [
+                          "explicit",
+                          "path",
+                          "unresolved",
+                          "unlinked"
+                        ]
                       }
                     },
                     "required": [
@@ -363,15 +393,29 @@
                       "branch",
                       "tags",
                       "note",
+                      "projectId",
                       "source",
                       "rootIds",
                       "available",
                       "lastScannedAt",
-                      "updatedAt"
+                      "updatedAt",
+                      "resolvedProjectId",
+                      "projectMatchType"
                     ],
                     "additionalProperties": false
                   },
                   "maxItems": 2000
+                },
+                "projectsError": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "description": "项目列表读取错误"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
                 },
                 "tags": {
                   "type": "array",
@@ -391,6 +435,46 @@
                     "required": [
                       "tag",
                       "count"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "maxItems": 500
+                },
+                "projects": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "description": "项目登记 ID"
+                      },
+                      "aliases": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "description": "兼容入口的历史标识"
+                        }
+                      },
+                      "name": {
+                        "type": "string",
+                        "description": "项目名称"
+                      },
+                      "path": {
+                        "type": "string",
+                        "description": "项目目录路径"
+                      },
+                      "available": {
+                        "type": "boolean",
+                        "description": "项目目录当前是否可访问"
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "aliases",
+                      "name",
+                      "path",
+                      "available"
                     ],
                     "additionalProperties": false
                   },
@@ -448,7 +532,9 @@
                 "lastScannedAt",
                 "roots",
                 "repos",
+                "projectsError",
                 "tags",
+                "projects",
                 "tools"
               ],
               "additionalProperties": false
@@ -491,6 +577,10 @@
                         "type": "string",
                         "description": "仓库 ID"
                       },
+                      "projectId": {
+                        "type": "string",
+                        "description": "克隆补登记使用的项目 ID"
+                      },
                       "running": {
                         "type": "boolean",
                         "description": "运行中"
@@ -558,6 +648,7 @@
                       "kind",
                       "path",
                       "repoId",
+                      "projectId",
                       "running",
                       "message",
                       "branch",
@@ -707,6 +798,10 @@
                         "type": "string",
                         "description": "仓库备注说明"
                       },
+                      "projectId": {
+                        "type": "string",
+                        "description": "可选：关联的项目 ID；未关联时为空"
+                      },
                       "source": {
                         "type": "string",
                         "description": "来源类型",
@@ -733,6 +828,27 @@
                       "updatedAt": {
                         "type": "string",
                         "description": "最近标签或备注更新时间 ISO 8601"
+                      },
+                      "resolvedProjectId": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "description": "按显式关联或最深层项目目录解析的项目 ID"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "projectMatchType": {
+                        "type": "string",
+                        "description": "关联来源",
+                        "enum": [
+                          "explicit",
+                          "path",
+                          "unresolved",
+                          "unlinked"
+                        ]
                       }
                     },
                     "required": [
@@ -744,15 +860,29 @@
                       "branch",
                       "tags",
                       "note",
+                      "projectId",
                       "source",
                       "rootIds",
                       "available",
                       "lastScannedAt",
-                      "updatedAt"
+                      "updatedAt",
+                      "resolvedProjectId",
+                      "projectMatchType"
                     ],
                     "additionalProperties": false
                   },
                   "maxItems": 2000
+                },
+                "projectsError": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "description": "项目列表读取错误"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
                 },
                 "tags": {
                   "type": "array",
@@ -772,6 +902,46 @@
                     "required": [
                       "tag",
                       "count"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "maxItems": 500
+                },
+                "projects": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "description": "项目登记 ID"
+                      },
+                      "aliases": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "description": "兼容入口的历史标识"
+                        }
+                      },
+                      "name": {
+                        "type": "string",
+                        "description": "项目名称"
+                      },
+                      "path": {
+                        "type": "string",
+                        "description": "项目目录路径"
+                      },
+                      "available": {
+                        "type": "boolean",
+                        "description": "项目目录当前是否可访问"
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "aliases",
+                      "name",
+                      "path",
+                      "available"
                     ],
                     "additionalProperties": false
                   },
@@ -829,7 +999,9 @@
                 "lastScannedAt",
                 "roots",
                 "repos",
+                "projectsError",
                 "tags",
+                "projects",
                 "tools"
               ],
               "additionalProperties": false
@@ -845,7 +1017,7 @@
         "effect": "读取当前配置、扫描根目录列表、已索引仓库、标签统计及可用工具清单。",
         "example": {},
         "condition": "本地 Git 仓库插件已启用，仅本机插件管理页可调用。",
-        "errors": "目录不存在、不是有效 Git 仓库、索引锁定失败或系统目录选择器不可用。"
+        "errors": "目录不存在、不是有效 Git 仓库、项目关联冲突、索引锁定失败或系统目录选择器不可用。"
       },
       "pickDirectory": {
         "title": "打开系统目录选择器",
@@ -918,7 +1090,7 @@
         "effect": "调用桌面宿主弹出系统目录选择对话框，返回用户选中的目录绝对路径。",
         "example": {},
         "condition": "本地 Git 仓库插件已启用，仅本机插件管理页可调用。",
-        "errors": "目录不存在、不是有效 Git 仓库、索引锁定失败或系统目录选择器不可用。"
+        "errors": "目录不存在、不是有效 Git 仓库、项目关联冲突、索引锁定失败或系统目录选择器不可用。"
       },
       "addRoot": {
         "title": "添加扫描根目录",
@@ -1197,7 +1369,7 @@
           "scanNow": true
         },
         "condition": "本地 Git 仓库插件已启用，仅本机插件管理页可调用。",
-        "errors": "目录不存在、不是有效 Git 仓库、索引锁定失败或系统目录选择器不可用。"
+        "errors": "目录不存在、不是有效 Git 仓库、项目关联冲突、索引锁定失败或系统目录选择器不可用。"
       },
       "removeRoot": {
         "title": "移除扫描根目录",
@@ -1339,7 +1511,7 @@
           "removeRepos": false
         },
         "condition": "本地 Git 仓库插件已启用，仅本机插件管理页可调用。",
-        "errors": "目录不存在、不是有效 Git 仓库、索引锁定失败或系统目录选择器不可用。"
+        "errors": "目录不存在、不是有效 Git 仓库、项目关联冲突、索引锁定失败或系统目录选择器不可用。"
       },
       "scan": {
         "title": "扫描本地 Git 仓库",
@@ -1529,7 +1701,7 @@
         "effect": "重新扫描全部或指定根目录下的本地 Git 仓库，增量更新分支和远程信息并保留已有标签与备注。",
         "example": {},
         "condition": "本地 Git 仓库插件已启用，仅本机插件管理页可调用。",
-        "errors": "目录不存在、不是有效 Git 仓库、索引锁定失败或系统目录选择器不可用。"
+        "errors": "目录不存在、不是有效 Git 仓库、项目关联冲突、索引锁定失败或系统目录选择器不可用。"
       },
       "addRepo": {
         "title": "手动登记单个 Git 仓库",
@@ -1553,6 +1725,11 @@
               "type": "string",
               "description": "仓库备注说明",
               "maxLength": 500
+            },
+            "projectId": {
+              "type": "string",
+              "description": "可选：关联的项目 ID",
+              "maxLength": 128
             }
           },
           "required": [
@@ -1605,6 +1782,10 @@
                       "type": "string",
                       "description": "仓库备注说明"
                     },
+                    "projectId": {
+                      "type": "string",
+                      "description": "可选：关联的项目 ID；未关联时为空"
+                    },
                     "source": {
                       "type": "string",
                       "description": "来源类型",
@@ -1642,6 +1823,7 @@
                     "branch",
                     "tags",
                     "note",
+                    "projectId",
                     "source",
                     "rootIds",
                     "available",
@@ -1712,6 +1894,10 @@
                       "type": "string",
                       "description": "仓库备注说明"
                     },
+                    "projectId": {
+                      "type": "string",
+                      "description": "可选：关联的项目 ID；未关联时为空"
+                    },
                     "source": {
                       "type": "string",
                       "description": "来源类型",
@@ -1749,6 +1935,7 @@
                     "branch",
                     "tags",
                     "note",
+                    "projectId",
                     "source",
                     "rootIds",
                     "available",
@@ -1776,7 +1963,7 @@
         },
         "module": "本地 Git 仓库插件",
         "remote": false,
-        "effect": "将单个本机 Git 仓库登记到索引中，可选同时附加标签与备注。",
+        "effect": "将单个本机 Git 仓库登记到索引中，可选附加标签、备注和 projectId。重复登记保留原关联，改绑请通过编辑操作。",
         "example": {
           "path": "D:\\projects\\demo",
           "tags": [
@@ -1785,7 +1972,7 @@
           "note": ""
         },
         "condition": "本地 Git 仓库插件已启用，仅本机插件管理页可调用。",
-        "errors": "目录不存在、不是有效 Git 仓库、索引锁定失败或系统目录选择器不可用。"
+        "errors": "目录不存在、不是有效 Git 仓库、项目关联冲突、索引锁定失败或系统目录选择器不可用。"
       },
       "removeRepo": {
         "title": "从索引移除仓库",
@@ -1848,6 +2035,10 @@
                       "type": "string",
                       "description": "仓库备注说明"
                     },
+                    "projectId": {
+                      "type": "string",
+                      "description": "可选：关联的项目 ID；未关联时为空"
+                    },
                     "source": {
                       "type": "string",
                       "description": "来源类型",
@@ -1885,6 +2076,7 @@
                     "branch",
                     "tags",
                     "note",
+                    "projectId",
                     "source",
                     "rootIds",
                     "available",
@@ -1950,6 +2142,10 @@
                       "type": "string",
                       "description": "仓库备注说明"
                     },
+                    "projectId": {
+                      "type": "string",
+                      "description": "可选：关联的项目 ID；未关联时为空"
+                    },
                     "source": {
                       "type": "string",
                       "description": "来源类型",
@@ -1987,6 +2183,7 @@
                     "branch",
                     "tags",
                     "note",
+                    "projectId",
                     "source",
                     "rootIds",
                     "available",
@@ -2014,7 +2211,7 @@
           "id": "repo-id"
         },
         "condition": "本地 Git 仓库插件已启用，仅本机插件管理页可调用。",
-        "errors": "目录不存在、不是有效 Git 仓库、索引锁定失败或系统目录选择器不可用。"
+        "errors": "目录不存在、不是有效 Git 仓库、项目关联冲突、索引锁定失败或系统目录选择器不可用。"
       },
       "updateRepo": {
         "title": "更新仓库标签与备注",
@@ -2042,6 +2239,11 @@
               "type": "string",
               "description": "仓库备注说明",
               "maxLength": 500
+            },
+            "projectId": {
+              "type": "string",
+              "description": "可选：关联的项目 ID；传空字符串解除关联",
+              "maxLength": 128
             }
           },
           "required": [
@@ -2094,6 +2296,10 @@
                       "type": "string",
                       "description": "仓库备注说明"
                     },
+                    "projectId": {
+                      "type": "string",
+                      "description": "可选：关联的项目 ID；未关联时为空"
+                    },
                     "source": {
                       "type": "string",
                       "description": "来源类型",
@@ -2131,6 +2337,7 @@
                     "branch",
                     "tags",
                     "note",
+                    "projectId",
                     "source",
                     "rootIds",
                     "available",
@@ -2196,6 +2403,10 @@
                       "type": "string",
                       "description": "仓库备注说明"
                     },
+                    "projectId": {
+                      "type": "string",
+                      "description": "可选：关联的项目 ID；未关联时为空"
+                    },
                     "source": {
                       "type": "string",
                       "description": "来源类型",
@@ -2233,6 +2444,7 @@
                     "branch",
                     "tags",
                     "note",
+                    "projectId",
                     "source",
                     "rootIds",
                     "available",
@@ -2255,7 +2467,7 @@
         },
         "module": "本地 Git 仓库插件",
         "remote": false,
-        "effect": "更新指定仓库的标签集合或备注说明。",
+        "effect": "更新指定仓库的标签集合、备注说明或可选项目关联。",
         "example": {
           "id": "repo-id",
           "tags": [
@@ -2265,7 +2477,7 @@
           "note": "前端参考项目"
         },
         "condition": "本地 Git 仓库插件已启用，仅本机插件管理页可调用。",
-        "errors": "目录不存在、不是有效 Git 仓库、索引锁定失败或系统目录选择器不可用。"
+        "errors": "目录不存在、不是有效 Git 仓库、项目关联冲突、索引锁定失败或系统目录选择器不可用。"
       },
       "startClone": {
         "title": "后台克隆并登记",
@@ -2298,6 +2510,11 @@
               "type": "string",
               "description": "仓库备注说明",
               "maxLength": 500
+            },
+            "projectId": {
+              "type": "string",
+              "description": "可选：关联的项目 ID",
+              "maxLength": 128
             }
           },
           "required": [
@@ -2332,6 +2549,10 @@
                 "repoId": {
                   "type": "string",
                   "description": "仓库 ID"
+                },
+                "projectId": {
+                  "type": "string",
+                  "description": "克隆补登记使用的项目 ID"
                 },
                 "running": {
                   "type": "boolean",
@@ -2400,6 +2621,7 @@
                 "kind",
                 "path",
                 "repoId",
+                "projectId",
                 "running",
                 "message",
                 "branch",
@@ -2450,6 +2672,10 @@
                   "type": "string",
                   "description": "仓库 ID"
                 },
+                "projectId": {
+                  "type": "string",
+                  "description": "克隆补登记使用的项目 ID"
+                },
                 "running": {
                   "type": "boolean",
                   "description": "运行中"
@@ -2517,6 +2743,7 @@
                 "kind",
                 "path",
                 "repoId",
+                "projectId",
                 "running",
                 "message",
                 "branch",
@@ -2542,10 +2769,10 @@
         },
         "module": "本地 Git 仓库插件",
         "remote": false,
-        "effect": "受理后返回任务；同一目标路径互斥。",
+        "effect": "任务保留 projectId 供补登记使用，同一目标路径互斥。",
         "example": {},
         "condition": "本地 Git 仓库插件已启用，仅本机插件管理页可调用。",
-        "errors": "目录不存在、不是有效 Git 仓库、索引锁定失败或系统目录选择器不可用。"
+        "errors": "目录不存在、不是有效 Git 仓库、项目关联冲突、索引锁定失败或系统目录选择器不可用。"
       },
       "checkAllUpdates": {
         "title": "检查全部仓库更新",
@@ -2606,7 +2833,7 @@
         "effect": "顺序检查可用仓库，跳过正在执行任务的路径。",
         "example": {},
         "condition": "本地 Git 仓库插件已启用，仅本机插件管理页可调用。",
-        "errors": "目录不存在、不是有效 Git 仓库、索引锁定失败或系统目录选择器不可用。"
+        "errors": "目录不存在、不是有效 Git 仓库、项目关联冲突、索引锁定失败或系统目录选择器不可用。"
       },
       "checkUpdates": {
         "title": "检查上游提交",
@@ -2649,6 +2876,10 @@
                 "repoId": {
                   "type": "string",
                   "description": "仓库 ID"
+                },
+                "projectId": {
+                  "type": "string",
+                  "description": "克隆补登记使用的项目 ID"
                 },
                 "running": {
                   "type": "boolean",
@@ -2717,6 +2948,7 @@
                 "kind",
                 "path",
                 "repoId",
+                "projectId",
                 "running",
                 "message",
                 "branch",
@@ -2767,6 +2999,10 @@
                   "type": "string",
                   "description": "仓库 ID"
                 },
+                "projectId": {
+                  "type": "string",
+                  "description": "克隆补登记使用的项目 ID"
+                },
                 "running": {
                   "type": "boolean",
                   "description": "运行中"
@@ -2834,6 +3070,7 @@
                 "kind",
                 "path",
                 "repoId",
+                "projectId",
                 "running",
                 "message",
                 "branch",
@@ -2862,7 +3099,7 @@
         "effect": "获取当前跟踪分支并比较提交，不修改工作区。",
         "example": {},
         "condition": "本地 Git 仓库插件已启用，仅本机插件管理页可调用。",
-        "errors": "目录不存在、不是有效 Git 仓库、索引锁定失败或系统目录选择器不可用。"
+        "errors": "目录不存在、不是有效 Git 仓库、项目关联冲突、索引锁定失败或系统目录选择器不可用。"
       },
       "pullUpdates": {
         "title": "快进更新当前分支",
@@ -2911,6 +3148,10 @@
                   "type": "string",
                   "description": "仓库 ID"
                 },
+                "projectId": {
+                  "type": "string",
+                  "description": "克隆补登记使用的项目 ID"
+                },
                 "running": {
                   "type": "boolean",
                   "description": "运行中"
@@ -2978,6 +3219,7 @@
                 "kind",
                 "path",
                 "repoId",
+                "projectId",
                 "running",
                 "message",
                 "branch",
@@ -3028,6 +3270,10 @@
                   "type": "string",
                   "description": "仓库 ID"
                 },
+                "projectId": {
+                  "type": "string",
+                  "description": "克隆补登记使用的项目 ID"
+                },
                 "running": {
                   "type": "boolean",
                   "description": "运行中"
@@ -3095,6 +3341,7 @@
                 "kind",
                 "path",
                 "repoId",
+                "projectId",
                 "running",
                 "message",
                 "branch",
@@ -3123,7 +3370,7 @@
         "effect": "重新核验同一分支与上游后，仅对干净工作区执行快进。",
         "example": {},
         "condition": "本地 Git 仓库插件已启用，仅本机插件管理页可调用。",
-        "errors": "目录不存在、不是有效 Git 仓库、索引锁定失败或系统目录选择器不可用。"
+        "errors": "目录不存在、不是有效 Git 仓库、项目关联冲突、索引锁定失败或系统目录选择器不可用。"
       },
       "cancelTask": {
         "title": "取消后台任务",
@@ -3189,7 +3436,7 @@
         "effect": "取消指定任务。",
         "example": {},
         "condition": "本地 Git 仓库插件已启用，仅本机插件管理页可调用。",
-        "errors": "目录不存在、不是有效 Git 仓库、索引锁定失败或系统目录选择器不可用。"
+        "errors": "目录不存在、不是有效 Git 仓库、项目关联冲突、索引锁定失败或系统目录选择器不可用。"
       },
       "cloneRepo": {
         "title": "克隆 Git 仓库并登记",
@@ -3222,6 +3469,11 @@
               "type": "string",
               "description": "仓库备注说明",
               "maxLength": 500
+            },
+            "projectId": {
+              "type": "string",
+              "description": "可选：关联的项目 ID",
+              "maxLength": 128
             }
           },
           "required": [
@@ -3302,6 +3554,10 @@
                           "type": "string",
                           "description": "仓库备注说明"
                         },
+                        "projectId": {
+                          "type": "string",
+                          "description": "可选：关联的项目 ID；未关联时为空"
+                        },
                         "source": {
                           "type": "string",
                           "description": "来源类型",
@@ -3339,6 +3595,7 @@
                         "branch",
                         "tags",
                         "note",
+                        "projectId",
                         "source",
                         "rootIds",
                         "available",
@@ -3446,6 +3703,10 @@
                           "type": "string",
                           "description": "仓库备注说明"
                         },
+                        "projectId": {
+                          "type": "string",
+                          "description": "可选：关联的项目 ID；未关联时为空"
+                        },
                         "source": {
                           "type": "string",
                           "description": "来源类型",
@@ -3483,6 +3744,7 @@
                         "branch",
                         "tags",
                         "note",
+                        "projectId",
                         "source",
                         "rootIds",
                         "available",
@@ -3520,7 +3782,7 @@
         },
         "module": "本地 Git 仓库插件",
         "remote": false,
-        "effect": "使用本机 Git 或 GitHub CLI 将仓库拉取到指定本地父目录并自动登记；若目标目录已存在则保留原内容并提示本地登记。",
+        "effect": "使用本机 Git 或 GitHub CLI 将仓库拉取到指定本地父目录并按可选 projectId 自动登记；若目标目录已存在则保留原内容并提示本地登记。",
         "example": {
           "repo": "owner/repo",
           "parentDir": "D:\\projects",
@@ -3530,7 +3792,7 @@
           "note": ""
         },
         "condition": "本地 Git 仓库插件已启用，仅本机插件管理页可调用。",
-        "errors": "目录不存在、不是有效 Git 仓库、索引锁定失败或系统目录选择器不可用。"
+        "errors": "目录不存在、不是有效 Git 仓库、项目关联冲突、索引锁定失败或系统目录选择器不可用。"
       },
       "tool_read": {
         "input": {
@@ -3654,7 +3916,7 @@
         "commands": [
           {
             "name": "list_repos",
-            "description": "列出本机已索引的 Git 仓库及其绝对路径、远程 owner/repo、当前分支、标签与备注。支持按标签（tag/tags）或关键词（query）过滤，便于直接获取本地参考代码的目录路径。",
+            "description": "列出本机已索引的 Git 仓库及其绝对路径、远程 owner/repo、当前分支、标签与备注。支持按标签（tag/tags）或关键词（query）过滤，可按 projectId 筛选，显式关联优先，否则匹配最深层项目目录。",
             "effect": "read",
             "inputSchema": {
               "type": "object",
@@ -3683,6 +3945,11 @@
                 "query": {
                   "type": "string",
                   "description": "关键词模糊过滤（匹配仓库名、owner/repo、路径、标签或备注）"
+                },
+                "projectId": {
+                  "type": "string",
+                  "description": "可选：按关联的项目 ID 过滤",
+                  "maxLength": 128
                 },
                 "includeUnavailable": {
                   "type": "boolean",
@@ -3771,7 +4038,7 @@
         "name": "moon_ext__git-repos__run",
         "label": "本地仓库 · run",
         "operation": "tool_run",
-        "description": "扫描和登记本地 Git 仓库、添加根目录、维护标签与备注、克隆仓库；Git 仓库 · 检查上游并更新检查记录、快进更新当前分支、后台克隆及取消任务、更新标签与备注、移除根目录或仓库索引。可修改数据。传 {} 查目录，传 {operation, help:true} 查参数，传 {operation, args} 执行。",
+        "description": "扫描和登记本地 Git 仓库、添加根目录、维护标签与备注、克隆仓库；Git 仓库 · 检查上游并更新检查记录、快进更新当前分支、后台克隆、关联项目及取消任务、更新标签、备注和项目关联（projectId）、移除根目录或仓库索引。可修改数据。传 {} 查目录，传 {operation, help:true} 查参数，传 {operation, args} 执行。",
         "resource": "record",
         "effect": "write",
         "shareable": true,
@@ -3805,7 +4072,7 @@
           },
           {
             "name": "set_repo_tags",
-            "description": "为指定的本地 Git 仓库设置、追加或移除标签，并可选更新备注说明。",
+            "description": "为指定的本地 Git 仓库设置、追加或移除标签，可更新备注和 projectId，空字符串解除显式关联。",
             "effect": "write",
             "inputSchema": {
               "type": "object",
@@ -3848,6 +4115,11 @@
                   "type": "string",
                   "description": "可选：更新仓库备注说明",
                   "maxLength": 500
+                },
+                "projectId": {
+                  "type": "string",
+                  "description": "可选：设置或清空关联的项目 ID（空字符串表示解除关联）",
+                  "maxLength": 128
                 }
               },
               "required": [],
@@ -3881,7 +4153,7 @@
           },
           {
             "name": "add_repo",
-            "description": "手动登记单个本地 Git 仓库，并可选附加初始标签和备注。",
+            "description": "手动登记单个本地 Git 仓库，可附加标签、备注与 projectId。重复登记不能覆盖已有项目关联。",
             "effect": "write",
             "inputSchema": {
               "type": "object",
@@ -3904,6 +4176,11 @@
                   "type": "string",
                   "description": "备注说明",
                   "maxLength": 500
+                },
+                "projectId": {
+                  "type": "string",
+                  "description": "可选：关联的项目 ID",
+                  "maxLength": 128
                 }
               },
               "required": [
@@ -3914,7 +4191,7 @@
           },
           {
             "name": "clone_repo",
-            "description": "使用本机 Git 或 GitHub CLI 将仓库克隆到指定本地父目录并自动登记到索引（不覆盖已存在目录）。",
+            "description": "使用本机 Git 或 GitHub CLI 将仓库克隆到指定本地父目录并按可选 projectId 自动登记到索引（不覆盖已存在目录）。",
             "effect": "write",
             "inputSchema": {
               "type": "object",
@@ -3946,6 +4223,11 @@
                   "type": "string",
                   "description": "备注说明",
                   "maxLength": 500
+                },
+                "projectId": {
+                  "type": "string",
+                  "description": "可选：关联的项目 ID",
+                  "maxLength": 128
                 }
               },
               "required": [
@@ -4040,6 +4322,11 @@
                   "type": "string",
                   "description": "仓库备注说明",
                   "maxLength": 500
+                },
+                "projectId": {
+                  "type": "string",
+                  "description": "可选：关联的项目 ID",
+                  "maxLength": 128
                 }
               },
               "required": [
@@ -4095,6 +4382,11 @@
                   "type": "string",
                   "description": "仓库备注说明",
                   "maxLength": 500
+                },
+                "projectId": {
+                  "type": "string",
+                  "description": "可选：关联的项目 ID；传空字符串解除关联",
+                  "maxLength": 128
                 }
               },
               "required": [
@@ -4167,7 +4459,8 @@
       "backend": [
         "processes",
         "workspaces.pickDirectory",
-        "storage"
+        "storage",
+        "projects.read"
       ]
     },
     "dependencies": [
