@@ -288,6 +288,9 @@ importers:
 
   packages/workbench-shared:
     dependencies:
+      '@moon/plugin-sdk':
+        specifier: file:../../vendor/moon-plugin-sdk-1.4.3.tgz
+        version: file:vendor/moon-plugin-sdk-1.4.3.tgz(react-dom@19.3.0(react@19.3.0))(react@19.3.0)(vite@8.3.1(@types/node@20.19.43)(jiti@2.7.0))
       proper-lockfile:
         specifier: 4.1.2
         version: 4.1.2
@@ -1190,6 +1193,21 @@ packages:
       react: ^19.2.0
       react-dom: ^19.2.0
       vite: ^8.0.0
+
+  '@moon/plugin-sdk@file:vendor/moon-plugin-sdk-1.4.3.tgz':
+    resolution: {integrity: sha512-p74JiDoRQUmL9mcTpVEPkdZjC8mKtnnBQ6e15raV/Z0VQHzxP4bAzRnPjGSfMzyoUgcGIq1jTmh6GcZp2pxx2g==, tarball: file:vendor/moon-plugin-sdk-1.4.3.tgz}
+    version: 1.4.3
+    peerDependencies:
+      react: ^19.2.0
+      react-dom: ^19.2.0
+      vite: ^8.0.0
+    peerDependenciesMeta:
+      react:
+        optional: true
+      react-dom:
+        optional: true
+      vite:
+        optional: true
 
   '@napi-rs/canvas-android-arm64@1.2.1':
     resolution: {integrity: sha512-CtM+0Xieqc8jMyIm6sPLbnvDut4/BmSAP+HQnbbwPcw3ZG+bY1NhwndtpOzAPcNbIPyWuiShSF99/Ja7vYeXbw==}
@@ -4758,6 +4776,12 @@ snapshots:
 
   '@moon/plugin-sdk@file:vendor/moon-plugin-sdk-1.4.0.tgz(react-dom@19.3.0(react@19.3.0))(react@19.3.0)(vite@8.3.1(@types/node@20.19.43)(jiti@2.7.0))':
     dependencies:
+      react: 19.3.0
+      react-dom: 19.3.0(react@19.3.0)
+      vite: 8.3.1(@types/node@20.19.43)(jiti@2.7.0)
+
+  '@moon/plugin-sdk@file:vendor/moon-plugin-sdk-1.4.3.tgz(react-dom@19.3.0(react@19.3.0))(react@19.3.0)(vite@8.3.1(@types/node@20.19.43)(jiti@2.7.0))':
+    optionalDependencies:
       react: 19.3.0
       react-dom: 19.3.0(react@19.3.0)
       vite: 8.3.1(@types/node@20.19.43)(jiti@2.7.0)
