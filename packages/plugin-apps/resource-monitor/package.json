@@ -2749,6 +2749,9 @@
         "storage",
         "processes",
         "desktop.petOverlay"
+      ],
+      "consumes": [
+        "sessions.observe"
       ]
     },
     "dependencies": [],

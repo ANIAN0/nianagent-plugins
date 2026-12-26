@@ -255,6 +255,104 @@
         "condition": "会话工作台插件已启用，仅本机插件页与授权工具可操作；上游会话文件严格只读。",
         "errors": "服务未运行、来源已关闭或存储故障。"
       },
+      "setOverlayCopyMode": {
+        "title": "设置浮窗复制模式",
+        "input": {
+          "type": "object",
+          "properties": {
+            "overlayCopyMode": {
+              "type": "string",
+              "description": "浮窗默认复制模式",
+              "enum": [
+                "id",
+                "prompt"
+              ]
+            }
+          },
+          "required": [
+            "overlayCopyMode"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "properties": {
+                "config": {
+                  "type": "object",
+                  "properties": {
+                    "overlayCopyMode": {
+                      "type": "string",
+                      "description": "已保存的复制模式",
+                      "enum": [
+                        "id",
+                        "prompt"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "overlayCopyMode"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "required": [
+                "config"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "documentationOutput": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "properties": {
+                "config": {
+                  "type": "object",
+                  "properties": {
+                    "overlayCopyMode": {
+                      "type": "string",
+                      "description": "已保存的复制模式",
+                      "enum": [
+                        "id",
+                        "prompt"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "overlayCopyMode"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "required": [
+                "config"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "module": "Moon 会话工作台",
+        "remote": false,
+        "effect": "仅修改浮窗默认复制模式。",
+        "example": {
+          "overlayCopyMode": "id"
+        },
+        "condition": "会话工作台插件已启用，仅本机插件页与授权工具可操作；上游会话文件严格只读。",
+        "errors": "服务未运行、来源已关闭或存储故障。"
+      },
       "saveConfig": {
         "title": "更新会话索引策略",
         "input": {
@@ -1178,6 +1276,19 @@
     "capabilities": {
       "backend": [
         "workbench.host"
+      ],
+      "provides": [
+        {
+          "capability": "sessions.observe",
+          "priority": 100,
+          "kinds": [
+            "recent"
+          ],
+          "operations": {
+            "getConfig": "getConfig",
+            "setOverlayCopyMode": "setOverlayCopyMode"
+          }
+        }
       ]
     },
     "dependencies": [

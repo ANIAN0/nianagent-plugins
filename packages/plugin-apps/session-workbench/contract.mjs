@@ -59,6 +59,19 @@ export const sessionWorkbenchOperations = {
     }),
     "读取来源开关、排除目录、L3 可见性与同步状态。"
   ),
+  setOverlayCopyMode: operation(
+    "设置浮窗复制模式",
+    object({
+      overlayCopyMode: str("浮窗默认复制模式", { enum: ["id", "prompt"] }),
+    }),
+    object({
+      config: object({
+        overlayCopyMode: str("已保存的复制模式", { enum: ["id", "prompt"] }),
+      }),
+    }),
+    "仅修改浮窗默认复制模式。",
+    { overlayCopyMode: "id" }
+  ),
   saveConfig: operation(
     "更新会话索引策略",
     object(

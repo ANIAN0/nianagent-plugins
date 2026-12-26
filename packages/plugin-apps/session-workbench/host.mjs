@@ -1,11 +1,13 @@
 // @ts-check
 import { redactSensitive } from "@moon/plugin-app-kit/redact.mjs"
 import { sessionWorkbenchOperations } from "./contract.mjs"
+import { createSessionObserver } from "./session-observer.mjs"
 import { sessionTools } from "./tool-catalog.mjs"
 
 export async function activate(host) {
   const supervisor = host.workbench(sessionWorkbenchOperations)
   let disposed = false
+  const observer = createSessionObserver(supervisor, () => disposed)
 
   const syncModuleState = async (enabled, closing = false) => {
     try {
@@ -30,6 +32,7 @@ export async function activate(host) {
 
   host.scope.onDispose(async () => {
     disposed = true
+    observer.stopAll()
     await syncModuleState(false, true)
     await supervisor.close()
   })
@@ -143,6 +146,7 @@ export async function activate(host) {
 
   return {
     sharedTools,
+    observe: observer.observe,
     operations: {
       status: wrapLifecycleOp(supervisor.baseOperations.status),
       getConfig: {
@@ -155,6 +159,29 @@ export async function activate(host) {
             signal
           ),
         }),
+      },
+      setOverlayCopyMode: {
+        ...sessionWorkbenchOperations.setOverlayCopyMode,
+        execute: async (input, _context, signal) => {
+          const mode = input?.overlayCopyMode
+          if (
+            (mode !== "id" && mode !== "prompt") ||
+            !Object.hasOwn(input, "overlayCopyMode") ||
+            Object.keys(input).length !== 1
+          ) {
+            throw new TypeError("仅允许设置 overlayCopyMode 为 id 或 prompt。")
+          }
+          const result = await forwardHttp(
+            "/api/sessions/config",
+            "POST",
+            { overlayCopyMode: mode },
+            signal
+          )
+          if (result?.config?.overlayCopyMode !== mode) {
+            throw new Error("浮窗复制模式未保存。")
+          }
+          return { value: { config: { overlayCopyMode: mode } } }
+        },
       },
       saveConfig: {
         ...sessionWorkbenchOperations.saveConfig,
@@ -177,6 +204,7 @@ export async function activate(host) {
     workbench: supervisor,
     status: supervisor.statusText,
     quiesce: async () => {
+      observer.stopAll()
       await syncModuleState(false)
       return supervisor.quiesce()
     },
@@ -186,6 +214,7 @@ export async function activate(host) {
     },
     close: async () => {
       disposed = true
+      observer.stopAll()
       await syncModuleState(false, true)
       return supervisor.close()
     },
