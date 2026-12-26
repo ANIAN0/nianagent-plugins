@@ -1355,3 +1355,78 @@
     min-width: 0;
   }
 }
+
+/* Modern 2-pane Studio layout: Controls Left, Hero Canvas Right */
+.iw-studio-v2 {
+  display: grid;
+  flex: none;
+  min-width: 0;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+  grid-template-columns: clamp(360px, 27vw, 432px) minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  height: calc(100dvh - 60px);
+  min-height: 520px;
+}
+.iw-studio-v2-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+  min-height: 0;
+  padding: 14px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  border-right: 1px solid var(--border);
+  background: color-mix(in srgb, var(--sidebar) 48%, var(--card));
+}
+.iw-studio-v2-controls > * {
+  flex-shrink: 0;
+}
+.iw-studio-v2-canvas {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  padding: 14px 18px;
+  background: var(--background);
+}
+.iw-studio-v2-tabs {
+  display: none;
+}
+.iw-studio-v2 textarea {
+  max-height: 15rem;
+  overflow-y: auto;
+}
+.iw-studio-v2 :is(input, select, textarea) {
+  max-width: 100%;
+  min-width: 0;
+}
+@media (max-width: 1023px) {
+  .iw-studio-v2 {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+    height: calc(100dvh - 60px);
+  }
+  .iw-studio-v2-tabs {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 4px;
+    padding: 8px 12px;
+    border-bottom: 1px solid var(--border);
+    background: var(--card);
+  }
+  .iw-studio-v2-controls {
+    border-right: 0;
+  }
+  .iw-studio-v2-canvas {
+    padding: 12px;
+    overflow-y: auto;
+  }
+  .iw-studio-v2:not([data-pane="controls"]) > .iw-studio-v2-controls,
+  .iw-studio-v2:not([data-pane="canvas"]) > .iw-studio-v2-canvas {
+    display: none;
+  }
+}

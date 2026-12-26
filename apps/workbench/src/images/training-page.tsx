@@ -1,13 +1,13 @@
 import { checkWeights } from "./client"
 import { Validation } from "./training-validation"
 import { useState, Fragment } from "react"
-import { type Workspace } from "./characters"
+import { type Workspace } from "./workspace-types"
 import { defaultsFor, blank, type Item, type Photo, type Fields } from "./model"
 import { Action, Tools, Gallery, Modal } from "./gallery"
 import { Picture, Choose, Text } from "./controls"
 import { FieldsGrid, Select, Checks } from "./model-fields"
 import { Compare } from "./model-lab"
-import { apply } from "./studio"
+import { apply } from "./studio-apply"
 import { matches, presetFor } from "./generation"
 import {
   tabs,

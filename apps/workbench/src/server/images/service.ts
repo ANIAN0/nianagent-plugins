@@ -1,3 +1,7 @@
+import { copyFilesToClipboard } from "./clipboard"
+import { readRegisteredProjects } from "@moon/workbench-shared/project-registry.mjs"
+import { readWorkspaceDocument } from "@moon/workbench-shared/workspace-document.mjs"
+import { getSharedCore, workbenchDataRoot } from "../core"
 import { trash } from "./trash"
 import { linkedRun } from "@/images/creation"
 import { prepare, checkTraining } from "@/images/training"
@@ -33,13 +37,13 @@ import {
 import {
   open,
   list,
-  commit,
+  commit as storeItems,
   migrate,
   legacy,
   trainingRows,
   migrateTraining,
 } from "./store"
-import { limit } from "./validation"
+import { checkStoredVideos, limit } from "./validation"
 import type { Collection } from "@/images/model"
 
 type Input = {
@@ -47,6 +51,7 @@ type Input = {
   tickets?: string[]
   paths?: Record<string, string>
   scope?: Collection
+  mediaType?: string
   kind?: string
   offset?: number
   limit?: number
@@ -127,6 +132,36 @@ function temp(id: string, proof?: string) {
     throw new Problem("搜索结果已过期，请重新搜索", 410)
   return row.ref
 }
+async function commit(db: DatabaseSync, s: Settings, form: FormData) {
+  const kind = db.prepare("SELECT json_extract(data, '$.kind') kind FROM media_assets WHERE id=?")
+  const records = form.getAll("item")
+  form.delete("item")
+  for (const raw of records) {
+    if (typeof raw !== "string") throw new Problem("缺少记录数据")
+    let item: Item
+    try {
+      item = JSON.parse(raw)
+    } catch {
+      throw new Problem("无法解析记录")
+    }
+    checkStoredVideos(item, (id) => kind.get(id)?.kind === "video")
+    if (item?.kind === "project" && typeof item.fields?.workspaceId === "string") {
+      const { workspaceId, ...fields } = item.fields
+      if (!fields.projectId && workspaceId.trim()) {
+        const projects = await readRegisteredProjects(
+          getSharedCore().projectDataRoot ?? workbenchDataRoot(), readWorkspaceDocument
+        )
+        const match = projects.find((p: { id: string }) => p.id === workspaceId)
+          ?? projects.find((p: { workspaceId?: string; aliases?: string[] }) =>
+            p.workspaceId === workspaceId || p.aliases?.includes(workspaceId))
+        fields.projectId = match?.id || workspaceId.trim()
+      }
+      form.append("item", JSON.stringify({ ...item, fields }))
+    } else form.append("item", raw)
+  }
+  return storeItems(db, s, form)
+}
+
 async function operation(
   db: DatabaseSync,
   s: Settings,
@@ -145,7 +180,7 @@ async function operation(
     query = "",
     cursor = "",
   } = input
-  const video = kind === "video"
+  const video = (input.mediaType ?? kind) === "video"
   const mediaKind = video ? "video" : "image"
   switch (name) {
     case "fingerprints":
@@ -155,6 +190,25 @@ async function operation(
           db.prepare("SELECT checksum FROM media_assets WHERE id=?").get(id)
             ?.checksum || id,
       }))
+    case "workspaces": {
+      try {
+        const root = getSharedCore().projectDataRoot ?? workbenchDataRoot()
+        const projects = await readRegisteredProjects(root, readWorkspaceDocument, signal)
+        return {
+          available: true,
+          items: projects.map((p: { id: string; workspaceId?: string; aliases?: string[]; name: string; available: boolean; metadata?: { label?: string } }) => ({
+            projectId: p.id,
+            aliases: [...(p.aliases || []), ...(p.workspaceId ? [p.workspaceId] : [])],
+            name: p.name,
+            available: p.available,
+            label: p.metadata?.label,
+          })),
+        }
+      } catch (error) {
+        if (signal?.aborted) throw error
+        return { available: false, items: [], error: error instanceof Error ? error.message : "项目名录读取失败" }
+      }
+    }
     case "storage":
       return { library: s.library, scope: s.managedScope, configured: !!s.exe }
     case "checkTrash":
@@ -465,6 +519,18 @@ async function operation(
       const a = asset(db, validIds(input.ids)[0])
       return { libraryId: a.libraryId, mode: a.mode, relPath: a.relPath }
     }
+    case "copyAssets": {
+      const files = []
+      for (const id of validIds(input.ids)) {
+        signal.throwIfAborted()
+        const stored = asset(db, id)
+        if (stored.kind !== "image") throw new Problem("只支持复制参考图片")
+        await resolvedOriginal(db, s, stored)
+        const { path, name } = asset(db, id)
+        files.push({ path, name })
+      }
+      return copyFilesToClipboard(s.directory, files, signal)
+    }
     case "openAsset":
     case "resolveAssets": {
       const rows = validIds(input.ids).map((id) => asset(db, id))
@@ -563,7 +629,10 @@ async function binary(
   if (!a) throw new Problem("预览不可用", 404)
   if (a.kind === "video") {
     if (small) throw new Problem("视频缩略图不可用", 404)
-    const file = check((await batch(s, "resolve", [ref(a)]))[0], "video")
+    if (!a.libraryId) await resolvedOriginal(db, s, a)
+    const file = a.libraryId
+      ? check((await batch(s, "resolve", [ref(a)]))[0], "video")
+      : a
     if (file.sha256 !== a.sha256 || file.libraryId !== a.libraryId)
       throw new Problem("视频原件已变更", 409)
     const { size } = await stat(file.path)

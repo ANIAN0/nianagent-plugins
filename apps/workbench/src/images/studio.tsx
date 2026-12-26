@@ -1,275 +1,85 @@
+import { useEffect, useMemo, useState } from "react"
 import {
-  Projects,
-  RecipeSave,
-  Direction,
-  Blocks,
-  Steps,
-  Strip,
-} from "./creation-tools"
-import { Batch } from "./creation-batch"
-import { Compare } from "./model-lab"
-import {
-  task,
-  invalid,
-  web,
-  flow,
-  channels,
-  stages,
-  locked,
-  related,
-  distinct,
-  split,
-  prepareDraft,
-  versions,
-} from "./creation"
-import { Action, Tools } from "./gallery"
-import type { Drafts } from "./drafts"
-import type { Workspace } from "./characters"
-import { webPrompt } from "./client"
-import {
-  addReference,
-  references,
-  group,
-  recommended,
-  keyOf,
-  inputGuide,
-} from "./reference-model"
-import { Inputs } from "./reference-inputs"
-import { useState } from "react"
-import { Aperture, Check, Clipboard, Images, Plus, Save } from "lucide-react"
+  ArrowLeft,
+  ArrowRight,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  Clipboard,
+  Copy,
+  Download,
+  ExternalLink,
+  Eye,
+  EyeOff,
+  FolderOpen,
+  GitBranch,
+  History,
+  ImagePlus,
+  Images,
+  Link2,
+  Plus,
+  RotateCcw,
+  Save,
+  SlidersHorizontal,
+  Sparkles,
+  Trash2,
+  UserRound,
+} from "lucide-react"
 import { Button } from "@/ui/button"
 import { Input } from "@/ui/input"
-import { Dialog, DialogContent, DialogTitle } from "@/ui/dialog"
-import { Choose, Field, Picture, Text, Upload } from "./controls"
+import { Textarea } from "@/ui/textarea"
 import {
-  blank,
+  Field,
+  isSupportedMediaFile,
+  isVideoFile,
+  Picture,
+  Upload,
+  useLocalPhotos,
+} from "./controls"
+import { useStudioSession } from "./use-studio-session"
+import { Projects, RecipeSave } from "./creation-tools"
+import { Batch } from "./creation-batch"
+import { StudioCompare } from "./studio-compare"
+import {
+  CharacterPhotosPickerDialog,
+  ResourcePickerDialog,
+  RunSwitcherDialog,
+  studioQueueTabs as queueTabs,
+  studioStatusTone as statusTone,
+} from "./studio-dialogs"
+import { apply, belongsTo } from "./studio-apply"
+import {
+  byTime,
+  invalid,
+  linkedRun,
+  mark,
+  statusOf,
+  task,
+  web,
+} from "./creation"
+import type { Drafts } from "./drafts"
+import type { Workspace } from "./workspace-types"
+import { exportTasks, operation, webPrompt } from "./client"
+import { keyOf, references as availableReferences } from "./reference-model"
+import {
   available,
-  defaultsFor,
+  blank,
   caption,
-  characterSettings,
-  applyPrompt,
-  labels,
+  defaultsFor,
   renderPrompt,
-  referenceVariables,
-  subjects,
   type Fields,
   type Item,
   type Kind,
   type Photo,
 } from "./model"
+import { asPreset, issues } from "./generation"
+import { ModelParams } from "./model-fields"
 
-import {
-  hydrate,
-  keys as parameterNames,
-  params as parameters,
-  issues,
-  decode,
-  asPreset,
-  policyPhotos,
-  layers,
-  stack,
-} from "./generation"
-import { ModelParams, Parts } from "./model-fields"
-import { references as availableReferences } from "./reference-model"
-function overrides(f: Fields, c?: Item) {
-  const o = decode<Fields>(c?.fields["override." + f.preset], {})
-  const next = { ...f, ...o }
-  if (o.stack === "[]") return stack(next, [])
-  return next.stack ? stack(next, layers(next)) : next
-}
-// Imported runs link originals to the reference library. Keep that link while
-// identifying which inputs belong to the selected character.
-function belongsTo(p: Photo, character?: Item) {
-  return (
-    !!character &&
-    ((p.origin === character.id && !p.crop && subjects.includes(p.role)) ||
-      (!p.crop &&
-        subjects.includes(p.role) &&
-        character.photos.some((v) => v.src === p.src)))
-  )
-}
 
-export function apply(
-  draft: Item,
-  source: Item,
-  items: Item[],
-  output?: Photo
-): Item {
-  const f = { ...draft.fields }
-  const s = {
-    ...(["run", "recipe"].includes(source.kind)
-      ? prepareDraft(source, items).fields
-      : source.fields),
-  }
-  const link = {
-    [source.kind === "prompt" ? "promptId" : source.kind]: source.id,
-    [source.kind + "Name"]: source.name,
-    [source.kind + "Rev"]: String(
-      source.kind === "recipe" && source.versions
-        ? versions(source)
-        : source.rev
-    ),
-  }
-  switch (source.kind) {
-    case "character": {
-      const prev = items.find((i) => i.id === f.character)
-      const base = items.find((i) => i.id === f.preset)
-      for (const [k, v] of Object.entries(
-        decode<Fields>(prev?.fields["override." + f.preset], {})
-      ))
-        if (f[k] === v) f[k] = base?.fields[k] || ""
-
-      const originals = defaultsFor(source, f.preset)
-      return {
-        ...draft,
-        fields: overrides(characterSettings({ ...f, ...link }, source), source),
-        photos: [
-          ...originals.map((p) => ({ ...p, origin: p.origin || source.id })),
-          ...draft.photos.filter(
-            (p) =>
-              !belongsTo(
-                p,
-                items.find((i) => i.id === f.character)
-              ) && !originals.some((v) => keyOf(v) === keyOf(p))
-          ),
-        ],
-      }
-    }
-    case "prompt":
-      return applyPrompt(draft, source)
-    case "reference":
-      return addReference(draft, source)
-    case "preset": {
-      for (const k of parameters) delete f[k]
-      const next: Item = {
-        ...draft,
-        photos: (() => {
-          const c = items.find((i) => i.id === f.character)
-          if (
-            !c ||
-            (!c.fields["refs." + source.id] && !c.fields["refs." + f.preset])
-          )
-            return draft.photos
-          return [
-            ...defaultsFor(c, source.id).map((p) => ({
-              ...p,
-              origin: p.origin || c.id,
-            })),
-            ...draft.photos.filter((p) => !belongsTo(p, c)),
-          ]
-        })(),
-        fields: (f.character ? characterSettings : (v: Fields) => v)(
-          {
-            ...f,
-            ...Object.fromEntries(
-              parameters.filter((k) => s[k] != null).map((k) => [k, s[k]])
-            ),
-            ...link,
-          },
-          items.find((i) => i.id === f.character)
-        ),
-      }
-      next.fields = overrides(
-        next.fields,
-        items.find((i) => i.id === f.character)
-      )
-      const p = items.find((i) => i.id === f.promptId)
-      if (
-        p &&
-        f.promptBase === f.prompt &&
-        f.negativeBase === f.negative &&
-        String(p.versions?.length || 1) === f.promptRev
-      ) {
-        const adapted = applyPrompt(next, p)
-        for (const [k, v] of Object.entries(f))
-          if (k.startsWith("var.")) adapted.fields[k] = v
-        return { ...adapted, photos: next.photos }
-      }
-      return next
-    }
-    default:
-      if (s.presetNegative && s.negative?.startsWith(s.presetNegative + ", "))
-        s.negative = s.negative.slice(s.presetNegative.length + 2)
-      if (s.refreshPreset) {
-        delete s.refreshPreset
-        const latest = items.find(
-          (x) => x.id === s.preset && x.kind === "preset"
-        )
-        const copy = apply(draft, { ...source, fields: s }, items, output)
-        return latest ? apply(copy, latest, items) : copy
-      }
-      if (web(s) && source.kind === "run") {
-        if (output) {
-          s.session = s.session || source.id
-          s.round = String(Number(s.round || 1) + 1)
-          s.modify = ""
-        } else {
-          delete s.session
-          delete s.round
-          delete s.conversation
-        }
-      }
-      if (output && s.flow && s.creationMode === "分步创作") {
-        const n = Number(s.step || 0) + 1,
-          row = flow(s)[n]
-        if (row) {
-          const preset = items.find((i) => i.id === row.preset)
-          if (preset) {
-            const prior = { ...s }
-            for (const key of parameters) delete s[key]
-            Object.assign(
-              s,
-              apply(
-                { ...blank("recipe"), fields: prior, photos: source.photos },
-                preset,
-                items
-              ).fields
-            )
-          }
-          Object.assign(s, row, { step: String(n), creationMode: "分步创作" })
-        }
-      }
-      // A new task inherits inputs, never the execution metadata of an old run.
-      for (const key of [
-        "created",
-        "lastRun",
-        "retryOf",
-        "submitted",
-        "validationSource",
-        "validationJob",
-        "timestamp",
-        "elapsedSec",
-        "batch",
-        "caseId",
-        "runId",
-        "sourceFile",
-        "run",
-        "runName",
-        "runRev",
-      ])
-        delete s[key]
-      if (source.kind === "run" && !s.stack && s.lora)
-        Object.assign(s, hydrate(s, items))
-      if (s.stage?.includes("缺原片") || s.stage === "训练预览")
-        s.stage = "直接生成"
-      return {
-        ...blank("recipe"),
-        name: source.name,
-        fields: {
-          ...s,
-          ...(source.kind === "recipe" ? link : {}),
-          resolved: renderPrompt(s),
-          parent: source.kind === "run" ? source.id : s.parent || "",
-        },
-        photos: output
-          ? [
-              ...source.photos.filter((p) => p.role !== "上一步成片"),
-              { ...output, role: "上一步成片", origin: source.id },
-            ]
-          : source.photos,
-      }
-  }
-}
+const localProviders = ["Colab", "本地", "AMD 开放平台", "魔搭 ModelScope"]
+const isLocalEngine = (provider?: string) =>
+  !!provider && localProviders.includes(provider)
+const isExternalHandoff = (f: Fields) => !isLocalEngine(f.provider)
 
 export function Studio({
   drafts,
@@ -278,6 +88,11 @@ export function Studio({
   records,
   draft,
   set,
+  draftTick = 0,
+  incomingAsset,
+  consumeIncomingAsset,
+  iterateOutput,
+  promoteOutput,
   items,
   view,
   commit,
@@ -292,6 +107,11 @@ export function Studio({
   records: () => void
   draft: Item
   set: (v: Item) => void
+  draftTick?: number
+  incomingAsset?: Item | null
+  consumeIncomingAsset?: () => void
+  iterateOutput?: (run: Item, output: Photo) => void
+  promoteOutput?: (run: Item, output: Photo, character?: Item) => void
   items: Item[]
   view: (p: Photo) => void
   commit: (v: Item, done?: () => void) => void
@@ -300,870 +120,1201 @@ export function Studio({
   create: (k: Kind) => void
   fail: (msg: string) => void
 }) {
-  const [panel, pane] = useState("画布"),
-    [modal, show] = useState(""),
-    [preview, display] = useState<Photo>(),
-    [width, size] = useState(270),
-    [right, resize] = useState(282),
-    [hideLeft, left] = useState(false),
-    [hideRight, hide] = useState(false)
+  const allRuns = useMemo(
+    () =>
+      items
+        .filter((i) => i.kind === "run" && !i.shelf)
+        .map((r) => linkedRun(r, items))
+        .sort((a, b) => byTime(b) - byTime(a)),
+    [items]
+  )
+
+  const {
+    activeRun, activeRunId, runDraft, setRunDraft, switchRun, resetSession,
+    inputsDirty, metaDirty, conflict,
+  } = useStudioSession(allRuns, draft, draftTick)
+  const dirty = inputsDirty || metaDirty
+
+  const [mobilePane, setMobilePane] = useState<"controls" | "canvas">(
+    "controls"
+  )
+  const [queueOpen, setQueueOpen] = useState(false)
+  const [queueTab, setQueueTab] = useState<(typeof queueTabs)[number]>("全部")
+  const [queueQuery, setQueueQuery] = useState("")
   const [picker, pick] = useState<Kind | null>(null)
-  const [portraitFilter, filterPortrait] = useState("")
-  const [query, search] = useState("")
-  const [selected, select] = useState("")
-  const [copied, copy] = useState(false)
-  const { photos, fields: f } = draft
-  const runs = related(items, draft),
-    results = runs.filter(
-      (r) =>
-        r.outputs.length && (!f.promptId || r.fields.promptId === f.promptId)
-    )
-  const result =
-    preview && runs.some((i) => i.outputs.includes(preview))
-      ? preview
-      : undefined
-  const matching =
-    results.find(
-      (r) =>
-        f.recipe &&
-        (r.meta?.recipe || r.fields.recipe) === f.recipe &&
-        (!f.recipeRev ||
-          (r.meta?.recipeRev || r.fields.recipeRev) === f.recipeRev)
-    ) ||
-    results.find(
-      (r) =>
-        f.preset && r.fields.preset === f.preset && r.fields.seed === f.seed
-    )
-  const hero = result || photos.find((p) => keyOf(p) === selected) || photos[0]
-  const props = { draft, items, set }
-  function submit() {
-    if (f.creationMode === "批量创作" || f.creationMode === "对照实验") {
-      show("batch")
-      return
-    }
-    const run = task(draft)
-    const error = invalid(run, items)
-    if (error) return fail(error)
-    commit(run)
+  const [pickerQuery, setPickerQuery] = useState("")
+  const [charPhotosOpen, setCharPhotosOpen] = useState(false)
+  const [charPhotoFilter, setCharPhotoFilter] = useState("")
+  const [modal, show] = useState("")
+  const [showAdvanced, setShowAdvanced] = useState(false)
+  const [handoffNotice, setHandoffNotice] = useState("")
+  const [copyingImages, setCopyingImages] = useState(false)
+
+  useLocalPhotos(runDraft?.photos || [], runDraft?.outputs || [])
+
+  const current = activeRun ? runDraft || activeRun : draft
+  const f = current.fields
+  const photos = current.photos
+  const activePhotos = photos.filter((p) => !p.disabled)
+  const isRun = Boolean(activeRun)
+
+  const activeOrderMap = useMemo(() => {
+    const map = new Map<number, number>()
+    let order = 0
+    photos.forEach((p, idx) => {
+      if (!p.disabled) {
+        order += 1
+        map.set(idx, order)
+      }
+    })
+    return map
+  }, [photos])
+
+  function updateCurrent(next: Item) {
+    if (activeRun) setRunDraft(next)
+    else set(next)
   }
 
-  const character = items.find((i) => i.id === f.character)
-  function params(fields: Fields) {
-    if (fields.prompt !== f.prompt && fields.blocks === f.blocks)
-      fields = { ...fields, blocks: "" }
-    if (fields.provider !== f.provider)
+  function updateFields(fields: Fields) {
+    if (fields.provider !== f.provider) {
+      const ext = isExternalHandoff(fields)
       fields = {
         ...fields,
+        model: web(fields)
+          ? fields.model && fields.model.includes(fields.provider)
+            ? fields.model
+            : fields.provider + " Image"
+          : ext
+            ? fields.model || ""
+            : fields.model || "Qwen/Qwen-Image-2.1",
+        count: fields.count || "1",
         tool: web(fields)
           ? fields.provider + " 网页"
-          : web(f)
-            ? "人像work"
-            : f.tool || "人像work",
-        session: "",
-        round: "",
-        conversation: "",
-        channel: "",
+          : ext
+            ? fields.provider || "外部工具"
+            : "人像work",
       }
+    }
+    updateCurrent({ ...current, fields })
+  }
 
-    set({
-      ...draft,
-      fields:
-        fields.provider !== f.provider
-          ? character
-            ? characterSettings(fields, character)
-            : fields
-          : fields,
-    })
-  }
-  function applySource(i: Item) {
-    const next = apply(draft, i, items)
-    if (i.kind === "recipe") drafts.fresh(next)
-    else set(locked(draft, next))
-    display(undefined)
-    filterPortrait("")
-    select("")
+  function applySource(source: Item) {
+    const next = apply(current, source, items)
+    if (activeRun) {
+      setRunDraft({
+        ...activeRun,
+        name: current.name || next.name,
+        meta: current.meta,
+        fields: next.fields,
+        photos: next.photos,
+      })
+    } else {
+      set(next)
+    }
     pick(null)
+    setPickerQuery("")
   }
-  const choose = (k: Kind, title?: string) => (
-    <Button
-      variant="outline"
-      size="sm"
-      className="max-w-full"
-      onClick={() => {
-        search("")
-        pick(k)
-      }}
-    >
-      <Plus />
-      <span className="truncate">{title || labels[k]}</span>
-    </Button>
+
+  useEffect(() => {
+    if (!incomingAsset) return
+    const frame = requestAnimationFrame(() => {
+      applySource(incomingAsset)
+      consumeIncomingAsset?.()
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [incomingAsset])
+
+  function setChannel(provider: "GPT" | "Gemini" | "手动" | "Colab") {
+    if (provider === "Colab") {
+      setShowAdvanced(true)
+      updateFields({
+        ...f,
+        provider: isLocalEngine(f.provider) ? f.provider : "Colab",
+        model: isExternalHandoff(f)
+          ? "Qwen/Qwen-Image-2.1"
+          : f.model || "Qwen/Qwen-Image-2.1",
+      })
+    } else if (provider === "手动") {
+      updateFields({
+        ...f,
+        provider: "手动",
+        model: web(f) ? "" : f.model || "",
+        size: f.size || "2:3",
+        count: f.count || "1",
+      })
+    } else {
+      updateFields({
+        ...f,
+        provider,
+        model: provider + " Image",
+        size: f.size || "2:3",
+        count: f.count || "1",
+      })
+    }
+  }
+
+  function movePhoto(index: number, delta: -1 | 1) {
+    const target = index + delta
+    if (target < 0 || target >= photos.length) return
+    const next = [...photos]
+    const [moved] = next.splice(index, 1)
+    next.splice(target, 0, moved)
+    updateCurrent({ ...current, photos: next })
+  }
+
+  function togglePhoto(index: number) {
+    const next = photos.map((p, i) =>
+      i === index ? { ...p, disabled: p.disabled ? "" : "1" } : p
+    )
+    updateCurrent({ ...current, photos: next })
+  }
+
+  function removePhoto(index: number) {
+    updateCurrent({ ...current, photos: photos.filter((_, i) => i !== index) })
+  }
+
+  function appendUploadedPhotos(added: Photo[]) {
+    if (!added.length) return
+    updateCurrent({ ...current, photos: [...photos, ...added] })
+  }
+
+  const character = items.find(
+    (i) => i.kind === "character" && i.id === f.character
   )
-  const text = (k: string, title: string, long = false, placeholder = "") => (
-    <Text key={k} {...{ k, title, long, placeholder, f }} set={params} />
-  )
-  const vars = Array.from(
+  const baselinePhotos = useMemo(() => {
+    if (activePhotos.length) return activePhotos
+    if (character) return defaultsFor(character, f.preset)
+    return []
+  }, [activePhotos, character, f.preset])
+
+  const promptVars = Array.from(
     new Set(
-      Array.from((f.prompt || "").matchAll(/{{\s*([^{}]+?)\s*}}/g), (m) => m[1])
+      Array.from(f.prompt?.matchAll(/{{\s*([^{}]+?)\s*}}/g) || []).map((m) =>
+        m[1].trim()
+      )
     )
   )
   const resolved = renderPrompt(f)
-  const preset = items.find((i) => i.id === f.preset)
-  const releaseCharacter = () => {
-    const cleaned = characterSettings(f)
-    const old = decode<Fields>(character?.fields["override." + f.preset], {})
-    for (const k of Object.keys(old))
-      if (old[k] === cleaned[k]) cleaned[k] = preset?.fields[k] || ""
-    if (old.stack) return stack(cleaned, layers(cleaned))
-    return cleaned
-  }
-  const review = issues(f, photos, items)
-  const origin = decode<Fields>(character?.fields["override." + f.preset], {})
-  const recommendations = items.filter(
-    (i) =>
-      i.kind === "preset" &&
-      i.id !== f.preset &&
-      ((f.character && i.fields.characters?.split(",").includes(f.character)) ||
-        (f.promptId && i.fields.prompts?.split(",").includes(f.promptId)) ||
-        i.id === character?.fields.recommended)
-  )
-  const suggested = availableReferences(items).filter((r) =>
-    (preset?.fields.refs || "").split(",").includes(r.id)
-  )
+  const webText = webPrompt(current)
+  const review = issues(f, activePhotos, items)
 
-  const availableRefs = references(items)
-  const activePhotos = photos.filter((p) => !p.disabled)
-  const actualPrompt = ["GPT", "Gemini"].includes(f.provider)
-    ? webPrompt({
-        ...draft,
-        fields: { ...f, resolved },
-        photos: policyPhotos(f, activePhotos),
+  const filteredRuns = useMemo(() => {
+    const q = queueQuery.trim().toLowerCase()
+    return allRuns.filter((r) => {
+      const st = statusOf(r)
+      if (queueTab === "待执行" && !["待执行", "已导出", "已提交", "执行中"].includes(st))
+        return false
+      if (queueTab === "待选片" && !["待选片", "部分完成", "待回填"].includes(st))
+        return false
+      if (queueTab === "已完成" && st !== "已完成") return false
+      if (!q) return true
+      return (
+        r.name.toLowerCase().includes(q) ||
+        (r.fields.characterName || "").toLowerCase().includes(q) ||
+        (r.fields.prompt || "").toLowerCase().includes(q)
+      )
+    })
+  }, [allRuns, queueTab, queueQuery])
+
+  const queueCounts = useMemo(() => {
+    const counts = { 全部: allRuns.length, 待执行: 0, 待选片: 0, 已完成: 0 }
+    for (const r of allRuns) {
+      const st = statusOf(r)
+      if (["待执行", "已导出", "已提交", "执行中"].includes(st)) counts.待执行++
+      else if (["待选片", "部分完成", "待回填"].includes(st)) counts.待选片++
+      else if (st === "已完成") counts.已完成++
+    }
+    return counts
+  }, [allRuns])
+
+  function startNewCreation() {
+    if (!switchRun(null)) return
+    setHandoffNotice("")
+    drafts.fresh({
+      ...blank("recipe"),
+      fields: {
+        provider: "GPT", model: "GPT Image", size: "2:3", count: "1",
+        project: f.project || "", scene: f.scene || "",
+      },
+    })
+  }
+
+  function canDeliver() {
+    if (inputsDirty || conflict) {
+      fail("输入或原记录已变化，请先派生新创作或还原修改")
+      return false
+    }
+    if (metaDirty) {
+      fail("请先保存或还原名称与对话链接")
+      return false
+    }
+    return !busy
+  }
+
+  function createNewRun(extraOutputs: Photo[] = []) {
+    const base = {
+      ...current,
+      fields: {
+        ...f,
+        ...(activeRun && allRuns.some((run) => run.id === activeRun.id)
+          ? { parent: activeRun.id }
+          : {}),
+        provider: f.provider || "GPT",
+        model:
+          f.model ||
+          (web(f) ? (f.provider || "GPT") + " Image" : isExternalHandoff(f) ? "" : "GPT Image"),
+        count: f.count || "1",
+      },
+    }
+    const created = {
+      ...task(base),
+      outputs: extraOutputs,
+      ...(current.meta?.conversation
+        ? { meta: { conversation: current.meta.conversation } }
+        : {}),
+    }
+    const error = invalid(created, items)
+    if (error) {
+      fail(error)
+      return null
+    }
+    commit(created, () => {
+      for (const p of extraOutputs) {
+        if (p.src.startsWith("blob:")) URL.revokeObjectURL(p.src)
+      }
+      resetSession(created.id)
+      setHandoffNotice(activeRun ? "已派生为新创作" : "已创建创作任务")
+      if (!activeRun) drafts.fresh({
+        ...blank("recipe"),
+        fields: {
+          project: f.project || "", scene: f.scene || "",
+          provider: created.fields.provider,
+          model: created.fields.model,
+          count: "1",
+        },
       })
-    : resolved
-  const choices = items.filter(
-    (i) =>
-      i.kind === picker &&
-      (i.kind !== "reference" || availableRefs.includes(i)) &&
-      (i.kind !== "prompt" || (!!i.fields.prompt && !i.fields.fragment)) &&
-      [i.name, i.fields.tags, i.fields.prompt, ...i.photos.map(caption)]
-        .join(" ")
-        .toLowerCase()
-        .includes(query.trim().toLowerCase())
-  )
-  const setPhotos = (photos: Photo[]) =>
-    set({ ...draft, photos, fields: referenceVariables(f, photos) })
+    })
+    return created
+  }
+
+  function saveRunMeta() {
+    if (!activeRun || !runDraft || conflict) return
+    const nextName = runDraft.name.trim()
+    if (!nextName) {
+      fail("请填写创作名称")
+      return
+    }
+    const next: Item = {
+      ...activeRun,
+      name: nextName,
+      meta: {
+        ...activeRun.meta,
+        ...(runDraft.meta?.conversation !== undefined
+          ? { conversation: runDraft.meta.conversation.trim() }
+          : {}),
+      },
+    }
+    commit(next, () => {
+      setRunDraft(null)
+      setHandoffNotice("已保存名称与对话链接")
+    })
+  }
+
+  function forkAsNewRun() {
+    createNewRun([])
+  }
+
+  async function copyReferenceImages() {
+    if (!canDeliver()) return
+    if (activePhotos.some((p) => p.crop)) return fail("含局部裁剪图，请使用 ZIP 导出")
+    const ids = activePhotos
+      .filter((p) => !p.src.startsWith("blob:"))
+      .map((p) => p.src)
+    if (!activePhotos.length) {
+      setHandoffNotice("请先选择角色或添加参考图")
+      return
+    }
+    if (ids.length !== activePhotos.length) {
+      setHandoffNotice(
+        isRun
+          ? "存在尚未保存的本地图片，请先点击「派生新创作」后再复制"
+          : "存在尚未保存的本地图片，请先点击「创建创作任务」后再复制"
+      )
+      return
+    }
+    setCopyingImages(true)
+    try {
+      const res = await operation<{ count: number }>("copyAssets", { ids })
+      if (activeRun && statusOf(activeRun) === "待执行") {
+        commit(mark(activeRun, { state: "已导出" }))
+      }
+      setHandoffNotice(
+        `已复制 ${res.count} 张有序原图到剪贴板，切到 ${f.provider || "外部工具"} 按 Ctrl+V 粘贴`
+      )
+    } catch (e) {
+      setHandoffNotice(e instanceof Error ? e.message : "复制参考图失败")
+    } finally {
+      setCopyingImages(false)
+    }
+  }
+
+  async function copyPromptText() {
+    if (!canDeliver()) return
+    const text = isExternalHandoff(f) ? webText : resolved
+    if (!text.trim()) {
+      setHandoffNotice("请先填写画面描述")
+      return
+    }
+    try {
+      await navigator.clipboard.writeText(text)
+      setHandoffNotice("已复制提示词，切到对话按 Ctrl+V 粘贴")
+    } catch {
+      setHandoffNotice("复制失败，请手动复制下方预览")
+    }
+  }
+
+  function receiveOutputs(files: FileList | null) {
+    if (!files?.length || !canDeliver()) return
+    const valid = [...files].filter(isSupportedMediaFile)
+    if (!valid.length) {
+      setHandoffNotice("请粘贴或拖入 JPEG/PNG/WebP 图片或 MP4/WebM/MOV 视频")
+      return
+    }
+    const added: Photo[] = valid.map((file) => {
+      const video = isVideoFile(file)
+      return {
+        src: URL.createObjectURL(file),
+        detail: file.name || (video ? "网页视频" : "网页成片"),
+        origin: activeRun?.id || "",
+        role: "成片",
+        ...(video ? { mediaType: "video" } : {}),
+      }
+    })
+    if (activeRun) {
+      const base = runDraft || activeRun
+      const nextOutputs = [...base.outputs, ...added]
+      const staleStates = ["待执行", "已导出", "已提交", "执行中", "待回填"]
+      const nextMeta = { ...activeRun.meta }
+      if (nextMeta.state && staleStates.includes(nextMeta.state)) {
+        delete nextMeta.state
+      }
+      const next: Item = {
+        ...activeRun,
+        meta: nextMeta,
+        outputs: nextOutputs,
+      }
+      commit(next, () => {
+        for (const p of added) URL.revokeObjectURL(p.src)
+        setHandoffNotice(`已回填 ${added.length} 项成片，可在中栏对照选片`)
+      })
+    } else {
+      createNewRun(added)
+    }
+  }
+
+  const pickerChoices = useMemo(() => {
+    if (!picker) return []
+    const q = pickerQuery.trim().toLowerCase()
+    const pool =
+      picker === "reference"
+        ? availableReferences(items)
+        : items.filter((i) => i.kind === picker && !i.shelf)
+    return pool.filter(
+      (i) =>
+        !q ||
+        i.name.toLowerCase().includes(q) ||
+        (i.fields.tags || "").toLowerCase().includes(q) ||
+        (i.fields.prompt || "").toLowerCase().includes(q)
+    )
+  }, [picker, pickerQuery, items])
+
+  const webHome =
+    f.provider === "Gemini"
+      ? "https://gemini.google.com/app"
+      : f.provider === "GPT"
+        ? "https://chatgpt.com/"
+        : ""
+  const conversationLink = current.meta?.conversation || f.conversation || ""
+  const hasHttpLink = /^https?:\/\//i.test(conversationLink.trim())
+  const canResumeWeb =
+    hasHttpLink && (!webHome || (conversationLink.startsWith(webHome) && conversationLink !== webHome))
+  const externalHandoff = isExternalHandoff(f)
+  const externalLabel =
+    f.provider === "GPT" || f.provider === "Gemini"
+      ? f.provider
+      : f.provider && f.provider !== "手动"
+        ? f.provider
+        : "外部工具"
+
+  const activeRunIndex = activeRunId
+    ? allRuns.findIndex((r) => r.id === activeRunId)
+    : -1
+
+  function stepRun(delta: -1 | 1) {
+    if (!allRuns.length) return
+    const nextIdx =
+      activeRunIndex < 0
+        ? 0
+        : Math.max(0, Math.min(allRuns.length - 1, activeRunIndex + delta))
+    const target = allRuns[nextIdx]
+    if (target) {
+      if (!switchRun(target.id)) return
+      setHandoffNotice("")
+    }
+  }
+
   return (
-    <main className="ic-studio" inert={busy}>
-      <div className="ic-top">
-        <Tools>
-          <Projects
-            items={items}
-            value={f}
-            change={(v) => params({ ...f, ...v })}
-            persist={persist}
-            problem={problem}
-          />
-          <Choose
-            label="创作模式"
-            value={f.creationMode || channels[0]}
-            options={channels}
-            change={(creationMode) => params({ ...f, creationMode })}
-          />
-          <select
-            aria-label="切换草稿"
-            className="ir-select"
-            value={drafts.key}
-            onChange={(e) => {
-              drafts.select(e.target.value)
-              display(undefined)
-            }}
+    <main className="iw-studio-v2" data-pane={mobilePane}
+      data-image-edited={dirty} data-studio-dirty={dirty}>
+      <div className="iw-studio-v2-tabs" role="tablist" aria-label="创作视图切换">
+        {(
+          [
+            { key: "controls", label: "创作配置" },
+            {
+              key: "canvas",
+              label: activeRun?.outputs.length
+                ? `成片对照 (${activeRun.outputs.length})`
+                : "成片对照",
+            },
+          ] as const
+        ).map((tab) => (
+          <button
+            key={tab.key}
+            type="button"
+            role="tab"
+            aria-selected={mobilePane === tab.key}
+            onClick={() => setMobilePane(tab.key)}
+            className={
+              "rounded-md px-2 py-1.5 text-xs font-medium transition-colors " +
+              (mobilePane === tab.key
+                ? "bg-primary text-primary-foreground"
+                : "bg-muted/60 text-muted-foreground hover:text-foreground")
+            }
           >
-            {!drafts.rows.some((r) => r.id === drafts.key) && (
-              <option value={drafts.key}>空白草稿</option>
-            )}
-            {drafts.rows.map((r) => (
-              <option key={r.id} value={r.id}>
-                {r.name}
-              </option>
-            ))}
-          </select>
-          <Action
-            on={() => {
-              drafts.fresh({
-                ...blank("recipe"),
-                fields: {
-                  ...blank("recipe").fields,
-                  project: f.project || "",
-                  scene: f.scene || "",
-                },
-              })
-              display(undefined)
-            }}
-          >
-            新草稿
-          </Action>
-          {drafts.message && (
-            <span role="status" className="ig-sub">
-              {drafts.message}
-            </span>
-          )}
-        </Tools>
-        <div className="ic-mobile">
-          {["画布", "素材", "参数"].map((k) => (
-            <Action key={k} active={k === panel} on={() => pane(k)}>
-              {k}
-            </Action>
-          ))}
-        </div>
-        <div className="ic-desktop">
-          <Action active={!hideLeft} on={() => left(!hideLeft)}>
-            素材
-          </Action>
-          <input
-            aria-label="素材栏宽度"
-            type="range"
-            min="212"
-            max="350"
-            value={width}
-            onChange={(e) => size(+e.target.value)}
-          />
-          <Action active={!hideRight} on={() => hide(!hideRight)}>
-            参数
-          </Action>
-          <input
-            aria-label="参数栏宽度"
-            type="range"
-            min="220"
-            max="360"
-            value={right}
-            onChange={(e) => resize(+e.target.value)}
-          />
-        </div>
+            {tab.label}
+          </button>
+        ))}
       </div>
-      <div
-        className="iw-studio"
-        data-panel={panel}
-        data-left={hideLeft}
-        data-right={hideRight}
-        style={{
-          gridTemplateColumns:
-            (hideLeft ? "" : width + "px ") +
-            "minmax(0,1fr)" +
-            (hideRight ? "" : " " + right + "px"),
-        }}
-      >
-        <aside className="iw-panel">
-          <div className="flex flex-wrap items-center justify-between gap-1">
-            <strong>人物与参考</strong>
-            {choose("character", character ? "更换角色" : "选择角色")}
-          </div>
-          {items
-            .filter(
-              (i) =>
-                preset?.fields.characters?.split(",").includes(i.id) &&
-                i.kind === "character" &&
-                i.id !== f.character
-            )
-            .map((i) => (
+
+      {/* Left Pane: Controls, Inputs, Prompt & Handoff */}
+      <aside className="iw-studio-v2-controls">
+        {/* Compact Run Switcher Bar */}
+        <div className="flex items-center gap-1.5">
+          <Button
+            size="sm"
+            variant="outline"
+            className="min-w-0 flex-1 justify-between"
+            onClick={() => setQueueOpen(true)}
+            title="切换历史创作记录"
+          >
+            <span className="flex min-w-0 items-center gap-1.5 truncate">
+              <History className="size-3.5 shrink-0 text-muted-foreground" />
+              <span className="truncate">
+                {isRun ? current.name || "当前创作" : "新建草稿"}
+              </span>
+            </span>
+            <span className="shrink-0 text-[11px] text-muted-foreground">
+              {allRuns.length}
+            </span>
+          </Button>
+          {allRuns.length > 1 && (
+            <div className="flex shrink-0 items-center">
               <Button
-                key={i.id}
-                variant="outline"
-                size="sm"
-                onClick={() => applySource(i)}
+                size="icon-sm"
+                variant="ghost"
+                disabled={activeRunIndex <= 0}
+                onClick={() => stepRun(-1)}
+                title="上一条创作"
+                aria-label="上一条创作"
               >
-                推荐角色 · {i.name}
+                <ChevronLeft className="size-4" />
               </Button>
-            ))}
-          {f.characterName && (
-            <div className="grid min-w-0 gap-2 rounded-lg bg-muted/45 p-3">
-              <div className="flex min-w-0 items-center justify-between">
-                <span className="truncate">{f.characterName}</span>
-                <Button
-                  variant="ghost"
-                  size="xs"
-                  onClick={() =>
-                    set({
-                      ...draft,
-                      photos: photos.filter((p) => !belongsTo(p, character)),
-                      fields: {
-                        ...releaseCharacter(),
-                        character: "",
-                        characterName: "",
-                        characterRev: "",
-                        identity: "",
-                        characterParams: "",
-                        negative: characterSettings(f).negative,
-                        characterNegative: "",
-                      },
-                    })
-                  }
-                >
-                  移除
-                </Button>
-              </div>
-              {character && character.photos.length > 3 && (
-                <Input
-                  value={portraitFilter}
-                  placeholder="角度、年龄或造型"
-                  onChange={(e) => filterPortrait(e.target.value)}
-                />
-              )}
-              {character && (
-                <div className="grid max-h-64 grid-cols-3 gap-1 overflow-auto">
-                  {character.photos
-                    .filter(
-                      (p) => available(p) && caption(p).includes(portraitFilter)
-                    )
-                    .map((p, i) => {
-                      const active = photos.some(
-                        (v) => v.src === p.src && belongsTo(v, character)
-                      )
-                      return (
-                        <button
-                          key={i}
-                          title={caption(p)}
-                          className="relative aspect-square overflow-hidden rounded-md"
-                          onClick={() =>
-                            setPhotos(
-                              active
-                                ? photos.filter(
-                                    (v) =>
-                                      v.src !== p.src ||
-                                      !belongsTo(v, character)
-                                  )
-                                : [
-                                    ...photos,
-                                    { ...p, origin: p.origin || character.id },
-                                  ]
-                            )
-                          }
-                        >
-                          <Picture photo={p} className="object-cover" />
-                          {active && (
-                            <Check className="absolute top-1 right-1 size-4 rounded-full bg-primary p-0.5 text-white" />
-                          )}
-                        </button>
-                      )
-                    })}
-                </div>
-              )}
-              {character &&
-                portraitFilter &&
-                !character.photos.some(
-                  (p) => available(p) && caption(p).includes(portraitFilter)
-                ) && <span className="text-xs">无匹配图片</span>}
-              {text("identity", "人物描述", true)}
+              <Button
+                size="icon-sm"
+                variant="ghost"
+                disabled={activeRunIndex >= allRuns.length - 1}
+                onClick={() => stepRun(1)}
+                title="下一条创作"
+                aria-label="下一条创作"
+              >
+                <ChevronRight className="size-4" />
+              </Button>
             </div>
           )}
-          <Direction {...props} />
-          <div className="flex flex-wrap gap-2">
-            {choose("reference", "素材库")}
-            <Upload role="姿势" add={(p) => setPhotos([...photos, ...p])}>
-              本机
-            </Upload>
-          </div>
-          {character &&
-            availableRefs
-              .filter((r) => recommended(r, character))
-              .map((r) => (
-                <Button
-                  variant="outline"
-                  key={r.id}
-                  className="max-w-full"
-                  onClick={() => set(addReference(draft, r))}
-                >
-                  <span className="truncate">推荐 · {r.name}</span>
-                </Button>
-              ))}
-          {suggested.map((r) => (
+          <Button size="sm" disabled={busy} onClick={startNewCreation} title="新建空白草稿" aria-label="新建空白草稿">
+            <Plus className="size-3.5" />
+            新建
+          </Button>
+          {activeRun && (
             <Button
+              size="icon-sm"
               variant="outline"
-              key={r.id}
-              onClick={() => set(apply(draft, r, items))}
+              title={`复制创作链接（ID: ${activeRun.id}）`}
+              aria-label="复制创作链接"
+              onClick={async () => {
+                const share = `${window.location.origin}${window.location.pathname}${window.location.search}#studio/${activeRun.id}`
+                try {
+                  await navigator.clipboard.writeText(share)
+                  setHandoffNotice(`已复制创作链接（${activeRun.id.slice(0, 8)}）`)
+                } catch {
+                  setHandoffNotice(`创作 ID：${activeRun.id}`)
+                }
+              }}
             >
-              预设推荐 · {r.name}
+              <Link2 className="size-3.5" />
             </Button>
-          ))}
-          <Inputs
-            studio
-            photos={photos}
-            change={setPhotos}
-            view={(p) => {
-              display(undefined)
-              select(keyOf(p))
-              view(p)
+          )}
+        </div>
+
+        <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+          {activeRun ? (
+            <Button size="xs" variant="outline" disabled={busy} onClick={() => {
+              if (switchRun(null)) setHandoffNotice("")
+            }}>返回当前草稿</Button>
+          ) : (
+            <select aria-label="切换草稿" className="ir-select max-w-full" disabled={busy}
+              value={drafts.key} onChange={(e) => void drafts.select(e.target.value)}>
+              {!drafts.rows.some((r) => r.id === drafts.key) &&
+                <option value={drafts.key}>空白草稿</option>}
+              {drafts.rows.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
+            </select>
+          )}
+          {drafts.message && <span role="status" className="ig-sub">{drafts.message}</span>}
+        </div>
+        <div className="flex min-w-0 flex-wrap items-center gap-1.5 [&_select]:max-w-full">
+          <Projects items={items} value={f} change={(v) => updateFields({ ...f, ...v })}
+            persist={persist} problem={problem} />
+        </div>
+        {conflict && <div role="alert">原记录已更新或移除，已保留本地修改。请派生新创作或还原。</div>}
+
+        {/* Title & Character Row */}
+        <div className="grid gap-2">
+          <Input
+            aria-label="创作名称"
+            className="h-9 font-medium"
+            placeholder="为这次创作命名（如：小曼 · 居家自拍）"
+            value={current.name}
+            onChange={(e) => updateCurrent({ ...current, name: e.target.value })}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && isRun && metaDirty && !inputsDirty && !busy) {
+                e.preventDefault()
+                saveRunMeta()
+              }
             }}
           />
-        </aside>
-        <section className="flex min-w-0 flex-col gap-4 p-4 lg:p-5">
-          <div className="flex flex-wrap items-center gap-2">
-            <Input
-              aria-label="创作名称"
-              className="min-w-32 flex-1"
-              placeholder="为这次创作命名"
-              value={draft.name}
-              onChange={(e) => set({ ...draft, name: e.target.value })}
-            />
-            {choose("recipe", "载入方案")}
+          <div className="flex flex-wrap items-center gap-1.5">
+            <Button
+              size="xs"
+              variant={character ? "secondary" : "outline"}
+              onClick={() => pick("character")}
+            >
+              <UserRound className="size-3.5" />
+              {character ? character.name : "选择角色"}
+            </Button>
+            {character && (
+              <Button
+                size="xs"
+                variant="outline"
+                onClick={() => setCharPhotosOpen(true)}
+              >
+                角色图库 ({character.photos.filter(available).length})
+              </Button>
+            )}
+            <Button
+              size="xs"
+              variant="outline"
+              onClick={() => pick("recipe")}
+            >
+              载入方案
+            </Button>
+            {activeRun && (
+              <span
+                className={
+                  "ml-auto rounded px-1.5 py-0.5 text-[10px] font-medium " +
+                  (statusTone[statusOf(activeRun)] || "bg-muted text-muted-foreground")
+                }
+              >
+                {statusOf(activeRun)}
+              </span>
+            )}
           </div>
-          {f.creationMode === "分步创作" && <Steps {...props} />}
+        </div>
+
+        {/* Save / Fork Action Bar */}
+        {isRun ? (
+          inputsDirty || conflict ? (
+            <div className="grid gap-1.5 rounded-lg border border-amber-500/40 bg-amber-500/10 p-2.5">
+              <p className="text-xs text-amber-800 dark:text-amber-200">
+                输入已改动（已有记录保持不可变）
+              </p>
+              <div className="flex flex-wrap gap-1.5">
+                <Button size="xs" disabled={busy} onClick={forkAsNewRun}>
+                  <GitBranch className="size-3.5" />
+                  派生新创作
+                </Button>
+                <Button
+                  size="xs"
+                  variant="outline"
+                  disabled={busy}
+                  onClick={() => setRunDraft(null)}
+                >
+                  <RotateCcw className="size-3.5" />
+                  还原
+                </Button>
+              </div>
+            </div>
+          ) : metaDirty ? (
+            <div className="flex items-center justify-between gap-2 rounded-lg border border-primary/30 bg-primary/5 p-2">
+              <span className="text-xs text-foreground/85">名称或链接已修改</span>
+              <div className="flex gap-1.5">
+                <Button size="xs" disabled={busy} onClick={saveRunMeta}>
+                  <Save className="size-3.5" />
+                  保存
+                </Button>
+                <Button
+                  size="xs"
+                  variant="ghost"
+                  disabled={busy}
+                  onClick={() => setRunDraft(null)}
+                >
+                  还原
+                </Button>
+              </div>
+            </div>
+          ) : null
+        ) : (
+          <Button disabled={busy} onClick={() => createNewRun([])}>
+            <Images className="size-4" />
+            创建创作任务
+          </Button>
+        )}
+
+        {/* Ordered Reference Photos (Compact 3-col Grid) */}
+        <div
+          className="grid gap-2 rounded-xl border bg-card p-3"
+          onDragOver={(e) => e.preventDefault()}
+          onDrop={(e) => {
+            e.preventDefault()
+            const added = [...e.dataTransfer.files]
+              .filter((x) => /^image\/(png|jpeg|webp)$/.test(x.type))
+              .map((x) => ({
+                role: "姿势",
+                origin: "",
+                detail: x.name,
+                src: URL.createObjectURL(x),
+              }))
+            appendUploadedPhotos(added)
+          }}
+        >
+          <div className="flex flex-wrap items-center justify-between gap-1.5">
+            <strong className="text-xs">
+              参考图 ({activePhotos.length}/{photos.length})
+            </strong>
+            <div className="flex items-center gap-1">
+              <Button size="xs" variant="outline" onClick={() => pick("reference")}>
+                <FolderOpen className="size-3" />
+                素材库
+              </Button>
+              <Upload role="姿势" add={appendUploadedPhotos}>
+                <ImagePlus className="size-3" />
+                加图
+              </Upload>
+            </div>
+          </div>
+
+          {photos.length > 0 ? (
+            <div className="grid grid-cols-3 gap-1.5">
+              {photos.map((p, idx) => {
+                const activeOrder = activeOrderMap.get(idx)
+                return (
+                  <div
+                    key={keyOf(p) + idx}
+                    className={
+                      "grid gap-1 rounded-lg border p-1 transition-opacity " +
+                      (p.disabled ? "bg-muted/30 opacity-45" : "bg-background")
+                    }
+                  >
+                    <button
+                      type="button"
+                      onClick={() => view(p)}
+                      title={caption(p)}
+                      className="relative aspect-square w-full overflow-hidden rounded bg-muted"
+                    >
+                      <Picture photo={p} className="h-full w-full object-cover" />
+                      <span
+                        className={
+                          "absolute top-0.5 left-0.5 rounded px-1 py-0.5 text-[10px] font-medium text-white " +
+                          (activeOrder === 1
+                            ? "bg-primary"
+                            : activeOrder
+                              ? "bg-black/75"
+                              : "bg-zinc-600/80")
+                        }
+                      >
+                        {activeOrder === 1 ? "基准1" : activeOrder ?? "停用"}
+                      </span>
+                      <span className="absolute right-0.5 bottom-0.5 max-w-[75%] truncate rounded bg-black/65 px-1 text-[9px] text-white">
+                        {p.role || "参考"}
+                      </span>
+                    </button>
+                    <div className="flex items-center justify-between">
+                      <button
+                        type="button"
+                        disabled={idx === 0}
+                        onClick={() => movePhoto(idx, -1)}
+                        className="rounded p-0.5 hover:bg-muted disabled:opacity-30"
+                        title="左移"
+                      >
+                        <ArrowLeft className="size-3" />
+                      </button>
+                      <button
+                        type="button"
+                        disabled={idx === photos.length - 1}
+                        onClick={() => movePhoto(idx, 1)}
+                        className="rounded p-0.5 hover:bg-muted disabled:opacity-30"
+                        title="右移"
+                      >
+                        <ArrowRight className="size-3" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => togglePhoto(idx)}
+                        className="rounded p-0.5 hover:bg-muted"
+                        title={p.disabled ? "启用" : "停用"}
+                      >
+                        {p.disabled ? <EyeOff className="size-3" /> : <Eye className="size-3" />}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => removePhoto(idx)}
+                        className="rounded p-0.5 text-destructive hover:bg-destructive/10"
+                        title="移除"
+                      >
+                        <Trash2 className="size-3" />
+                      </button>
+                    </div>
+                  </div>
+                )
+              })}
+            </div>
+          ) : (
+            <div className="flex items-center justify-center rounded-lg border border-dashed py-4 text-center text-xs text-muted-foreground">
+              选角色自动带入实拍，或拖入参考图
+            </div>
+          )}
+        </div>
+
+        {/* Prompt Workspace */}
+        <div className="grid gap-2 rounded-xl border bg-card p-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <strong className="truncate text-xs">
+              提示词{f.promptName ? ` · ${f.promptName}` : ""}
+            </strong>
+            <Button size="xs" variant="outline" onClick={() => pick("prompt")}>
+              <Sparkles className="size-3" />
+              提示词库
+            </Button>
+          </div>
+
+          <Textarea
+            rows={5}
+            value={f.prompt || ""}
+            onChange={(e) => updateFields({ ...f, prompt: e.target.value })}
+            placeholder="描写本次服装、场景、动作、光线与画幅…"
+            className="text-xs leading-relaxed"
+          />
+
+          {promptVars.length > 0 && (
+            <div className="grid gap-2">
+              {promptVars.map((k) => (
+                <Field key={k} title={k}>
+                  <Input
+                    value={k === "角色" ? f.characterName || "" : f["var." + k] || ""}
+                    onChange={(e) =>
+                      updateFields(
+                        k === "角色"
+                          ? { ...f, characterName: e.target.value }
+                          : { ...f, ["var." + k]: e.target.value }
+                      )
+                    }
+                    className="h-8 text-xs"
+                  />
+                </Field>
+              ))}
+            </div>
+          )}
+
+          <details className="text-xs text-muted-foreground">
+            <summary className="cursor-pointer select-none hover:text-foreground">
+              查看最终发送文本
+            </summary>
+            <div className="mt-1.5 grid gap-1.5 rounded-lg bg-muted/40 p-2">
+              {f.identity && (
+                <p className="whitespace-pre-wrap">
+                  <strong className="text-foreground">身份：</strong>
+                  {f.identity}
+                </p>
+              )}
+              <p className="whitespace-pre-wrap text-foreground/90">
+                {(externalHandoff ? webText : resolved) || "—"}
+              </p>
+            </div>
+          </details>
+        </div>
+
+        {/* Channel + Handoff */}
+        <div className="grid gap-2.5 rounded-xl border bg-card p-3">
+          <div className="flex items-center justify-between gap-2">
+            <strong className="text-xs">执行与交接</strong>
+            {f.provider &&
+              !["GPT", "Gemini", "手动", "Colab", "本地"].includes(f.provider) && (
+                <span className="truncate rounded bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">
+                  {f.provider}
+                </span>
+              )}
+          </div>
+          <div className="grid grid-cols-4 gap-1 rounded-lg bg-muted/70 p-0.5">
+            {(
+              [
+                { key: "GPT", label: "GPT" },
+                { key: "Gemini", label: "Gemini" },
+                { key: "手动", label: "外部" },
+                { key: "Colab", label: "本地" },
+              ] as const
+            ).map((ch) => {
+              const active =
+                ch.key === "Colab"
+                  ? isLocalEngine(f.provider)
+                  : ch.key === "手动"
+                    ? externalHandoff && !web(f)
+                    : f.provider === ch.key
+              return (
+                <button
+                  key={ch.key}
+                  type="button"
+                  onClick={() => setChannel(ch.key)}
+                  className={
+                    "rounded-md px-1.5 py-1 text-xs font-medium transition-colors " +
+                    (active
+                      ? "bg-background text-foreground shadow-xs"
+                      : "text-muted-foreground hover:text-foreground")
+                  }
+                >
+                  {ch.label}
+                </button>
+              )
+            })}
+          </div>
+
+          {externalHandoff ? (
+            <div className="grid gap-2">
+              <div className="grid grid-cols-2 gap-1.5">
+                <Button
+                  size="sm"
+                  disabled={busy || copyingImages || !activePhotos.length}
+                  onClick={copyReferenceImages}
+                >
+                  <Copy className="size-3.5" />
+                  {copyingImages ? "复制中…" : `复制图 (${activePhotos.length})`}
+                </Button>
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  disabled={!resolved}
+                  onClick={copyPromptText}
+                >
+                  <Clipboard className="size-3.5" />
+                  复制提示词
+                </Button>
+              </div>
+              <div className="flex items-center gap-1.5">
+                <Input
+                  value={conversationLink}
+                  onChange={(e) => {
+                    const val = e.target.value
+                    if (activeRun && runDraft) {
+                      setRunDraft({
+                        ...runDraft,
+                        meta: { ...runDraft.meta, conversation: val },
+                      })
+                    } else {
+                      updateFields({ ...f, conversation: val })
+                    }
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" && isRun && metaDirty && !inputsDirty && !busy) {
+                      e.preventDefault()
+                      saveRunMeta()
+                    }
+                  }}
+                  placeholder="对话/工具链接（可选）"
+                  className="h-8 flex-1 text-xs"
+                />
+                {(webHome || canResumeWeb) && (
+                  <a
+                    target="_blank"
+                    rel="noreferrer"
+                    href={canResumeWeb ? conversationLink : webHome}
+                    className="inline-flex h-8 shrink-0 items-center gap-1 rounded-md border px-2.5 text-xs font-medium hover:bg-accent"
+                  >
+                    <ExternalLink className="size-3.5" />
+                    打开
+                  </a>
+                )}
+              </div>
+            </div>
+          ) : (
+            <div className="grid gap-2">
+              <div className="flex items-center justify-between gap-2">
+                {f.presetName ? (
+                  <span className="truncate text-xs font-medium text-primary">
+                    {f.presetName}
+                  </span>
+                ) : (
+                  <span className="text-xs text-muted-foreground">模型参数</span>
+                )}
+                <Button size="xs" variant="outline" onClick={() => pick("preset")}>
+                  选用预设
+                </Button>
+              </div>
+              <ModelParams items={items} f={f} set={updateFields} />
+              <Button
+                size="xs"
+                variant="outline"
+                onClick={() => open(asPreset(current, items))}
+              >
+                另存为预设
+              </Button>
+            </div>
+          )}
+
+          {/* Compact Paste / Drop Backfill Zone */}
           <div
-            className="iw-canvas"
+            tabIndex={0}
             onDragOver={(e) => e.preventDefault()}
             onDrop={(e) => {
               e.preventDefault()
-              const added = [...e.dataTransfer.files]
-                .filter((x) => /^image\/(png|jpeg|webp)$/.test(x.type))
-                .map((x) => ({
-                  role: "原图",
-                  origin: "",
-                  detail: x.name,
-                  src: URL.createObjectURL(x),
-                }))
-              if (added.length) setPhotos([...photos, ...added])
+              receiveOutputs(e.dataTransfer.files)
             }}
+            onPaste={(e) => receiveOutputs(e.clipboardData.files)}
+            className="flex cursor-pointer items-center justify-center gap-2 rounded-lg border border-dashed bg-muted/20 px-3 py-2.5 text-xs text-muted-foreground transition-colors hover:border-primary/60 hover:bg-muted/35 focus:ring-2 focus:ring-primary focus:outline-none"
           >
-            {hero ? (
-              <button
-                className="absolute inset-0 h-full w-full p-4"
-                onClick={() => view(hero)}
-              >
-                <Picture photo={hero} className="object-contain" />
-                <span className="absolute bottom-3 left-3 max-w-[80%] truncate rounded-md bg-black/60 px-2 py-1 text-xs text-white">
-                  {caption(hero)}
-                </span>
-              </button>
-            ) : (
-              <div className="flex flex-col items-center gap-3 text-muted-foreground">
-                <Aperture size={44} strokeWidth={1.15} />
-                <span>选择角色或参考图开始创作</span>
-                <Upload role="原图" add={(p) => setPhotos([...photos, ...p])}>
-                  导入图片
-                </Upload>
-              </div>
-            )}
+            <ImagePlus className="size-4 shrink-0 opacity-70" />
+            <span>拖入图片/视频成片，或点此 Ctrl+V 回填</span>
           </div>
-          <Tools>
-            <Action active={!result} on={() => display(undefined)}>
-              输入 · {activePhotos.length}
-            </Action>
-            {!!results.length && (
-              <Action
-                active={!!result}
-                on={() => display((matching || results[0]).outputs[0])}
-              >
-                {matching ? "对应结果" : "最近结果"}
-              </Action>
-            )}
-            {results.length > 1 && (
-              <Action on={() => show("compare")}>效果对比</Action>
-            )}
-            {hero && <Action on={() => view(hero)}>大图</Action>}
-            <Action on={records}>生成记录</Action>
-          </Tools>
-          {photos.length > 0 && (
-            <div className="flex gap-2 overflow-auto p-1">
-              {photos.map((p, i) => (
-                <button
-                  key={i}
-                  title={p.role}
-                  className={
-                    "size-14 shrink-0 overflow-hidden rounded-md " +
-                    (p === hero ? "ring-2 ring-primary ring-offset-1" : "")
+        </div>
+
+        {handoffNotice && (
+          <p
+            role="status"
+            className="rounded-lg bg-primary/10 px-2.5 py-2 text-xs text-primary"
+          >
+            {handoffNotice}
+          </p>
+        )}
+
+        {review.errors.length > 0 && (
+          <p role="alert" className="text-xs text-destructive">
+            {review.errors.join(" · ")}
+          </p>
+        )}
+
+        {/* Progressive Disclosure: Advanced Options */}
+        <div className="grid gap-2 border-t pt-2">
+          <button
+            type="button"
+            onClick={() => setShowAdvanced((v) => !v)}
+            className="flex items-center justify-between text-xs font-medium text-muted-foreground hover:text-foreground"
+          >
+            <span className="flex items-center gap-1.5">
+              <SlidersHorizontal className="size-3.5" />
+              高级参数与工具
+            </span>
+            <ChevronDown
+              className={
+                "size-3.5 transition-transform " +
+                (showAdvanced ? "rotate-180" : "")
+              }
+            />
+          </button>
+
+          {showAdvanced && (
+            <div className="grid gap-2.5 pt-1">
+              <Field title="负面提示词">
+                <Textarea
+                  rows={2}
+                  value={f.negative || ""}
+                  onChange={(e) =>
+                    updateFields({ ...f, negative: e.target.value })
                   }
-                  onClick={() => {
-                    display(undefined)
-                    select(keyOf(p))
+                  className="text-xs"
+                />
+              </Field>
+              <div className="grid grid-cols-2 gap-2">
+                <Field title="画幅 / 尺寸">
+                  <Input
+                    value={f.size || ""}
+                    onChange={(e) => updateFields({ ...f, size: e.target.value })}
+                    placeholder="2:3"
+                    className="h-8 text-xs"
+                  />
+                </Field>
+                <Field title="生成数量">
+                  <Input
+                    value={f.count || "1"}
+                    onChange={(e) => updateFields({ ...f, count: e.target.value })}
+                    className="h-8 text-xs"
+                  />
+                </Field>
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                <Button size="xs" variant="outline" onClick={() => show("recipe")}>
+                  <Save className="size-3.5" />
+                  存为方案
+                </Button>
+                <Button size="xs" variant="outline" onClick={() => show("batch")}>
+                  批量与对照
+                </Button>
+                <Button
+                  size="xs"
+                  variant="outline"
+                  onClick={async () => {
+                    try {
+                      if (!canDeliver()) return
+                      await exportTasks([current], false, web(f))
+                      setHandoffNotice("已导出 ZIP 素材包")
+                    } catch (e) {
+                      setHandoffNotice(String(e))
+                    }
                   }}
                 >
-                  <Picture photo={p} className="object-cover" />
-                </button>
-              ))}
+                  <Download className="size-3.5" />
+                  导出 ZIP
+                </Button>
+                <Button size="xs" variant="ghost" onClick={records}>
+                  <History className="size-3.5" />
+                  全部记录
+                </Button>
+              </div>
             </div>
           )}
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <strong className="truncate">{f.promptName || "提示词"}</strong>
-            {f.promptId && (
-              <span className="ig-sub">
-                v{f.promptRev} · {f.adaptation || "历史快照"}
-              </span>
-            )}
-            {choose("prompt", "提示词库")}
-          </div>
-          <Blocks {...props} />
-          {text(
-            "prompt",
-            "画面描述",
-            true,
-            "描写画面，使用 {{角色}}、{{场景}} 等变量"
-          )}
-          {vars.map((k) =>
-            k === "角色" ? (
-              text("characterName", k)
-            ) : f["options." + k] ? (
-              <Field key={k} title={k}>
-                <Choose
-                  label={k}
-                  options={Array.from(
-                    new Set([
-                      "",
-                      f["var." + k] || "",
-                      ...f["options." + k].split(/[,，]/),
-                    ])
-                  )}
-                  value={f["var." + k] || ""}
-                  change={(v) => params({ ...f, ["var." + k]: v })}
-                />
-              </Field>
-            ) : (
-              text("var." + k, k)
-            )
-          )}
-          {items
-            .filter(
-              (i) =>
-                preset?.fields.prompts?.split(",").includes(i.id) &&
-                i.kind === "prompt" &&
-                i.id !== f.promptId
-            )
-            .map((i) => (
-              <Button
-                key={i.id}
-                variant="outline"
-                size="sm"
-                onClick={() => applySource(i)}
-              >
-                推荐提示词 · {i.name}
-              </Button>
-            ))}
-          {text("negative", "负面提示词")}
-          {f.parent && (
-            <div className="im-box">
-              <b>
-                {web(f) && f.round
-                  ? "网页第 " + f.round + " 轮"
-                  : "基于前序任务"}
-              </b>
-              {text("preserve", "保留要求")}
-              {text("modify", "本轮修改", true)}
-            </div>
-          )}
-          <div className="rounded-lg border p-3">
-            <div className="flex items-center justify-between text-xs text-muted-foreground">
-              实际提示词
-              <Button
-                size="xs"
-                variant="ghost"
-                disabled={!resolved}
-                onClick={async () => {
-                  try {
-                    await navigator.clipboard.writeText(actualPrompt)
-                    copy(true)
-                    setTimeout(() => copy(false), 1600)
-                  } catch {
-                    fail("复制失败，请手动选择文本")
-                  }
-                }}
-              >
-                <Clipboard />
-                {copied ? "已复制" : "复制"}
-              </Button>
-            </div>
-            <p className="mt-1 text-sm whitespace-pre-wrap">
-              {actualPrompt || "—"}
+        </div>
+      </aside>
+
+      {/* Right Pane: Hero Comparison & Picking Canvas */}
+      <section className="iw-studio-v2-canvas">
+        {activeRun ? (
+          <StudioCompare
+            run={activeRun}
+            character={character}
+            baselinePhotos={baselinePhotos}
+            busy={busy}
+            view={view}
+            onSave={(next) => { if (canDeliver()) commit(next) }}
+            onReceiveOutputs={receiveOutputs}
+            onIterate={dirty ? undefined : iterateOutput}
+            onPromote={promoteOutput}
+          />
+        ) : (
+          <div
+            tabIndex={0}
+            onDragOver={(e) => e.preventDefault()}
+            onDrop={(e) => {
+              e.preventDefault()
+              receiveOutputs(e.dataTransfer.files)
+            }}
+            onPaste={(e) => receiveOutputs(e.clipboardData.files)}
+            className="flex h-full min-h-72 flex-col items-center justify-center gap-2 rounded-xl border border-dashed bg-card/50 p-8 text-center text-sm text-muted-foreground transition-colors hover:border-primary/60 focus:ring-2 focus:ring-primary focus:outline-none"
+          >
+            <ImagePlus className="size-8 opacity-50" />
+            <p className="font-medium text-foreground/85">新建创作模式</p>
+            <p className="max-w-md text-xs">
+              在左侧配置角色与提示词后点击「创建创作任务」，或直接把生成的图片/视频拖到这里（或 Ctrl+V 粘贴）自动建档并进入对照选片。
             </p>
-            {!web(f) && !!activePhotos.length && (
-              <details>
-                <summary>参考说明 · {activePhotos.length}</summary>
-                <p className="text-xs whitespace-pre-wrap">
-                  {inputGuide(policyPhotos(f, activePhotos))}
-                </p>
-              </details>
-            )}
           </div>
-        </section>
-        <aside className="iw-panel">
-          <div className="flex flex-wrap items-center justify-between gap-1">
-            <strong>生成参数</strong>
-            {choose("preset", "选用预设")}
-          </div>
-          {f.presetName && (
-            <p className="text-xs text-primary">{f.presetName}</p>
-          )}
-          {recommendations.map((i) => (
-            <Button
-              variant="outline"
-              size="sm"
-              className="max-w-full"
-              key={i.id}
-              onClick={() => applySource(i)}
-            >
-              <span className="truncate">推荐预设 · {i.name}</span>
-            </Button>
-          ))}
-          <ModelParams items={items} f={f} set={params} />
-          {web(f) ? (
-            <span>{f.provider} 网页 · 手动交接</span>
-          ) : (
-            <>
-              <Field title="创作工具">
-                <Choose
-                  label="创作工具"
-                  value={f.tool || "人像work"}
-                  options={["人像work", "ComfyUI", "其他"]}
-                  change={(tool) => params({ ...f, tool })}
-                />
-              </Field>
-              <Field title="交接渠道">
-                <Choose
-                  label="交接渠道"
-                  value={f.channel || "手动交接"}
-                  options={["手动交接", "Notebook", "脚本", "第三方网页"]}
-                  change={(channel) => params({ ...f, channel })}
-                />
-              </Field>
-            </>
-          )}
-          {layers(f).map(
-            (l, k) =>
-              items.some((i) => i.id === l.id) && (
-                <div key={k} className="ig-tools">
-                  <Action on={() => open(items.find((i) => i.id === l.id)!)}>
-                    LoRA 档案
-                  </Action>
-                  <Action
-                    on={() => {
-                      location.hash = "training/" + l.id
-                    }}
-                  >
-                    训练来源
-                  </Action>
-                </div>
-              )
-          )}
-          <details>
-            <summary>参数来源与提示词组装</summary>
-            <Parts f={f} set={params} />
-            {parameters
-              .filter(
-                (k) =>
-                  f[k] &&
-                  !!parameterNames[k] &&
-                  !["stack", "capabilities", "policy"].includes(k) &&
-                  f[k].length < 70
-              )
-              .map((k) => (
-                <div
-                  key={k}
-                  className="flex justify-between gap-2 py-1 text-xs"
-                >
-                  <span className="break-all">
-                    {parameterNames[k]} · {f[k]}
-                  </span>
-                  {[
-                    "seed",
-                    "cfg",
-                    "steps",
-                    "size",
-                    "weight",
-                    "count",
-                    "precision",
-                  ].includes(k) && (
-                    <label>
-                      <input
-                        type="checkbox"
-                        checked={split(f.locks).includes(k)}
-                        onChange={(e) =>
-                          params({
-                            ...f,
-                            locks: (e.target.checked
-                              ? [...split(f.locks), k]
-                              : split(f.locks).filter((x) => x !== k)
-                            ).join(","),
-                          })
-                        }
-                      />
-                      锁定
-                    </label>
-                  )}
-                  <span className="shrink-0">
-                    {origin[k] === f[k]
-                      ? "角色专属"
-                      : preset?.fields[k] === f[k]
-                        ? "预设"
-                        : "本次配置"}
-                  </span>
-                </div>
-              ))}
-          </details>
-          <div className="ig-tools">
-            {preset && (
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={() => set(apply(draft, preset, items))}
-              >
-                恢复预设
-              </Button>
-            )}
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={() => open(asPreset(draft, items))}
-            >
-              另存预设
-            </Button>
-          </div>
-          {review.errors.length > 0 && (
-            <p role="alert" className="text-sm text-destructive">
-              {review.errors.join(" · ")}
-            </p>
-          )}
-          {review.warnings.length > 0 && (
-            <p className="ig-sub">{review.warnings.join(" · ")}</p>
-          )}
-          {f.characterName && text("characterParams", "角色专属参数", true)}
-          <Field title="创作步骤">
-            <Choose
-              value={f.stage || "直接生成"}
-              options={distinct([
-                ...stages,
-                f.stage,
-                "直接生成",
-                "批量生成",
-                "设定补图",
-                "角色设定",
-                "定妆",
-                "场景设计",
-                "联合生成",
-                "局部修复",
-                "后期调色",
-              ])}
-              change={(stage) => params({ ...f, stage })}
-              label="创作步骤"
-            />
-          </Field>
-        </aside>
-      </div>
-      <div className="ic-submit">
-        <span className="ig-sub">
-          {[
-            f.provider,
-            f.presetName || f.model,
-            activePhotos.length + " 张输入",
-          ]
-            .filter(Boolean)
-            .join(" · ")}
-        </span>
-        <Button variant="outline" onClick={() => show("recipe")}>
-          <Save />
-          保存为方案
-        </Button>
-        <Button variant="outline" onClick={() => show("batch")}>
-          批量与对照
-        </Button>
-        <Button disabled={busy} onClick={submit}>
-          <Images />
-          {["批量创作", "对照实验"].includes(f.creationMode)
-            ? "配置批次"
-            : "创建生成任务"}
-        </Button>
-      </div>
-      <Strip
-        runs={runs}
-        open={open}
-        select={(p) => {
-          display(p)
-          pane("画布")
+        )}
+      </section>
+
+      {/* Run Switcher Dialog */}
+      <RunSwitcherDialog
+        open={queueOpen}
+        onOpenChange={setQueueOpen}
+        allRunsCount={allRuns.length}
+        filteredRuns={filteredRuns}
+        activeRunId={activeRunId || ""}
+        queueQuery={queueQuery}
+        setQueueQuery={setQueueQuery}
+        queueTab={queueTab}
+        setQueueTab={setQueueTab}
+        queueCounts={queueCounts}
+        onSelectRun={(runId) => {
+          if (!switchRun(runId)) return
+          setHandoffNotice("")
+          setQueueOpen(false)
+          setMobilePane("canvas")
         }}
-        branch={(i, p) => {
-          drafts.fresh(apply(draft, i, items, p))
-          display(undefined)
-          pane("画布")
-        }}
+        onOpenRecords={records}
+        onStartNew={startNewCreation}
       />
+
+      {/* Modals */}
       {modal === "recipe" && (
         <RecipeSave
-          {...{ draft, items, commit, problem }}
+          draft={current}
+          items={items}
+          commit={commit}
+          problem={problem}
           close={() => show("")}
         />
       )}
+
       {modal === "batch" && (
         <Batch
-          {...{ draft, items, persist, problem }}
+          draft={current}
+          items={items}
+          persist={persist}
+          problem={problem}
           saveRule={(rule) => {
-            params({ ...f, rule })
+            updateFields({ ...f, rule })
             show("")
           }}
           close={() => show("")}
         />
       )}
-      {modal === "compare" && (
-        <Compare
-          items={items}
-          list={results.slice(0, 8)}
-          open={open}
-          busy={busy}
-          problem={problem}
-          persist={persist}
-          start={drafts.fresh}
-          applyItem={applySource}
-          experiment={() => show("batch")}
-          close={() => show("")}
-          readOnly
-        />
-      )}
-      <Dialog
-        open={!!picker}
-        onOpenChange={(v) => {
-          if (!v) pick(null)
+
+      {/* Character Photos Picker Dialog */}
+      <CharacterPhotosPickerDialog
+        open={charPhotosOpen}
+        onOpenChange={setCharPhotosOpen}
+        character={character}
+        photos={photos}
+        filter={charPhotoFilter}
+        setFilter={setCharPhotoFilter}
+        onTogglePhoto={(p, active) =>
+          updateCurrent({
+            ...current,
+            photos: active
+              ? photos.filter(
+                  (v) => v.src !== p.src || !belongsTo(v, character)
+                )
+              : [...photos, { ...p, origin: p.origin || character!.id }],
+          })
+        }
+      />
+
+      {/* Generic Resource Picker Dialog */}
+      <ResourcePickerDialog
+        picker={picker}
+        pickerQuery={pickerQuery}
+        setPickerQuery={setPickerQuery}
+        pickerChoices={pickerChoices}
+        onClose={() => {
+          pick(null)
+          setPickerQuery("")
         }}
-      >
-        <DialogContent variant="reader" className="gap-4 p-5">
-          <DialogTitle>选择{picker && labels[picker]}</DialogTitle>
-          <Input
-            value={query}
-            onChange={(e) => search(e.target.value)}
-            placeholder="搜索名称、标签或内容"
-          />
-          <div className="grid min-h-24 gap-2 overflow-auto sm:grid-cols-2">
-            {choices.map((i) => (
-              <button
-                key={i.id}
-                onClick={() => applySource(i)}
-                className="flex min-w-0 items-center gap-3 rounded-lg border p-3 text-left hover:bg-accent"
-              >
-                {i.photos[0] && (
-                  <span className="size-16 shrink-0 overflow-hidden rounded-lg">
-                    <Picture photo={i.photos[0]} className="object-cover" />
-                  </span>
-                )}
-                <span className="grid min-w-0 gap-1">
-                  <strong className="truncate">{i.name}</strong>
-                  <span className="line-clamp-2 text-xs text-muted-foreground">
-                    {i.fields.prompt ||
-                      i.fields.model ||
-                      i.fields.tags ||
-                      (group(i) ? "组合 · " : "") + i.photos.length + " 张图片"}
-                  </span>
-                </span>
-              </button>
-            ))}
-          </div>
-          {!choices.length && (
-            <p>{query ? "没有匹配结果" : "还没有可选内容"}</p>
-          )}
-          {picker && picker !== "recipe" && (
-            <Button
-              onClick={() => {
-                create(picker)
-                pick(null)
-              }}
-            >
-              新建{labels[picker]}
-            </Button>
-          )}
-        </DialogContent>
-      </Dialog>
+        onApplySource={applySource}
+        onCreate={create}
+      />
     </main>
   )
 }

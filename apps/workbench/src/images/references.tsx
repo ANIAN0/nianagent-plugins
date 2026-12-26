@@ -10,11 +10,19 @@ import {
   ChevronDown,
   PanelLeft,
   Heart,
+  ExternalLink,
+  MoreHorizontal,
 } from "lucide-react"
 import { Button } from "@/ui/button"
 import { Input } from "@/ui/input"
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/ui/dropdown-menu"
 import { Action, Gallery, Tools, Modal } from "./gallery"
-import { Choose, Picture, Preview, Field } from "./controls"
+import { Choose, isVideo, Picture, Preview, Field } from "./controls"
 import { MediaLink } from "./media-picker"
 import { operation } from "./client"
 import { actions, ReferenceAction } from "./reference-actions"
@@ -34,7 +42,7 @@ import {
   words,
 } from "./reference-model"
 import { roles, type Photo, type Item, type Fields } from "./model"
-import type { Workspace } from "./characters"
+import type { Workspace } from "./workspace-types"
 
 type Props = Workspace & {
   id: string
@@ -130,7 +138,7 @@ function Detail({
   act,
   ...w
 }: Props & { r: Item; act: (n: string, list: Item[]) => void }) {
-  const { items, open, applyItem, visit, persist } = w
+  const { items, open, openInStudio, applyItem, visit, persist } = w
   const [tab, set] = useState("概览")
   const [preview, show] = useState<Photo | null>(null)
   const [evaluation, evaluate] = useState<Item | null>(null)
@@ -138,6 +146,10 @@ function Detail({
     r.photos.filter((p) => !p.disabled).map(keyOf)
   )
   const runs = used(r, items)
+  const goStudio = (run: Item) => {
+    if (openInStudio) openInStudio(run.id)
+    else open(run)
+  }
   const subjects = items.filter(
     (i) =>
       i.kind === "character" &&
@@ -151,19 +163,32 @@ function Detail({
       (linked(r, i) || runs.some((a) => a.fields.promptId === i.id))
   )
   const sets = items.filter((i) => i !== r && group(i) && linked(r, i))
+  const crops = r.photos.filter((p) => p.crop)
+  const hero = r.photos.find((p) => !p.disabled) || r.photos[0]
   const outputs = runs.flatMap((i) =>
     i.outputs.map((p, j) => ({
       id: i.id + j,
       item: i,
       photo: p,
       title: i.name,
-      info: [i.fields.model, i.fields.weight, "Seed " + (i.fields.seed || "—")]
+      info: [
+        i.fields.characterName,
+        i.fields.model || i.fields.provider,
+        i.fields.weight && "×" + i.fields.weight,
+        i.fields.seed && "Seed " + i.fields.seed,
+      ]
         .filter(Boolean)
         .join(" · "),
       footer: (
-        <Action on={() => evaluate(i)}>
-          评价参考效果{quality(r, i) ? " · " + quality(r, i) + " ★" : ""}
-        </Action>
+        <div className="flex flex-wrap items-center gap-1">
+          <Button size="xs" onClick={() => goStudio(i)}>
+            <ExternalLink className="size-3" />
+            创作页
+          </Button>
+          <Button size="xs" variant="outline" onClick={() => evaluate(i)}>
+            评价{quality(r, i) ? " · " + quality(r, i) + " ★" : ""}
+          </Button>
+        </div>
       ),
     }))
   )
@@ -171,7 +196,16 @@ function Detail({
     .filter((p) => p.required || picked.includes(keyOf(p)))
     .map((p) => ({ ...p, disabled: "" }))
   const launch = () => applyItem({ ...r, photos: chosen })
-  const photos = tab === "局部素材" ? r.photos.filter((p) => p.crop) : r.photos
+  const photos = tab === "局部素材" ? crops : r.photos
+  const tabCounts: Record<string, number | undefined> = {
+    概览: undefined,
+    参考用途: r.photos.length,
+    局部素材: crops.length,
+    关联角色: subjects.length,
+    关联提示词: prompts.length,
+    成片: outputs.length,
+    使用记录: runs.length,
+  }
   const linkCards = (list: Item[]) =>
     list.map((x) => (
       <button
@@ -240,15 +274,24 @@ function Detail({
         {tabs.map((n) => (
           <button key={n} aria-pressed={tab === n} onClick={() => set(n)}>
             {n}
+            {tabCounts[n] !== undefined && (
+              <span className="ml-1 tabular-nums opacity-70">{tabCounts[n]}</span>
+            )}
           </button>
         ))}
       </div>
       {tab === "概览" && (
         <>
           <div className="ir-overview">
-            <button className="ir-hero" onClick={() => show(r.photos[0])}>
-              <Picture photo={r.photos[0]} full className="object-contain" />
-            </button>
+            {hero ? (
+              <button className="ir-hero" onClick={() => show(hero)}>
+                <Picture photo={hero} full className="object-contain" />
+              </button>
+            ) : (
+              <div className="ir-hero flex items-center justify-center text-xs text-muted-foreground">
+                暂无图片
+              </div>
+            )}
             <div className="ir-summary">
               <div className="ir-pills">
                 {unique(
@@ -260,7 +303,7 @@ function Detail({
               <div className="ir-stats">
                 {[
                   [runs.length, "次创作"],
-                  [outputs.length, "张成片"],
+                  [outputs.length, "项成片"],
                   [subjects.length, "个角色"],
                 ].map(([n, t]) => (
                   <div key={t}>
@@ -273,7 +316,7 @@ function Detail({
                 {[
                   ["标签", r.fields.tags],
                   ["收藏夹", r.fields.folders],
-                  ["来源", r.fields.source || r.photos[0].sourceUrl],
+                  ["来源", r.fields.source || hero?.sourceUrl],
                   ["描述", r.note],
                   ["评分", r.fields.score && r.fields.score + " ★"],
                 ]
@@ -285,7 +328,7 @@ function Detail({
                     </div>
                   ))}
               </div>
-              <MediaLink photo={r.photos[0]} />
+              {hero && <MediaLink photo={hero} />}
               <Tools>
                 {items
                   .filter(
@@ -321,7 +364,11 @@ function Detail({
           {outputs.length > 0 && (
             <>
               <strong>最近成片</strong>
-              <Gallery tiles={outputs.slice(0, 6)} size={162} />
+              <Gallery
+                tiles={outputs.slice(0, 6)}
+                size={162}
+                open={(t) => goStudio(t.item)}
+              />
             </>
           )}
         </>
@@ -405,9 +452,29 @@ function Detail({
         <Gallery
           tiles={outputs}
           empty="还没有使用该参考的成片"
-          open={(t) => open(t.item)}
-          previewActions={(t) => (
-            <Action on={() => applyItem(t.item, t.photo)}>继续创作</Action>
+          open={(t) => goStudio(t.item)}
+          previewActions={(t, close) => (
+            <>
+              <Action
+                active
+                on={() => {
+                  close()
+                  goStudio(t.item)
+                }}
+              >
+                在创作页打开
+              </Action>
+              {!isVideo(t.photo) && (
+                <Action
+                  on={() => {
+                    close()
+                    applyItem(t.item, t.photo)
+                  }}
+                >
+                  继续迭代
+                </Action>
+              )}
+            </>
           )}
         />
       )}
@@ -421,19 +488,33 @@ function Detail({
             info: [
               i.fields.characterName,
               i.fields.promptName,
-              i.fields.model,
-              i.outputs.length + " 张成片",
+              i.fields.model || i.fields.provider,
+              i.outputs.length + " 项成片",
               i.meta?.["ref." + r.id + ".note"],
             ]
               .filter(Boolean)
               .join(" · "),
             footer: (
-              <Action disabled={!i.outputs.length} on={() => evaluate(i)}>
-                参考评价{quality(r, i) ? " · " + quality(r, i) + " ★" : ""}
-              </Action>
+              <div className="flex flex-wrap items-center gap-1">
+                <Button size="xs" onClick={() => goStudio(i)}>
+                  <ExternalLink className="size-3" />
+                  创作页
+                </Button>
+                <Button
+                  size="xs"
+                  variant="outline"
+                  disabled={!i.outputs.length}
+                  onClick={() => evaluate(i)}
+                >
+                  评价{quality(r, i) ? " · " + quality(r, i) + " ★" : ""}
+                </Button>
+                <Button size="xs" variant="ghost" onClick={() => open(i)}>
+                  详情
+                </Button>
+              </div>
             ),
           }))}
-          open={(v) => open(v.item)}
+          open={(v) => goStudio(v.item)}
           empty="尚未用于创作"
         />
       )}
@@ -811,19 +892,24 @@ export function References(w: Props) {
                   >
                     {list.every((t) => t.fields.star) ? "取消收藏" : "收藏"}
                   </Action>
-                  <select
-                    className="ir-select"
-                    value=""
-                    aria-label="批量操作"
-                    onChange={(e) => act(e.target.value, list, clear)}
-                  >
-                    <option disabled value="">
+                  <DropdownMenu>
+                    <DropdownMenuTrigger
+                      render={<Button size="sm" variant="outline" />}
+                    >
+                      <MoreHorizontal className="size-4" />
                       批量操作
-                    </option>
-                    {actions.map((n) => (
-                      <option key={n}>{n}</option>
-                    ))}
-                  </select>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="end" className="w-44">
+                      {actions.map((n) => (
+                        <DropdownMenuItem
+                          key={n}
+                          onClick={() => act(n, list, clear)}
+                        >
+                          {n}
+                        </DropdownMenuItem>
+                      ))}
+                    </DropdownMenuContent>
+                  </DropdownMenu>
                   <Action on={() => void inspect(list)}>检查所选</Action>
                 </>
               )

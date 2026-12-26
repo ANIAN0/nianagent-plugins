@@ -5,7 +5,7 @@ import {
   versionFields,
   renderPrompt,
 } from "./model"
-import { apply } from "./studio"
+import { apply } from "./studio-apply"
 import { unzipSync, strFromU8 } from "fflate"
 export const split = (v = "") =>
   v

@@ -69,6 +69,7 @@ export function Dataset({
     set({ ...item, photos: next })
   }
   const add = (list: Photo[]) => {
+    if (list.some((p) => p.mediaType === "video")) return tell("图片训练数据集不能包含视频")
     const seen = new Set(photos.map((p) => p.src + (p.crop || "")))
     const added = list.filter((p) => {
       const key = p.src + (p.crop || "")

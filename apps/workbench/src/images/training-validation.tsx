@@ -1,5 +1,5 @@
 import { useState } from "react"
-import type { Workspace } from "./characters"
+import type { Workspace } from "./workspace-types"
 import { Lab } from "./model-lab"
 import { Tools, Action, Gallery } from "./gallery"
 import { Upload } from "./controls"

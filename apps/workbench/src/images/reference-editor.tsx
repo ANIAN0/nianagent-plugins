@@ -15,7 +15,7 @@ import {
   isIdentity,
   keyOf,
 } from "./reference-model"
-import type { Workspace } from "./characters"
+import type { Workspace } from "./workspace-types"
 
 export function ReferenceEditor({
   initial,

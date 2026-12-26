@@ -1,4 +1,4 @@
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import { ArrowDown, ArrowUp, X, Plus } from "lucide-react"
 import { Action, Modal, Tools } from "./gallery"
 import { Choose, Field, Text, Picture } from "./controls"
@@ -24,9 +24,9 @@ import {
   web,
 } from "./creation"
 import { decode } from "./generation"
-import type { Workspace } from "./characters"
-import { webPrompt } from "./client"
-import { apply } from "./studio"
+import { resolveProjectId, type ProjectDirectory, type Workspace } from "./workspace-types"
+import { operation, webPrompt } from "./client"
+import { apply } from "./studio-apply"
 type Data = { draft: Item; set: (i: Item) => void; items: Item[] }
 export function Projects({
   items,
@@ -42,9 +42,35 @@ export function Projects({
   problem: string
 }) {
   const [edit, show] = useState<Item | null>(null),
-    [error, tell] = useState("")
+    [error, tell] = useState(""),
+    [directory, setDirectory] = useState<ProjectDirectory>(),
+    [retry, reload] = useState(0)
+  const editing = !!edit
+  useEffect(() => {
+    if (!editing) return
+    const controller = new AbortController()
+    operation<ProjectDirectory>("workspaces", {}, controller.signal)
+      .then((res) => {
+        if (!controller.signal.aborted) setDirectory(res)
+      })
+      .catch((e) => {
+        if (!controller.signal.aborted)
+          setDirectory({ available: false, items: [], error: e.message })
+      })
+    return () => controller.abort()
+  }, [editing, retry])
   const list = items.filter((i) => i.kind === "project" && !i.shelf)
   const current = list.find((i) => i.id === value.project)
+  const projects = directory?.items || []
+  const projectId = resolveProjectId(
+    (edit?.fields.projectId ?? edit?.fields.workspaceId ?? "").trim(), projects
+  )
+  const linked = projects.find((p) => p.projectId === projectId)
+  const warning = directory && (!directory.available
+    ? directory.error || "项目名录读取失败"
+    : projectId && !linked?.available
+      ? linked ? "关联项目目录不可用" : "原关联项目已不在名录中"
+      : "")
   return (
     <>
       <select
@@ -76,6 +102,7 @@ export function Projects({
       <Action
         on={() => {
           tell("")
+          setDirectory(undefined)
           show(current || { ...blank("project"), id: crypto.randomUUID() })
         }}
       >
@@ -102,6 +129,39 @@ export function Projects({
             f={{ name: edit.name }}
             set={(v) => show({ ...edit, name: v.name })}
           />
+          <Field title="关联注册项目（可选）">
+            <select
+              aria-label="关联注册项目"
+              className="ir-select w-full"
+              disabled={!directory?.available}
+              value={projectId}
+              onChange={(e) =>
+                show({
+                  ...edit,
+                  fields: { ...edit.fields, projectId: e.target.value },
+                })
+              }
+            >
+              <option value="">不关联项目</option>
+              {projectId && !linked && (
+                <option value={projectId}>
+                  {projectId}（保留原关联）
+                </option>
+              )}
+              {projects.map((w) => (
+                <option key={w.projectId} value={w.projectId} disabled={!w.available}>
+                  {w.label ? `${w.label} · ${w.name}` : w.name}
+                  {!w.available ? "（目录不可用）" : ""}
+                </option>
+              ))}
+            </select>
+            {!directory && <span role="status">读取项目名录中…</span>}
+            {warning && (
+              <div role="alert">
+                {warning} <Action on={() => { setDirectory(undefined); reload((n) => n + 1) }}>重试</Action>
+              </div>
+            )}
+          </Field>
           <Text
             long
             k="scenes"
@@ -143,7 +203,10 @@ export function Projects({
                 return tell("请保留仍有关联的场景，或先批量移出记录和方案")
               const next = {
                 ...edit,
-                fields: { scenes: JSON.stringify(names) },
+                fields: {
+                  scenes: JSON.stringify(names),
+                  ...(projectId ? { projectId } : {}),
+                },
               }
               persist([next], () => {
                 change({

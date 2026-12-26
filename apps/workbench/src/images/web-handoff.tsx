@@ -1,9 +1,14 @@
 import { statusOf, mark } from "./creation"
 import { useState } from "react"
 import { Action, Tools } from "./gallery"
-import { exportTasks, webPrompt } from "./client"
+import { exportTasks, operation, webPrompt } from "./client"
 import { type Item, type Photo } from "./model"
-import { Picture, Text } from "./controls"
+import {
+  isSupportedMediaFile,
+  isVideoFile,
+  Picture,
+  Text,
+} from "./controls"
 
 export function WebHandoff({
   item,
@@ -26,9 +31,7 @@ export function WebHandoff({
   const text = webPrompt(item),
     provider = item.fields.provider
   function receive(files: FileList) {
-    const list = [...files].filter((f) =>
-      /^image\/(jpeg|webp|png)$/.test(f.type)
-    )
+    const list = [...files].filter(isSupportedMediaFile)
     if (list.length)
       add(
         list.map((f) => ({
@@ -36,18 +39,46 @@ export function WebHandoff({
           detail: f.name,
           origin: item.id,
           role: "成片",
+          ...(isVideoFile(f) ? { mediaType: "video" } : {}),
         }))
       )
     tell(
       list.length
-        ? "已添加 " + list.length + " 张，请保存"
-        : "请提供 JPEG、PNG 或 WebP 图片"
+        ? "已添加 " + list.length + " 项成片，请保存"
+        : "请提供 JPEG/PNG/WebP 图片或 MP4/WebM/MOV 视频"
     )
   }
   return (
     <div className="im-box">
       <Tools>
         <strong>{provider} 网页</strong>
+        <Action
+          active
+          on={async () => {
+            const enabled = item.photos.filter((p) => !p.disabled)
+            if (enabled.some((p) => p.crop)) return tell("含局部裁剪图，请使用 ZIP 导出")
+            if (enabled.some((p) => p.src.startsWith("blob:"))) return tell("请先保存全部参考图")
+            const ids = item.photos
+              .filter((p) => !p.disabled && !p.src.startsWith("blob:"))
+              .map((p) => p.src)
+            if (!ids.length) {
+              tell("当前没有已保存的参考图可复制")
+              return
+            }
+            try {
+              const res = await operation<{ count: number }>("copyAssets", {
+                ids,
+              })
+              if (statusOf(item) === "待执行")
+                exported(mark(item, { state: "已导出" }))
+              tell(`已复制 ${res.count} 张有序参考图，切到 ${provider} 按 Ctrl+V 粘贴`)
+            } catch (e) {
+              tell(e instanceof Error ? e.message : "复制参考图失败")
+            }
+          }}
+        >
+          复制参考图 ({item.photos.filter((p) => !p.disabled).length})
+        </Action>
         <Action
           active
           on={async () => {

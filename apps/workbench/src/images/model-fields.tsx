@@ -25,7 +25,7 @@ import {
   types,
   params,
 } from "./generation"
-import type { Workspace } from "./characters"
+import type { Workspace } from "./workspace-types"
 export type Data = { items: Item[]; f: Fields; set: (f: Fields) => void }
 export function Select({
   label,

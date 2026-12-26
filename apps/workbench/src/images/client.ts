@@ -215,12 +215,11 @@ export async function exportTasks(
     throw Error("已取消导出")
   return progress("生成 ZIP", async (signal, step) => {
     const bundle = archive()
-    let size = 0,
-      total = items.reduce(
-        (n, x) => n + (results ? x.outputs : x.photos).length,
-        0
-      ),
-      done = 0
+    let size = 0, done = 0
+    const total = items.reduce(
+      (n, x) => n + (results ? x.outputs : x.photos).length,
+      0
+    )
     for (const [index, item] of items.entries()) {
       const files: Record<string, Uint8Array> = {}
       const prefix =

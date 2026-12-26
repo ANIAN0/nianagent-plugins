@@ -267,6 +267,7 @@ export function Inputs({
                 <Button
                   variant="ghost"
                   size="icon-xs"
+                  disabled={p.mediaType === "video"}
                   aria-label="局部裁剪"
                   title="局部裁剪"
                   onClick={() => edit(i)}

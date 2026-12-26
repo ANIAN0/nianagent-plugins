@@ -10,20 +10,8 @@ import { ModelEditor } from "./model-fields"
 
 import { References } from "./references"
 import { ReferenceEditor } from "./reference-editor"
-import { useEffect, useState } from "react"
-import {
-  Aperture,
-  BookImage,
-  Camera,
-  CircleUserRound,
-  FileText,
-  History,
-  Layers,
-  Plus,
-  RotateCcw,
-  SlidersHorizontal,
-  X,
-} from "lucide-react"
+import { Suspense, lazy, useEffect, useRef, useState } from "react"
+import { Plus, RotateCcw, X } from "lucide-react"
 import { Button } from "@/ui/button"
 
 import {
@@ -31,15 +19,13 @@ import {
   WorkbenchLoading,
   WorkbenchEmptyState,
 } from "@/ui/workbench-shell"
-import { Choose, Picture, Preview, useLocalPhotos } from "./controls"
-import { Training } from "./training-page"
-import { addCharacterSettings, Characters, type Workspace } from "./characters"
-import { Gallery, Action, EditFields, Modal, Tools } from "./gallery"
+import { Preview, useLocalPhotos } from "./controls"
+import { addCharacterSettings, Characters } from "./characters"
+import { Action } from "./gallery"
 import { linkedRun, statusOf, mark } from "./creation"
 import {
   operation,
   storedDraft,
-  localStorageSafeNotify,
   download,
   exportTasks,
   saveMany,
@@ -48,14 +34,21 @@ import {
 } from "./client"
 import { Prompts, PromptEditor } from "./prompts"
 import { Editor } from "./editor"
-import { apply, Studio } from "./studio"
+import { Studio } from "./studio"
+import { resolveProjectId, type ProjectDirectory } from "./workspace-types"
+import { apply } from "./studio-apply"
+import {
+  ShelfDetails,
+  ShelfLibrary,
+  pageIcons as icons,
+  pageTitles as titles,
+  type Page,
+} from "./shelf-library"
 import {
   blank,
   collectionFor,
   inCollection,
   type Collection,
-  pendingLabel,
-  caption,
   labels,
   presets,
   validate,
@@ -64,342 +57,26 @@ import {
   type Photo,
 } from "./model"
 
-type Page = Kind | "studio" | "archive" | "training" | "trash"
-const icons = {
-  project: Layers,
-  studio: Aperture,
-  archive: Layers,
-  training: SlidersHorizontal,
-  trash: RotateCcw,
-  character: CircleUserRound,
-  prompt: FileText,
-  reference: BookImage,
-  recipe: Layers,
-  asset: SlidersHorizontal,
-  preset: SlidersHorizontal,
-  run: History,
-}
-const titles = {
-  ...labels,
-  studio: "创作",
-  archive: "归档",
-  training: "模型训练",
-  trash: "回收站",
-}
+const TrainingLab = lazy(() => import("./training-lab"))
 const message = (e: unknown) =>
   e instanceof Error ? e.message : "操作失败，请重试"
 
-function Library({
-  items,
-  kind,
-  open,
-  applyItem,
-  persist,
-  pack,
-  removed,
-}: Workspace & {
-  kind: Page
-  removed: () => void
-  pack: (items: Item[], results: boolean) => void
-}) {
-  const [deleting, confirm] = useState<{
-    list: Item[]
-    clear: boolean
-    blocks: string[]
-    busy: boolean
-  }>()
-  async function purge(list: Item[], clear = false, commit = false) {
-    confirm({ list, clear, blocks: [], busy: true })
-    try {
-      const res = await operation<{ blocks: string[]; kept?: string[] }>(
-        commit ? "purgeTrash" : "checkTrash",
-        { items: list.map(({ id, rev }) => ({ id, rev })), clear }
-      )
-      if (commit) {
-        confirm(undefined)
-        localStorageSafeNotify()
-        if (res.kept?.length)
-          window.alert(
-            "记录已删除，以下文件无法安全清理，已保留：" + res.kept.join("、")
-          )
-        removed()
-      } else confirm({ list, clear, blocks: res.blocks, busy: false })
-    } catch (e) {
-      confirm({ list, clear, blocks: [message(e)], busy: false })
+function readMoonContextProjectId(): string {
+  try {
+    const raw = new URLSearchParams(location.search).get("moonContext")
+    if (!raw) return ""
+    const json = raw.trim().startsWith("{") ? raw : new TextDecoder().decode(
+      Uint8Array.from(atob(raw.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0))
+    )
+    const parsed = JSON.parse(json)
+    for (const key of ["projectId", "workspaceId"]) {
+      const value = parsed?.[key]
+      if (typeof value === "string" && value.trim()) return value.trim()
     }
+    return ""
+  } catch {
+    return ""
   }
-  const [editing, edit] = useState<Item[]>([])
-  const [filter, set] = useState("全部")
-  const shelf = ["archive", "trash"].includes(kind)
-  function restore(list: Item[], done?: () => void) {
-    const ids = new Set(
-      list.map((i) =>
-        i.kind === "run" && i.previousShelf === "training" ? i.fields.job : i.id
-      )
-    )
-    const group = items.filter(
-      (i) =>
-        list.includes(i) ||
-        (i.previousShelf === "training" &&
-          (ids.has(i.id) || ids.has(i.fields.job)))
-    )
-    persist(
-      group
-        .sort(
-          (a, b) =>
-            Number(a.kind === "training") - Number(b.kind === "training")
-        )
-        .map((i) => ({
-          ...i,
-          shelf: kind === "trash" ? i.previousShelf : "",
-          previousShelf: "",
-        })),
-      done
-    )
-  }
-  const rows = items.filter((i) =>
-    shelf ? i.shelf === kind : !i.shelf && i.kind === kind
-  )
-  const tags = (i: Item) =>
-    [
-      labels[i.kind],
-      ...(i.fields.tags || "").split(/[,，]/).map((t) => t.trim()),
-      ...i.photos.map((p) => p.role),
-      i.fields.provider,
-      i.kind === "run" ? (i.outputs.length ? "已回填" : pendingLabel(i)) : "",
-    ].filter(Boolean)
-  const opts = Array.from(new Set(["全部", ...rows.flatMap(tags)]))
-  const tiles = rows
-    .filter(
-      (i) =>
-        !opts.includes(filter) || filter === "全部" || tags(i).includes(filter)
-    )
-    .map((item) => {
-      const f = item.fields,
-        Icon = icons[item.kind]
-      return {
-        id: item.id,
-        item,
-        title: item.name,
-        photo: item.outputs[0] || item.photos[0],
-        info:
-          [
-            f.characterName,
-            f.tags,
-            f.model,
-            f.weight,
-            item.photos.length && item.photos.length + " 张输入",
-          ]
-            .filter(Boolean)
-            .join(" · ") || labels[item.kind],
-        badge:
-          item.kind === "run"
-            ? item.outputs.length
-              ? item.outputs.length + " 张成片"
-              : pendingLabel(item)
-            : !item.rev
-              ? "内置"
-              : labels[item.kind],
-        search: [
-          item.note,
-          ...Object.values(f),
-          ...item.photos.map(caption),
-        ].join(" "),
-        content: (
-          <div className="grid gap-2 p-4">
-            <Icon />
-            <p className="line-clamp-3 text-sm">
-              {f.resolved || f.prompt || f.model || item.note}
-            </p>
-          </div>
-        ),
-        footer: !shelf ? (
-          <Action on={() => applyItem(item)}>
-            <Camera />
-            {item.kind === "run" ? "复用输入" : "用于创作"}
-          </Action>
-        ) : (
-          <Tools>
-            <Action on={() => restore([item])}>恢复</Action>
-            {kind === "trash" && (
-              <Action on={() => purge([item])}>永久删除</Action>
-            )}
-          </Tools>
-        ),
-      }
-    })
-  return (
-    <main className="ig-page ig-records">
-      {deleting && (
-        <Modal
-          title={deleting.clear ? "清空回收站" : "永久删除记录"}
-          close={() => {
-            if (!deleting.busy) confirm(undefined)
-          }}
-        >
-          <p>
-            共 {deleting.list.length}{" "}
-            条业务记录，删除后无法恢复。媒体库原件、模型权重和外部文件均保留。
-          </p>
-          <div className="max-h-44 overflow-y-auto">
-            {deleting.list.map((i) => (
-              <p key={i.id}>
-                {labels[i.kind]} · {i.name}
-              </p>
-            ))}
-          </div>
-          {deleting.busy ? (
-            "正在处理…"
-          ) : deleting.blocks.length ? (
-            <>
-              <b>暂时无法删除</b>
-              {deleting.blocks.map((b, n) => (
-                <p key={n}>{b}</p>
-              ))}
-            </>
-          ) : (
-            <Action
-              active
-              on={() => purge(deleting.list, deleting.clear, true)}
-            >
-              确认永久删除 {deleting.list.length} 条
-            </Action>
-          )}
-          <Action disabled={deleting.busy} on={() => confirm(undefined)}>
-            取消
-          </Action>
-        </Modal>
-      )}
-      <Gallery
-        key={filter}
-        tiles={tiles}
-        size={218}
-        selectable={(v) => !!v.item.rev}
-        open={(v) => open(v.item)}
-        placeholder={"搜索" + titles[kind]}
-        empty={
-          kind === "trash"
-            ? "回收站为空"
-            : kind === "archive"
-              ? "暂无归档内容"
-              : "暂无" + titles[kind]
-        }
-        tools={
-          <>
-            {" "}
-            {kind === "trash" && (
-              <Action disabled={!rows.length} on={() => purge(rows, true)}>
-                清空回收站
-              </Action>
-            )}
-            <Choose
-              label="筛选"
-              options={opts}
-              value={opts.includes(filter) ? filter : "全部"}
-              change={set}
-            />
-          </>
-        }
-        actions={(v, clear) => {
-          const list = v.map((t) => t.item)
-          return (
-            <>
-              {kind === "trash" && (
-                <Action on={() => purge(list)}>批量永久删除</Action>
-              )}
-              {shelf ? (
-                <Action on={() => restore(list, clear)}>恢复</Action>
-              ) : (
-                <>
-                  {kind === "run" && (
-                    <>
-                      <Action on={() => pack(list, false)}>导出生成材料</Action>
-                      <Action
-                        disabled={!list.some((i) => i.outputs.length)}
-                        on={() =>
-                          pack(
-                            list.filter((i) => i.outputs.length),
-                            true
-                          )
-                        }
-                      >
-                        下载成片
-                      </Action>
-                      <Action
-                        on={() =>
-                          persist(
-                            list.map((i) => ({
-                              ...apply(blank("recipe"), i, items),
-                              kind: "run",
-                            })),
-                            clear
-                          )
-                        }
-                      >
-                        重新创建
-                      </Action>
-                    </>
-                  )}
-                  {kind !== "run" && (
-                    <Action on={() => edit(list)}>批量编辑</Action>
-                  )}
-                  <Action
-                    on={() =>
-                      persist(
-                        list.map((i) => ({ ...i, shelf: "archive" })),
-                        clear
-                      )
-                    }
-                  >
-                    归档
-                  </Action>
-                </>
-              )}
-              {kind !== "trash" && (
-                <Action
-                  on={() =>
-                    persist(
-                      list.map((i) => ({
-                        ...i,
-                        shelf: "trash",
-                        previousShelf: i.shelf,
-                      })),
-                      clear
-                    )
-                  }
-                >
-                  移入回收站
-                </Action>
-              )}
-            </>
-          )
-        }}
-      />
-      {!!editing.length && (
-        <EditFields
-          title="批量编辑"
-          fields={{
-            tags: "替换标签",
-            ...(kind === "preset"
-              ? { steps: "步数", cfg: "CFG", weight: "LoRA 权重", size: "尺寸" }
-              : {}),
-            ...(kind === "prompt"
-              ? { negative: "负面提示词", model: "适用模型" }
-              : {}),
-          }}
-          submit={(fields) =>
-            persist(
-              editing.map((i) => ({
-                ...i,
-                fields: { ...i.fields, ...fields },
-              }))
-            )
-          }
-          close={() => edit([])}
-        />
-      )}
-    </main>
-  )
 }
 export function ImageWorkbench() {
   const [page, navigate] = useState<Page>("studio")
@@ -468,6 +145,35 @@ export function ImageWorkbench() {
   const [busy, lock] = useState(false)
   const [again, setAgain] = useState<null | (() => void)>(null)
   const [retry, reload] = useState(0)
+  const [studioAsset, setStudioAsset] = useState<Item | null>(null)
+  const [studioDraftTick, setStudioDraftTick] = useState(0)
+  const lastLoadedAt = useRef(0)
+  const lastRevision = useRef("")
+  const appliedProjectContext = useRef(false)
+  useEffect(() => {
+    if (appliedProjectContext.current || !rows || !drafts.ready || loadingMore || scope !== "active") return
+    const id = readMoonContextProjectId()
+    if (!id) return
+    const controller = new AbortController()
+    function applyContext(projects: ProjectDirectory["items"]) {
+      if (controller.signal.aborted || !rows) return
+      const target = resolveProjectId(id, projects)
+      const matched = rows.find((item) =>
+        item.kind === "project" && !item.shelf &&
+        resolveProjectId(item.fields.projectId || item.fields.workspaceId || "", projects) === target
+      )
+      if (!matched) return
+      appliedProjectContext.current = true
+      scopeTo({ project: matched.id, scene: "" })
+      setDraft((d) => d.fields.project ? d : {
+        ...d, fields: { ...d.fields, project: matched.id, scene: "" },
+      })
+    }
+    operation<ProjectDirectory>("workspaces", {}, controller.signal)
+      .then((res) => applyContext(res.items))
+      .catch(() => applyContext([]))
+    return () => controller.abort()
+  }, [rows, drafts.ready, loadingMore, scope, setDraft])
   useEffect(() => {
     operation<{ library: string; scope: string; configured: boolean }>(
       "storage"
@@ -514,6 +220,9 @@ export function ImageWorkbench() {
       if (editor || busy || document.querySelector('[role="dialog"]')) {
         if (e.type === "storage")
           notify("其他窗口已保存，结束编辑后可刷新获取最新内容")
+        return
+      }
+      if (e.type === "focus" && Date.now() - lastLoadedAt.current < 15000) {
         return
       }
       reload((n) => n + 1)
@@ -571,7 +280,6 @@ export function ImageWorkbench() {
         : page === "preset"
           ? ["asset", "preset", "recipe", "prompt"]
           : ["recipe", "prompt"]
-    more(false)
     Promise.all([
       request({ signal: controller.signal }, scope, histories, (partial) => {
         if (!controller.signal.aborted && scope === "active" && !loaded) {
@@ -588,6 +296,8 @@ export function ImageWorkbench() {
       .then(([result, assets]) => {
         if (controller.signal.aborted) return
         more(false)
+        lastLoadedAt.current = Date.now()
+        const revKey = JSON.stringify([scope, histories, result.revision])
         if (assets) register([...assets.items, ...presets])
         if (scope === "active" && location.hash.startsWith("#run/"))
           edit(
@@ -596,6 +306,8 @@ export function ImageWorkbench() {
             ) || null
           )
         setLoaded(scope)
+        if (lastRevision.current === revKey && rows) return
+        lastRevision.current = revKey
         setCounts(result.counts)
         update(result.items.sort((a, b) => b.updated - a.updated))
       })
@@ -658,15 +370,18 @@ export function ImageWorkbench() {
   }
   function start(i: Item) {
     drafts.fresh(i)
+    setStudioDraftTick((n) => n + 1)
     go("studio")
   }
   const workspace = {
     train: (photos: Photo[]) => {
+      if (photos.some((p) => p.mediaType === "video")) return problemAtTop("图片训练数据集不能包含视频")
       collect(photos)
       go("training")
     },
     items,
     open,
+    openInStudio,
     applyItem,
     start,
     persist,
@@ -700,6 +415,29 @@ export function ImageWorkbench() {
       location.pathname + location.search + "#" + id
     )
     navigate(id)
+    selectModel("")
+    selectCharacter("")
+    selectPrompt("")
+    selectReference("")
+    edit(null)
+    fail("")
+    notify("")
+    window.scrollTo({ top: 0 })
+  }
+  function openInStudio(runId: string) {
+    if (
+      !busy &&
+      !editor &&
+      document.querySelector('[data-image-edited="true"]') &&
+      !window.confirm("离开当前编辑？")
+    )
+      return
+    window.history.replaceState(
+      null,
+      "",
+      location.pathname + location.search + "#studio/" + runId
+    )
+    navigate("studio")
     selectModel("")
     selectCharacter("")
     selectPrompt("")
@@ -777,6 +515,7 @@ export function ImageWorkbench() {
     const next = apply(draft, i, items, p)
     if (i.kind === "run" || i.kind === "recipe") drafts.fresh(next)
     else setDraft(next)
+    setStudioDraftTick((n) => n + 1)
     go("studio")
   }
   async function act(fn: () => Promise<void>) {
@@ -803,29 +542,30 @@ export function ImageWorkbench() {
         mapping = m
       })
       setAgain(null)
-      done?.()
       if (!item.rev)
         setCounts((old) => ({
           ...old,
           [saved.kind]: (old[saved.kind] || 0) + 1,
         }))
       update((old) => [saved, ...(old || []).filter((i) => i.id !== saved.id)])
+      done?.()
+      if (!editor && page === "studio" && saved.kind === "run") return
       if (!editor) {
-        const retained = storedDraft(draft, mapping)
-        setDraft({
-          ...retained,
-          fields:
-            saved.kind === "recipe"
-              ? {
-                  ...retained.fields,
-                  recipe: saved.id,
-                  recipeName: saved.name,
-                  recipeRev: String(versions(saved)),
-                }
-              : saved.kind === "run"
-                ? { ...retained.fields, lastRun: saved.id }
-                : retained.fields,
-        })
+        if (saved.kind === "recipe" || (saved.kind === "run" && !item.rev)) {
+          const retained = storedDraft(draft, mapping)
+          setDraft({
+            ...retained,
+            fields:
+              saved.kind === "recipe"
+                ? {
+                    ...retained.fields,
+                    recipe: saved.id,
+                    recipeName: saved.name,
+                    recipeRev: String(versions(saved)),
+                  }
+                : { ...retained.fields, lastRun: saved.id },
+          })
+        }
         if (saved.kind === "run") {
           scopeTo({
             project: saved.fields.project || "",
@@ -837,7 +577,7 @@ export function ImageWorkbench() {
           return
         }
       } else if (page === "studio" && !item.rev) {
-        setDraft(apply(draft, saved, items))
+        setStudioAsset(saved)
       }
       open(null)
       if (page === "character" && saved.kind === "character") visit(saved.id)
@@ -860,9 +600,13 @@ export function ImageWorkbench() {
     })),
   })
   const reset = () => {
-    if (window.confirm("清空当前创作草稿？")) {
+    const prompt = document.querySelector('[data-studio-dirty="true"]')
+      ? "放弃未保存的任务修改并清空当前创作草稿？"
+      : "清空当前创作草稿？"
+    if (window.confirm(prompt)) {
       setDraft(blank("recipe"))
-      go("studio")
+      setStudioDraftTick((n) => n + 1)
+      if (page !== "studio") go("studio")
     }
   }
   return (
@@ -873,13 +617,8 @@ export function ImageWorkbench() {
       navDisabled={!rows || busy || loadingMore}
       navGroups={[
         group("工作区", ["studio", "recipe", "run"]),
-        group("创作资产", [
-          "character",
-          "prompt",
-          "reference",
-          "preset",
-          "training",
-        ]),
+        group("创作资产", ["character", "prompt", "reference", "preset"]),
+        group("训练实验室", ["training"]),
         group("整理", ["archive", "trash"]),
       ]}
       onSelectNav={(id) => {
@@ -989,6 +728,28 @@ export function ImageWorkbench() {
               }}
               draft={draft}
               set={setDraft}
+              draftTick={studioDraftTick}
+              incomingAsset={studioAsset}
+              consumeIncomingAsset={() => setStudioAsset(null)}
+              iterateOutput={(run, output) => applyItem(run, output)}
+              promoteOutput={(run, p, c) => {
+                if (c) {
+                  const output = {
+                    ...p,
+                    origin: run.id,
+                    tags: run.meta?.["tags." + p.src] ?? p.tags ?? "",
+                  }
+                  persist([addCharacterSettings(c, [output])], () =>
+                    notify(`已将成片加入角色「${c.name}」设定图`)
+                  )
+                  return
+                }
+                open({
+                  ...blank("reference"),
+                  name: run.name,
+                  photos: [{ ...p, origin: run.id, role: "风格" }],
+                })
+              }}
               {...{
                 items,
                 view,
@@ -1024,6 +785,7 @@ export function ImageWorkbench() {
                   kind={page}
                   busy={busy}
                   problem={problem}
+                  openInStudio={openInStudio}
                   filter={{ ...recordFilter, ...context }}
                   change={(v) => {
                     const { project = "", scene = "", ...rest } = v
@@ -1058,8 +820,8 @@ export function ImageWorkbench() {
               ) : page === "character" ? (
                 <Characters {...workspace} id={characterId} visit={visit} />
               ) : page === "training" ? (
-                <main className="ig-page">
-                  <Training
+                <Suspense fallback={<WorkbenchLoading label="正在打开训练实验室" />}>
+                  <TrainingLab
                     key={modelId}
                     incoming={incoming}
                     consume={() => collect([])}
@@ -1069,9 +831,9 @@ export function ImageWorkbench() {
                     catalog={catalog}
                     focus={modelId}
                   />
-                </main>
+                </Suspense>
               ) : (
-                <Library
+                <ShelfLibrary
                   removed={() => {
                     update(null)
                     reload((n) => n + 1)
@@ -1100,7 +862,7 @@ export function ImageWorkbench() {
               close={() => open(null)}
               after={(v) => {
                 if (page === "studio" && v.kind === "preset")
-                  setDraft(apply(draft, { ...v, rev: v.rev + 1 }, items))
+                  setStudioAsset({ ...v, rev: v.rev + 1 })
                 else visitModel(v.id)
               }}
               problem={problem}
@@ -1117,7 +879,7 @@ export function ImageWorkbench() {
               busy={busy}
               after={(i) => {
                 if (page === "reference") visitReference(i.id)
-                else if (page === "studio") setDraft(apply(draft, i, items))
+                else if (page === "studio") setStudioAsset(i)
               }}
             />
           ) : editor?.kind === "prompt" ? (
@@ -1130,7 +892,7 @@ export function ImageWorkbench() {
               problem={problem}
               after={(p) => {
                 if (page === "prompt") visitPrompt(p.id)
-                else if (page === "studio") setDraft(apply(draft, p, items))
+                else if (page === "studio") setStudioAsset(p)
               }}
             />
           ) : (
@@ -1193,79 +955,5 @@ export function ImageWorkbench() {
         </>
       )}
     </WorkbenchShell>
-  )
-}
-
-function ShelfDetails({
-  item,
-  items,
-  open,
-  close,
-}: {
-  item: Item
-  items: Item[]
-  open: (i: Item) => void
-  close: () => void
-}) {
-  const f = item.fields
-  const linked = items.filter(
-    (i) =>
-      i.id !== item.id &&
-      (i.fields.promptId === item.id ||
-        i.id === f.promptId ||
-        i.fields.character === item.id ||
-        i.fields.preset === item.id ||
-        i.photos.some((p) => p.origin === item.id))
-  )
-  const photos = [...item.outputs, ...item.photos]
-  return (
-    <Modal title={item.name} close={close}>
-      <Tools>
-        <b>{labels[item.kind]}</b>
-        {[
-          f.characterName,
-          f.promptName,
-          f.presetName,
-          f.model,
-          f.checkpoint && f.checkpoint + " 步",
-          f.seed && "Seed " + f.seed,
-        ]
-          .filter(Boolean)
-          .join(" · ")}
-      </Tools>
-      {!!photos.length && (
-        <div className="grid gap-2 sm:grid-cols-2">
-          {photos.map((p, n) => (
-            <figure key={n}>
-              <div className="h-64 overflow-hidden rounded-lg bg-muted">
-                <Picture photo={p} className="object-contain" />
-              </div>
-              <figcaption className="ig-sub wrap-anywhere">
-                {caption(p)}
-              </figcaption>
-            </figure>
-          ))}
-        </div>
-      )}
-      <p className="ip-copy">{f.resolved || f.prompt || f.identity}</p>
-      {f.negative && <p className="ip-copy">负面提示词　{f.negative}</p>}
-      <p className="ig-sub wrap-anywhere whitespace-pre-wrap">
-        {[f.lora, f.extra, f.source, item.note].filter(Boolean).join("\n")}
-      </p>
-      {!!linked.length && (
-        <>
-          <b>同区关联 · {linked.length}</b>
-          {linked.map((i) => (
-            <button
-              className="text-left wrap-anywhere hover:underline"
-              key={i.id}
-              onClick={() => open(i)}
-            >
-              {i.name}
-            </button>
-          ))}
-        </>
-      )}
-    </Modal>
   )
 }

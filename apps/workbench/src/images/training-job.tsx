@@ -7,7 +7,7 @@ import { FileButton } from "./training-data"
 import { downloadTraining, recover } from "./training-files"
 import { ids, versionName, jobSets, yaml } from "./training"
 import { operation } from "./client"
-import type { Workspace } from "./characters"
+import type { Workspace } from "./workspace-types"
 
 export function Job({
   job,

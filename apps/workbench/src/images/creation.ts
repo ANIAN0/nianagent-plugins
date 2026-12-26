@@ -38,7 +38,12 @@ export const pickOf = (i: Item, p: Photo) =>
   i.meta?.["pick." + p.src] || picks[0]
 export function statusOf(i: Item) {
   const state = i.meta?.state
-  if (state && !["待选片", "部分完成"].includes(state)) return state
+  if (
+    state &&
+    !["待选片", "部分完成"].includes(state) &&
+    !(i.outputs.length > 0 && ["已导出", "待回填", "已提交", "执行中"].includes(state))
+  )
+    return state
   if (!i.outputs.length) return "待执行"
   if (i.outputs.length < +i.fields.count) return "部分完成"
   return i.outputs.some((p) => pickOf(i, p) === "正式成片")

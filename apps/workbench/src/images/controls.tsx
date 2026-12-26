@@ -1,7 +1,7 @@
 import { cropFile } from "./reference-model"
 import { MediaPicker, MediaLink } from "./media-picker"
 import { useEffect, useRef, useState, type ReactNode } from "react"
-import { ArrowLeft, ImageOff, Plus, X } from "lucide-react"
+import { ArrowLeft, Film, ImageOff, Plus, X } from "lucide-react"
 import { Button } from "@/ui/button"
 import { Input } from "@/ui/input"
 import { Textarea } from "@/ui/textarea"
@@ -220,6 +220,24 @@ function CropPicture({
     <span className="text-xs">裁剪中…</span>
   )
 }
+export function isVideo(photo?: Photo) {
+  return (
+    !!photo &&
+    (photo.mediaType === "video" ||
+      /\.(mp4|webm|mov|m4v)$/i.test(photo.detail || ""))
+  )
+}
+export function isSupportedMediaFile(file: File) {
+  if (/^(image\/(jpeg|webp|png)|video\/(mp4|webm|quicktime))$/.test(file.type))
+    return true
+  return /\.(jpe?g|png|webp|mp4|webm|mov|m4v)$/i.test(file.name || "")
+}
+export function isVideoFile(file: File) {
+  return (
+    file.type.startsWith("video/") ||
+    /\.(mp4|webm|mov|m4v)$/i.test(file.name || "")
+  )
+}
 export function Picture({
   photo,
   className = "",
@@ -230,6 +248,7 @@ export function Picture({
   className?: string
 }) {
   const [broken, setBroken] = useState("")
+  const video = isVideo(photo)
   if (photo.crop)
     return (
       <CropPicture
@@ -237,7 +256,7 @@ export function Picture({
         {...{ photo, className, full }}
       />
     )
-  if (full && photo.mediaType === "video" && broken !== photo.src)
+  if (video && full && broken !== photo.src)
     return (
       <video
         key={photo.src}
@@ -249,10 +268,17 @@ export function Picture({
         onError={() => setBroken(photo.src)}
       />
     )
+  if (video && !full)
+    return (
+      <span className="flex h-full w-full flex-col items-center justify-center gap-0.5 bg-zinc-900 text-white">
+        <Film className="size-4" />
+        <span className="text-[10px] leading-none">视频</span>
+      </span>
+    )
   return broken === photo.src ? (
     <span className="flex h-full items-center justify-center gap-1 text-xs text-muted-foreground">
       <ImageOff size={15} />
-      {photo.mediaType === "video" ? "视频不可用" : "图片不可用"}
+      {video ? "视频不可用" : "图片不可用"}
     </span>
   ) : (
     // eslint-disable-next-line @next/next/no-img-element

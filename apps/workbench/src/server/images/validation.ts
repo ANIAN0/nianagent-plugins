@@ -96,6 +96,60 @@ export function parse(form: FormData): Item {
   }
 }
 
+function checkVideo(item: Item, photo: Item["photos"][number]) {
+  if (photo.crop) throw new Problem("视频不能用于局部裁剪")
+  if (item.kind === "training" || item.shelf === "training")
+    throw new Problem("图片训练数据集不能包含视频")
+}
+
+// Check registered assets even when callers omit the display hint.
+export function checkStoredVideos(item: Item, video: (id: string) => boolean) {
+  for (const group of [item?.photos, item?.outputs]) {
+    if (!Array.isArray(group)) continue
+    for (const p of group) {
+      if (!p?.crop && item.kind !== "training" && item.shelf !== "training") continue
+      if (p?.mediaType === "video" || (hash.test(p?.src) && video(p.src)))
+        checkVideo(item, p)
+    }
+  }
+}
+
+const mp4Brands = new Set(["isom", "iso2", "mp41", "mp42", "M4V ", "avc1", "dash"])
+
+function videoMime(bytes: Buffer) {
+  if (bytes.length < 12) return ""
+  if (bytes.toString("latin1", 4, 8) === "ftyp") {
+    const size = bytes.readUInt32BE()
+    if (size < 16 || size > bytes.length) return ""
+    const brand = bytes.toString("latin1", 8, 12)
+    return brand === "qt  " ? "video/quicktime" : mp4Brands.has(brand) ? "video/mp4" : ""
+  }
+  if (bytes.readUInt32BE() !== 0x1a45dfa3) return ""
+  // Inspect only the EBML header, walking element boundaries up to DocType.
+  let pos = 4
+  function vint(id = false) {
+    const width = Math.clz32(bytes[pos]) - 23
+    if (width > (id ? 4 : 8) || pos + width > bytes.length) return -1
+    let n = bytes[pos++] & (id ? 255 : 255 >> width)
+    for (let j = 1; j < width; j++) n = n * 256 + bytes[pos++]
+    return n
+  }
+  const length = vint()
+  const end = pos + length
+  if (length < 0 || end > bytes.length || length > 4096) return ""
+  while (pos < end) {
+    const id = vint(true)
+    const size = vint()
+    if (id < 0 || size < 0 || pos + size > end) return ""
+    if (id === 0x4282)
+      return bytes.toString("latin1", pos, pos + size) === "webm" ? "video/webm" : ""
+    pos += size
+  }
+  return ""
+}
+
+const videoHashes = new WeakMap<Map<string, string>, Set<string>>()
+
 export async function prepareFiles(
   item: Item,
   form: FormData,
@@ -107,6 +161,10 @@ export async function prepareFiles(
     if (hash.test(p.src)) continue
     const known = prepared.get(p.src)
     if (known) {
+      if (videoHashes.get(prepared)?.has(known)) {
+        checkVideo(item, p)
+        p.mediaType = "video"
+      }
       replaceRef(item, p.src, known)
       p.src = known
       continue
@@ -124,10 +182,18 @@ export async function prepareFiles(
         ? "image/png"
         : /^52494646.{8}57454250/.test(head)
           ? "image/webp"
-          : ""
-    if (!mime) throw new Problem("请选择 JPEG、PNG 或 WebP 图片")
+          : videoMime(bytes)
+    if (!mime) throw new Problem("请选择 JPEG、PNG、WebP 图片或 MP4、WebM、MOV 视频")
+    if (mime.startsWith("video/")) {
+      checkVideo(item, p)
+      p.mediaType = "video"
+    } else if (p.mediaType === "video") throw new Problem("素材类型与文件不符")
     const temp = p.src
     p.src = createHash("sha256").update(bytes).digest("hex")
+    if (p.mediaType === "video") {
+      if (!videoHashes.has(prepared)) videoHashes.set(prepared, new Set())
+      videoHashes.get(prepared)!.add(p.src)
+    }
     prepared.set(temp, p.src)
     replaceRef(item, temp, p.src)
     files.set(p.src, { bytes, mime })

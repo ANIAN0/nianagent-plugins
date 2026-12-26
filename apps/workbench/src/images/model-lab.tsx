@@ -15,9 +15,9 @@ import {
   unique,
 } from "./generation"
 import { references, keyOf } from "./reference-model"
-import { apply } from "./studio"
+import { apply } from "./studio-apply"
 import { Evaluation } from "./prompts"
-import type { Workspace } from "./characters"
+import type { Workspace } from "./workspace-types"
 type Props = Workspace & {
   list: Item[]
   close: () => void

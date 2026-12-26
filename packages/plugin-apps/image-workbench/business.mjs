@@ -92,11 +92,23 @@ export const business = businessTools({
           })
         ),
         storage: api("storage", "查询存储配置和受管范围。"),
+        workspaces: api(
+          "workspaces",
+          "读取注册项目名录，供创作项目按需关联 projectId。读取失败时返回 available=false 和 error。"
+        ),
         media_status: api("mediaStatus", "查询媒体库 ID 和能力。"),
         search_assets: api(
           "searchAssets",
-          "分页搜索可用的图片素材。",
-          object({ libraryId: text, query: text, cursor: text }, ["libraryId"])
+          "分页搜索可用的图片或视频素材。",
+          object(
+            {
+              libraryId: text,
+              query: text,
+              cursor: text,
+              mediaType: choice("image", "video"),
+            },
+            ["libraryId"]
+          )
         ),
         asset_info: api("assetInfo", "读取已登记素材的位置及模式。", one),
         fingerprints: api("fingerprints", "批量读取素材指纹。", many),
@@ -123,7 +135,7 @@ export const business = businessTools({
           object({ items }, ["items"])
         ),
         upload: workbenchCommand(
-          "保存记录并上传 JPEG、PNG 或 WebP。图片 src 使用 blob: 开头的唯一键，与 files 对应。",
+          "保存记录并上传 JPEG、PNG、WebP 图片或 MP4、WebM、MOV 视频。素材 src 使用 blob: 开头的唯一键，与 files 对应。",
           object(
             {
               items,
@@ -150,8 +162,16 @@ export const business = businessTools({
         ),
         select_assets: api(
           "selectAssets",
-          "按搜索结果登记素材，返回可写入 photos 的 src。",
-          object({ libraryId: text, ids, tickets: array(text) }, ["libraryId", "ids", "tickets"])
+          "按搜索结果登记图片或视频素材，返回可写入 photos/outputs 的 src。",
+          object(
+            {
+              libraryId: text,
+              ids,
+              tickets: array(text),
+              mediaType: choice("image", "video"),
+            },
+            ["libraryId", "ids", "tickets"]
+          )
         ),
         resolve_assets: api("resolveAssets", "检查原件，更新已移动素材的位置。", many),
       },

@@ -97,6 +97,7 @@ export function Gallery<T extends Tile>({
   openLabel,
   selectionPanel,
   flat = false,
+  hideSearch = false,
   tools,
   placeholder = "搜索图片或标注",
   empty = "暂无图片",
@@ -113,6 +114,7 @@ export function Gallery<T extends Tile>({
   openLabel?: string
   photoMenu?: (v: T[], clear: () => void, compact: boolean) => ReactNode
   flat?: boolean
+  hideSearch?: boolean
   tools?: ReactNode
   placeholder?: string
   empty?: string
@@ -567,16 +569,18 @@ export function Gallery<T extends Tile>({
     >
       {(!photoMenu || !selected.length) && (
         <Tools>
-          <Input
-            aria-label={placeholder}
-            className="max-w-sm min-w-36 flex-1"
-            value={query}
-            onChange={(e) => {
-              search(e.target.value)
-              clear()
-            }}
-            placeholder={placeholder}
-          />
+          {!hideSearch && (
+            <Input
+              aria-label={placeholder}
+              className="max-w-sm min-w-36 flex-1"
+              value={query}
+              onChange={(e) => {
+                search(e.target.value)
+                clear()
+              }}
+              placeholder={placeholder}
+            />
+          )}
           {tools}
           {photoMenu && (
             <span className="hidden text-xs text-muted-foreground xl:inline">

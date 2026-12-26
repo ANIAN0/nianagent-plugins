@@ -1,13 +1,32 @@
-import { useState } from "react"
-import type { Workspace } from "./characters"
+import { useMemo, useState } from "react"
+import {
+  ChevronDown,
+  ExternalLink,
+  FolderInput,
+  GitBranch,
+  Link2,
+  MoreHorizontal,
+  SlidersHorizontal,
+  Star,
+} from "lucide-react"
+import { Button } from "@/ui/button"
+import { Input } from "@/ui/input"
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/ui/dropdown-menu"
+import type { Workspace } from "./workspace-types"
 import { Action, Tools, Gallery, Modal } from "./gallery"
-import { Choose, Picture, Text } from "./controls"
+import { Choose, isVideo, Picture, Text } from "./controls"
 import { Select } from "./model-fields"
 import { Compare, Diff } from "./model-lab"
 import { Evaluation } from "./prompts"
 import { Projects } from "./creation-tools"
 import { Recover, Batch } from "./creation-batch"
-import { apply } from "./studio"
+import { apply } from "./studio-apply"
 import {
   field,
   projectOf,
@@ -17,6 +36,7 @@ import {
   picks,
   linkedRun,
   invalid,
+  scenes,
   statusOf,
   statuses,
   byTime,
@@ -29,7 +49,13 @@ import {
   task,
 } from "./creation"
 
-import { type Item, type Photo, type Fields, blank } from "./model"
+import {
+  type Item,
+  type Photo,
+  type Fields,
+  blank,
+  caption,
+} from "./model"
 import { exportTasks } from "./client"
 type Props = Workspace & {
   kind: "run" | "recipe"
@@ -37,6 +63,27 @@ type Props = Workspace & {
   problem: string
   filter: Fields
   change: (x: Fields) => void
+  openInStudio?: (runId: string) => void
+}
+const statusTone: Record<string, string> = {
+  待执行: "bg-blue-500/15 text-blue-700 dark:text-blue-300",
+  已导出: "bg-sky-500/15 text-sky-700 dark:text-sky-300",
+  待选片: "bg-amber-500/15 text-amber-700 dark:text-amber-300",
+  部分完成: "bg-amber-500/15 text-amber-700 dark:text-amber-300",
+  已完成: "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300",
+  失败: "bg-destructive/15 text-destructive",
+}
+const quickStatusTabs = ["全部", "待执行", "待选片", "已完成"] as const
+function matchesStatusTab(
+  st: string,
+  tab: (typeof quickStatusTabs)[number]
+) {
+  if (tab === "全部") return true
+  if (tab === "待执行")
+    return ["待执行", "已导出", "已提交", "执行中"].includes(st)
+  if (tab === "待选片")
+    return ["待选片", "部分完成", "待回填"].includes(st)
+  return st === "已完成"
 }
 export function RecipeHistory({
   item,
@@ -221,6 +268,7 @@ export function CreationLibrary(w: Props) {
     items,
     kind,
     open,
+    openInStudio,
     applyItem,
     persist,
     filter: q,
@@ -229,53 +277,124 @@ export function CreationLibrary(w: Props) {
   } = w
   const run = kind === "run"
   const [mode, select] = useState("图库"),
+    [searchQuery, setSearchQuery] = useState(""),
+    [statusTab, setStatusTab] =
+      useState<(typeof quickStatusTabs)[number]>("全部"),
+    [showFilters, setShowFilters] = useState(false),
     [compare, pair] = useState<Item[]>([]),
     [recover, fill] = useState<Item[]>([]),
     [rating, rate] = useState<{ item: Item; photo: Photo } | null>(null),
     [edit, group] = useState<Item[]>([]),
     [batch, experiment] = useState<Item | null>(null),
     [note, tell] = useState("")
-  const all = items.filter((x) => x.kind === kind && !x.shelf),
-    runs = items.filter((i) => i.kind === "run" && !i.shelf)
+  const all = useMemo(
+    () => items.filter((x) => x.kind === kind && !x.shelf),
+    [items, kind]
+  )
+  const runs = useMemo(
+    () => items.filter((i) => i.kind === "run" && !i.shelf),
+    [items]
+  )
   const versionsOf = (i: Item) =>
     runs.filter((x) => field(x, "recipe") === i.id)
   const options: Record<string, (x: Item) => string> = {
     ...(run
       ? {
           状态: statusOf,
+          角色: (i: Item) => i.fields.characterName,
+          平台: (i: Item) => i.fields.provider,
+          模型: (i: Item) => i.fields.model,
+          提示词: (i: Item) => i.fields.promptName,
+          方案: (i: Item) => field(i, "recipeName"),
+          预设: (i: Item) => i.fields.presetName,
           步骤: (i: Item) => i.fields.stage,
           批次: (i: Item) => field(i, "batch"),
-          方案: (i: Item) => field(i, "recipeName"),
+          LoRA: (i: Item) => i.fields.lora,
+          工具: (i: Item) =>
+            i.fields.tool ||
+            (["GPT", "Gemini"].includes(i.fields.provider)
+              ? i.fields.provider + " 网页"
+              : "人像work"),
         }
-      : { 类型: (i: Item) => i.fields.recipeType }),
-    工具: (i) =>
-      i.fields.tool ||
-      (["GPT", "Gemini"].includes(i.fields.provider)
-        ? i.fields.provider + " 网页"
-        : "人像work"),
-    角色: (i) => i.fields.characterName,
-    提示词: (i) => i.fields.promptName,
-    平台: (i) => i.fields.provider,
-    模型: (i) => i.fields.model,
-    预设: (i) => i.fields.presetName,
-    LoRA: (i) => i.fields.lora,
+      : {
+          类型: (i: Item) => i.fields.recipeType,
+          角色: (i: Item) => i.fields.characterName,
+          平台: (i: Item) => i.fields.provider,
+          模型: (i: Item) => i.fields.model,
+          提示词: (i: Item) => i.fields.promptName,
+          预设: (i: Item) => i.fields.presetName,
+          LoRA: (i: Item) => i.fields.lora,
+        }),
   }
+
+  const statusCounts = useMemo(() => {
+    const counts = { 全部: all.length, 待执行: 0, 待选片: 0, 已完成: 0 }
+    if (!run) return counts
+    for (const r of all) {
+      const st = statusOf(r)
+      if (matchesStatusTab(st, "待执行")) counts.待执行++
+      else if (matchesStatusTab(st, "待选片")) counts.待选片++
+      else if (st === "已完成") counts.已完成++
+    }
+    return counts
+  }, [all, run])
+
+  const activeAdvancedCount =
+    Object.keys(options).filter((k) => Boolean(q[k])).length +
+    (q.pick ? 1 : 0) +
+    (q.score ? 1 : 0) +
+    (q.date ? 1 : 0)
+  const hasAnyFilter =
+    Boolean(searchQuery.trim()) ||
+    statusTab !== "全部" ||
+    Boolean(q.star) ||
+    Boolean(q.project) ||
+    Boolean(q.scene) ||
+    activeAdvancedCount > 0
+
+  const needle = searchQuery.trim().toLowerCase()
   const list = all
-    .filter(
-      (i) =>
-        (!q.project || q.project === projectOf(i)) &&
-        (!q.scene || q.scene === field(i, "scene")) &&
-        Object.entries(options).every(([k, get]) => !q[k] || get(i) === q[k]) &&
-        (!q.star || i.meta?.star === "1") &&
-        (!q.date ||
-          new Date(byTime(i)).toLocaleDateString() ===
-            new Date(q.date + "T12:00").toLocaleDateString()) &&
-        (!q.pick || i.outputs.some((p) => pickOf(i, p) === q.pick)) &&
-        (!q.score ||
-          i.outputs.some((p) => i.meta?.["score." + p.src] === q.score))
-    )
+    .filter((i) => {
+      if (run && !matchesStatusTab(statusOf(i), statusTab)) return false
+      if (q.project && q.project !== projectOf(i)) return false
+      if (q.scene && q.scene !== field(i, "scene")) return false
+      if (!Object.entries(options).every(([k, get]) => !q[k] || get(i) === q[k]))
+        return false
+      if (q.star && i.meta?.star !== "1") return false
+      if (
+        q.date &&
+        new Date(byTime(i)).toLocaleDateString() !==
+          new Date(q.date + "T12:00").toLocaleDateString()
+      )
+        return false
+      if (q.pick && !i.outputs.some((p) => pickOf(i, p) === q.pick))
+        return false
+      if (
+        q.score &&
+        !i.outputs.some((p) => i.meta?.["score." + p.src] === q.score)
+      )
+        return false
+      if (!needle) return true
+      const hay = [
+        i.name,
+        i.note,
+        ...Object.values(i.fields),
+        ...Object.values(i.meta || {}),
+        ...i.photos.map(caption),
+        ...i.outputs.map(caption),
+      ]
+        .join(" ")
+        .toLowerCase()
+      return hay.includes(needle)
+    })
     .sort((a, b) => byTime(b) - byTime(a))
+
   const patch = (f: Fields) => change({ ...q, ...f })
+  const clearAllFilters = () => {
+    setSearchQuery("")
+    setStatusTab("全部")
+    change({})
+  }
   const changeMany = (a: Item[], f: Fields, done?: () => void) =>
     persist(
       a.map((i) => mark(i, f)),
@@ -314,6 +433,20 @@ export function CreationLibrary(w: Props) {
   function openVersion(i: Item) {
     applyItem(i.meta?.preferred ? snapshot(i, +i.meta.preferred) : i)
   }
+  function goStudio(i: Item) {
+    if (run && openInStudio) openInStudio(i.id)
+    else open(i)
+  }
+  async function copyRunLink(i: Item) {
+    const share = `${window.location.origin}${window.location.pathname}${window.location.search}#studio/${i.id}`
+    try {
+      await navigator.clipboard.writeText(share)
+      tell(`已复制创作链接（${i.name}）`)
+    } catch {
+      tell(`创作 ID：${i.id}`)
+    }
+  }
+
   const frames = run && ["选片", "正式作品"].includes(mode)
   const tiles = list.flatMap((i) => {
     const history = run ? [i] : versionsOf(i),
@@ -329,69 +462,119 @@ export function CreationLibrary(w: Props) {
             (!q.score || i.meta?.["score." + p.src] === q.score)
         )
       : [picked[0] || outputs[0] || i.photos[0]]
-    return photos.map((photo, n) => ({
-      id: i.id + (frames ? "-" + photo.src : ""),
-      item: i,
-      photo,
-      title: i.name + (frames && i.outputs.length > 1 ? " · " + (n + 1) : ""),
-      badge: frames
-        ? pickOf(i, photo)
-        : run
-          ? statusOf(i)
-          : (i.fields.recipeType || "方案") + " · v" + versions(i),
-      info: run
-        ? [
-            i.fields.characterName,
-            i.fields.provider,
-            i.fields.weight && "×" + i.fields.weight,
-            i.fields.seed && "Seed " + i.fields.seed,
-            photo &&
-              i.meta?.["score." + photo.src] &&
-              "★ " + i.meta?.["score." + photo.src],
-          ]
-            .filter(Boolean)
-            .join(" · ")
-        : history.length +
-          " 次生成 · " +
-          outputs.length +
-          " 张结果 · 选片率 " +
-          (outputs.length
-            ? Math.round((picked.length * 100) / outputs.length) + "%"
-            : "—"),
-      search: [
-        ...Object.values(i.fields),
-        ...Object.values(i.meta || {}),
-        i.note,
-      ].join(" "),
-      content: (
-        <p className="line-clamp-4 p-4">
-          {i.fields.resolved || i.fields.prompt || i.fields.model}
-        </p>
-      ),
-      footer: (
-        <Tools>
-          {run ? (
-            <>
-              <Action on={() => applyItem(i, frames ? photo : undefined)}>
-                {frames ? "继续创作" : "复用输入"}
-              </Action>
-              {i.outputs.length ? (
-                <Action on={() => rate({ item: i, photo })}>评价</Action>
-              ) : (
-                <Action on={() => open(i)}>回填</Action>
-              )}
-            </>
-          ) : (
-            <>
-              <Action active on={() => openVersion(i)}>
-                载入方案
-              </Action>
-              <Action on={() => open(i)}>版本</Action>
-            </>
-          )}
-        </Tools>
-      ),
-    }))
+    return photos.map((photo, n) => {
+      const videoFrame = frames && isVideo(photo)
+      return {
+        id: i.id + (frames ? "-" + photo.src : ""),
+        item: i,
+        photo,
+        title: i.name + (frames && i.outputs.length > 1 ? " · " + (n + 1) : ""),
+        badge: frames
+          ? pickOf(i, photo)
+          : run
+            ? statusOf(i)
+            : (i.fields.recipeType || "方案") + " · v" + versions(i),
+        info: run
+          ? [
+              i.fields.characterName,
+              i.fields.provider,
+              !frames && i.outputs.length
+                ? `${i.outputs.length} 项成片`
+                : "",
+              i.fields.weight && "×" + i.fields.weight,
+              i.fields.seed && "Seed " + i.fields.seed,
+              photo &&
+                i.meta?.["score." + photo.src] &&
+                "★ " + i.meta?.["score." + photo.src],
+            ]
+              .filter(Boolean)
+              .join(" · ")
+          : history.length +
+            " 次生成 · " +
+            outputs.length +
+            " 项结果 · 选片率 " +
+            (outputs.length
+              ? Math.round((picked.length * 100) / outputs.length) + "%"
+              : "—"),
+        search: [
+          ...Object.values(i.fields),
+          ...Object.values(i.meta || {}),
+          i.note,
+        ].join(" "),
+        content: (
+          <p className="line-clamp-4 p-4">
+            {i.fields.resolved || i.fields.prompt || i.fields.model}
+          </p>
+        ),
+        footer: (
+          <div className="flex flex-wrap items-center gap-1">
+            {run ? (
+              <>
+                <Button size="xs" onClick={() => goStudio(i)}>
+                  <ExternalLink className="size-3" />
+                  创作页
+                </Button>
+                {frames ? (
+                  !videoFrame && (
+                    <Button
+                      size="xs"
+                      variant="outline"
+                      onClick={() => applyItem(i, photo)}
+                    >
+                      <GitBranch className="size-3" />
+                      迭代
+                    </Button>
+                  )
+                ) : (
+                  <Button
+                    size="xs"
+                    variant="outline"
+                    onClick={() => applyItem(i)}
+                  >
+                    复用
+                  </Button>
+                )}
+                {i.outputs.length > 0 && photo && (
+                  <Button
+                    size="xs"
+                    variant="ghost"
+                    onClick={() => rate({ item: i, photo })}
+                  >
+                    评价
+                  </Button>
+                )}
+                <Button
+                  size="xs"
+                  variant="ghost"
+                  onClick={() => open(i)}
+                  title="查看完整记录详情与历史"
+                >
+                  详情
+                </Button>
+                <Button
+                  size="icon-xs"
+                  variant="ghost"
+                  aria-label="复制创作链接"
+                  title="复制创作链接"
+                  onClick={() => copyRunLink(i)}
+                >
+                  <Link2 className="size-3" />
+                </Button>
+              </>
+            ) : (
+              <>
+                <Button size="xs" onClick={() => openVersion(i)}>
+                  载入方案
+                </Button>
+                <Button size="xs" variant="outline" onClick={() => open(i)}>
+                  版本
+                </Button>
+              </>
+            )}
+          </div>
+        ),
+      }
+    })
   })
   const groupBy = (x: Item) =>
     mode === "批次矩阵"
@@ -414,179 +597,361 @@ export function CreationLibrary(w: Props) {
     list.filter((x) => parent(x) === i).forEach(walk)
   }
   if (mode === "分支树") list.filter((i) => !parent(i)).forEach(walk)
+
+  const populatedOptions = Object.entries(options)
+    .map(([k, get]) => [k, distinct(all.map(get))] as const)
+    .filter(([, vals]) => vals.length > 0)
+
   return (
     <main className="ig-page ic-library">
-      <Tools>
-        <Projects
-          items={items}
-          value={q}
-          change={patch}
-          persist={persist}
-          problem={problem}
-        />
-        <Action active={!!q.star} on={() => patch({ star: q.star ? "" : "1" })}>
-          收藏
-        </Action>
-        <Action on={() => change({})}>清空筛选</Action>
-        <b>{list.length} 条</b>
-      </Tools>
-      <Tools>
-        {(run
-          ? ["图库", "时间线", "分支树", "批次矩阵", "选片", "正式作品"]
-          : ["图库", "使用情况"]
-        ).map((x) => (
-          <Action key={x} active={mode === x} on={() => select(x)}>
-            {x}
-          </Action>
-        ))}
-        {run && (
-          <Action disabled={!list.length} on={() => fill(list)}>
-            批量回填
-          </Action>
-        )}
-      </Tools>
-      <details className="ic-box">
-        <summary>
-          筛选条件 · {Object.keys(q).filter((k) => q[k]).length}
-        </summary>
-        <Tools>
-          {Object.entries(options).map(([k, get]) => (
-            <Choose
-              label={k}
-              key={k}
-              options={["全部" + k, ...distinct(all.map(get))]}
-              value={q[k] || "全部" + k}
-              change={(v) => patch({ [k]: v === "全部" + k ? "" : v })}
-            />
-          ))}
-          {run && (
-            <>
-              <Choose
-                label="选片状态"
-                options={["全部选片", ...picks]}
-                value={q.pick || "全部选片"}
-                change={(v) => patch({ pick: v === "全部选片" ? "" : v })}
-              />
-              <Choose
-                label="评分"
-                options={["全部评分", "1", "2", "3", "4", "5"]}
-                value={q.score || "全部评分"}
-                change={(v) => patch({ score: v === "全部评分" ? "" : v })}
-              />
-            </>
-          )}
-          <input
-            type="date"
-            aria-label="日期"
-            value={q.date || ""}
-            onChange={(e) => patch({ date: e.target.value })}
+      {/* Unified Header Control Bar */}
+      <div className="grid gap-2.5 rounded-xl border bg-card p-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <Input
+            aria-label={run ? "搜索记录、角色、提示词或备注" : "搜索方案、角色或参数"}
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder={
+              run ? "搜索记录、角色、提示词或备注…" : "搜索方案、角色或参数…"
+            }
+            className="h-8 min-w-48 flex-1 text-sm"
           />
-        </Tools>
-      </details>
-      {note && <p role="status">{note}</p>}
+          <Projects
+            items={items}
+            value={q}
+            change={patch}
+            persist={persist}
+            problem={problem}
+          />
+          <Button
+            size="sm"
+            variant={q.star ? "default" : "outline"}
+            onClick={() => patch({ star: q.star ? "" : "1" })}
+          >
+            <Star className="size-3.5" />
+            收藏
+          </Button>
+          <Button
+            size="sm"
+            variant={showFilters || activeAdvancedCount ? "secondary" : "outline"}
+            onClick={() => setShowFilters((v) => !v)}
+          >
+            <SlidersHorizontal className="size-3.5" />
+            筛选{activeAdvancedCount ? ` (${activeAdvancedCount})` : ""}
+            <ChevronDown
+              className={
+                "size-3.5 transition-transform " +
+                (showFilters ? "rotate-180" : "")
+              }
+            />
+          </Button>
+          {hasAnyFilter && (
+            <Button size="sm" variant="ghost" onClick={clearAllFilters}>
+              重置
+            </Button>
+          )}
+        </div>
+
+        {/* Status Quick Pills + View Switcher */}
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-1.5">
+            {run &&
+              quickStatusTabs.map((tab) => (
+                <button
+                  key={tab}
+                  type="button"
+                  onClick={() => setStatusTab(tab)}
+                  className={
+                    "rounded-md px-2.5 py-1 text-xs font-medium transition-colors " +
+                    (statusTab === tab
+                      ? "bg-primary text-primary-foreground"
+                      : "bg-muted/60 text-muted-foreground hover:bg-muted hover:text-foreground")
+                  }
+                >
+                  {tab} {statusCounts[tab]}
+                </button>
+              ))}
+            <span className="ml-1 text-xs text-muted-foreground">
+              当前 {list.length} 条
+            </span>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1.5">
+            <div className="flex flex-wrap gap-1 rounded-lg bg-muted/70 p-0.5">
+              {(run
+                ? ["图库", "选片", "正式作品", "时间线", "分支树", "批次矩阵"]
+                : ["图库", "使用情况"]
+              ).map((x) => (
+                <button
+                  key={x}
+                  type="button"
+                  onClick={() => select(x)}
+                  className={
+                    "rounded-md px-2.5 py-1 text-xs font-medium transition-colors " +
+                    (mode === x
+                      ? "bg-background text-foreground shadow-xs"
+                      : "text-muted-foreground hover:text-foreground")
+                  }
+                >
+                  {x}
+                </button>
+              ))}
+            </div>
+            {run && (
+              <Button
+                size="xs"
+                variant="outline"
+                disabled={!list.length}
+                onClick={() => fill(list)}
+              >
+                批量回填
+              </Button>
+            )}
+          </div>
+        </div>
+
+        {/* Collapsible Advanced Filters (only populated dimensions) */}
+        {showFilters && (
+          <div className="flex flex-wrap items-center gap-2 border-t pt-2.5">
+            {populatedOptions.map(([k, vals]) => (
+              <Choose
+                label={k}
+                key={k}
+                options={["全部" + k, ...vals]}
+                value={q[k] || "全部" + k}
+                change={(v) => patch({ [k]: v === "全部" + k ? "" : v })}
+              />
+            ))}
+            {run && (
+              <>
+                <Choose
+                  label="选片状态"
+                  options={["全部选片", ...picks]}
+                  value={q.pick || "全部选片"}
+                  change={(v) => patch({ pick: v === "全部选片" ? "" : v })}
+                />
+                <Choose
+                  label="评分"
+                  options={["全部评分", "1", "2", "3", "4", "5"]}
+                  value={q.score || "全部评分"}
+                  change={(v) => patch({ score: v === "全部评分" ? "" : v })}
+                />
+              </>
+            )}
+            <Input
+              type="date"
+              aria-label="按日期筛选"
+              value={q.date || ""}
+              onChange={(e) => patch({ date: e.target.value })}
+              className="h-8 w-36 text-xs"
+            />
+          </div>
+        )}
+      </div>
+
+      {note && (
+        <p
+          role="status"
+          className="rounded-lg bg-primary/10 px-3 py-2 text-xs text-primary"
+        >
+          {note}
+        </p>
+      )}
+
       {["时间线", "批次矩阵", "分支树"].includes(mode) ? (
         mode === "分支树" ? (
-          <div className="im-box">
-            {tree.map((i) => (
-              <div
-                key={i.id}
-                style={{ paddingLeft: Math.min(6, depth(i)) * 15 }}
-              >
-                <Tools>
-                  <Action on={() => open(i)}>
-                    {depth(i) ? "↳ " : ""}
-                    {i.name}
-                  </Action>
-                  <span>
-                    {i.fields.stage} · {statusOf(i)}
-                  </span>
-                  {i.outputs.map((p) => (
-                    <button
-                      key={p.src}
-                      className="size-16 overflow-hidden rounded"
-                      onClick={() => applyItem(i, p)}
-                      title="基于此图继续"
-                    >
-                      <Picture photo={p} />
-                    </button>
-                  ))}
-                </Tools>
-              </div>
-            ))}
+          <div className="grid gap-2">
+            {tree.map((i) => {
+              const st = statusOf(i)
+              const lvl = Math.min(6, depth(i))
+              return (
+                <div
+                  key={i.id}
+                  style={{ marginLeft: lvl * 18 }}
+                  className="flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-card p-3"
+                >
+                  <div className="flex min-w-0 flex-1 items-center gap-2.5">
+                    <div className="grid min-w-0 gap-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => goStudio(i)}
+                          className="truncate text-left text-sm font-medium hover:text-primary hover:underline"
+                        >
+                          {lvl > 0 ? "↳ " : ""}
+                          {i.name}
+                        </button>
+                        <span
+                          className={
+                            "shrink-0 rounded px-1.5 py-0.5 text-[10px] " +
+                            (statusTone[st] || "bg-muted text-muted-foreground")
+                          }
+                        >
+                          {st}
+                        </span>
+                      </div>
+                      <span className="truncate text-xs text-muted-foreground">
+                        {[
+                          i.fields.characterName,
+                          i.fields.provider,
+                          i.fields.stage,
+                          i.outputs.length ? `${i.outputs.length} 项成片` : "",
+                        ]
+                          .filter(Boolean)
+                          .join(" · ")}
+                      </span>
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {i.outputs.slice(0, 4).map((p) => (
+                      <button
+                        key={p.src}
+                        type="button"
+                        className="size-12 shrink-0 overflow-hidden rounded-md border bg-muted"
+                        onClick={() => goStudio(i)}
+                        title="在创作页打开查看"
+                      >
+                        <Picture photo={p} className="h-full w-full object-cover" />
+                      </button>
+                    ))}
+                    <Button size="xs" onClick={() => goStudio(i)}>
+                      创作页
+                    </Button>
+                    {i.outputs[0] && !isVideo(i.outputs[0]) && (
+                      <Button
+                        size="xs"
+                        variant="outline"
+                        onClick={() => applyItem(i, i.outputs[0])}
+                      >
+                        迭代
+                      </Button>
+                    )}
+                    <Button size="xs" variant="ghost" onClick={() => open(i)}>
+                      详情
+                    </Button>
+                  </div>
+                </div>
+              )
+            })}
           </div>
         ) : (
-          distinct(list.map(groupBy)).map((k) => {
-            const rows = list.filter((i) => groupBy(i) === k)
-            return (
-              <section key={k} className="im-box">
-                <Tools>
-                  <b>
-                    {k} · {rows.length}
-                  </b>
-                  <Action on={() => fill(rows)}>回填本组</Action>
-                  <Action
-                    disabled={rows.filter((i) => i.outputs.length).length < 2}
-                    on={() => pair(rows.filter((i) => i.outputs.length))}
-                  >
-                    对比结果
-                  </Action>
-                </Tools>
-                <div className="im-scroll">
-                  <table>
-                    <thead>
-                      <tr>
-                        {[
-                          "任务",
-                          "渠道",
-                          "步数 / 权重",
-                          "Seed",
-                          "状态",
-                          "结果",
-                        ].map((s) => (
-                          <th key={s}>{s}</th>
-                        ))}
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {rows.map((i) => (
-                        <tr key={i.id}>
-                          <td>
-                            <button onClick={() => open(i)}>{i.name}</button>
-                          </td>
-                          <td>{i.fields.provider}</td>
-                          <td>
-                            {i.fields.checkpoint || "—"} /{" "}
-                            {i.fields.weight || "—"}
-                          </td>
-                          <td>{i.fields.seed || "—"}</td>
-                          <td>{statusOf(i)}</td>
-                          <td>
-                            <Tools>
-                              {i.outputs.map((p) => (
-                                <button
-                                  className="size-16 overflow-hidden rounded"
-                                  key={p.src}
-                                  onClick={() => open(i)}
-                                >
-                                  <Picture photo={p} />
-                                </button>
-                              ))}
-                            </Tools>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              </section>
-            )
-          })
+          <div className="grid gap-3">
+            {distinct(list.map(groupBy)).map((k) => {
+              const rows = list.filter((i) => groupBy(i) === k)
+              const withOutputs = rows.filter((i) => i.outputs.length)
+              return (
+                <section
+                  key={k}
+                  className="grid gap-2.5 rounded-xl border bg-card p-3.5"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <strong className="text-sm">
+                      {k} · {rows.length} 条
+                    </strong>
+                    <div className="flex flex-wrap gap-1.5">
+                      <Button
+                        size="xs"
+                        variant="outline"
+                        onClick={() => fill(rows)}
+                      >
+                        回填本组
+                      </Button>
+                      <Button
+                        size="xs"
+                        variant="outline"
+                        disabled={withOutputs.length < 2}
+                        onClick={() => pair(withOutputs)}
+                      >
+                        对比结果 ({withOutputs.length})
+                      </Button>
+                    </div>
+                  </div>
+                  <div className="grid gap-2">
+                    {rows.map((i) => {
+                      const st = statusOf(i)
+                      const localMeta = [
+                        i.fields.model,
+                        i.fields.checkpoint && `${i.fields.checkpoint}步`,
+                        i.fields.weight && `×${i.fields.weight}`,
+                        i.fields.seed && `Seed ${i.fields.seed}`,
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")
+                      return (
+                        <div
+                          key={i.id}
+                          className="flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-background/60 p-2.5"
+                        >
+                          <div className="grid min-w-0 flex-1 gap-1">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <button
+                                type="button"
+                                onClick={() => goStudio(i)}
+                                className="truncate text-left text-sm font-medium hover:text-primary hover:underline"
+                              >
+                                {i.name}
+                              </button>
+                              <span
+                                className={
+                                  "shrink-0 rounded px-1.5 py-0.5 text-[10px] " +
+                                  (statusTone[st] ||
+                                    "bg-muted text-muted-foreground")
+                                }
+                              >
+                                {st}
+                              </span>
+                            </div>
+                            <span className="truncate text-xs text-muted-foreground">
+                              {[
+                                i.fields.characterName,
+                                i.fields.provider,
+                                localMeta,
+                              ]
+                                .filter(Boolean)
+                                .join(" · ")}
+                            </span>
+                          </div>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            {i.outputs.slice(0, 5).map((p) => (
+                              <button
+                                type="button"
+                                className="size-12 shrink-0 overflow-hidden rounded-md border bg-muted"
+                                key={p.src}
+                                onClick={() => goStudio(i)}
+                                title="在创作页打开"
+                              >
+                                <Picture
+                                  photo={p}
+                                  className="h-full w-full object-cover"
+                                />
+                              </button>
+                            ))}
+                            <Button size="xs" onClick={() => goStudio(i)}>
+                              创作页
+                            </Button>
+                            <Button
+                              size="xs"
+                              variant="ghost"
+                              onClick={() => open(i)}
+                            >
+                              详情
+                            </Button>
+                          </div>
+                        </div>
+                      )
+                    })}
+                  </div>
+                </section>
+              )
+            })}
+          </div>
         )
       ) : (
         <Gallery
           key={mode}
+          hideSearch
           tiles={tiles}
-          size={mode === "使用情况" ? 265 : 205}
+          size={mode === "使用情况" ? 265 : 210}
           placeholder={run ? "搜索记录、场景、参数" : "搜索方案、角色或参数"}
           empty={
             !all.length
@@ -597,7 +962,7 @@ export function CreationLibrary(w: Props) {
                 ? "尚未选为正式成片"
                 : "暂无匹配内容"
           }
-          open={(v) => open(v.item)}
+          open={(v) => (run ? goStudio(v.item) : open(v.item))}
           actions={(v, clear) => {
             const a = Array.from(new Set(v.map((x) => x.item)))
             const outputs = a.filter((i) => i.outputs.length)
@@ -610,34 +975,32 @@ export function CreationLibrary(w: Props) {
               : outputs
             const score = (k: string, s: string) =>
               persist(
-                a.map((i) =>
-                  mark(
-                    i,
-                    Object.fromEntries(
-                      v
-                        .filter(
-                          (t) => t.item === i && i.outputs.includes(t.photo)
-                        )
-                        .map((t) => [k + "." + t.photo.src, s])
-                    )
+                a.map((i) => {
+                  const updates = Object.fromEntries(
+                    v
+                      .filter(
+                        (t) => t.item === i && i.outputs.includes(t.photo)
+                      )
+                      .map((t) => [k + "." + t.photo.src, s])
                   )
-                ),
+                  if (k === "pick") {
+                    const hasApproved = i.outputs.some((p) => {
+                      const nextPick =
+                        updates["pick." + p.src] ?? pickOf(i, p)
+                      return nextPick === "正式成片"
+                    })
+                    updates.state = hasApproved
+                      ? "已完成"
+                      : i.outputs.length < +i.fields.count
+                        ? "部分完成"
+                        : "待选片"
+                  }
+                  return mark(i, updates)
+                }),
                 clear
               )
             return (
               <>
-                <Action
-                  on={() =>
-                    changeMany(
-                      a,
-                      { star: a.every((i) => i.meta?.star) ? "" : "1" },
-                      clear
-                    )
-                  }
-                >
-                  切换收藏
-                </Action>
-                <Action on={() => group(a)}>移至项目</Action>
                 {run ? (
                   <>
                     {frames && (
@@ -646,32 +1009,22 @@ export function CreationLibrary(w: Props) {
                           label="批量选片"
                           value="批量选片"
                           options={["批量选片", ...picks]}
-                          change={(s) => score("pick", s)}
+                          change={(s) => s !== "批量选片" && score("pick", s)}
                         />
                         <Choose
                           label="批量评分"
                           value="批量评分"
                           options={["批量评分", "1", "2", "3", "4", "5"]}
-                          change={(s) => score("score", s)}
+                          change={(s) => s !== "批量评分" && score("score", s)}
                         />
-                        <Action
-                          on={() =>
-                            w.train?.(
-                              v.map((t) => ({ ...t.photo, origin: t.item.id }))
-                            )
-                          }
-                        >
-                          加入训练集
-                        </Action>
                       </>
                     )}
                     <Action
                       disabled={comparisons.length < 2}
                       on={() => pair(comparisons)}
                     >
-                      对比
+                      对比 ({comparisons.length})
                     </Action>
-                    <Action on={() => pack(a)}>导出生成材料</Action>
                     <Action
                       disabled={!outputs.length}
                       on={() =>
@@ -685,29 +1038,110 @@ export function CreationLibrary(w: Props) {
                     >
                       下载成片
                     </Action>
-                    <Action on={() => fill(a)}>回填所选</Action>
-                    <Action on={() => retry(a, clear)}>重新创建</Action>
-                    <Action
-                      on={() =>
-                        persist(
-                          a.map((i) =>
-                            recipeFrom(prepareDraft(i, items), i.name, false)
-                          ),
-                          clear
-                        )
-                      }
-                    >
-                      另存方案
-                    </Action>
                     <Choose
                       label="批量状态"
                       options={["批量状态", ...statuses]}
                       value="批量状态"
-                      change={(state) => changeMany(a, { state }, clear)}
+                      change={(state) =>
+                        state !== "批量状态" && changeMany(a, { state }, clear)
+                      }
                     />
+                    <DropdownMenu>
+                      <DropdownMenuTrigger
+                        render={<Button size="sm" variant="outline" />}
+                      >
+                        <MoreHorizontal className="size-4" />
+                        更多
+                      </DropdownMenuTrigger>
+                      <DropdownMenuContent align="end" className="w-44">
+                        <DropdownMenuItem
+                          onClick={() =>
+                            changeMany(
+                              a,
+                              { star: a.every((i) => i.meta?.star) ? "" : "1" },
+                              clear
+                            )
+                          }
+                        >
+                          切换收藏
+                        </DropdownMenuItem>
+                        <DropdownMenuItem onClick={() => group(a)}>
+                          <FolderInput className="size-3.5" />
+                          移至项目
+                        </DropdownMenuItem>
+                        <DropdownMenuItem onClick={() => pack(a)}>
+                          导出生成材料
+                        </DropdownMenuItem>
+                        <DropdownMenuItem onClick={() => fill(a)}>
+                          回填所选
+                        </DropdownMenuItem>
+                        <DropdownMenuItem onClick={() => retry(a, clear)}>
+                          重新创建
+                        </DropdownMenuItem>
+                        <DropdownMenuItem
+                          onClick={() =>
+                            persist(
+                              a.map((i) =>
+                                recipeFrom(
+                                  prepareDraft(i, items),
+                                  i.name,
+                                  false
+                                )
+                              ),
+                              clear
+                            )
+                          }
+                        >
+                          另存为方案
+                        </DropdownMenuItem>
+                        {frames && (
+                          <DropdownMenuItem
+                            onClick={() =>
+                              w.train?.(
+                                v
+                                  .filter((t) => !isVideo(t.photo))
+                                  .map((t) => ({
+                                    ...t.photo,
+                                    origin: t.item.id,
+                                  }))
+                              )
+                            }
+                          >
+                            加入训练集
+                          </DropdownMenuItem>
+                        )}
+                        <DropdownMenuSeparator />
+                        <DropdownMenuItem
+                          onClick={() =>
+                            persist(
+                              a.map((i) => ({ ...i, shelf: "archive" })),
+                              clear
+                            )
+                          }
+                        >
+                          归档
+                        </DropdownMenuItem>
+                        <DropdownMenuItem
+                          variant="destructive"
+                          onClick={() =>
+                            persist(
+                              a.map((i) => ({
+                                ...i,
+                                shelf: "trash",
+                                previousShelf: "",
+                              })),
+                              clear
+                            )
+                          }
+                        >
+                          移入回收站
+                        </DropdownMenuItem>
+                      </DropdownMenuContent>
+                    </DropdownMenu>
                   </>
                 ) : (
                   <>
+                    <Action on={() => retry(a, clear)}>批量创建任务</Action>
                     <Action
                       on={() =>
                         persist(
@@ -725,33 +1159,33 @@ export function CreationLibrary(w: Props) {
                     >
                       复制
                     </Action>
-                    <Action on={() => retry(a, clear)}>批量创建任务</Action>
+                    <Action on={() => group(a)}>移至项目</Action>
+                    <Action
+                      on={() =>
+                        persist(
+                          a.map((i) => ({ ...i, shelf: "archive" })),
+                          clear
+                        )
+                      }
+                    >
+                      归档
+                    </Action>
+                    <Action
+                      on={() =>
+                        persist(
+                          a.map((i) => ({
+                            ...i,
+                            shelf: "trash",
+                            previousShelf: "",
+                          })),
+                          clear
+                        )
+                      }
+                    >
+                      移入回收站
+                    </Action>
                   </>
                 )}
-                <Action
-                  on={() =>
-                    persist(
-                      a.map((i) => ({ ...i, shelf: "archive" })),
-                      clear
-                    )
-                  }
-                >
-                  归档
-                </Action>
-                <Action
-                  on={() =>
-                    persist(
-                      a.map((i) => ({
-                        ...i,
-                        shelf: "trash",
-                        previousShelf: "",
-                      })),
-                      clear
-                    )
-                  }
-                >
-                  移入回收站
-                </Action>
               </>
             )
           }}
@@ -813,7 +1247,7 @@ function Move({
       {p && (
         <Choose
           label="目标场景"
-          options={["", ...JSON.parse(p.fields.scenes || "[]")]}
+          options={["", ...scenes(p)]}
           value={q.scene}
           change={(scene) => set({ ...q, scene })}
         />

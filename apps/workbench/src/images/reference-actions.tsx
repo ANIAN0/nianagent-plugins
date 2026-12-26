@@ -18,8 +18,8 @@ import {
   words,
   unique,
 } from "./reference-model"
-import type { Workspace } from "./characters"
-import { apply } from "./studio"
+import type { Workspace } from "./workspace-types"
+import { apply } from "./studio-apply"
 import { exportTasks } from "./client"
 export const actions = [
   "批量整理",

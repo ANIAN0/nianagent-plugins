@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react"
+import { useEffect, useLayoutEffect, useRef, useState } from "react"
 import { blank, type Item } from "./model"
 type Row = {
   id: string
@@ -111,7 +111,7 @@ export function useDrafts() {
     blobs = useRef(new Map<string, Promise<Blob>>()),
     dirty = useRef(false),
     active = useRef("")
-  active.current = key
+  useLayoutEffect(() => { active.current = key }, [key])
   useEffect(() => {
     const guard = (e: BeforeUnloadEvent) => {
       if (dirty.current) {
@@ -302,7 +302,7 @@ export function useEditorRecovery(
   })
   const files = useRef(new Map<string, Promise<Blob>>())
   const current = useRef(item)
-  current.current = item
+  useLayoutEffect(() => { current.current = item }, [item])
   const queue = useRef(Promise.resolve())
   useEffect(() => {
     if (!key) return

@@ -19,7 +19,7 @@ import {
   quality,
   dataPhotos,
 } from "./training"
-import type { Workspace } from "./characters"
+import type { Workspace } from "./workspace-types"
 const goals = [
   "摄影风格",
   "人物身份",
