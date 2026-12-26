@@ -1,3 +1,4 @@
+import Link from "next/link"
 import { SkillLoading } from "./skill-loading"
 import { useEffect, useRef, useState } from "react"
 import {
@@ -5,46 +6,31 @@ import {
   CollapsibleTrigger,
   CollapsiblePanel,
 } from "@ui-sdk/react/collapsible"
-import { ChevronRight, FolderTree, SlidersHorizontal } from "lucide-react"
+import {
+  ArrowUpRight,
+  ChevronRight,
+  FolderTree,
+  SlidersHorizontal,
+} from "lucide-react"
 import { SkillCheck, SkillSelect } from "./skill-controls"
+import {
+  DistributionResults,
+  type DistributionLine,
+} from "./distribution-results"
 import { Badge } from "@/ui/badge"
 import { Button } from "@/ui/button"
 import { Input } from "@/ui/input"
 import { Alert, AlertDescription } from "@/ui/alert"
 import { callManagement as call } from "./management-client"
+import type { SkillInstall, SkillPrefs, SkillRow } from "./library-types"
 
-type Entry = {
-  id: string
-  name: string
-  slug: string
-  source: string
-  version?: number
-}
-type Project = {
-  projectId: string
-  name: string
-  items: { libraryId: string; state: string; location: string }[]
-}
-type Prefs = {
-  revision: number
-  tags: Record<string, string[]>
-  presets: Record<string, string[]>
-}
-type Line = {
-  projectId: string
-  libraryId: string
-  label: string
-  detail: string
-  previewId?: string
-  conflicts?: string[]
-  decisions?: Record<string, string>
-  status: "ready" | "error" | "written" | "skipped"
-}
+type Line = DistributionLine
 function toggle(ids: string[], id: string) {
   return ids.includes(id) ? ids.filter((value) => value !== id) : [...ids, id]
 }
 
 export function ProjectDistribution({
+  onBusyChange,
   onCreate,
   onImport,
   authored,
@@ -54,17 +40,18 @@ export function ProjectDistribution({
   onPrefs,
   onRefresh,
 }: {
+  onBusyChange: (busy: boolean) => void
   onCreate: () => void
   onImport: () => void
-  authored: Entry[]
-  external: Entry[]
+  authored: SkillRow[]
+  external: SkillRow[]
   revision: number
-  prefs: Prefs
-  onPrefs: (prefs: Prefs) => void
+  prefs: SkillPrefs
+  onPrefs: (prefs: SkillPrefs) => void
   onRefresh: () => void
 }) {
   const [projectsError, setProjectsError] = useState("")
-  const [projects, setProjects] = useState<Project[]>()
+  const [projects, setProjects] = useState<SkillInstall[]>()
   const [selected, setSelected] = useState<string[]>([])
   const [targets, setTargets] = useState<string[]>([])
   const [preset, setPreset] = useState("")
@@ -81,23 +68,31 @@ export function ProjectDistribution({
     { name: "自建 Skill", items: authored },
     { name: "外部 Skill", items: external },
   ]
-  const resultGroups = [
-    { status: "ready", label: "待确认" },
-    { status: "error", label: "需处理" },
-    { status: "written", label: "已应用" },
-    { status: "skipped", label: "已跳过" },
-  ].map((group) => ({
-    ...group,
-    count: lines.filter((row) => row.status === group.status).length,
-  }))
   const readyCount = lines.filter(
     (row) => row.status === "ready" && row.previewId
   ).length
+  const loadedRevision = useRef(-1)
   useEffect(() => {
+    // Wait for the batch to finish so its progress cannot restore invalid rows.
+    if (busy || loadedRevision.current === revision) return
     const controller = new AbortController()
-    call<Project[]>("listInstallations", {}, controller.signal)
+    call<SkillInstall[]>("listInstallations", {}, controller.signal)
       .then((next) => {
         if (!controller.signal.aborted) {
+          loadedRevision.current = revision
+          const available = new Set(
+            next.filter((p) => !p.error).map((p) => p.projectId)
+          )
+          setTargets((ids) => ids.filter((id) => available.has(id)))
+          setLines((rows) =>
+            rows.filter(
+              (row) =>
+                !row.projectId ||
+                available.has(row.projectId) ||
+                row.status === "written" ||
+                row.status === "skipped"
+            )
+          )
           setProjects(next)
           setProjectsError("")
         }
@@ -106,11 +101,12 @@ export function ProjectDistribution({
         if (!controller.signal.aborted) setProjectsError(String(e))
       })
     return () => controller.abort()
-  }, [revision])
+  }, [revision, busy])
   async function act(fn: () => Promise<void>) {
     if (lock.current) return
     lock.current = true
     setBusy(true)
+    onBusyChange(true)
     setError("")
     try {
       await fn()
@@ -120,6 +116,7 @@ export function ProjectDistribution({
       lock.current = false
       setProgress("")
       setBusy(false)
+      onBusyChange(false)
     }
   }
   async function preview(target: Line): Promise<Line> {
@@ -259,6 +256,21 @@ export function ProjectDistribution({
   }
   return (
     <section className="flex min-w-0 flex-col gap-4">
+      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+        <span>
+          此处用于维护命名预设、批量导出/删除库条目及跨项目批量分发；单项目 Skills 绑定与诊断请前往项目管理。
+        </span>
+        <Button
+          variant="outline"
+          size="xs"
+          className="h-7 gap-1 px-2.5 text-xs"
+          disabled={busy}
+          render={busy ? undefined : <Link href="/project-manager" prefetch={false} />}
+        >
+          打开项目管理
+          <ArrowUpRight className="size-3.5" />
+        </Button>
+      </div>
       {busy && (
         <div
           role="status"
@@ -384,7 +396,7 @@ export function ProjectDistribution({
                               <span className="min-w-0 flex-1 truncate font-medium">
                                 {row.name}
                               </span>
-                              {row.version && (
+                              {Boolean(row.version) && (
                                 <span className="text-[11px] text-muted-foreground tabular-nums">
                                   V{row.version}
                                 </span>
@@ -461,7 +473,7 @@ export function ProjectDistribution({
                     onClick={() =>
                       void act(async () =>
                         onPrefs(
-                          await call<Prefs>("savePreset", {
+                          await call<SkillPrefs>("savePreset", {
                             revision: prefs.revision,
                             name: preset.trim(),
                             members: selected,
@@ -481,7 +493,7 @@ export function ProjectDistribution({
                       onClick={() =>
                         void act(async () => {
                           onPrefs(
-                            await call<Prefs>("savePreset", {
+                            await call<SkillPrefs>("savePreset", {
                               revision: prefs.revision,
                               name: preset,
                               members: [],
@@ -549,7 +561,11 @@ export function ProjectDistribution({
                               disabled={busy}
                               onClick={() => {
                                 setLines([])
-                                setTargets(projects.map((p) => p.projectId))
+                                setTargets(
+                                  projects
+                                    .filter((p) => !p.error)
+                                    .map((p) => p.projectId)
+                                )
                               }}
                             >
                               全选
@@ -595,7 +611,7 @@ export function ProjectDistribution({
                               key={row.projectId}
                             >
                               <SkillCheck
-                                disabled={busy}
+                                disabled={busy || Boolean(row.error)}
                                 checked={targets.includes(row.projectId)}
                                 onChange={() => {
                                   setLines([])
@@ -605,7 +621,11 @@ export function ProjectDistribution({
                               <span className="min-w-0 flex-1 truncate font-medium">
                                 {row.name}
                               </span>
-                              {selected.length > 0 && (
+                              {row.error ? (
+                                <span className="min-w-0 text-xs break-words text-destructive">
+                                  {row.error}
+                                </span>
+                              ) : selected.length > 0 && (
                                 <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
                                   {linkedCount}/{selected.length} 已链接
                                 </span>
@@ -681,133 +701,26 @@ export function ProjectDistribution({
           </section>
         </fieldset>
       )}
-      {lines.length > 0 && (
-        <section className="sw-result-overview" aria-label="操作结果汇总">
-          <h2>分发清单 · {lines.length} 项</h2>
-          <div className="sw-result-meter" aria-hidden="true">
-            {resultGroups
-              .filter((group) => group.count)
-              .map((group) => (
-                <span
-                  key={group.status}
-                  data-status={group.status}
-                  style={{ flexGrow: group.count }}
-                />
-              ))}
-          </div>
-          <p>
-            {resultGroups
-              .filter((group) => group.count)
-              .map((group) => group.label + " " + group.count)
-              .join(" · ")}
-          </p>
-        </section>
-      )}
-      {lines.map((row) => (
-        <div
-          key={row.projectId + row.libraryId}
-          className="sw-plan-result"
-          data-result={row.status}
-        >
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <strong className="text-sm font-semibold">{row.label}</strong>
-            <Badge
-              variant={
-                row.status === "error"
-                  ? "destructive"
-                  : row.status === "written"
-                    ? "secondary"
-                    : "outline"
-              }
-              className={
-                row.status === "written"
-                  ? "border-status-success/25 bg-status-success/12 text-status-success"
-                  : undefined
-              }
-            >
-              {
-                {
-                  ready: "待确认",
-                  error: "需处理",
-                  written: "已应用",
-                  skipped: "已跳过",
-                }[row.status]
-              }
-            </Badge>
-          </div>
-          <pre className="skill-path whitespace-pre-wrap">{row.detail}</pre>
-          {row.status === "error" && row.previewId && (
-            <Button
-              variant="outline"
-              size="sm"
-              disabled={busy}
-              onClick={() => void act(() => apply(row))}
-            >
-              继续原操作
-            </Button>
-          )}
-          {row.conflicts && row.conflicts.length > 0 && (
-            <div className="grid gap-2 rounded-lg border border-destructive/30 bg-destructive/5 p-3">
-              {row.conflicts.map((path) => (
-                <div
-                  className="grid gap-1.5 rounded-md border border-border bg-card p-2.5"
-                  key={path}
-                >
-                  <code className="font-mono text-xs break-all text-foreground">
-                    {path}
-                  </code>
-                  <SkillSelect
-                    label={"处理冲突：" + path}
-                    placeholder="选择冲突保留方式…"
-                    value={row.decisions?.[path] || ""}
-                    options={[
-                      ["local", "保留本地"],
-                      ["library", "使用工作台版本"],
-                    ]}
-                    disabled={busy}
-                    onChange={(value) => {
-                      setLines((items) =>
-                        items.map((item) =>
-                          item === row
-                            ? {
-                                ...row,
-                                decisions: { ...row.decisions, [path]: value },
-                              }
-                            : item
-                        )
-                      )
-                    }}
-                  />
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-      ))}
-      {(readyCount > 0 || lines.some((row) => row.status === "error")) && (
-        <div className="flex flex-wrap justify-end gap-2">
-          {lines.some((row) => row.status === "error") && (
-            <Button
-              size="lg"
-              variant="outline"
-              disabled={busy}
-              onClick={() => void act(() => prepare(true))}
-            >
-              重新预览失败项
-            </Button>
-          )}
-          {readyCount > 0 && (
-            <Button
-              size="lg"
-              variant={mode === "delete" ? "destructive" : "default"}
-              disabled={busy}
-              onClick={() => void act(() => apply())}
-            >
-              {mode === "delete" ? `删除 ${readyCount} 个库条目` : "确认应用"}
-            </Button>
-          )}
-        </div>
-      )}
+      <DistributionResults
+        lines={lines}
+        mode={mode}
+        busy={busy}
+        onDecisionChange={(row, path, value) => {
+          setLines((items) =>
+            items.map((item) =>
+              item === row
+                ? {
+                    ...row,
+                    decisions: { ...row.decisions, [path]: value },
+                  }
+                : item
+            )
+          )
+        }}
+        onRetryLine={(row) => void act(() => apply(row))}
+        onRecompareErrors={() => void act(() => prepare(true))}
+        onApplyAll={() => void act(() => apply())}
+      />
     </section>
   )
 }

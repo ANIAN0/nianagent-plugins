@@ -44,8 +44,29 @@ async function tree(path, signal) {
   if (entry.isDirectory())
     for (const name of await readdir(path)) await tree(join(path, name), signal)
 }
+const locations = [".agents/skills", ".claude/skills"]
+
+// Resolve live bindings without changing saved snapshots or pending plans.
+function hydrateBindings(bindings, entries) {
+  const roots = new Map()
+  for (const entry of entries)
+    for (const id of entry.aliases) roots.set(id, entry.path)
+  return Object.values(bindings).map((binding) => {
+    const root = roots.get(binding.projectId)
+    const { location, name } = binding
+    if (
+      !root ||
+      !locations.includes(location) ||
+      typeof name !== "string" ||
+      !safe(name)
+    )
+      return binding
+    return { ...binding, target: join(root, location, name) }
+  })
+}
+
 async function parents(root, base, create) {
-  if (![".agents/skills", ".claude/skills"].includes(base))
+  if (!locations.includes(base))
     throw new Error("未知的安装位置。")
   let dir = root
   for (const piece of base.split("/")) {
@@ -77,6 +98,10 @@ export function createProjectSkills(
       if (e.code !== "ENOENT") throw e
       return { sources: {}, bindings: {} }
     }
+  }
+  async function currentBindings(signal) {
+    const { bindings } = await state()
+    return hydrateBindings(bindings, await registry(signal))
   }
   async function authored(signal) {
     const rows = (await authoredService()).listSkills()
@@ -316,7 +341,7 @@ export function createProjectSkills(
             throw new Error("导出目录不符。")
           return exported.skillDir
         },
-        Object.values(doc.bindings),
+        hydrateBindings(doc.bindings, await registry(signal)),
         signal
       )
     }
@@ -512,6 +537,8 @@ export function createProjectSkills(
         doc.bindings[bindingKey] = {
           libraryId,
           projectId: entry.id,
+          location: plan.location,
+          name: row.slug,
           target,
           mode:
             mode === "takeover" ? "link" : mode === "detach" ? "copy" : mode,
@@ -536,12 +563,14 @@ export function createProjectSkills(
       if (canonical) sources.set(canonical, id)
     }
     const result = []
-    for (const entry of await registry(signal)) {
+    const entries = await registry(signal)
+    const current = hydrateBindings(doc.bindings, entries)
+    for (const entry of entries) {
       if (projectId && !entry.aliases.includes(projectId)) continue
       const scanned = entry.available
         ? await inspectSkills(entry.path, signal, sources)
         : { items: [], error: "项目不可访问。" }
-      const bindings = Object.values(doc.bindings).filter((row) =>
+      const bindings = current.filter((row) =>
         entry.aliases.includes(row.projectId)
       )
       const items = scanned.items.map((row) => {
@@ -585,9 +614,7 @@ export function createProjectSkills(
     authoredService,
     hasSource: async (id) => Object.hasOwn((await state()).sources, id),
     bindings: async (id) =>
-      Object.values((await state()).bindings).filter(
-        (item) => item.libraryId === id
-      ),
+      (await currentBindings()).filter((item) => item.libraryId === id),
     forget: async (id) => {
       const doc = await state()
       if (Object.values(doc.bindings).some((row) => row.libraryId === id))
@@ -599,23 +626,17 @@ export function createProjectSkills(
         await rm(source, { recursive: true, force: true })
     },
     bindingPaths: async () =>
-      Object.values((await state()).bindings)
+      (await currentBindings())
         .map((row) => row.target)
         .sort(),
     installations,
     previewUpdate: async (input, signal) =>
-      external.previewUpdate(
-        input,
-        Object.values((await state()).bindings),
-        signal
-      ),
+      external.previewUpdate(input, await currentBindings(signal), signal),
     applyUpdate: async (input, signal) => {
       await mkdir(dir, { recursive: true })
       const release = await lockfile.lock(dir, { retries: 5 })
-      return withAcquiredLock(release, () =>
-        state().then((doc) =>
-          external.applyUpdate(input, Object.values(doc.bindings), signal)
-        )
+      return withAcquiredLock(release, async () =>
+        external.applyUpdate(input, await currentBindings(signal), signal)
       )
     },
     catalog,

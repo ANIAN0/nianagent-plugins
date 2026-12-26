@@ -38,10 +38,12 @@ type TabId = "blocks" | "lineage"
 const THEME_KEY = "moon-notes-theme"
 
 export function SkillWorkbench({
+  initialSkillId,
   startCreating,
   libraryHref,
   initialName,
 }: {
+  initialSkillId: string
   startCreating: boolean
   libraryHref: string
   initialName: string
@@ -190,8 +192,7 @@ export function SkillWorkbench({
 
   useEffect(() => {
     let cancelled = false
-    const params = new URLSearchParams(window.location.search)
-    const id = params.get("id")
+    const id = initialSkillId
     if (id && !selection.current) {
       selectSkill(id)
     }
@@ -216,7 +217,7 @@ export function SkillWorkbench({
       selection.current = ""
       detailRequest.current += 1
     }
-  }, [selectSkill])
+  }, [initialSkillId, selectSkill])
 
   const fromVersion = fromVer ?? detail?.versions[0]?.versionNumber ?? 0
   const comparePath =
@@ -296,7 +297,6 @@ export function SkillWorkbench({
   const blockId = trackedBlock
   useEffect(() => {
     if (!selectedId || !blockId || tab !== "lineage") return
-    setLineageError("")
     const controller = new AbortController()
     void api<BlockLineage>(
       "/api/skills/" +
@@ -307,7 +307,10 @@ export function SkillWorkbench({
       { signal: controller.signal }
     )
       .then((next) => {
-        if (!controller.signal.aborted) setLineage(next)
+        if (!controller.signal.aborted) {
+          setLineageError("")
+          setLineage(next)
+        }
       })
       .catch((e) => {
         if (!controller.signal.aborted)
