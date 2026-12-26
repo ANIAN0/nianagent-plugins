@@ -23,10 +23,6 @@ const loaders = new Map([
     () => import("./git-repos.mjs"),
   ],
   [
-    "agents-md",
-    () => import("../../../../packages/plugin-apps/agents-md/host.mjs"),
-  ],
-  [
     "project-manager",
     () => import("../../../../packages/plugin-apps/project-manager/host.mjs"),
   ],
@@ -63,21 +59,13 @@ async function activate(id, settings) {
     processes: { exec: execGit },
     tasks: createTasks(id),
     async dispatch(method, target, signal) {
-      if (
-        method !== "pluginCall" ||
-        !["agents-md", "skill-workbench"].includes(target.id)
-      )
+      if (method !== "pluginCall" || target.id !== "skill-workbench")
         throw problem("不支持的跨应用操作。", 403)
       const input = JSON.parse(target.payload)
-      let result
-      if (target.id === "skill-workbench") {
-        if (await workbenchIsUpdating(target.id)) throw problem("工作台正在更新。", 503)
-        await businessSettings(target.id)
-        const { management } = await import("./skill-management/management.mjs")
-        result = await management.execute(target.operation, input, signal)
-      } else {
-        result = await execute(target.id, target.operation, input, signal)
-      }
+      if (await workbenchIsUpdating(target.id)) throw problem("工作台正在更新。", 503)
+      await businessSettings(target.id)
+      const { management } = await import("./skill-management/management.mjs")
+      const result = await management.execute(target.operation, input, signal)
       return { payload: JSON.stringify(result) }
     },
   })

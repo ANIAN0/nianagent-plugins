@@ -1,16 +1,14 @@
-import { tools } from "./agent-tools.mjs"
 import { access, mkdir, readFile, stat } from "node:fs/promises"
 import { constants } from "node:fs"
-import { join, resolve } from "node:path"
+import { dirname, join, resolve } from "node:path"
 import { createHash, randomUUID } from "node:crypto"
 import lockfile from "proper-lockfile"
 import {
   replaceJson,
   withAcquiredLock,
 } from "@moon/workbench-shared/atomic-file.mjs"
-import { agentsMdOperations } from "./contract.mjs"
-import { composeProject, evaluateProjectBinding } from "./composition.mjs"
-import { createPublications } from "./publication.mjs"
+import { composeProject, evaluateProjectBinding } from "./agents-composition.mjs"
+import { createPublications } from "./agents-publication.mjs"
 
 const AGENTS_FILENAME = "AGENTS.md"
 const MAX_LCS_LINES = 1200
@@ -32,7 +30,40 @@ const countLines = (text) => {
     : normalized.split("\n").length
 }
 
-function buildLineDiff(currentText, targetText) {
+function diffRange(oldLines, newLines) {
+  const m = oldLines.length
+  const n = newLines.length
+  const dp = Array.from({ length: m + 1 }, () => new Uint32Array(n + 1))
+  for (let i = m - 1; i >= 0; i--) {
+    for (let j = n - 1; j >= 0; j--) {
+      dp[i][j] =
+        oldLines[i] === newLines[j]
+          ? dp[i + 1][j + 1] + 1
+          : Math.max(dp[i + 1][j], dp[i][j + 1])
+    }
+  }
+  const out = []
+  let i = 0
+  let j = 0
+  while (i < m && j < n) {
+    if (oldLines[i] === newLines[j]) {
+      out.push(` ${oldLines[i]}`)
+      i++
+      j++
+    } else if (dp[i + 1][j] >= dp[i][j + 1]) {
+      out.push(`-${oldLines[i]}`)
+      i++
+    } else {
+      out.push(`+${newLines[j]}`)
+      j++
+    }
+  }
+  while (i < m) out.push(`-${oldLines[i++]}`)
+  while (j < n) out.push(`+${newLines[j++]}`)
+  return out
+}
+
+export function buildLineDiff(currentText, targetText) {
   const a = normalizeEol(currentText),
     b = normalizeEol(targetText)
   if (a === b) return ""
@@ -88,38 +119,6 @@ function buildLineDiff(currentText, targetText) {
   if (a.endsWith("\n") !== b.endsWith("\n"))
     lines.push(b.endsWith("\n") ? "@@ 增加文件末尾换行" : "@@ 移除文件末尾换行")
   return lines.join("\n")
-}
-function diffRange(oldLines, newLines) {
-  const m = oldLines.length
-  const n = newLines.length
-  const dp = Array.from({ length: m + 1 }, () => new Uint32Array(n + 1))
-  for (let i = m - 1; i >= 0; i--) {
-    for (let j = n - 1; j >= 0; j--) {
-      dp[i][j] =
-        oldLines[i] === newLines[j]
-          ? dp[i + 1][j + 1] + 1
-          : Math.max(dp[i + 1][j], dp[i][j + 1])
-    }
-  }
-  const out = []
-  let i = 0
-  let j = 0
-  while (i < m && j < n) {
-    if (oldLines[i] === newLines[j]) {
-      out.push(` ${oldLines[i]}`)
-      i++
-      j++
-    } else if (dp[i + 1][j] >= dp[i][j + 1]) {
-      out.push(`-${oldLines[i]}`)
-      i++
-    } else {
-      out.push(`+${newLines[j]}`)
-      j++
-    }
-  }
-  while (i < m) out.push(`-${oldLines[i++]}`)
-  while (j < n) out.push(`+${newLines[j++]}`)
-  return out
 }
 
 function defaultState() {
@@ -193,14 +192,14 @@ function validateState(doc) {
       doc.revision >= 0 &&
       typeof doc.updatedAt === "string" &&
       Array.isArray(doc.snippets),
-    "AGENTS.md 管理插件数据文件损坏；原文件未覆盖。"
+    "AGENTS.md 数据文件损坏；原文件未覆盖。"
   )
   if (doc.version === 1) return migrateLegacyState(doc)
   check(
     Array.isArray(doc.templates) &&
       doc.projectBindings &&
       typeof doc.projectBindings === "object",
-    "AGENTS.md 管理插件数据文件损坏；原文件未覆盖。"
+    "AGENTS.md 数据文件损坏；原文件未覆盖。"
   )
   return doc
 }
@@ -266,20 +265,29 @@ function sanitizeTemplates(templates, snippets) {
   })
 }
 
-export async function activate(host) {
-  const stateFile = join(host.directory, "state.json")
-  let closed = false
+export function createAgentsService(host, ensureOpen) {
+  const stateFile = join(host.directory, "agents-state.json")
+  const legacyDir = join(dirname(host.directory), "agents-md")
+  const legacyStateFile = join(legacyDir, "state.json")
+  const legacyReceiptDirectory = join(legacyDir, "publications")
 
-  const ensureOpen = (signal) => {
-    signal?.throwIfAborted()
-    host.scope.guard()
-    check(!closed, "AGENTS.md 管理插件已停止。")
+  async function readJsonFile(file) {
+    try {
+      return JSON.parse(await readFile(file, "utf8"))
+    } catch (error) {
+      if (error.code === "ENOENT") return undefined
+      throw error
+    }
   }
 
+  // Read unified agents-state.json first; fall back to legacy plugins/agents-md/state.json
+  // so existing snippets, templates, and bindings migrate transparently without data loss.
   async function readState() {
-    return validateState(
-      await host.storage.readJson("state.json", defaultState(), "AGENTS.md")
-    )
+    const current = await readJsonFile(stateFile)
+    if (current !== undefined) return validateState(current)
+    const legacy = await readJsonFile(legacyStateFile)
+    if (legacy !== undefined) return validateState(legacy)
+    return defaultState()
   }
 
   async function withStateLock(action, signal) {
@@ -611,15 +619,9 @@ export async function activate(host) {
     }
   }
 
-  const operation = (name, execute) => ({
-    ...agentsMdOperations[name],
-    execute: async (input, _context, signal) => ({
-      value: await execute(input || {}, signal),
-    }),
-  })
-
   const publications = createPublications({
     directory: host.directory,
+    legacyReceiptDirectory,
     withStateLock,
     readState,
     collectRegisteredProjects,
@@ -637,6 +639,7 @@ export async function activate(host) {
       const state = await readState()
       state.projectBindings ??= {}
       let dirty = false
+      const syncedMeta = []
       for (const target of updates) {
         const { composition } = target
         if (
@@ -659,237 +662,241 @@ export async function activate(host) {
           segments: composition.segments,
           baseline: target.proposedContent,
         }
+        syncedMeta.push(composition)
         dirty = true
       }
       if (dirty) {
         state.revision++
         await replaceJson(stateFile, state, { pretty: true })
+        if (typeof host.projects?.updateMetadata === "function") {
+          for (const composition of syncedMeta) {
+            await host.projects
+              .updateMetadata(composition.projectId, {
+                plugins: {
+                  "project-manager": {
+                    agentsTemplateId: composition.templateId ?? "",
+                    agentsSnippetCount: composition.segments.length,
+                    agentsUpdatedAt: new Date().toISOString(),
+                  },
+                },
+              })
+              .catch(() => {})
+          }
+        }
       }
     },
   })
 
-  return tools.bind({
-    operations: {
-      status: operation("status", async ({ libraryOnly }, signal) => {
-        ensureOpen(signal)
-        await publications.recent({}, signal)
-        const state = await readState()
-        return buildStatus(state, signal, libraryOnly)
-      }),
-      saveSnippets: operation("saveSnippets", async (input, signal) => {
-        ensureOpen(signal)
-        const sanitized = sanitizeSnippets(input.snippets)
-        const validIds = new Set(sanitized.map((s) => s.id))
-        const { state } = await mutateState((current) => {
-          check(
-            input.revision === current.revision,
-            "配置已被其他操作更新，请刷新后重试。"
-          )
-          // Prune deleted snippet IDs from templates so references stay valid.
-          const nextTemplates = current.templates.map((t) => ({
-            ...t,
-            snippetIds: t.snippetIds.filter((id) => validIds.has(id)),
-          }))
-          const next = {
-            ...current,
-            revision: current.revision + 1,
-            snippets: sanitized,
-            templates: nextTemplates,
-            updatedAt: new Date().toISOString(),
-          }
-          return { next, changed: true }
-        }, signal)
-        return buildStatus(state, signal)
-      }),
-      saveTemplates: operation("saveTemplates", async (input, signal) => {
-        ensureOpen(signal)
-        const { state } = await mutateState((current) => {
-          check(
-            input.revision === current.revision,
-            "配置已被其他操作更新，请刷新后重试。"
-          )
-          const sanitized = sanitizeTemplates(input.templates, current.snippets)
-          const next = {
-            ...current,
-            revision: current.revision + 1,
-            templates: sanitized,
-            updatedAt: new Date().toISOString(),
-          }
-          return { next, changed: true }
-        }, signal)
-        return buildStatus(state, signal)
-      }),
-      readProject: operation("readProject", async (input, signal) => {
-        ensureOpen(signal)
+  return {
+    async status({ libraryOnly } = {}, signal) {
+      ensureOpen(signal)
+      await publications.recent({}, signal)
+      const state = await readState()
+      return buildStatus(state, signal, libraryOnly)
+    },
+    async saveSnippets(input, signal) {
+      ensureOpen(signal)
+      const sanitized = sanitizeSnippets(input.snippets)
+      const validIds = new Set(sanitized.map((s) => s.id))
+      const { state } = await mutateState((current) => {
         check(
-          typeof input.path === "string" && input.path.trim(),
-          "项目路径无效。"
+          input.revision === current.revision,
+          "配置已被其他操作更新，请刷新后重试。"
         )
-        const state = await readState()
-        const registered = await collectRegisteredProjects(state, signal)
-        const key = pathKey(input.path)
-        const entry = registered.find((item) => pathKey(item.path) === key)
-        check(entry, "该项目未登记，无法读取。")
-        const summary = await inspectProject(entry, state, signal)
-        if (summary.status === "unavailable") {
-          throw new Error(summary.unavailableReason || "目标目录不可访问。")
+        // Prune deleted snippet IDs from templates so references stay valid.
+        const nextTemplates = current.templates.map((t) => ({
+          ...t,
+          snippetIds: t.snippetIds.filter((id) => validIds.has(id)),
+        }))
+        const next = {
+          ...current,
+          revision: current.revision + 1,
+          snippets: sanitized,
+          templates: nextTemplates,
+          updatedAt: new Date().toISOString(),
         }
-        if (summary.status === "missing") {
-          return {
-            id: summary.id,
-            name: summary.name,
-            path: summary.path,
-            filePath: summary.filePath,
-            status: "missing",
-            exists: false,
-            content: "",
-            updatedAt: "",
-            lineCount: 0,
-            templateId: summary.templateId,
-            templateName: summary.templateName,
-            snippetIds: summary.snippetIds,
-            diff: "",
-          }
+        return { next, changed: true }
+      }, signal)
+      return buildStatus(state, signal)
+    },
+    async saveTemplates(input, signal) {
+      ensureOpen(signal)
+      const { state } = await mutateState((current) => {
+        check(
+          input.revision === current.revision,
+          "配置已被其他操作更新，请刷新后重试。"
+        )
+        const sanitized = sanitizeTemplates(input.templates, current.snippets)
+        const next = {
+          ...current,
+          revision: current.revision + 1,
+          templates: sanitized,
+          updatedAt: new Date().toISOString(),
         }
-        const normalized = summary.currentContent
+        return { next, changed: true }
+      }, signal)
+      return buildStatus(state, signal)
+    },
+    async readProject(input, signal) {
+      ensureOpen(signal)
+      check(
+        typeof input.path === "string" && input.path.trim(),
+        "项目路径无效。"
+      )
+      const state = await readState()
+      const registered = await collectRegisteredProjects(state, signal)
+      const key = pathKey(input.path)
+      const entry = registered.find((item) => pathKey(item.path) === key)
+      check(entry, "该项目未登记，无法读取。")
+      const summary = await inspectProject(entry, state, signal)
+      if (summary.status === "unavailable") {
+        throw new Error(summary.unavailableReason || "目标目录不可访问。")
+      }
+      if (summary.status === "missing") {
         return {
           id: summary.id,
           name: summary.name,
           path: summary.path,
           filePath: summary.filePath,
-          status: summary.status,
-          exists: true,
-          content: normalized,
-          updatedAt: summary.updatedAt,
-          lineCount: countLines(normalized),
+          status: "missing",
+          exists: false,
+          content: "",
+          updatedAt: "",
+          lineCount: 0,
           templateId: summary.templateId,
           templateName: summary.templateName,
           snippetIds: summary.snippetIds,
-          diff:
-            summary.expectedContent !== null
-              ? buildLineDiff(normalized, summary.expectedContent)
+          diff: "",
+        }
+      }
+      const normalized = summary.currentContent
+      return {
+        id: summary.id,
+        name: summary.name,
+        path: summary.path,
+        filePath: summary.filePath,
+        status: summary.status,
+        exists: true,
+        content: normalized,
+        updatedAt: summary.updatedAt,
+        lineCount: countLines(normalized),
+        templateId: summary.templateId,
+        templateName: summary.templateName,
+        snippetIds: summary.snippetIds,
+        diff:
+          summary.expectedContent !== null
+            ? buildLineDiff(normalized, summary.expectedContent)
+            : "",
+      }
+    },
+    async projectLibrary({ projectId }, signal) {
+      ensureOpen(signal)
+      const state = await readState()
+      const registered = await collectRegisteredProjects(state, signal)
+      const entry = registered.find((p) => p.aliases.includes(projectId))
+      check(entry, "项目已取消登记。")
+      const summary = await inspectProject(entry, state, signal)
+      return {
+        snippets: state.snippets,
+        templates: state.templates,
+        binding: {
+          status: summary.status,
+          templateId: summary.templateId,
+          templateName: summary.templateName,
+          snippetIds: summary.snippetIds,
+        },
+      }
+    },
+    async previewProjectEdit(input, signal) {
+      ensureOpen(signal)
+      const state = await readState()
+      const project = (await host.projects.list(signal)).find((row) =>
+        row.aliases.includes(input.projectId)
+      )
+      check(project?.available, "项目已失联或取消登记。")
+      const binding = state.projectBindings?.[project.id]
+      const edit = {
+        original: input.original,
+        exists: input.exists,
+        content: input.content ?? "",
+      }
+      if (input.sync) {
+        const plan = resolveTargetPlan(
+          state,
+          project,
+          input.original,
+          input.exists,
+          {}
+        )
+        check(!plan.conflict, plan.conflict)
+        edit.warning = plan.warning
+        edit.content = plan.proposedContent
+        edit.composition = plan.composition
+      } else if (input.snippetIds !== undefined || input.templateId) {
+        const template = input.templateId
+          ? state.templates.find((t) => t.id === input.templateId)
+          : undefined
+        if (input.templateId)
+          check(template, "所选模板不存在，请刷新后重试。")
+        const ids = input.snippetIds ?? template?.snippetIds ?? []
+        const selection = composeProject(
+          input.original,
+          binding,
+          state.snippets,
+          ids,
+          input.resolution
+        )
+        const safety = compositionSafety(
+          input.exists ? binding : undefined,
+          selection
+        )
+        check(!safety.conflict, safety.conflict)
+        const complete = selection.segments.length === ids.length
+        edit.warning = [
+          safety.warning,
+          !complete
+            ? "部分片段被改写、移除或重复。仅保留可唯一定位的片段，不再绑定完整模板。"
+            : "",
+          input.resolution !== undefined &&
+          selection.segments.some(
+            (segment) =>
+              !binding?.segments?.some((old) => old.id === segment.id) &&
+              input.original.includes(segment.text)
+          )
+            ? "将接管项目中已有的同文规则，后续同步会更新这些内容。"
+            : "",
+        ]
+          .filter(Boolean)
+          .join(" ")
+        edit.content = selection.content
+        edit.composition = {
+          projectId: project.id,
+          templateId:
+            complete &&
+            template &&
+            JSON.stringify(template.snippetIds) === JSON.stringify(ids)
+              ? template.id
               : "",
+          segments: selection.segments,
         }
-      }),
-      projectLibrary: operation(
-        "projectLibrary",
-        async ({ projectId }, signal) => {
-          ensureOpen(signal)
-          const state = await readState()
-          const registered = await collectRegisteredProjects(state, signal)
-          const entry = registered.find((p) => p.aliases.includes(projectId))
-          check(entry, "项目已取消登记。")
-          const summary = await inspectProject(entry, state, signal)
-          return {
-            snippets: state.snippets,
-            templates: state.templates,
-            binding: {
-              status: summary.status,
-              templateId: summary.templateId,
-              templateName: summary.templateName,
-              snippetIds: summary.snippetIds,
-            },
-          }
-        }
-      ),
-      previewProjectEdit: operation(
-        "previewProjectEdit",
-        async (input, signal) => {
-          ensureOpen(signal)
-          const state = await readState()
-          const project = (await host.projects.list(signal)).find((row) =>
-            row.aliases.includes(input.projectId)
-          )
-          check(project?.available, "项目已失联或取消登记。")
-          const binding = state.projectBindings?.[project.id]
-          const edit = {
-            original: input.original,
-            exists: input.exists,
-            content: input.content ?? "",
-          }
-          if (input.sync) {
-            const plan = resolveTargetPlan(
-              state,
-              project,
-              input.original,
-              input.exists,
-              {}
-            )
-            check(!plan.conflict, plan.conflict)
-            edit.warning = plan.warning
-            edit.content = plan.proposedContent
-            edit.composition = plan.composition
-          } else if (input.snippetIds !== undefined || input.templateId) {
-            const template = input.templateId
-              ? state.templates.find((t) => t.id === input.templateId)
-              : undefined
-            if (input.templateId)
-              check(template, "所选模板不存在，请刷新后重试。")
-            const ids = input.snippetIds ?? template?.snippetIds ?? []
-            const selection = composeProject(
-              input.original,
-              binding,
-              state.snippets,
-              ids,
-              input.resolution
-            )
-            const safety = compositionSafety(
-              input.exists ? binding : undefined,
-              selection
-            )
-            check(!safety.conflict, safety.conflict)
-            const complete = selection.segments.length === ids.length
-            edit.warning = [
-              safety.warning,
-              !complete
-                ? "部分片段被改写、移除或重复。仅保留可唯一定位的片段，不再绑定完整模板。"
-                : "",
-              input.resolution !== undefined &&
-              selection.segments.some(
-                (segment) =>
-                  !binding?.segments?.some((old) => old.id === segment.id) &&
-                  input.original.includes(segment.text)
-              )
-                ? "将接管项目中已有的同文规则，后续同步会更新这些内容。"
-                : "",
-            ]
-              .filter(Boolean)
-              .join(" ")
-            edit.content = selection.content
-            edit.composition = {
-              projectId: project.id,
-              templateId:
-                complete &&
-                template &&
-                JSON.stringify(template.snippetIds) === JSON.stringify(ids)
-                  ? template.id
-                  : "",
-              segments: selection.segments,
-            }
-          }
-          const preview = await publications.preview(
-            { revision: state.revision, paths: [project.path], edit },
-            signal
-          )
-          return {
-            publicationId: preview.publicationId,
-            revision: state.revision,
-            path: project.path,
-            diff: buildLineDiff(input.original, edit.content),
-            warning: preview.targets[0].warning,
-          }
-        }
-      ),
-      recentPublication: operation("recentPublication", publications.recent),
-      previewDetail: operation("previewDetail", publications.detail),
-      resolvePreview: operation("resolvePreview", publications.resolve),
-      previewSync: operation("previewSync", publications.preview),
-      replaceProjects: operation("replaceProjects", publications.publish),
-      replaceResult: operation("replaceResult", publications.result),
+      }
+      const preview = await publications.preview(
+        { revision: state.revision, paths: [project.path], edit },
+        signal
+      )
+      return {
+        publicationId: preview.publicationId,
+        revision: state.revision,
+        path: project.path,
+        diff: buildLineDiff(input.original, edit.content),
+        warning: preview.targets[0].warning,
+      }
     },
-    status: () => "可用",
-    close() {
-      closed = true
-    },
-  })
+    recentPublication: publications.recent,
+    previewDetail: publications.detail,
+    resolvePreview: publications.resolve,
+    previewSync: publications.preview,
+    replaceProjects: publications.publish,
+    replaceResult: publications.result,
+  }
 }

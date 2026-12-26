@@ -1,17 +1,11 @@
 "use client";
 
-import { SnippetPicker, snippetSummary } from "./snippet-picker";
-import { DataTablePagination } from "./pagination";
-import { PublicationResult } from "./publication-result";
-import { PublicationDialog } from "./publication-dialog";
-import { DiffLines } from "@/ui/diff-lines";
-import { callPlugin, notifyToast, openPlugin } from "@/workbench/plugin-client";
-import { Button as ButtonPrimitive } from "@ui-sdk/react/button";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { Button as ButtonPrimitive } from "@ui-sdk/react/button";
 import {
   Check,
   Copy,
-  ExternalLink,
+  Folder,
   MoreHorizontal,
   Plus,
   RefreshCw,
@@ -32,6 +26,7 @@ import {
 import { Button } from "@/ui/button";
 import { Checkbox } from "@/ui/checkbox";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/ui/dialog";
+import { DiffLines } from "@/ui/diff-lines";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -53,21 +48,27 @@ import {
   TableRow,
 } from "@/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/ui/tabs";
+import { notifyToast } from "@/workbench/plugin-client";
 import { MarkdownEditor, MarkdownPreview } from "@/workbench/plugin-markdown";
-import type {
-  AgentsMdStatus,
-  AgentsProjectDetail,
-  AgentsProjectStatus,
-  AgentsProjectSummary,
-  AgentsReplacePreview,
-  AgentsReplaceResult,
-  AgentsSnippet,
-  AgentsTemplate,
-} from "./types";
+import { AgentsPublicationDialog } from "./agents-publication-dialog";
+import { AgentsPublicationResult } from "./agents-publication-result";
+import { SnippetPicker, snippetSummary } from "./agents-snippet-picker";
+import { DataTablePagination, useRetainedValue } from "./panel-controls";
+import {
+  invoke,
+  type AgentsBindingStatus,
+  type AgentsLibraryStatus,
+  type AgentsProjectDetail,
+  type AgentsProjectSummary,
+  type AgentsReplacePreview,
+  type AgentsReplaceResult,
+  type AgentsSnippet,
+  type AgentsTemplate,
+} from "./service";
 
 const DEFAULT_PAGE_SIZE = 10;
 
-const STATUS_META: Record<AgentsProjectStatus, { label: string; dotClass: string }> = {
+const STATUS_META: Record<AgentsBindingStatus, { label: string; dotClass: string }> = {
   synced: { label: "已同步", dotClass: "bg-emerald-500" },
   outdated: { label: "有更新", dotClass: "bg-amber-500" },
   drifted: { label: "已偏离", dotClass: "bg-orange-500" },
@@ -75,9 +76,6 @@ const STATUS_META: Record<AgentsProjectStatus, { label: string; dotClass: string
   missing: { label: "缺失", dotClass: "bg-muted-foreground/40" },
   unavailable: { label: "不可访问", dotClass: "bg-destructive" },
 };
-
-const invoke = async <T,>(name: string, input: object, signal?: AbortSignal): Promise<T> =>
-  (await callPlugin<{ value: T }>("agents-md", name, input, signal)).value;
 
 const errorMessage = (reason: unknown) =>
   reason instanceof Error ? reason.message : "操作未确认，请重新读取。";
@@ -104,12 +102,6 @@ function canPreviewSync(
   return ["synced", "outdated", "drifted"].includes(project.status);
 }
 
-function useRetainedValue<T>(value: T | null): T | null {
-  const [retained, setRetained] = useState(() => value);
-  if (value !== null && !Object.is(value, retained)) setRetained(() => value);
-  return value ?? retained;
-}
-
 function RuleMarkdown({ content }: { content: string }) {
   if (!content.trim()) {
     return <span className="text-sm text-muted-foreground">暂无正文</span>;
@@ -130,14 +122,22 @@ type DeleteTarget =
       projectCount: number;
     };
 
-export default function Page() {
-  const [value, setValue] = useState<AgentsMdStatus>();
+export function AgentsLibraryPanel({
+  onSelectProject,
+  onOpenProjects,
+  onLibraryChanged,
+}: {
+  onSelectProject: (projectId: string) => void;
+  onOpenProjects: () => void;
+  onLibraryChanged?: () => void;
+}) {
+  const [value, setValue] = useState<AgentsLibraryStatus>();
   const [error, setError] = useState("");
   const [pending, setPending] = useState(false);
   const [activeTab, setActiveTab] = useState<"templates" | "snippets" | "projects">("templates");
 
   const [query, setQuery] = useState("");
-  const [statusFilter, setStatusFilter] = useState<"all" | AgentsProjectStatus>("all");
+  const [statusFilter, setStatusFilter] = useState<"all" | AgentsBindingStatus>("all");
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE);
   const [snippetPage, setSnippetPage] = useState(1);
@@ -148,25 +148,25 @@ export default function Page() {
   const [editingSnippetId, setEditingSnippetId] = useState<string | null>(null);
   const [snippetName, setSnippetName] = useState("");
   const [snippetContent, setSnippetContent] = useState("");
-  const [previewSnippet, setPreviewSnippet] = useState<AgentsSnippet | null>(null);
+  const [previewSnippet, setPreviewSnippet] = useState<AgentsSnippet | undefined>();
 
   const [templateDialogOpen, setTemplateDialogOpen] = useState(false);
   const [editingTemplateId, setEditingTemplateId] = useState<string | null>(null);
   const [templateName, setTemplateName] = useState("");
   const [templateSnippetIds, setTemplateSnippetIds] = useState<string[]>([]);
 
-  const [previewTemplate, setPreviewTemplate] = useState<AgentsTemplate | null>(null);
+  const [previewTemplate, setPreviewTemplate] = useState<AgentsTemplate | undefined>();
   const [copiedPreview, setCopiedPreview] = useState(false);
 
-  const [deleteTarget, setDeleteTarget] = useState<DeleteTarget | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<DeleteTarget | undefined>();
 
-  const [applyTemplateTarget, setApplyTemplateTarget] = useState<AgentsTemplate | null>(null);
+  const [applyTemplateTarget, setApplyTemplateTarget] = useState<AgentsTemplate | undefined>();
   const [applyProjectPaths, setApplyProjectPaths] = useState<string[]>([]);
 
   const [batchApplyDialogOpen, setBatchApplyDialogOpen] = useState(false);
   const [batchTemplateId, setBatchTemplateId] = useState("");
 
-  const [inspectProject, setInspectProject] = useState<AgentsProjectSummary | null>(null);
+  const [inspectProject, setInspectProject] = useState<AgentsProjectSummary | undefined>();
   const [inspectDetail, setInspectDetail] = useState<AgentsProjectDetail | null>(null);
   const [inspectLoading, setInspectLoading] = useState(false);
   const [inspectError, setInspectError] = useState("");
@@ -183,6 +183,7 @@ export default function Page() {
   const inspectRequest = useRef<AbortController | null>(null);
   const [projectsLoading, setProjectsLoading] = useState(true);
   const [draftError, setDraftError] = useState("");
+
   const originalSnippet = value?.snippets.find((s) => s.id === editingSnippetId);
   const originalTemplate = value?.templates.find((t) => t.id === editingTemplateId);
   const snippetDirty =
@@ -193,6 +194,7 @@ export default function Page() {
     templateDialogOpen &&
     (templateName !== (originalTemplate?.name ?? "") ||
       JSON.stringify(templateSnippetIds) !== JSON.stringify(originalTemplate?.snippetIds ?? []));
+
   function closeEditor() {
     if (pending || ((snippetDirty || templateDirty) && !window.confirm("放弃未保存的修改？")))
       return;
@@ -201,6 +203,7 @@ export default function Page() {
     setError("");
     setDraftError("");
   }
+
   useEffect(() => {
     if (!snippetDirty && !templateDirty) return;
     const warn = (e: BeforeUnloadEvent) => {
@@ -210,12 +213,13 @@ export default function Page() {
     window.addEventListener("beforeunload", warn);
     return () => window.removeEventListener("beforeunload", warn);
   }, [snippetDirty, templateDirty]);
+
   async function recent(signal: AbortSignal) {
-    const { id } = await invoke<{ id: string }>("recentPublication", {}, signal);
+    const { id } = await invoke<{ id: string }>("recentAgentsPublication", {}, signal);
     if (!signal.aborted) setLastPublication(id);
   }
 
-  const applyStatus = (next: AgentsMdStatus) => {
+  const applyStatus = (next: AgentsLibraryStatus) => {
     setValue(next);
     const valid = new Set(
       next.projects.filter((item) => item.status !== "unavailable").map((item) => item.path),
@@ -228,10 +232,14 @@ export default function Page() {
     lifetime.current = controller;
     const { signal } = controller;
     void (async () => {
-      const library = await invoke<AgentsMdStatus>("status", { libraryOnly: true }, signal);
+      const library = await invoke<AgentsLibraryStatus>(
+        "agentsStatus",
+        { libraryOnly: true },
+        signal,
+      );
       if (signal.aborted) return;
       applyStatus(library);
-      const next = await invoke<AgentsMdStatus>("status", {}, signal);
+      const next = await invoke<AgentsLibraryStatus>("agentsStatus", {}, signal);
       if (signal.aborted) return;
       applyStatus(next);
       setProjectsLoading(false);
@@ -272,7 +280,7 @@ export default function Page() {
 
   const refresh = (silent = false) =>
     void run(async (signal) => {
-      const next = await invoke<AgentsMdStatus>("status", {}, signal);
+      const next = await invoke<AgentsLibraryStatus>("agentsStatus", {}, signal);
       if (!signal.aborted) {
         applyStatus(next);
         await recent(signal);
@@ -298,6 +306,7 @@ export default function Page() {
     window.addEventListener("focus", focus);
     return () => window.removeEventListener("focus", focus);
   });
+
   const snippetMap = useMemo(
     () => new Map((value?.snippets || []).map((item) => [item.id, item])),
     [value],
@@ -407,7 +416,7 @@ export default function Page() {
   const persistSnippets = (nextSnippets: AgentsSnippet[], feedback: string) => {
     if (!value) return;
     void run(async (signal) => {
-      const next = await invoke<AgentsMdStatus>(
+      const next = await invoke<AgentsLibraryStatus>(
         "saveSnippets",
         { revision: value.revision, snippets: nextSnippets },
         signal,
@@ -415,7 +424,8 @@ export default function Page() {
       if (!signal.aborted) {
         applyStatus(next);
         setSnippetDialogOpen(false);
-        setDeleteTarget(null);
+        setDeleteTarget(undefined);
+        onLibraryChanged?.();
         notifyToast(feedback, { tone: "success" });
       }
     });
@@ -430,7 +440,7 @@ export default function Page() {
   };
 
   const openEditSnippet = (snippet: AgentsSnippet) => {
-    setPreviewSnippet(null);
+    setPreviewSnippet(undefined);
     setEditingSnippetId(snippet.id);
     setSnippetName(snippet.name);
     setSnippetContent(snippet.content);
@@ -476,7 +486,7 @@ export default function Page() {
   const persistTemplates = (nextTemplates: AgentsTemplate[], feedback: string) => {
     if (!value) return;
     void run(async (signal) => {
-      const next = await invoke<AgentsMdStatus>(
+      const next = await invoke<AgentsLibraryStatus>(
         "saveTemplates",
         { revision: value.revision, templates: nextTemplates },
         signal,
@@ -484,7 +494,8 @@ export default function Page() {
       if (!signal.aborted) {
         applyStatus(next);
         setTemplateDialogOpen(false);
-        setDeleteTarget(null);
+        setDeleteTarget(undefined);
+        onLibraryChanged?.();
         notifyToast(feedback, { tone: "success" });
       }
     });
@@ -558,7 +569,7 @@ export default function Page() {
     const revision = value.revision;
     void run(async (signal) => {
       const next = await invoke<AgentsReplacePreview>(
-        "previewSync",
+        "previewAgentsSync",
         {
           revision,
           paths,
@@ -567,10 +578,10 @@ export default function Page() {
         signal,
       );
       if (!signal.aborted) {
-        setApplyTemplateTarget(null);
+        setApplyTemplateTarget(undefined);
         setBatchApplyDialogOpen(false);
         inspectRequest.current?.abort();
-        setInspectProject(null);
+        setInspectProject(undefined);
         setSyncPreview({ ...next, revision });
       }
     });
@@ -580,13 +591,14 @@ export default function Page() {
     if (!syncPreview) return;
     void run(async (signal) => {
       const next = await invoke<AgentsReplacePreview>(
-        "resolvePreview",
+        "resolveAgentsPreview",
         { publicationId: syncPreview.publicationId, path, resolution },
         signal,
       );
       if (!signal.aborted) setSyncPreview({ ...next, revision: syncPreview.revision });
     });
   };
+
   const executeSync = (confirmedPaths: string[]) => {
     if (!syncPreview) return;
     const { publicationId, revision, targets } = syncPreview;
@@ -594,7 +606,7 @@ export default function Page() {
       let result: AgentsReplaceResult;
       try {
         result = await invoke<AgentsReplaceResult>(
-          "replaceProjects",
+          "applyAgentsSync",
           {
             publicationId,
             revision,
@@ -606,7 +618,7 @@ export default function Page() {
       } catch (reason) {
         signal.throwIfAborted();
         const known = await invoke<AgentsReplaceResult>(
-          "replaceResult",
+          "agentsSyncResult",
           { publicationId },
           signal,
         ).catch(() => null);
@@ -616,7 +628,8 @@ export default function Page() {
       if (signal.aborted) return;
       setLastPublication(publicationId);
       setSyncPreview(null);
-      setInspectProject(null);
+      setInspectProject(undefined);
+      onLibraryChanged?.();
       setSelectedPaths(
         result.results
           .filter((r) => r.outcome === "conflict" || r.outcome === "failed")
@@ -631,7 +644,7 @@ export default function Page() {
         setPublicationResult(result);
       }
       try {
-        const next = await invoke<AgentsMdStatus>("status", {}, signal);
+        const next = await invoke<AgentsLibraryStatus>("agentsStatus", {}, signal);
         if (!signal.aborted) applyStatus(next);
       } catch (reason) {
         if (!signal.aborted) {
@@ -643,9 +656,9 @@ export default function Page() {
 
   const showLastPublication = () => {
     void run(async (signal) => {
-      const latest = await invoke<{ id: string }>("recentPublication", {}, signal);
+      const latest = await invoke<{ id: string }>("recentAgentsPublication", {}, signal);
       const result = await invoke<AgentsReplaceResult>(
-        "replaceResult",
+        "agentsSyncResult",
         { publicationId: latest.id || lastPublication },
         signal,
       );
@@ -663,7 +676,7 @@ export default function Page() {
     setInspectError("");
     setInspectTab(project.status === "outdated" || project.status === "drifted" ? "diff" : "full");
     setInspectLoading(true);
-    void invoke<AgentsProjectDetail>("readProject", { path: project.path }, controller.signal)
+    void invoke<AgentsProjectDetail>("readAgentsProject", { path: project.path }, controller.signal)
       .then((detail) => {
         if (!controller.signal.aborted) {
           setInspectDetail(detail);
@@ -695,7 +708,6 @@ export default function Page() {
   const displayPreviewTemplate = useRetainedValue(previewTemplate);
   const displayApplyTemplate = useRetainedValue(applyTemplateTarget);
   const displayInspectProject = useRetainedValue(inspectProject);
-
   const displayDeleteTarget = useRetainedValue(deleteTarget);
 
   const previewTemplateText = useMemo(
@@ -707,7 +719,7 @@ export default function Page() {
   );
 
   return (
-    <div className="flex min-w-0 flex-col gap-4" data-agents-md-page="" aria-label="AGENTS.md 管理">
+    <div className="flex min-w-0 flex-col gap-4" aria-label="AGENTS.md 模板与片段库">
       {error && !syncPreview && (
         <Alert>
           <AlertTitle>操作未完成</AlertTitle>
@@ -727,6 +739,7 @@ export default function Page() {
           正在核对项目绑定…
         </p>
       )}
+
       {!value ? (
         <div className="flex flex-col gap-4" aria-label="正在读取 AGENTS.md 状态">
           {!error && (
@@ -742,7 +755,6 @@ export default function Page() {
           onValueChange={(next) => setActiveTab(next as "templates" | "snippets" | "projects")}
           className="flex min-w-0 flex-col gap-4"
         >
-          {/* 顶栏：整行 32px 等高，左右与内容容器齐平 */}
           <div className="flex flex-wrap items-center justify-between gap-2">
             <TabsList>
               <TabsTrigger value="templates" className="px-3 text-xs">
@@ -752,7 +764,7 @@ export default function Page() {
                 片段库
               </TabsTrigger>
               <TabsTrigger value="projects" className="gap-1.5 px-3 text-xs">
-                <span>项目同步</span>
+                <span>批量同步</span>
                 {attentionProjectCount > 0 && (
                   <span aria-hidden="true" className="size-1.5 rounded-full bg-amber-500" />
                 )}
@@ -761,49 +773,50 @@ export default function Page() {
 
             <div className="flex items-center gap-2">
               {activeTab === "templates" && (
-                <Button disabled={pending || projectsLoading} onClick={openAddTemplate}>
-                  <Plus className="size-4" />
+                <Button className="h-8 text-xs" disabled={pending || projectsLoading} onClick={openAddTemplate}>
+                  <Plus data-icon="inline-start" />
                   新建模板
                 </Button>
               )}
               {activeTab === "snippets" && (
-                <Button disabled={pending || projectsLoading} onClick={openAddSnippet}>
-                  <Plus className="size-4" />
+                <Button className="h-8 text-xs" disabled={pending || projectsLoading} onClick={openAddSnippet}>
+                  <Plus data-icon="inline-start" />
                   新建片段
                 </Button>
               )}
               {activeTab === "projects" && lastPublication && (
-                <Button variant="outline" disabled={pending} onClick={showLastPublication}>
+                <Button variant="outline" className="h-8 text-xs" disabled={pending} onClick={showLastPublication}>
                   发布结果
                 </Button>
               )}
               {activeTab === "projects" && outdatedProjects.length > 0 && (
                 <Button
+                  className="h-8 text-xs"
                   disabled={pending}
                   onClick={() => openSync(outdatedProjects.map((item) => item.path))}
                 >
-                  <RefreshCw className="size-4" />
+                  <RefreshCw data-icon="inline-start" />
                   同步待更新
                 </Button>
               )}
               <Button
                 variant="outline"
                 size="icon"
+                className="size-8"
                 aria-label="刷新状态"
                 title="刷新状态"
                 disabled={pending || projectsLoading}
                 onClick={() => refresh()}
               >
-                <RefreshCw className={pending ? "size-4 animate-spin" : "size-4"} />
+                <RefreshCw className={pending ? "size-3.5 animate-spin" : "size-3.5"} />
               </Button>
             </div>
           </div>
 
-          {/* Tab 1：模板库 */}
           <TabsContent value="templates" className="m-0">
             <section className="@container" aria-label="模板库" inert={projectsLoading}>
               {value.templates.length === 0 ? (
-                <Empty className="border bg-card py-10">
+                <Empty className="rounded-xl border bg-card py-10">
                   <EmptyHeader>
                     <EmptyTitle>还没有模板</EmptyTitle>
                   </EmptyHeader>
@@ -811,17 +824,18 @@ export default function Page() {
                     {value.snippets.length === 0 ? (
                       <Button
                         variant="outline"
+                        className="h-8 text-xs"
                         onClick={() => {
                           setActiveTab("snippets");
                           openAddSnippet();
                         }}
                       >
-                        <Plus className="size-4" />
+                        <Plus data-icon="inline-start" />
                         先新建片段
                       </Button>
                     ) : (
-                      <Button onClick={openAddTemplate}>
-                        <Plus className="size-4" />
+                      <Button className="h-8 text-xs" onClick={openAddTemplate}>
+                        <Plus data-icon="inline-start" />
                         新建模板
                       </Button>
                     )}
@@ -958,7 +972,6 @@ export default function Page() {
             </section>
           </TabsContent>
 
-          {/* Tab 2：片段库 */}
           <TabsContent value="snippets" className="m-0">
             <section
               className="flex min-w-0 flex-col gap-3"
@@ -966,13 +979,13 @@ export default function Page() {
               inert={projectsLoading}
             >
               {value.snippets.length === 0 ? (
-                <Empty className="border bg-card py-10">
+                <Empty className="rounded-xl border bg-card py-10">
                   <EmptyHeader>
                     <EmptyTitle>还没有片段</EmptyTitle>
                   </EmptyHeader>
                   <EmptyContent>
-                    <Button onClick={openAddSnippet}>
-                      <Plus className="size-4" />
+                    <Button className="h-8 text-xs" onClick={openAddSnippet}>
+                      <Plus data-icon="inline-start" />
                       新建片段
                     </Button>
                   </EmptyContent>
@@ -1092,11 +1105,10 @@ export default function Page() {
             </section>
           </TabsContent>
 
-          {/* Tab 3：项目同步 */}
           <TabsContent value="projects" className="m-0">
             <section
               className="@container flex min-w-0 flex-col gap-3"
-              aria-label="项目 AGENTS.md 列表"
+              aria-label="项目 AGENTS.md 批量同步"
             >
               {selectedPaths.length > 0 ? (
                 <div className="flex min-h-8 flex-wrap items-center justify-between gap-2">
@@ -1104,11 +1116,12 @@ export default function Page() {
                     已选 {selectedPaths.length} 个项目
                   </span>
                   <div className="flex flex-wrap items-center gap-2">
-                    <Button variant="ghost" disabled={pending} onClick={() => setSelectedPaths([])}>
+                    <Button variant="ghost" className="h-8 text-xs" disabled={pending} onClick={() => setSelectedPaths([])}>
                       取消选择
                     </Button>
                     <Button
                       variant="outline"
+                      className="h-8 text-xs"
                       disabled={pending || value.templates.length === 0}
                       onClick={() => {
                         setBatchTemplateId(value.templates[0]?.id ?? "");
@@ -1117,7 +1130,7 @@ export default function Page() {
                     >
                       应用模板
                     </Button>
-                    <Button disabled={pending} onClick={() => openSync(selectedPaths)}>
+                    <Button className="h-8 text-xs" disabled={pending} onClick={() => openSync(selectedPaths)}>
                       同步所选
                     </Button>
                   </div>
@@ -1125,7 +1138,7 @@ export default function Page() {
               ) : (
                 <div className="flex flex-wrap items-center gap-2">
                   <div className="relative min-w-[180px] flex-1">
-                    <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
+                    <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
                     <Input
                       value={query}
                       onChange={(event) => {
@@ -1133,7 +1146,7 @@ export default function Page() {
                         setPage(1);
                       }}
                       placeholder="搜索项目名称、路径或模板"
-                      className="pr-8 pl-8"
+                      className="h-8 pr-8 pl-8 text-xs"
                     />
                     {query && (
                       <ButtonPrimitive
@@ -1153,11 +1166,11 @@ export default function Page() {
                   <Select
                     value={statusFilter}
                     onValueChange={(next) => {
-                      setStatusFilter(next as "all" | AgentsProjectStatus);
+                      setStatusFilter(next as "all" | AgentsBindingStatus);
                       setPage(1);
                     }}
                   >
-                    <SelectTrigger aria-label="按状态筛选" className="w-[116px]">
+                    <SelectTrigger aria-label="按状态筛选" className="h-8 w-[116px] text-xs">
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent align="start">
@@ -1170,40 +1183,32 @@ export default function Page() {
                       <SelectItem value="unavailable">不可访问</SelectItem>
                     </SelectContent>
                   </Select>
-
-                  {
-                    <Button variant="outline" onClick={() => openPlugin("project-manager")}>
-                      <ExternalLink className="size-4" />
-                      管理项目目录
-                    </Button>
-                  }
                 </div>
               )}
 
               {projectsLoading ? (
-                <Skeleton className="h-48 w-full" />
+                <Skeleton className="h-48 w-full rounded-xl" />
               ) : value.projects.length === 0 ? (
-                <Empty className="border bg-card py-10">
+                <Empty className="rounded-xl border bg-card py-10">
                   <EmptyHeader>
                     <EmptyTitle>尚未登记项目目录</EmptyTitle>
                   </EmptyHeader>
-                  {
-                    <EmptyContent>
-                      <Button variant="outline" onClick={() => openPlugin("project-manager")}>
-                        <ExternalLink className="size-4" />
-                        前往项目管理
-                      </Button>
-                    </EmptyContent>
-                  }
+                  <EmptyContent>
+                    <Button variant="outline" className="h-8 text-xs" onClick={onOpenProjects}>
+                      <Folder data-icon="inline-start" />
+                      管理项目目录
+                    </Button>
+                  </EmptyContent>
                 </Empty>
               ) : filteredProjects.length === 0 ? (
-                <Empty className="border bg-card py-10">
+                <Empty className="rounded-xl border bg-card py-10">
                   <EmptyHeader>
                     <EmptyTitle>没有匹配的项目</EmptyTitle>
                   </EmptyHeader>
                   <EmptyContent>
                     <Button
                       variant="outline"
+                      className="h-8 text-xs"
                       onClick={() => {
                         setQuery("");
                         setStatusFilter("all");
@@ -1332,6 +1337,10 @@ export default function Page() {
                                               : "同步更新"}
                                         </DropdownMenuItem>
                                       )}
+                                      <DropdownMenuSeparator />
+                                      <DropdownMenuItem onClick={() => onSelectProject(project.id)}>
+                                        打开项目详情
+                                      </DropdownMenuItem>
                                     </DropdownMenuContent>
                                   </DropdownMenu>
                                 </div>
@@ -1365,11 +1374,11 @@ export default function Page() {
         </Tabs>
       )}
 
-      {/* 弹窗 1：查看片段 */}
+      {/* 查看片段 */}
       <Dialog
         open={Boolean(previewSnippet)}
         onOpenChange={(open) => {
-          if (!open) setPreviewSnippet(null);
+          if (!open) setPreviewSnippet(undefined);
         }}
       >
         <DialogContent className="flex max-h-[85dvh] flex-col gap-4 sm:max-w-[680px]">
@@ -1397,12 +1406,12 @@ export default function Page() {
                 编辑
               </Button>
             )}
-            <Button onClick={() => setPreviewSnippet(null)}>关闭</Button>
+            <Button onClick={() => setPreviewSnippet(undefined)}>关闭</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
 
-      {/* 弹窗 2：新建 / 编辑片段 */}
+      {/* 新建 / 编辑片段 */}
       <Dialog
         open={snippetDialogOpen}
         onOpenChange={(v) => {
@@ -1466,7 +1475,7 @@ export default function Page() {
         </DialogContent>
       </Dialog>
 
-      {/* 弹窗 3：新建 / 编辑模板 */}
+      {/* 新建 / 编辑模板 */}
       <Dialog
         open={templateDialogOpen}
         onOpenChange={(v) => {
@@ -1519,11 +1528,11 @@ export default function Page() {
         </DialogContent>
       </Dialog>
 
-      {/* 弹窗 4：预览模板内容 */}
+      {/* 预览模板内容 */}
       <Dialog
         open={Boolean(previewTemplate)}
         onOpenChange={(open) => {
-          if (!open) setPreviewTemplate(null);
+          if (!open) setPreviewTemplate(undefined);
         }}
       >
         <DialogContent className="flex max-h-[85dvh] flex-col gap-4 sm:max-w-[680px]">
@@ -1542,16 +1551,16 @@ export default function Page() {
               {copiedPreview ? <Check className="size-4" /> : <Copy className="size-4" />}
               {copiedPreview ? "已复制" : "复制全文"}
             </Button>
-            <Button onClick={() => setPreviewTemplate(null)}>关闭</Button>
+            <Button onClick={() => setPreviewTemplate(undefined)}>关闭</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
 
-      {/* 弹窗 5：应用模板到项目 */}
+      {/* 应用模板到项目 */}
       <Dialog
         open={Boolean(applyTemplateTarget)}
         onOpenChange={(open) => {
-          if (!open && !pending) setApplyTemplateTarget(null);
+          if (!open && !pending) setApplyTemplateTarget(undefined);
         }}
       >
         <DialogContent className="flex max-h-[85dvh] flex-col gap-4 sm:max-w-[540px]">
@@ -1600,7 +1609,7 @@ export default function Page() {
             <Button
               variant="outline"
               disabled={pending}
-              onClick={() => setApplyTemplateTarget(null)}
+              onClick={() => setApplyTemplateTarget(undefined)}
             >
               取消
             </Button>
@@ -1616,7 +1625,7 @@ export default function Page() {
         </DialogContent>
       </Dialog>
 
-      {/* 弹窗 6：为已选项目批量应用模板 */}
+      {/* 为已选项目批量应用模板 */}
       <Dialog
         open={batchApplyDialogOpen}
         onOpenChange={(open) => {
@@ -1662,13 +1671,13 @@ export default function Page() {
         </DialogContent>
       </Dialog>
 
-      {/* 弹窗 7：查看 / 对比项目 AGENTS.md */}
+      {/* 查看 / 对比项目 AGENTS.md */}
       <Dialog
         open={Boolean(inspectProject)}
         onOpenChange={(open) => {
           if (!open) {
             inspectRequest.current?.abort();
-            setInspectProject(null);
+            setInspectProject(undefined);
           }
         }}
       >
@@ -1740,7 +1749,7 @@ export default function Page() {
               variant="outline"
               onClick={() => {
                 inspectRequest.current?.abort();
-                setInspectProject(null);
+                setInspectProject(undefined);
               }}
             >
               关闭
@@ -1758,7 +1767,7 @@ export default function Page() {
       </Dialog>
 
       {syncPreview && (
-        <PublicationDialog
+        <AgentsPublicationDialog
           preview={syncPreview}
           pending={pending}
           error={error}
@@ -1771,11 +1780,11 @@ export default function Page() {
         />
       )}
 
-      {/* 弹窗 9：删除确认 */}
+      {/* 删除确认 */}
       <AlertDialog
         open={Boolean(deleteTarget)}
         onOpenChange={(open) => {
-          if (!open && !pending) setDeleteTarget(null);
+          if (!open && !pending) setDeleteTarget(undefined);
         }}
       >
         <AlertDialogContent className="max-h-[90dvh] overflow-auto">
@@ -1858,7 +1867,10 @@ export default function Page() {
       </AlertDialog>
 
       {publicationResult && (
-        <PublicationResult result={publicationResult} close={() => setPublicationResult(null)} />
+        <AgentsPublicationResult
+          result={publicationResult}
+          close={() => setPublicationResult(null)}
+        />
       )}
     </div>
   );

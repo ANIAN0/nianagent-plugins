@@ -13,7 +13,6 @@ export const workbenchModules = [
   { id: "sessions", plugin: "session-workbench", title: "会话", routes: [] },
   { id: "social", plugin: "social", title: "社交", routes: [] },
   { id: "board", plugin: "board", title: "Board 消息板", routes: [] },
-  { id: "agents-md", plugin: "agents-md", title: "AGENTS.md", routes: [] },
   { id: "project-manager", plugin: "project-manager", title: "项目管理", routes: [] },
   { id: "git-repos", plugin: "git-repos", title: "Git 仓库", routes: [] },
 ].filter(({ id }) => pages.has(id))

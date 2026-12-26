@@ -15,7 +15,7 @@ pnpm --filter @moon/workbench dev
 
 Board、AGENTS.md、项目管理和 Git 仓库通过 `POST /api/{模块}/{操作}` 直接使用工作台业务 API，复用 `packages/plugin-apps/` 中的实现与数据格式。系统目录选择器和 Moon MCP 管理通过单独授权的 `/api/plugins/` 调用宿主。独立启动和本机授权见[工作台说明](apps/workbench/README.md)。
 
-本地需要验证完整安装包时，运行 `pnpm release:artifact board` 或 `pnpm release:artifact agents-md backend`。命令从当前源码构建单个包，输出归档路径；解压后可从 Moon 插件页安装。
+本地需要验证完整安装包时，运行 `pnpm release:artifact board` 或 `pnpm release:artifact project-manager backend`。命令从当前源码构建单个包，输出归档路径；解压后可从 Moon 插件页安装。
 
 ## 新增工作台模块
 

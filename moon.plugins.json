@@ -14,7 +14,6 @@
     "plugins/image-workbench",
     "plugins/session-workbench",
     "plugins/social",
-    "plugins/agents-md",
     "plugins/board",
     "plugins/filebrowser",
     "plugins/memos",
@@ -49,7 +48,6 @@
     "packages/plugin-apps/desktop-control",
     "packages/plugin-apps/opencli",
     "packages/plugin-apps/file-workbench",
-    "packages/plugin-apps/agents-md",
     "packages/plugin-apps/project-manager"
   ]
 }

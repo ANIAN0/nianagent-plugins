@@ -8,14 +8,53 @@ const text = { type: "string" }
 const id = { type: "string", minLength: 1, maxLength: 128 }
 const array = (items) => ({ type: "array", items })
 const flag = { type: "boolean" }
-const project = object({
-  id,
-  name: text,
-  path: text,
-  sources: array(text),
-  aliases: array(text),
-  available: flag,
+const int = (description, minimum = 0, maximum) => ({
+  type: "integer",
+  description,
+  minimum,
+  ...(maximum === undefined ? {} : { maximum }),
 })
+const str = (description, extra = {}) => ({
+  type: "string",
+  description,
+  ...extra,
+})
+
+const workspaceMetadataSchema = object(
+  {
+    workspaceId: str("关联的 Moon 工作区 ID"),
+    label: str("项目展示标签", { maxLength: 128 }),
+    tags: {
+      type: "array",
+      items: str("项目标签", { maxLength: 64 }),
+      maxItems: 32,
+    },
+    plugins: {
+      type: "object",
+      additionalProperties: {
+        type: "object",
+        additionalProperties: true,
+      },
+    },
+    updatedAt: str("元数据更新时间"),
+  },
+  []
+)
+
+const project = object(
+  {
+    id,
+    name: text,
+    path: text,
+    sources: array(text),
+    aliases: array(text),
+    available: flag,
+    workspaceId: text,
+    metadata: workspaceMetadataSchema,
+  },
+  ["id", "name", "path", "sources", "aliases", "available"]
+)
+
 const identity = { projectId: id }
 const operation = (title, input, value, effect) => ({
   title,
@@ -74,22 +113,179 @@ const mcpSection = section(
     state: { const: "unverified" },
   })
 )
+
+const projectBindingStatusEnum = [
+  "synced",
+  "outdated",
+  "drifted",
+  "unbound",
+  "missing",
+  "unavailable",
+]
+
 const bindingSchema = object({
   status: {
     type: "string",
-    enum: [
-      "synced",
-      "outdated",
-      "drifted",
-      "unbound",
-      "missing",
-      "unavailable",
-    ],
+    enum: projectBindingStatusEnum,
   },
   templateId: text,
   templateName: text,
   snippetIds: array(id),
 })
+
+const snippetSchema = object({
+  id: str("片段唯一标识", { minLength: 1, maxLength: 128 }),
+  name: str("片段名称", { minLength: 1, maxLength: 120 }),
+  content: str("片段 Markdown 内容", { maxLength: 200_000 }),
+  source: {
+    type: "string",
+    enum: ["manual", "plugin"],
+    description: "来源（manual 手动添加，plugin 插件提供）",
+  },
+})
+
+const templateSchema = object({
+  id: str("模板唯一标识", { minLength: 1, maxLength: 128 }),
+  name: str("模板名称", { minLength: 1, maxLength: 120 }),
+  snippetIds: {
+    type: "array",
+    items: str("片段标识", { minLength: 1, maxLength: 128 }),
+    maxItems: 64,
+    uniqueItems: true,
+    description: "按顺序引用的片段标识列表",
+  },
+})
+
+const agentsProjectSummarySchema = object({
+  id: str("项目唯一标识"),
+  name: str("项目名称"),
+  path: str("项目绝对路径"),
+  source: {
+    type: "string",
+    enum: ["workspace", "custom"],
+    description: "来源（workspace 已注册工作区，custom 手动登记）",
+  },
+  status: {
+    type: "string",
+    enum: projectBindingStatusEnum,
+    description: "AGENTS.md 绑定与同步状态",
+  },
+  filePath: str("目标 AGENTS.md 绝对路径"),
+  updatedAt: str("文件最后修改时间，无文件时为空"),
+  lineCount: int("文件行数", 0),
+  unavailableReason: str("目录不可访问时的原因"),
+  templateId: str("绑定的模板标识，未绑定模板时为空"),
+  templateName: str("绑定的模板名称，未绑定模板时为空"),
+  snippetIds: {
+    type: "array",
+    items: str("片段标识"),
+    description: "项目当前绑定的有序片段标识列表",
+  },
+})
+
+const agentsStatusSchema = object({
+  revision: int("资产库版本号", 0),
+  updatedAt: str("资产库最近保存时间"),
+  snippets: {
+    type: "array",
+    items: snippetSchema,
+    maxItems: 128,
+    description: "可复用片段库",
+  },
+  templates: {
+    type: "array",
+    items: templateSchema,
+    maxItems: 64,
+    description: "有序片段组合模板库",
+  },
+  projects: {
+    type: "array",
+    items: agentsProjectSummarySchema,
+    description: "已登记项目的 AGENTS.md 绑定与同步状态列表",
+  },
+})
+
+const agentsProjectDetailSchema = object({
+  id: str("项目唯一标识"),
+  name: str("项目名称"),
+  path: str("项目绝对路径"),
+  filePath: str("目标 AGENTS.md 绝对路径"),
+  status: {
+    type: "string",
+    enum: projectBindingStatusEnum,
+  },
+  exists: flag,
+  content: str("项目当前 AGENTS.md 全文"),
+  updatedAt: str("文件最后修改时间"),
+  lineCount: int("文件行数", 0),
+  templateId: str("绑定的模板标识"),
+  templateName: str("绑定的模板名称"),
+  snippetIds: { type: "array", items: str("片段标识") },
+  diff: str("与绑定目标同步后的行级差异"),
+})
+
+const publicationId = str("发布预览和结果查询 ID", {
+  pattern: "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+})
+
+const publicationInput = {
+  revision: int("预览时的资产库版本", 0),
+  paths: {
+    type: "array",
+    items: str("目标项目绝对路径", { minLength: 1, maxLength: 4096 }),
+    minItems: 1,
+    maxItems: 256,
+  },
+}
+
+const publicationTarget = { path: str("目标项目路径"), name: str("项目名称") }
+
+const agentsPreviewSchema = object({
+  publicationId,
+  targets: {
+    type: "array",
+    items: object({
+      ...publicationTarget,
+      exists: flag,
+      composed: flag,
+      actionLabel: str("本次目标操作说明"),
+      conflict: str("非空时跳过本项目"),
+      canMerge: flag,
+      warning: str("需要确认的风险"),
+      unchanged: flag,
+      added: int("新增行数"),
+      removed: int("删除行数"),
+    }),
+  },
+})
+
+const agentsDetailInput = { publicationId, path: publicationTarget.path }
+
+const agentsReplaceResultSchema = object({
+  publicationId,
+  state: { type: "string", enum: ["previewed", "finished"] },
+  results: {
+    type: "array",
+    items: object({
+      ...publicationTarget,
+      outcome: {
+        type: "string",
+        enum: [
+          "pending",
+          "created",
+          "replaced",
+          "unchanged",
+          "conflict",
+          "failed",
+          "stopped",
+          "unknown",
+        ],
+      },
+      reason: str("冲突、失败、停止或待核对的原因"),
+    }),
+  },
+})
+
 const entryName = { type: "string", pattern: "^[A-Za-z0-9_-]{1,128}$" }
 const change = {
   oneOf: [
@@ -154,9 +350,10 @@ const change = {
 }
 export const projectManagerModule = {
   source: "backend/plugins/project-manager/host.mjs",
-  storage: "projects.json、plugins/project-manager/",
+  storage:
+    "projects.json、plugins/project-manager/（含 agents-state.json 与 agents-publications/）",
   responsibility:
-    "管理项目目录登记，按项目聚合 Skills、MCP 与 AGENTS.md 并消费资产库。",
+    "统一管理项目目录登记、工作区元数据、Skills、MCP 与 AGENTS.md 片段/模板库及批量同步。",
 }
 export const projectManagerOperations = {
   inheritedMcp: operation(
@@ -253,7 +450,24 @@ export const projectManagerOperations = {
     "列出项目",
     object({ query: text }, []),
     array(project),
-    "合并手动登记目录与聊天工作区。"
+    "合并手动登记目录、聊天工作区与增量工作区元数据。"
+  ),
+  updateProjectMetadata: operation(
+    "更新项目工作区元数据",
+    object(
+      {
+        ...identity,
+        label: str("项目展示标签", { maxLength: 128 }),
+        tags: {
+          type: "array",
+          items: str("项目标签", { maxLength: 64 }),
+          maxItems: 32,
+        },
+      },
+      ["projectId"]
+    ),
+    workspaceMetadataSchema,
+    "更新 projects.json 中该项目的增量工作区元数据（workspaceMeta）。"
   ),
   chooseDirectory: operation(
     "通过系统目录选择器登记目录",
@@ -266,6 +480,19 @@ export const projectManagerOperations = {
     object({ path: { type: "string", minLength: 1, maxLength: 4096 } }),
     object({ path: text }),
     "校验绝对路径为可读目录后登记到项目清单。"
+  ),
+  relocateProject: operation(
+    "重新关联项目目录",
+    object(
+      {
+        ...identity,
+        newPath: str("新目录的绝对路径", { minLength: 1, maxLength: 4096 }),
+        expectedOldPath: str("预期的原登记路径", { minLength: 1, maxLength: 4096 }),
+      },
+      ["projectId", "newPath"]
+    ),
+    object({ ...identity, path: text }),
+    "保留手动登记项目的 ID、标签和模板绑定，仅更新目录，不迁移工作区或信任。"
   ),
   unregister: operation(
     "取消登记",
@@ -301,7 +528,106 @@ export const projectManagerOperations = {
       templates: array(object({ id, name: text, snippetIds: array(id) })),
       binding: bindingSchema,
     }),
-    "从 AGENTS.md 管理只读消费片段库、模板库与当前项目绑定状态。"
+    "读取内置 AGENTS.md 片段库、模板库与当前项目绑定状态。"
+  ),
+  agentsStatus: operation(
+    "读取 AGENTS.md 片段库、模板库与项目同步状态",
+    object({ libraryOnly: flag }, []),
+    agentsStatusSchema,
+    "读取片段库、模板库及所有已登记项目的 AGENTS.md 绑定与同步状态。"
+  ),
+  saveSnippets: operation(
+    "保存 AGENTS.md 片段库",
+    object({
+      revision: int("读取时状态版本", 0),
+      snippets: {
+        type: "array",
+        items: snippetSchema,
+        maxItems: 128,
+      },
+    }),
+    agentsStatusSchema,
+    "保存片段的新增、编辑或删除，自动清理模板中的失效引用并重新计算项目同步状态。"
+  ),
+  saveTemplates: operation(
+    "保存 AGENTS.md 模板库",
+    object({
+      revision: int("读取时状态版本", 0),
+      templates: {
+        type: "array",
+        items: templateSchema,
+        maxItems: 64,
+      },
+    }),
+    agentsStatusSchema,
+    "保存模板的新增、编辑、重排或删除，并重新计算项目同步状态。"
+  ),
+  readAgentsProject: operation(
+    "读取指定项目的 AGENTS.md 内容与同步差异",
+    object({
+      path: str("已登记项目绝对路径", { minLength: 1, maxLength: 4096 }),
+    }),
+    agentsProjectDetailSchema,
+    "读取已登记项目的 AGENTS.md 全文、绑定信息及与上游最新片段的差异。"
+  ),
+  previewAgentsSync: operation(
+    "预览批量同步或应用模板到项目",
+    object(
+      {
+        ...publicationInput,
+        templateId: str("要应用的模板 ID，省略时按各项目现有绑定同步", {
+          maxLength: 128,
+        }),
+      },
+      ["revision", "paths"]
+    ),
+    agentsPreviewSchema,
+    "为目标项目逐一计算合并后的 AGENTS.md 并记录快照，预览保留 30 分钟。"
+  ),
+  previewAgentsDetail: operation(
+    "查看 AGENTS.md 发布差异",
+    object(agentsDetailInput),
+    object({
+      original: str("当前正文"),
+      proposed: str("拟写入正文"),
+      template: str("模板或片段全文"),
+      diff: str("逐行差异"),
+    }),
+    "读取预览时已冻结的目标内容。"
+  ),
+  resolveAgentsPreview: operation(
+    "合并 AGENTS.md 冲突并重新预览",
+    object({
+      ...agentsDetailInput,
+      resolution: str("合并后的完整文件", { maxLength: 16000000 }),
+    }),
+    agentsPreviewSchema,
+    "在原快照上合并并返回新的预览编号。"
+  ),
+  applyAgentsSync: operation(
+    "执行已预览的 AGENTS.md 批量写入",
+    object(
+      {
+        ...publicationInput,
+        publicationId,
+        confirmedPaths: { ...publicationInput.paths, minItems: 0 },
+      },
+      ["revision", "paths", "publicationId"]
+    ),
+    agentsReplaceResultSchema,
+    "凭预览 ID 逐项复核磁盘快照并写入。同一 ID 重试只读取原结果。"
+  ),
+  agentsSyncResult: operation(
+    "查询 AGENTS.md 发布结果",
+    object({ publicationId }),
+    agentsReplaceResultSchema,
+    "读取预览状态或本次操作的每项目标结果。"
+  ),
+  recentAgentsPublication: operation(
+    "恢复并读取最近 AGENTS.md 发布",
+    object(),
+    object({ id: str("最近完成发布的编号，尚无时为空") }),
+    "核对中断的发布并恢复已写入的绑定。"
   ),
   previewChange: operation(
     "预览项目修改",
@@ -349,5 +675,55 @@ export const projectManagerOperations = {
       ["outcome", "reason", "previewId", "diff", "format", "warning", "reveal"]
     ),
     "查询最近 30 天的操作回执。"
+  ),
+  readMoonProjectConfig: operation(
+    "读取项目 .moon-project.json 配置",
+    object(identity),
+    object(
+      {
+        exists: flag,
+        version: int("配置契约版本", 1),
+        purpose: str("项目用途摘要", { maxLength: 500 }),
+        inheritGlobal: object({
+          instructions: flag,
+          skills: flag,
+          mcp: flag,
+        }),
+      },
+      ["exists", "version", "purpose", "inheritGlobal"]
+    ),
+    "读取项目目录中的可选 .moon-project.json 调度元数据与全局继承策略。"
+  ),
+  saveMoonProjectConfig: operation(
+    "保存项目 .moon-project.json 配置",
+    object(
+      {
+        ...identity,
+        purpose: str("项目用途摘要", { maxLength: 500 }),
+        inheritGlobal: object(
+          {
+            instructions: flag,
+            skills: flag,
+            mcp: flag,
+          },
+          []
+        ),
+      },
+      ["projectId"]
+    ),
+    object(
+      {
+        exists: flag,
+        version: int("配置契约版本", 1),
+        purpose: str("项目用途摘要", { maxLength: 500 }),
+        inheritGlobal: object({
+          instructions: flag,
+          skills: flag,
+          mcp: flag,
+        }),
+      },
+      ["exists", "version", "purpose", "inheritGlobal"]
+    ),
+    "保存项目目录的 .moon-project.json（用途摘要与全局继承开关）。"
   ),
 }

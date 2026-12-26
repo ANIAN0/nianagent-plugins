@@ -1,5 +1,10 @@
 import { tools } from "./agent-tools.mjs"
+import { createAgentsService } from "./agents-service.mjs"
 import { createJournal } from "./journal.mjs"
+import {
+  mergeMoonProjectConfig,
+  readMoonProjectConfig as readSharedMoonProjectConfig,
+} from "@moon/workbench-shared/moon-project-config.mjs"
 import { randomUUID } from "node:crypto"
 import { stat } from "node:fs/promises"
 import { join } from "node:path"
@@ -10,41 +15,77 @@ import { contentDigest, inspect, readLocal, targets } from "./inspect.mjs"
 import { projectManagerOperations } from "./contract.mjs"
 
 export async function activate(host) {
-  async function project(id, signal) {
+  let closed = false
+  const ensureOpen = (signal) => {
+    signal?.throwIfAborted()
     host.scope.guard()
+    if (closed) throw new Error("项目管理插件已停止。")
+  }
+
+  async function project(id, signal) {
+    ensureOpen(signal)
     const entry = (await host.projects.list(signal)).find((row) =>
       row.aliases.includes(id)
     )
     if (!entry?.available) throw new Error("目录已失联或取消登记，请刷新。")
     return entry
   }
-  const agents = (operation, payload, signal) =>
-    plugin("agents-md", operation, payload, signal)
-  const skills = (operation, payload, signal) =>
-    plugin("skill-workbench", operation, payload, signal)
-  async function plugin(id, operation, payload, signal) {
+
+  async function projectEntry(id, signal) {
+    ensureOpen(signal)
+    const entry = (await host.projects.list(signal)).find((row) =>
+      row.aliases.includes(id)
+    )
+    if (!entry) throw new Error("项目已取消登记，请刷新。")
+    return entry
+  }
+
+  const agents = createAgentsService(host, ensureOpen)
+
+  async function skills(operation, payload, signal) {
+    if (typeof host.intents?.dispatch === "function") {
+      const dispatched = await host.intents.dispatch(
+        {
+          capability: "skill.library",
+          action: operation,
+          payload,
+        },
+        signal
+      )
+      if (!dispatched?.ok) {
+        if (dispatched?.status === "provider_disabled") {
+          throw new Error("请在「插件 → Skill 工作台」启用后重试。")
+        }
+        throw new Error(
+          dispatched?.message || "未找到提供 skill.library 能力的插件。"
+        )
+      }
+      const data = dispatched.data
+      return data && typeof data === "object" && Object.hasOwn(data, "value")
+        ? data.value
+        : data
+    }
     let response
     try {
       response = await host.dispatch(
         "pluginCall",
-        { id, operation, payload: JSON.stringify(payload) },
+        { id: "skill-workbench", operation, payload: JSON.stringify(payload) },
         signal
       )
     } catch (error) {
       if (error.message === "请先启用插件。")
-        throw new Error(
-          "请在「插件 → " +
-            (id === "agents-md" ? "AGENTS.md 管理" : "Skill 工作台") +
-            "」启用后重试。",
-          { cause: error }
-        )
+        throw new Error("请在「插件 → Skill 工作台」启用后重试。", {
+          cause: error,
+        })
       throw error
     }
     return JSON.parse(response.payload).value
   }
+
   const mcpChanges = createMcpChanges(host, project)
   const journal = createJournal(host.directory)
   const record = journal.read
+
   async function receipt(previewId, preview, signal) {
     if (preview.kind === "cleanup")
       return {
@@ -54,14 +95,14 @@ export async function activate(host) {
     if (preview.kind === "skill")
       return skills("installResult", { previewId }, signal)
     if (preview.kind === "mcp") return summarizeMcp(preview)
-    const result = await agents(
-      "replaceResult",
+    const result = await agents.replaceResult(
       { publicationId: previewId },
       signal
     )
     const { outcome, reason } = result.results[0]
     return { outcome, reason }
   }
+
   async function tracking(root, signal) {
     if (!host.processes?.exec) return null
     try {
@@ -88,6 +129,7 @@ export async function activate(host) {
       return null
     }
   }
+
   const methods = {
     async revealChange({ projectId, previewId }, signal) {
       const entry = await project(projectId, signal)
@@ -144,12 +186,30 @@ export async function activate(host) {
       )
       return { state, testedAt, error }
     },
-    async listProjects({ query = "" }, signal) {
+    async listProjects({ query = "" } = {}, signal) {
       await journal.sweep()
       const rows = await host.projects.list(signal)
+      const keyword = query.toLowerCase()
       return rows.filter((row) =>
-        (row.name + "\n" + row.path).toLowerCase().includes(query.toLowerCase())
+        [
+          row.name,
+          row.path,
+          row.metadata?.label ?? "",
+          ...(row.metadata?.tags ?? []),
+        ]
+          .join("\n")
+          .toLowerCase()
+          .includes(keyword)
       )
+    },
+    async updateProjectMetadata({ projectId, label, tags }, signal) {
+      const entry = await projectEntry(projectId, signal)
+      if (typeof host.projects.updateMetadata !== "function")
+        throw new Error("当前宿主版本不支持更新工作区元数据。")
+      const patch = {}
+      if (label !== undefined) patch.label = label
+      if (tags !== undefined) patch.tags = tags
+      return host.projects.updateMetadata(entry.id, patch, signal)
     },
     async chooseDirectory(_input, signal) {
       const path = await host.workspaces.pickDirectory(signal)
@@ -159,6 +219,15 @@ export async function activate(host) {
     },
     async addDirectory({ path }, signal) {
       return { path: await host.projects.register(path, signal) }
+    },
+    async relocateProject({ projectId, newPath, expectedOldPath }, signal) {
+      const entry = await projectEntry(projectId, signal)
+      if (typeof host.projects.relocate !== "function")
+        throw new Error("当前宿主版本不支持重新关联项目目录。")
+      const path = await host.projects.relocate(
+        entry.id, newPath, { expectedOldPath: expectedOldPath ?? entry.path }, signal
+      )
+      return { projectId: entry.id, path }
     },
     async unregister({ projectId }, signal) {
       await host.projects.unregister(projectId, signal)
@@ -186,7 +255,8 @@ export async function activate(host) {
       const [{ mcpFiles, ...detail }, agentsLibrary, tracked] =
         await Promise.all([
           inspect(entry.path, signal, new Set(), inventory),
-          agents("projectLibrary", { projectId }, signal)
+          agents
+            .projectLibrary({ projectId }, signal)
             .then((data) => ({ binding: data.binding, libraryError: "" }))
             .catch((error) => {
               if (error.name === "AbortError") throw error
@@ -226,7 +296,7 @@ export async function activate(host) {
     },
     async listLibrary({ projectId }, signal) {
       await project(projectId, signal)
-      const data = await agents("projectLibrary", { projectId }, signal)
+      const data = await agents.projectLibrary({ projectId }, signal)
       return {
         snippets: data.snippets.map(({ id, name, content }) => ({
           id,
@@ -237,6 +307,18 @@ export async function activate(host) {
         binding: data.binding,
       }
     },
+    agentsStatus: (input, signal) => agents.status(input, signal),
+    saveSnippets: (input, signal) => agents.saveSnippets(input, signal),
+    saveTemplates: (input, signal) => agents.saveTemplates(input, signal),
+    readAgentsProject: (input, signal) => agents.readProject(input, signal),
+    previewAgentsSync: (input, signal) => agents.previewSync(input, signal),
+    previewAgentsDetail: (input, signal) => agents.previewDetail(input, signal),
+    resolveAgentsPreview: (input, signal) =>
+      agents.resolvePreview(input, signal),
+    applyAgentsSync: (input, signal) => agents.replaceProjects(input, signal),
+    agentsSyncResult: (input, signal) => agents.replaceResult(input, signal),
+    recentAgentsPublication: (input, signal) =>
+      agents.recentPublication(input, signal),
     async previewChange({ projectId, expectedRevision, change }, signal) {
       const entry = await project(projectId, signal)
       await journal.sweep()
@@ -296,7 +378,7 @@ export async function activate(host) {
         if (change.resolution !== undefined)
           payload.resolution = change.resolution
       }
-      const result = await agents("previewProjectEdit", payload, signal)
+      const result = await agents.previewProjectEdit(payload, signal)
       await host.storage.writeJson(
         join("previews", result.publicationId + ".json"),
         {
@@ -320,8 +402,7 @@ export async function activate(host) {
           return skills("applyInstall", { previewId }, signal)
         if (["mcp", "cleanup"].includes(preview.kind))
           return mcpChanges.applyConfig(preview, previewId, signal)
-        const result = await agents(
-          "replaceProjects",
+        const result = await agents.replaceProjects(
           {
             revision: preview.revision,
             paths: [preview.path],
@@ -346,7 +427,39 @@ export async function activate(host) {
         format: plan.kind ? "summary" : "diff",
       }
     },
+    async readMoonProjectConfig({ projectId }, signal) {
+      const entry = await project(projectId, signal)
+      const config = await readSharedMoonProjectConfig(entry.path)
+      return {
+        exists: config.exists,
+        version: config.version,
+        purpose: config.purpose,
+        inheritGlobal: {
+          instructions: config.inheritGlobal.instructions,
+          skills: config.inheritGlobal.skills,
+          mcp: config.inheritGlobal.mcp,
+        },
+      }
+    },
+    async saveMoonProjectConfig({ projectId, purpose, inheritGlobal }, signal) {
+      const entry = await project(projectId, signal)
+      const saved = await mergeMoonProjectConfig(entry.path, {
+        purpose,
+        inheritGlobal,
+      })
+      return {
+        exists: saved.exists,
+        version: saved.version,
+        purpose: saved.purpose,
+        inheritGlobal: {
+          instructions: saved.inheritGlobal.instructions,
+          skills: saved.inheritGlobal.skills,
+          mcp: saved.inheritGlobal.mcp,
+        },
+      }
+    },
   }
+
   const lifetime = new AbortController()
   const operation = (name) => ({
     ...projectManagerOperations[name],
@@ -360,6 +473,7 @@ export async function activate(host) {
   })
   return tools.bind({
     close() {
+      closed = true
       lifetime.abort()
     },
     operations: Object.fromEntries(

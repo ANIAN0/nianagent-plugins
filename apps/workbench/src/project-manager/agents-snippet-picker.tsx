@@ -2,7 +2,8 @@ import type { Dispatch, SetStateAction } from "react";
 import { ArrowDown, ArrowUp } from "lucide-react";
 import { Button } from "@/ui/button";
 import { Checkbox } from "@/ui/checkbox";
-import type { AgentsSnippet } from "./types";
+import type { AgentsSnippet } from "./service";
+
 export function snippetSummary(content: string, title: string) {
   const normalizedTitle = title
     .trim()

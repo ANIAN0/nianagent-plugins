@@ -10,7 +10,6 @@ import {
   ChevronsUpDown,
   Code2,
   Copy,
-  ExternalLink,
   Eye,
   FileText,
   Folder,
@@ -21,6 +20,7 @@ import {
   Plus,
   RefreshCw,
   Search,
+  Tag,
   Trash2,
   X,
 } from "lucide-react";
@@ -43,7 +43,9 @@ import { Skeleton } from "@/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/ui/tabs";
 import { MarkdownEditor, MarkdownPreview } from "@/workbench/plugin-markdown";
 import { AgentsComposeDialog, type AgentsComposeHandle } from "./agents-compose-dialog";
+import { AgentsLibraryPanel } from "./agents-library-panel";
 import { McpPanel, type McpPanelHandle } from "./mcp-panel";
+import { ProjectMetadataDialog } from "./metadata-dialog";
 import {
   ProjectDialog,
   ProjectLayout,
@@ -127,10 +129,17 @@ export default function Page({ desktop }: { desktop: boolean }) {
     listError,
   } = useProjectData();
   const [activeTab, setActiveTab] = useState<DetailTab>("skills");
+  const [rootView, setRootView] = useState<"projects" | "library">(() =>
+    typeof window !== "undefined" && new URLSearchParams(window.location.search).get("view") === "library"
+      ? "library"
+      : "projects",
+  );
   const [query, setQuery] = useState("");
   const [editing, setEditing] = useState(false);
   const [agentsView, setAgentsView] = useState<"preview" | "source">("preview");
+  const [relocating, setRelocating] = useState<{ id: string; path: string }>();
   const [addDirOpen, setAddDirOpen] = useState(false);
+  const [metadataOpen, setMetadataOpen] = useState(false);
   const [directoryError, setDirectoryError] = useState("");
   const [typingPath, setTypingPath] = useState(false);
   const skillsPanelRef = useRef<SkillsPanelHandle>(null);
@@ -195,6 +204,7 @@ export default function Page({ desktop }: { desktop: boolean }) {
 
   async function add() {
     if (!(await discard())) return;
+    setRelocating(undefined);
     setDirectoryError("");
     setTypingPath(false);
     setAddDirOpen(true);
@@ -205,14 +215,27 @@ export default function Page({ desktop }: { desktop: boolean }) {
     await run(async () => {
       setDirectoryError("");
       try {
-        const res = await invoke<{ path: string }>("addDirectory", { path });
+        const res = relocating
+          ? await invoke<{ path: string }>("relocateProject", {
+              projectId: relocating.id,
+              newPath: path,
+              expectedOldPath: relocating.path,
+            })
+          : await invoke<{ path: string }>("addDirectory", { path });
         selectProject(await registered(res.path));
+        if (relocating) setVersion((v) => v + 1);
         setQuery("");
         setAddDirOpen(false);
       } catch (error) {
         setDirectoryError(message(error));
       }
     });
+  }
+
+  async function openLibraryView() {
+    if (!(await discard())) return;
+    selectProject("");
+    setRootView("library");
   }
 
   function copyPath(path: string) {
@@ -223,7 +246,10 @@ export default function Page({ desktop }: { desktop: boolean }) {
   }
 
   const visible = projects.filter((p) =>
-    (p.name + " " + p.path).toLowerCase().includes(query.trim().toLowerCase()),
+    [p.name, p.path, p.metadata?.label ?? "", ...(p.metadata?.tags ?? [])]
+      .join(" ")
+      .toLowerCase()
+      .includes(query.trim().toLowerCase()),
   );
   const binding = detail?.agents.binding;
   const bindingMeta = binding ? BINDING_STATUS_META[binding.status] : undefined;
@@ -244,19 +270,29 @@ export default function Page({ desktop }: { desktop: boolean }) {
       {dialog}
 
       {!selected ? (
-        /* 项目列表视图 */
-        <div className="flex flex-col gap-3">
-          {(projects.length > 0 || query) && (
-            <div className="flex items-center justify-between gap-3">
-              <span className="hidden text-xs font-medium text-muted-foreground @sm:block">
-                已登记目录
-              </span>
+        /* 顶层统一视图：项目目录 & AGENTS.md 模板库 */
+        <Tabs
+          value={rootView}
+          onValueChange={(next) => setRootView(next as "projects" | "library")}
+          className="flex flex-col gap-3"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <TabsList>
+              <TabsTrigger value="projects" className="px-3 text-xs">
+                项目目录
+              </TabsTrigger>
+              <TabsTrigger value="library" className="px-3 text-xs">
+                AGENTS.md 模板库
+              </TabsTrigger>
+            </TabsList>
+
+            {rootView === "projects" && (projects.length > 0 || query) && (
               <div className="flex min-w-0 flex-1 items-center justify-end gap-2">
                 <div className="relative min-w-0 flex-1 @sm:w-48 @sm:flex-none @sm:transition-[width] @sm:duration-150 @sm:focus-within:w-60">
                   <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
                   <Input
                     aria-label="搜索项目"
-                    placeholder="搜索项目"
+                    placeholder="搜索项目或标签"
                     value={query}
                     onChange={(e) => setQuery(e.target.value)}
                     className="h-8 pl-8 text-xs focus-visible:ring-inset"
@@ -267,94 +303,120 @@ export default function Page({ desktop }: { desktop: boolean }) {
                   添加目录
                 </Button>
               </div>
-            </div>
-          )}
+            )}
+          </div>
 
-          {projectListError && (
-            <Alert className="border-destructive/50 text-destructive">
-              <AlertDescription className="flex items-center justify-between gap-2 text-destructive">
-                <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{projectListError}</span>
-                <Button
-                  variant="outline"
-                  size="xs"
-                  disabled={pending}
-                  onClick={() => setVersion((v) => v + 1)}
-                >
-                  重试
-                </Button>
-              </AlertDescription>
-            </Alert>
-          )}
-
-          {loading ? (
-            <div className="flex flex-col gap-2">
-              <Skeleton aria-label="正在读取项目" className="h-14 w-full rounded-xl" />
-              <Skeleton className="h-14 w-full rounded-xl" />
-            </div>
-          ) : !listError && !projects.length && !query ? (
-            <Empty className="rounded-xl border bg-card py-12">
-              <EmptyHeader>
-                <EmptyTitle>尚未登记项目</EmptyTitle>
-              </EmptyHeader>
-              <EmptyContent>
-                <Button className="h-8 text-xs" onClick={add} disabled={pending}>
-                  <Plus data-icon="inline-start" />
-                  添加项目目录
-                </Button>
-              </EmptyContent>
-            </Empty>
-          ) : !visible.length && query ? (
-            <Empty className="rounded-xl border bg-card py-10">
-              <EmptyHeader>
-                <EmptyTitle>无匹配项目</EmptyTitle>
-              </EmptyHeader>
-              <EmptyContent>
-                <Button variant="outline" className="h-8 text-xs" onClick={() => setQuery("")}>
-                  清除搜索
-                </Button>
-              </EmptyContent>
-            </Empty>
-          ) : (
-            <ul className="divide-y overflow-hidden rounded-xl border bg-card">
-              {visible.map((p) => (
-                <li key={p.id}>
-                  <button
-                    type="button"
+          <TabsContent value="projects" className="m-0 flex flex-col gap-3">
+            {projectListError && (
+              <Alert className="border-destructive/50 text-destructive">
+                <AlertDescription className="flex items-center justify-between gap-2 text-destructive">
+                  <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{projectListError}</span>
+                  <Button
+                    variant="outline"
+                    size="xs"
                     disabled={pending}
-                    onClick={() => void navigate(p.id)}
-                    className="group flex w-full items-center justify-between gap-3 px-3.5 py-2.5 text-left transition-colors hover:bg-muted/40"
+                    onClick={() => setVersion((v) => v + 1)}
                   >
-                    <div className="flex min-w-0 flex-1 items-center gap-3">
-                      <span className="flex size-8 shrink-0 items-center justify-center rounded-lg border bg-muted/40 text-muted-foreground transition-colors group-hover:text-foreground">
-                        <Folder className="size-4" />
-                      </span>
-                      <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-                        <div className="flex items-center gap-2">
-                          <span className="truncate text-[13px] font-medium text-foreground">
-                            {p.name}
-                          </span>
-                          {!p.available && (
-                            <span className="inline-flex shrink-0 items-center gap-1 text-[11px] text-amber-600 dark:text-amber-400">
-                              <AlertTriangle className="size-3" />
-                              目录不可用
-                            </span>
-                          )}
-                        </div>
-                        <span
-                          title={p.path}
-                          className="truncate font-mono text-[11px] text-muted-foreground"
-                        >
-                          {p.path}
+                    重试
+                  </Button>
+                </AlertDescription>
+              </Alert>
+            )}
+
+            {loading ? (
+              <div className="flex flex-col gap-2">
+                <Skeleton aria-label="正在读取项目" className="h-14 w-full rounded-xl" />
+                <Skeleton className="h-14 w-full rounded-xl" />
+              </div>
+            ) : !listError && !projects.length && !query ? (
+              <Empty className="rounded-xl border bg-card py-12">
+                <EmptyHeader>
+                  <EmptyTitle>尚未登记项目</EmptyTitle>
+                </EmptyHeader>
+                <EmptyContent>
+                  <Button className="h-8 text-xs" onClick={add} disabled={pending}>
+                    <Plus data-icon="inline-start" />
+                    添加项目目录
+                  </Button>
+                </EmptyContent>
+              </Empty>
+            ) : !visible.length && query ? (
+              <Empty className="rounded-xl border bg-card py-10">
+                <EmptyHeader>
+                  <EmptyTitle>无匹配项目</EmptyTitle>
+                </EmptyHeader>
+                <EmptyContent>
+                  <Button variant="outline" className="h-8 text-xs" onClick={() => setQuery("")}>
+                    清除搜索
+                  </Button>
+                </EmptyContent>
+              </Empty>
+            ) : (
+              <ul className="divide-y overflow-hidden rounded-xl border bg-card">
+                {visible.map((p) => (
+                  <li key={p.id}>
+                    <button
+                      type="button"
+                      disabled={pending}
+                      onClick={() => void navigate(p.id)}
+                      className="group flex w-full items-center justify-between gap-3 px-3.5 py-2.5 text-left transition-colors hover:bg-muted/40"
+                    >
+                      <div className="flex min-w-0 flex-1 items-center gap-3">
+                        <span className="flex size-8 shrink-0 items-center justify-center rounded-lg border bg-muted/40 text-muted-foreground transition-colors group-hover:text-foreground">
+                          <Folder className="size-4" />
                         </span>
+                        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="truncate text-[13px] font-medium text-foreground">
+                              {p.metadata?.label || p.name}
+                            </span>
+                            {p.metadata?.label && p.metadata.label !== p.name && (
+                              <span className="truncate text-[11px] text-muted-foreground">
+                                ({p.name})
+                              </span>
+                            )}
+                            {p.metadata?.tags?.map((tag) => (
+                              <span
+                                key={tag}
+                                className="inline-flex shrink-0 items-center rounded bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground"
+                              >
+                                {tag}
+                              </span>
+                            ))}
+                            {!p.available && (
+                              <span className="inline-flex shrink-0 items-center gap-1 text-[11px] text-amber-600 dark:text-amber-400">
+                                <AlertTriangle className="size-3" />
+                                目录不可用
+                              </span>
+                            )}
+                          </div>
+                          <span
+                            title={p.path}
+                            className="truncate font-mono text-[11px] text-muted-foreground"
+                          >
+                            {p.path}
+                          </span>
+                        </div>
                       </div>
-                    </div>
-                    <ChevronRight className="size-4 shrink-0 text-muted-foreground/50 transition-transform group-hover:translate-x-0.5 group-hover:text-foreground" />
-                  </button>
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
+                      <ChevronRight className="size-4 shrink-0 text-muted-foreground/50 transition-transform group-hover:translate-x-0.5 group-hover:text-foreground" />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </TabsContent>
+
+          <TabsContent value="library" className="m-0">
+            <AgentsLibraryPanel
+              onSelectProject={(id) => {
+                setRootView("projects");
+                void navigate(id);
+              }}
+              onOpenProjects={() => setRootView("projects")}
+              onLibraryChanged={() => setVersion((v) => v + 1)}
+            />
+          </TabsContent>
+        </Tabs>
       ) : (
         /* 项目详情视图：项目上下文卡片头 + 聚焦标签页 */
         <div className="flex flex-col gap-4">
@@ -483,6 +545,24 @@ export default function Page({ desktop }: { desktop: boolean }) {
                       <Copy />
                       复制项目路径
                     </DropdownMenuItem>
+                    <DropdownMenuItem onClick={() => setMetadataOpen(true)}>
+                      <Tag />
+                      编辑标签与元数据
+                    </DropdownMenuItem>
+                    {!selected.available && selected.sources.includes("custom") && (
+                      <DropdownMenuItem
+                        disabled={pending}
+                        onClick={() => {
+                          setRelocating({ id: selected.id, path: selected.path });
+                          setDirectoryError("");
+                          setTypingPath(false);
+                          setAddDirOpen(true);
+                        }}
+                      >
+                        <Folder />
+                        重新关联目录
+                      </DropdownMenuItem>
+                    )}
                     {hasReceipt && (
                       <DropdownMenuItem disabled={editing || stale} onClick={() => void recover()}>
                         <History />
@@ -719,15 +799,11 @@ export default function Page({ desktop }: { desktop: boolean }) {
                                   重新同步
                                 </DropdownMenuItem>
                               )}
-                              {
-                                <>
-                                  <DropdownMenuSeparator />
-                                  <DropdownMenuItem onClick={() => openPlugin("agents-md")}>
-                                    <ExternalLink />
-                                    打开模板库
-                                  </DropdownMenuItem>
-                                </>
-                              }
+                              <DropdownMenuSeparator />
+                              <DropdownMenuItem onClick={() => void openLibraryView()}>
+                                <Layers />
+                                管理模板与片段库
+                              </DropdownMenuItem>
                             </DropdownMenuGroup>
                           </DropdownMenuContent>
                         </DropdownMenu>
@@ -906,7 +982,7 @@ export default function Page({ desktop }: { desktop: boolean }) {
                     run={run}
                     buildPreview={buildPreview}
                     original={detail.agents.content}
-                    openPlugin={openPlugin}
+                    onOpenLibrary={() => void openLibraryView()}
                   />
                 </div>
               </TabsContent>
@@ -935,16 +1011,23 @@ export default function Page({ desktop }: { desktop: boolean }) {
         onRepreview={repreview}
       />
 
+      <ProjectMetadataDialog
+        open={metadataOpen}
+        project={selected}
+        onOpenChange={setMetadataOpen}
+        onSaved={() => setVersion((v) => v + 1)}
+      />
+
       <ProjectDialog
         open={addDirOpen}
         onOpenChange={(open) => {
           if (!open && !pending) setAddDirOpen(false);
         }}
-        title="添加项目目录"
+        title={relocating ? "重新关联项目目录" : "添加项目目录"}
       >
         {addDirOpen && (
           <DirectoryPicker
-            confirmLabel="添加项目目录"
+            confirmLabel={relocating ? "重新关联" : "添加项目目录"}
             pending={pending}
             onEdit={(typing) => {
               setTypingPath(typing);

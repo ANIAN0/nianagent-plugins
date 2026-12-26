@@ -1,4 +1,5 @@
 "use client";
+
 import { useEffect, useState, useRef } from "react";
 import { Button } from "@/ui/button";
 import { Checkbox } from "@/ui/checkbox";
@@ -12,8 +13,7 @@ import {
 } from "@/ui/dialog";
 import { Textarea } from "@/ui/textarea";
 import { DiffLines } from "@/ui/diff-lines";
-import { callPlugin } from "@/workbench/plugin-client";
-import type { AgentsReplacePreview, PreviewDetail } from "./types";
+import { invoke, type AgentsPreviewDetail, type AgentsReplacePreview } from "./service";
 
 type Props = {
   preview: AgentsReplacePreview;
@@ -23,10 +23,11 @@ type Props = {
   publish: (paths: string[]) => void;
   merge: (path: string, resolution: string) => void;
 };
-export function PublicationDialog({ preview, pending, error, close, publish, merge }: Props) {
+
+export function AgentsPublicationDialog({ preview, pending, error, close, publish, merge }: Props) {
   const { publicationId, targets } = preview;
   const [index, select] = useState(0);
-  const [detail, setDetail] = useState<PreviewDetail>();
+  const [detail, setDetail] = useState<AgentsPreviewDetail>();
   const [failure, setFailure] = useState("");
   const [retry, setRetry] = useState(0);
   const [tab, setTab] = useState<"diff" | "original" | "proposed">("diff");
@@ -38,30 +39,28 @@ export function PublicationDialog({ preview, pending, error, close, publish, mer
   const ready = targets.filter((t) => !t.conflict);
   const blocked = ready.some((t) => t.warning && !confirmed.includes(t.path));
   const editing = draft !== undefined;
+
   useEffect(() => {
     const controller = new AbortController();
     const { signal } = controller;
     setDetail(undefined);
     setFailure("");
-    void callPlugin<{ value: PreviewDetail }>(
-      "agents-md",
-      "previewDetail",
-      { publicationId, path },
-      signal,
-    )
-      .then(({ value }) => {
+    void invoke<AgentsPreviewDetail>("previewAgentsDetail", { publicationId, path }, signal)
+      .then((value) => {
         if (!signal.aborted) setDetail(value);
       })
       .catch((e) => {
-        if (!signal.aborted) setFailure(e.message || "读取预览失败");
+        if (!signal.aborted) setFailure(e instanceof Error ? e.message : "读取预览失败");
       });
     return () => controller.abort();
   }, [publicationId, path, retry]);
+
   useEffect(() => {
     setDraft(undefined);
     confirm([]);
     setTab("diff");
   }, [publicationId]);
+
   useEffect(() => {
     if (!editing) return;
     const warn = (event: BeforeUnloadEvent) => {
@@ -71,12 +70,14 @@ export function PublicationDialog({ preview, pending, error, close, publish, mer
     window.addEventListener("beforeunload", warn);
     return () => window.removeEventListener("beforeunload", warn);
   }, [editing]);
+
   function discard() {
     if (pending || (editing && !window.confirm("放弃尚未预览的合并内容？"))) return false;
     setDraft(undefined);
     setFailure("");
     return true;
   }
+
   function adopt() {
     const node = editor.current;
     if (!node || !detail || draft === undefined) return;
@@ -89,6 +90,7 @@ export function PublicationDialog({ preview, pending, error, close, publish, mer
     setFailure("");
     setDraft(draft.slice(0, start) + detail.template.replace(/\r\n/g, "\n") + draft.slice(end));
   }
+
   return (
     <Dialog
       open

@@ -132,7 +132,7 @@ export function composeProject(current, previous, snippets, ids, resolution) {
     const ranges = []
     const segments = []
     for (const segment of selected) {
-      const range = uniqueRange(normalized, segment.text.replace(/\r\n/g, "\n"))
+      const range = uniqueRange(normalized, segment.text.replace(/\r?\n/g, "\n"))
       if (
         !range ||
         ranges.some((r) => r.start < range.end && r.end > range.start)

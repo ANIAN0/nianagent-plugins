@@ -1,5 +1,6 @@
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/ui/dialog";
-import type { AgentsReplaceResult } from "./types";
+import type { AgentsReplaceResult } from "./service";
+
 const PUBLICATION_OUTCOME = {
   pending: "尚未开始",
   created: "已新建",
@@ -11,7 +12,7 @@ const PUBLICATION_OUTCOME = {
   unknown: "待核对",
 } satisfies Record<AgentsReplaceResult["results"][number]["outcome"], string>;
 
-export function PublicationResult({
+export function AgentsPublicationResult({
   result,
   close,
 }: {

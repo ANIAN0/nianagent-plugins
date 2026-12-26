@@ -1,7 +1,7 @@
 {
   "name": "@moon/project-manager-app",
   "displayName": "项目管理",
-  "description": "统一管理项目目录登记，查看并配置项目的 Skills、MCP 与 AGENTS.md。",
+  "description": "统一管理项目目录登记、工作区元数据、Skills、MCP 与 AGENTS.md 片段/模板库及批量同步。",
   "version": "0.2.0",
   "private": true,
   "type": "module",
@@ -47,9 +47,10 @@
       ]
     },
     "effects": [
-      "登记与管理本地项目目录清单",
+      "登记与管理本地项目目录清单及工作区增量元数据",
+      "维护 AGENTS.md 片段库、模板库、项目绑定与发布回执（兼容历史 plugins/agents-md 状态迁移读取）",
       "读取已登记项目的 Skills、MCP 与 AGENTS.md 配置及绑定状态",
-      "按确认的预览更新项目文件"
+      "仅在用户显式预览确认后更新项目文件"
     ],
     "operations": {
       "inheritedMcp": {
@@ -931,6 +932,45 @@
                   },
                   "available": {
                     "type": "boolean"
+                  },
+                  "workspaceId": {
+                    "type": "string"
+                  },
+                  "metadata": {
+                    "type": "object",
+                    "properties": {
+                      "workspaceId": {
+                        "type": "string",
+                        "description": "关联的 Moon 工作区 ID"
+                      },
+                      "label": {
+                        "type": "string",
+                        "description": "项目展示标签",
+                        "maxLength": 128
+                      },
+                      "tags": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "description": "项目标签",
+                          "maxLength": 64
+                        },
+                        "maxItems": 32
+                      },
+                      "plugins": {
+                        "type": "object",
+                        "additionalProperties": {
+                          "type": "object",
+                          "additionalProperties": true
+                        }
+                      },
+                      "updatedAt": {
+                        "type": "string",
+                        "description": "元数据更新时间"
+                      }
+                    },
+                    "required": [],
+                    "additionalProperties": false
                   }
                 },
                 "required": [
@@ -983,6 +1023,45 @@
                   },
                   "available": {
                     "type": "boolean"
+                  },
+                  "workspaceId": {
+                    "type": "string"
+                  },
+                  "metadata": {
+                    "type": "object",
+                    "properties": {
+                      "workspaceId": {
+                        "type": "string",
+                        "description": "关联的 Moon 工作区 ID"
+                      },
+                      "label": {
+                        "type": "string",
+                        "description": "项目展示标签",
+                        "maxLength": 128
+                      },
+                      "tags": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "description": "项目标签",
+                          "maxLength": 64
+                        },
+                        "maxItems": 32
+                      },
+                      "plugins": {
+                        "type": "object",
+                        "additionalProperties": {
+                          "type": "object",
+                          "additionalProperties": true
+                        }
+                      },
+                      "updatedAt": {
+                        "type": "string",
+                        "description": "元数据更新时间"
+                      }
+                    },
+                    "required": [],
+                    "additionalProperties": false
                   }
                 },
                 "required": [
@@ -1002,7 +1081,134 @@
           ],
           "additionalProperties": false
         },
-        "effect": "合并手动登记目录与聊天工作区。",
+        "effect": "合并手动登记目录、聊天工作区与增量工作区元数据。",
+        "module": "项目管理",
+        "remote": false,
+        "example": {},
+        "condition": "本机项目管理插件已启用。",
+        "errors": "项目不可访问、资源不可用或预览已失效。"
+      },
+      "updateProjectMetadata": {
+        "title": "更新项目工作区元数据",
+        "input": {
+          "type": "object",
+          "properties": {
+            "projectId": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            "label": {
+              "type": "string",
+              "description": "项目展示标签",
+              "maxLength": 128
+            },
+            "tags": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "description": "项目标签",
+                "maxLength": 64
+              },
+              "maxItems": 32
+            }
+          },
+          "required": [
+            "projectId"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "properties": {
+                "workspaceId": {
+                  "type": "string",
+                  "description": "关联的 Moon 工作区 ID"
+                },
+                "label": {
+                  "type": "string",
+                  "description": "项目展示标签",
+                  "maxLength": 128
+                },
+                "tags": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "description": "项目标签",
+                    "maxLength": 64
+                  },
+                  "maxItems": 32
+                },
+                "plugins": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "object",
+                    "additionalProperties": true
+                  }
+                },
+                "updatedAt": {
+                  "type": "string",
+                  "description": "元数据更新时间"
+                }
+              },
+              "required": [],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "documentationOutput": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "properties": {
+                "workspaceId": {
+                  "type": "string",
+                  "description": "关联的 Moon 工作区 ID"
+                },
+                "label": {
+                  "type": "string",
+                  "description": "项目展示标签",
+                  "maxLength": 128
+                },
+                "tags": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "description": "项目标签",
+                    "maxLength": 64
+                  },
+                  "maxItems": 32
+                },
+                "plugins": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "object",
+                    "additionalProperties": true
+                  }
+                },
+                "updatedAt": {
+                  "type": "string",
+                  "description": "元数据更新时间"
+                }
+              },
+              "required": [],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "effect": "更新 projects.json 中该项目的增量工作区元数据（workspaceMeta）。",
         "module": "项目管理",
         "remote": false,
         "example": {},
@@ -1133,6 +1339,96 @@
           "additionalProperties": false
         },
         "effect": "校验绝对路径为可读目录后登记到项目清单。",
+        "module": "项目管理",
+        "remote": false,
+        "example": {},
+        "condition": "本机项目管理插件已启用。",
+        "errors": "项目不可访问、资源不可用或预览已失效。"
+      },
+      "relocateProject": {
+        "title": "重新关联项目目录",
+        "input": {
+          "type": "object",
+          "properties": {
+            "projectId": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            "newPath": {
+              "type": "string",
+              "description": "新目录的绝对路径",
+              "minLength": 1,
+              "maxLength": 4096
+            },
+            "expectedOldPath": {
+              "type": "string",
+              "description": "预期的原登记路径",
+              "minLength": 1,
+              "maxLength": 4096
+            }
+          },
+          "required": [
+            "projectId",
+            "newPath"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "properties": {
+                "projectId": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128
+                },
+                "path": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "projectId",
+                "path"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "documentationOutput": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "properties": {
+                "projectId": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128
+                },
+                "path": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "projectId",
+                "path"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "effect": "保留手动登记项目的 ID、标签和模板绑定，仅更新目录，不迁移工作区或信任。",
         "module": "项目管理",
         "remote": false,
         "example": {},
@@ -1861,7 +2157,2524 @@
           ],
           "additionalProperties": false
         },
-        "effect": "从 AGENTS.md 管理只读消费片段库、模板库与当前项目绑定状态。",
+        "effect": "读取内置 AGENTS.md 片段库、模板库与当前项目绑定状态。",
+        "module": "项目管理",
+        "remote": false,
+        "example": {},
+        "condition": "本机项目管理插件已启用。",
+        "errors": "项目不可访问、资源不可用或预览已失效。"
+      },
+      "agentsStatus": {
+        "title": "读取 AGENTS.md 片段库、模板库与项目同步状态",
+        "input": {
+          "type": "object",
+          "properties": {
+            "libraryOnly": {
+              "type": "boolean"
+            }
+          },
+          "required": [],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "properties": {
+                "revision": {
+                  "type": "integer",
+                  "description": "资产库版本号",
+                  "minimum": 0
+                },
+                "updatedAt": {
+                  "type": "string",
+                  "description": "资产库最近保存时间"
+                },
+                "snippets": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "description": "片段唯一标识",
+                        "minLength": 1,
+                        "maxLength": 128
+                      },
+                      "name": {
+                        "type": "string",
+                        "description": "片段名称",
+                        "minLength": 1,
+                        "maxLength": 120
+                      },
+                      "content": {
+                        "type": "string",
+                        "description": "片段 Markdown 内容",
+                        "maxLength": 200000
+                      },
+                      "source": {
+                        "type": "string",
+                        "enum": [
+                          "manual",
+                          "plugin"
+                        ],
+                        "description": "来源（manual 手动添加，plugin 插件提供）"
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "name",
+                      "content",
+                      "source"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "maxItems": 128,
+                  "description": "可复用片段库"
+                },
+                "templates": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "description": "模板唯一标识",
+                        "minLength": 1,
+                        "maxLength": 128
+                      },
+                      "name": {
+                        "type": "string",
+                        "description": "模板名称",
+                        "minLength": 1,
+                        "maxLength": 120
+                      },
+                      "snippetIds": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "description": "片段标识",
+                          "minLength": 1,
+                          "maxLength": 128
+                        },
+                        "maxItems": 64,
+                        "uniqueItems": true,
+                        "description": "按顺序引用的片段标识列表"
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "name",
+                      "snippetIds"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "maxItems": 64,
+                  "description": "有序片段组合模板库"
+                },
+                "projects": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "description": "项目唯一标识"
+                      },
+                      "name": {
+                        "type": "string",
+                        "description": "项目名称"
+                      },
+                      "path": {
+                        "type": "string",
+                        "description": "项目绝对路径"
+                      },
+                      "source": {
+                        "type": "string",
+                        "enum": [
+                          "workspace",
+                          "custom"
+                        ],
+                        "description": "来源（workspace 已注册工作区，custom 手动登记）"
+                      },
+                      "status": {
+                        "type": "string",
+                        "enum": [
+                          "synced",
+                          "outdated",
+                          "drifted",
+                          "unbound",
+                          "missing",
+                          "unavailable"
+                        ],
+                        "description": "AGENTS.md 绑定与同步状态"
+                      },
+                      "filePath": {
+                        "type": "string",
+                        "description": "目标 AGENTS.md 绝对路径"
+                      },
+                      "updatedAt": {
+                        "type": "string",
+                        "description": "文件最后修改时间，无文件时为空"
+                      },
+                      "lineCount": {
+                        "type": "integer",
+                        "description": "文件行数",
+                        "minimum": 0
+                      },
+                      "unavailableReason": {
+                        "type": "string",
+                        "description": "目录不可访问时的原因"
+                      },
+                      "templateId": {
+                        "type": "string",
+                        "description": "绑定的模板标识，未绑定模板时为空"
+                      },
+                      "templateName": {
+                        "type": "string",
+                        "description": "绑定的模板名称，未绑定模板时为空"
+                      },
+                      "snippetIds": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "description": "片段标识"
+                        },
+                        "description": "项目当前绑定的有序片段标识列表"
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "name",
+                      "path",
+                      "source",
+                      "status",
+                      "filePath",
+                      "updatedAt",
+                      "lineCount",
+                      "unavailableReason",
+                      "templateId",
+                      "templateName",
+                      "snippetIds"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "description": "已登记项目的 AGENTS.md 绑定与同步状态列表"
+                }
+              },
+              "required": [
+                "revision",
+                "updatedAt",
+                "snippets",
+                "templates",
+                "projects"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "documentationOutput": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "properties": {
+                "revision": {
+                  "type": "integer",
+                  "description": "资产库版本号",
+                  "minimum": 0
+                },
+                "updatedAt": {
+                  "type": "string",
+                  "description": "资产库最近保存时间"
+                },
+                "snippets": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "description": "片段唯一标识",
+                        "minLength": 1,
+                        "maxLength": 128
+                      },
+                      "name": {
+                        "type": "string",
+                        "description": "片段名称",
+                        "minLength": 1,
+                        "maxLength": 120
+                      },
+                      "content": {
+                        "type": "string",
+                        "description": "片段 Markdown 内容",
+                        "maxLength": 200000
+                      },
+                      "source": {
+                        "type": "string",
+                        "enum": [
+                          "manual",
+                          "plugin"
+                        ],
+                        "description": "来源（manual 手动添加，plugin 插件提供）"
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "name",
+                      "content",
+                      "source"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "maxItems": 128,
+                  "description": "可复用片段库"
+                },
+                "templates": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "description": "模板唯一标识",
+                        "minLength": 1,
+                        "maxLength": 128
+                      },
+                      "name": {
+                        "type": "string",
+                        "description": "模板名称",
+                        "minLength": 1,
+                        "maxLength": 120
+                      },
+                      "snippetIds": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "description": "片段标识",
+                          "minLength": 1,
+                          "maxLength": 128
+                        },
+                        "maxItems": 64,
+                        "uniqueItems": true,
+                        "description": "按顺序引用的片段标识列表"
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "name",
+                      "snippetIds"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "maxItems": 64,
+                  "description": "有序片段组合模板库"
+                },
+                "projects": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "description": "项目唯一标识"
+                      },
+                      "name": {
+                        "type": "string",
+                        "description": "项目名称"
+                      },
+                      "path": {
+                        "type": "string",
+                        "description": "项目绝对路径"
+                      },
+                      "source": {
+                        "type": "string",
+                        "enum": [
+                          "workspace",
+                          "custom"
+                        ],
+                        "description": "来源（workspace 已注册工作区，custom 手动登记）"
+                      },
+                      "status": {
+                        "type": "string",
+                        "enum": [
+                          "synced",
+                          "outdated",
+                          "drifted",
+                          "unbound",
+                          "missing",
+                          "unavailable"
+                        ],
+                        "description": "AGENTS.md 绑定与同步状态"
+                      },
+                      "filePath": {
+                        "type": "string",
+                        "description": "目标 AGENTS.md 绝对路径"
+                      },
+                      "updatedAt": {
+                        "type": "string",
+                        "description": "文件最后修改时间，无文件时为空"
+                      },
+                      "lineCount": {
+                        "type": "integer",
+                        "description": "文件行数",
+                        "minimum": 0
+                      },
+                      "unavailableReason": {
+                        "type": "string",
+                        "description": "目录不可访问时的原因"
+                      },
+                      "templateId": {
+                        "type": "string",
+                        "description": "绑定的模板标识，未绑定模板时为空"
+                      },
+                      "templateName": {
+                        "type": "string",
+                        "description": "绑定的模板名称，未绑定模板时为空"
+                      },
+                      "snippetIds": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "description": "片段标识"
+                        },
+                        "description": "项目当前绑定的有序片段标识列表"
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "name",
+                      "path",
+                      "source",
+                      "status",
+                      "filePath",
+                      "updatedAt",
+                      "lineCount",
+                      "unavailableReason",
+                      "templateId",
+                      "templateName",
+                      "snippetIds"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "description": "已登记项目的 AGENTS.md 绑定与同步状态列表"
+                }
+              },
+              "required": [
+                "revision",
+                "updatedAt",
+                "snippets",
+                "templates",
+                "projects"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "effect": "读取片段库、模板库及所有已登记项目的 AGENTS.md 绑定与同步状态。",
+        "module": "项目管理",
+        "remote": false,
+        "example": {},
+        "condition": "本机项目管理插件已启用。",
+        "errors": "项目不可访问、资源不可用或预览已失效。"
+      },
+      "saveSnippets": {
+        "title": "保存 AGENTS.md 片段库",
+        "input": {
+          "type": "object",
+          "properties": {
+            "revision": {
+              "type": "integer",
+              "description": "读取时状态版本",
+              "minimum": 0
+            },
+            "snippets": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "description": "片段唯一标识",
+                    "minLength": 1,
+                    "maxLength": 128
+                  },
+                  "name": {
+                    "type": "string",
+                    "description": "片段名称",
+                    "minLength": 1,
+                    "maxLength": 120
+                  },
+                  "content": {
+                    "type": "string",
+                    "description": "片段 Markdown 内容",
+                    "maxLength": 200000
+                  },
+                  "source": {
+                    "type": "string",
+                    "enum": [
+                      "manual",
+                      "plugin"
+                    ],
+                    "description": "来源（manual 手动添加，plugin 插件提供）"
+                  }
+                },
+                "required": [
+                  "id",
+                  "name",
+                  "content",
+                  "source"
+                ],
+                "additionalProperties": false
+              },
+              "maxItems": 128
+            }
+          },
+          "required": [
+            "revision",
+            "snippets"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "properties": {
+                "revision": {
+                  "type": "integer",
+                  "description": "资产库版本号",
+                  "minimum": 0
+                },
+                "updatedAt": {
+                  "type": "string",
+                  "description": "资产库最近保存时间"
+                },
+                "snippets": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "description": "片段唯一标识",
+                        "minLength": 1,
+                        "maxLength": 128
+                      },
+                      "name": {
+                        "type": "string",
+                        "description": "片段名称",
+                        "minLength": 1,
+                        "maxLength": 120
+                      },
+                      "content": {
+                        "type": "string",
+                        "description": "片段 Markdown 内容",
+                        "maxLength": 200000
+                      },
+                      "source": {
+                        "type": "string",
+                        "enum": [
+                          "manual",
+                          "plugin"
+                        ],
+                        "description": "来源（manual 手动添加，plugin 插件提供）"
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "name",
+                      "content",
+                      "source"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "maxItems": 128,
+                  "description": "可复用片段库"
+                },
+                "templates": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "description": "模板唯一标识",
+                        "minLength": 1,
+                        "maxLength": 128
+                      },
+                      "name": {
+                        "type": "string",
+                        "description": "模板名称",
+                        "minLength": 1,
+                        "maxLength": 120
+                      },
+                      "snippetIds": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "description": "片段标识",
+                          "minLength": 1,
+                          "maxLength": 128
+                        },
+                        "maxItems": 64,
+                        "uniqueItems": true,
+                        "description": "按顺序引用的片段标识列表"
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "name",
+                      "snippetIds"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "maxItems": 64,
+                  "description": "有序片段组合模板库"
+                },
+                "projects": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "description": "项目唯一标识"
+                      },
+                      "name": {
+                        "type": "string",
+                        "description": "项目名称"
+                      },
+                      "path": {
+                        "type": "string",
+                        "description": "项目绝对路径"
+                      },
+                      "source": {
+                        "type": "string",
+                        "enum": [
+                          "workspace",
+                          "custom"
+                        ],
+                        "description": "来源（workspace 已注册工作区，custom 手动登记）"
+                      },
+                      "status": {
+                        "type": "string",
+                        "enum": [
+                          "synced",
+                          "outdated",
+                          "drifted",
+                          "unbound",
+                          "missing",
+                          "unavailable"
+                        ],
+                        "description": "AGENTS.md 绑定与同步状态"
+                      },
+                      "filePath": {
+                        "type": "string",
+                        "description": "目标 AGENTS.md 绝对路径"
+                      },
+                      "updatedAt": {
+                        "type": "string",
+                        "description": "文件最后修改时间，无文件时为空"
+                      },
+                      "lineCount": {
+                        "type": "integer",
+                        "description": "文件行数",
+                        "minimum": 0
+                      },
+                      "unavailableReason": {
+                        "type": "string",
+                        "description": "目录不可访问时的原因"
+                      },
+                      "templateId": {
+                        "type": "string",
+                        "description": "绑定的模板标识，未绑定模板时为空"
+                      },
+                      "templateName": {
+                        "type": "string",
+                        "description": "绑定的模板名称，未绑定模板时为空"
+                      },
+                      "snippetIds": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "description": "片段标识"
+                        },
+                        "description": "项目当前绑定的有序片段标识列表"
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "name",
+                      "path",
+                      "source",
+                      "status",
+                      "filePath",
+                      "updatedAt",
+                      "lineCount",
+                      "unavailableReason",
+                      "templateId",
+                      "templateName",
+                      "snippetIds"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "description": "已登记项目的 AGENTS.md 绑定与同步状态列表"
+                }
+              },
+              "required": [
+                "revision",
+                "updatedAt",
+                "snippets",
+                "templates",
+                "projects"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "documentationOutput": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "properties": {
+                "revision": {
+                  "type": "integer",
+                  "description": "资产库版本号",
+                  "minimum": 0
+                },
+                "updatedAt": {
+                  "type": "string",
+                  "description": "资产库最近保存时间"
+                },
+                "snippets": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "description": "片段唯一标识",
+                        "minLength": 1,
+                        "maxLength": 128
+                      },
+                      "name": {
+                        "type": "string",
+                        "description": "片段名称",
+                        "minLength": 1,
+                        "maxLength": 120
+                      },
+                      "content": {
+                        "type": "string",
+                        "description": "片段 Markdown 内容",
+                        "maxLength": 200000
+                      },
+                      "source": {
+                        "type": "string",
+                        "enum": [
+                          "manual",
+                          "plugin"
+                        ],
+                        "description": "来源（manual 手动添加，plugin 插件提供）"
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "name",
+                      "content",
+                      "source"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "maxItems": 128,
+                  "description": "可复用片段库"
+                },
+                "templates": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "description": "模板唯一标识",
+                        "minLength": 1,
+                        "maxLength": 128
+                      },
+                      "name": {
+                        "type": "string",
+                        "description": "模板名称",
+                        "minLength": 1,
+                        "maxLength": 120
+                      },
+                      "snippetIds": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "description": "片段标识",
+                          "minLength": 1,
+                          "maxLength": 128
+                        },
+                        "maxItems": 64,
+                        "uniqueItems": true,
+                        "description": "按顺序引用的片段标识列表"
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "name",
+                      "snippetIds"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "maxItems": 64,
+                  "description": "有序片段组合模板库"
+                },
+                "projects": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "description": "项目唯一标识"
+                      },
+                      "name": {
+                        "type": "string",
+                        "description": "项目名称"
+                      },
+                      "path": {
+                        "type": "string",
+                        "description": "项目绝对路径"
+                      },
+                      "source": {
+                        "type": "string",
+                        "enum": [
+                          "workspace",
+                          "custom"
+                        ],
+                        "description": "来源（workspace 已注册工作区，custom 手动登记）"
+                      },
+                      "status": {
+                        "type": "string",
+                        "enum": [
+                          "synced",
+                          "outdated",
+                          "drifted",
+                          "unbound",
+                          "missing",
+                          "unavailable"
+                        ],
+                        "description": "AGENTS.md 绑定与同步状态"
+                      },
+                      "filePath": {
+                        "type": "string",
+                        "description": "目标 AGENTS.md 绝对路径"
+                      },
+                      "updatedAt": {
+                        "type": "string",
+                        "description": "文件最后修改时间，无文件时为空"
+                      },
+                      "lineCount": {
+                        "type": "integer",
+                        "description": "文件行数",
+                        "minimum": 0
+                      },
+                      "unavailableReason": {
+                        "type": "string",
+                        "description": "目录不可访问时的原因"
+                      },
+                      "templateId": {
+                        "type": "string",
+                        "description": "绑定的模板标识，未绑定模板时为空"
+                      },
+                      "templateName": {
+                        "type": "string",
+                        "description": "绑定的模板名称，未绑定模板时为空"
+                      },
+                      "snippetIds": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "description": "片段标识"
+                        },
+                        "description": "项目当前绑定的有序片段标识列表"
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "name",
+                      "path",
+                      "source",
+                      "status",
+                      "filePath",
+                      "updatedAt",
+                      "lineCount",
+                      "unavailableReason",
+                      "templateId",
+                      "templateName",
+                      "snippetIds"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "description": "已登记项目的 AGENTS.md 绑定与同步状态列表"
+                }
+              },
+              "required": [
+                "revision",
+                "updatedAt",
+                "snippets",
+                "templates",
+                "projects"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "effect": "保存片段的新增、编辑或删除，自动清理模板中的失效引用并重新计算项目同步状态。",
+        "module": "项目管理",
+        "remote": false,
+        "example": {},
+        "condition": "本机项目管理插件已启用。",
+        "errors": "项目不可访问、资源不可用或预览已失效。"
+      },
+      "saveTemplates": {
+        "title": "保存 AGENTS.md 模板库",
+        "input": {
+          "type": "object",
+          "properties": {
+            "revision": {
+              "type": "integer",
+              "description": "读取时状态版本",
+              "minimum": 0
+            },
+            "templates": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "description": "模板唯一标识",
+                    "minLength": 1,
+                    "maxLength": 128
+                  },
+                  "name": {
+                    "type": "string",
+                    "description": "模板名称",
+                    "minLength": 1,
+                    "maxLength": 120
+                  },
+                  "snippetIds": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "description": "片段标识",
+                      "minLength": 1,
+                      "maxLength": 128
+                    },
+                    "maxItems": 64,
+                    "uniqueItems": true,
+                    "description": "按顺序引用的片段标识列表"
+                  }
+                },
+                "required": [
+                  "id",
+                  "name",
+                  "snippetIds"
+                ],
+                "additionalProperties": false
+              },
+              "maxItems": 64
+            }
+          },
+          "required": [
+            "revision",
+            "templates"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "properties": {
+                "revision": {
+                  "type": "integer",
+                  "description": "资产库版本号",
+                  "minimum": 0
+                },
+                "updatedAt": {
+                  "type": "string",
+                  "description": "资产库最近保存时间"
+                },
+                "snippets": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "description": "片段唯一标识",
+                        "minLength": 1,
+                        "maxLength": 128
+                      },
+                      "name": {
+                        "type": "string",
+                        "description": "片段名称",
+                        "minLength": 1,
+                        "maxLength": 120
+                      },
+                      "content": {
+                        "type": "string",
+                        "description": "片段 Markdown 内容",
+                        "maxLength": 200000
+                      },
+                      "source": {
+                        "type": "string",
+                        "enum": [
+                          "manual",
+                          "plugin"
+                        ],
+                        "description": "来源（manual 手动添加，plugin 插件提供）"
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "name",
+                      "content",
+                      "source"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "maxItems": 128,
+                  "description": "可复用片段库"
+                },
+                "templates": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "description": "模板唯一标识",
+                        "minLength": 1,
+                        "maxLength": 128
+                      },
+                      "name": {
+                        "type": "string",
+                        "description": "模板名称",
+                        "minLength": 1,
+                        "maxLength": 120
+                      },
+                      "snippetIds": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "description": "片段标识",
+                          "minLength": 1,
+                          "maxLength": 128
+                        },
+                        "maxItems": 64,
+                        "uniqueItems": true,
+                        "description": "按顺序引用的片段标识列表"
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "name",
+                      "snippetIds"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "maxItems": 64,
+                  "description": "有序片段组合模板库"
+                },
+                "projects": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "description": "项目唯一标识"
+                      },
+                      "name": {
+                        "type": "string",
+                        "description": "项目名称"
+                      },
+                      "path": {
+                        "type": "string",
+                        "description": "项目绝对路径"
+                      },
+                      "source": {
+                        "type": "string",
+                        "enum": [
+                          "workspace",
+                          "custom"
+                        ],
+                        "description": "来源（workspace 已注册工作区，custom 手动登记）"
+                      },
+                      "status": {
+                        "type": "string",
+                        "enum": [
+                          "synced",
+                          "outdated",
+                          "drifted",
+                          "unbound",
+                          "missing",
+                          "unavailable"
+                        ],
+                        "description": "AGENTS.md 绑定与同步状态"
+                      },
+                      "filePath": {
+                        "type": "string",
+                        "description": "目标 AGENTS.md 绝对路径"
+                      },
+                      "updatedAt": {
+                        "type": "string",
+                        "description": "文件最后修改时间，无文件时为空"
+                      },
+                      "lineCount": {
+                        "type": "integer",
+                        "description": "文件行数",
+                        "minimum": 0
+                      },
+                      "unavailableReason": {
+                        "type": "string",
+                        "description": "目录不可访问时的原因"
+                      },
+                      "templateId": {
+                        "type": "string",
+                        "description": "绑定的模板标识，未绑定模板时为空"
+                      },
+                      "templateName": {
+                        "type": "string",
+                        "description": "绑定的模板名称，未绑定模板时为空"
+                      },
+                      "snippetIds": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "description": "片段标识"
+                        },
+                        "description": "项目当前绑定的有序片段标识列表"
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "name",
+                      "path",
+                      "source",
+                      "status",
+                      "filePath",
+                      "updatedAt",
+                      "lineCount",
+                      "unavailableReason",
+                      "templateId",
+                      "templateName",
+                      "snippetIds"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "description": "已登记项目的 AGENTS.md 绑定与同步状态列表"
+                }
+              },
+              "required": [
+                "revision",
+                "updatedAt",
+                "snippets",
+                "templates",
+                "projects"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "documentationOutput": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "properties": {
+                "revision": {
+                  "type": "integer",
+                  "description": "资产库版本号",
+                  "minimum": 0
+                },
+                "updatedAt": {
+                  "type": "string",
+                  "description": "资产库最近保存时间"
+                },
+                "snippets": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "description": "片段唯一标识",
+                        "minLength": 1,
+                        "maxLength": 128
+                      },
+                      "name": {
+                        "type": "string",
+                        "description": "片段名称",
+                        "minLength": 1,
+                        "maxLength": 120
+                      },
+                      "content": {
+                        "type": "string",
+                        "description": "片段 Markdown 内容",
+                        "maxLength": 200000
+                      },
+                      "source": {
+                        "type": "string",
+                        "enum": [
+                          "manual",
+                          "plugin"
+                        ],
+                        "description": "来源（manual 手动添加，plugin 插件提供）"
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "name",
+                      "content",
+                      "source"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "maxItems": 128,
+                  "description": "可复用片段库"
+                },
+                "templates": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "description": "模板唯一标识",
+                        "minLength": 1,
+                        "maxLength": 128
+                      },
+                      "name": {
+                        "type": "string",
+                        "description": "模板名称",
+                        "minLength": 1,
+                        "maxLength": 120
+                      },
+                      "snippetIds": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "description": "片段标识",
+                          "minLength": 1,
+                          "maxLength": 128
+                        },
+                        "maxItems": 64,
+                        "uniqueItems": true,
+                        "description": "按顺序引用的片段标识列表"
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "name",
+                      "snippetIds"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "maxItems": 64,
+                  "description": "有序片段组合模板库"
+                },
+                "projects": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "description": "项目唯一标识"
+                      },
+                      "name": {
+                        "type": "string",
+                        "description": "项目名称"
+                      },
+                      "path": {
+                        "type": "string",
+                        "description": "项目绝对路径"
+                      },
+                      "source": {
+                        "type": "string",
+                        "enum": [
+                          "workspace",
+                          "custom"
+                        ],
+                        "description": "来源（workspace 已注册工作区，custom 手动登记）"
+                      },
+                      "status": {
+                        "type": "string",
+                        "enum": [
+                          "synced",
+                          "outdated",
+                          "drifted",
+                          "unbound",
+                          "missing",
+                          "unavailable"
+                        ],
+                        "description": "AGENTS.md 绑定与同步状态"
+                      },
+                      "filePath": {
+                        "type": "string",
+                        "description": "目标 AGENTS.md 绝对路径"
+                      },
+                      "updatedAt": {
+                        "type": "string",
+                        "description": "文件最后修改时间，无文件时为空"
+                      },
+                      "lineCount": {
+                        "type": "integer",
+                        "description": "文件行数",
+                        "minimum": 0
+                      },
+                      "unavailableReason": {
+                        "type": "string",
+                        "description": "目录不可访问时的原因"
+                      },
+                      "templateId": {
+                        "type": "string",
+                        "description": "绑定的模板标识，未绑定模板时为空"
+                      },
+                      "templateName": {
+                        "type": "string",
+                        "description": "绑定的模板名称，未绑定模板时为空"
+                      },
+                      "snippetIds": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "description": "片段标识"
+                        },
+                        "description": "项目当前绑定的有序片段标识列表"
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "name",
+                      "path",
+                      "source",
+                      "status",
+                      "filePath",
+                      "updatedAt",
+                      "lineCount",
+                      "unavailableReason",
+                      "templateId",
+                      "templateName",
+                      "snippetIds"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "description": "已登记项目的 AGENTS.md 绑定与同步状态列表"
+                }
+              },
+              "required": [
+                "revision",
+                "updatedAt",
+                "snippets",
+                "templates",
+                "projects"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "effect": "保存模板的新增、编辑、重排或删除，并重新计算项目同步状态。",
+        "module": "项目管理",
+        "remote": false,
+        "example": {},
+        "condition": "本机项目管理插件已启用。",
+        "errors": "项目不可访问、资源不可用或预览已失效。"
+      },
+      "readAgentsProject": {
+        "title": "读取指定项目的 AGENTS.md 内容与同步差异",
+        "input": {
+          "type": "object",
+          "properties": {
+            "path": {
+              "type": "string",
+              "description": "已登记项目绝对路径",
+              "minLength": 1,
+              "maxLength": 4096
+            }
+          },
+          "required": [
+            "path"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "description": "项目唯一标识"
+                },
+                "name": {
+                  "type": "string",
+                  "description": "项目名称"
+                },
+                "path": {
+                  "type": "string",
+                  "description": "项目绝对路径"
+                },
+                "filePath": {
+                  "type": "string",
+                  "description": "目标 AGENTS.md 绝对路径"
+                },
+                "status": {
+                  "type": "string",
+                  "enum": [
+                    "synced",
+                    "outdated",
+                    "drifted",
+                    "unbound",
+                    "missing",
+                    "unavailable"
+                  ]
+                },
+                "exists": {
+                  "type": "boolean"
+                },
+                "content": {
+                  "type": "string",
+                  "description": "项目当前 AGENTS.md 全文"
+                },
+                "updatedAt": {
+                  "type": "string",
+                  "description": "文件最后修改时间"
+                },
+                "lineCount": {
+                  "type": "integer",
+                  "description": "文件行数",
+                  "minimum": 0
+                },
+                "templateId": {
+                  "type": "string",
+                  "description": "绑定的模板标识"
+                },
+                "templateName": {
+                  "type": "string",
+                  "description": "绑定的模板名称"
+                },
+                "snippetIds": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "description": "片段标识"
+                  }
+                },
+                "diff": {
+                  "type": "string",
+                  "description": "与绑定目标同步后的行级差异"
+                }
+              },
+              "required": [
+                "id",
+                "name",
+                "path",
+                "filePath",
+                "status",
+                "exists",
+                "content",
+                "updatedAt",
+                "lineCount",
+                "templateId",
+                "templateName",
+                "snippetIds",
+                "diff"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "documentationOutput": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "description": "项目唯一标识"
+                },
+                "name": {
+                  "type": "string",
+                  "description": "项目名称"
+                },
+                "path": {
+                  "type": "string",
+                  "description": "项目绝对路径"
+                },
+                "filePath": {
+                  "type": "string",
+                  "description": "目标 AGENTS.md 绝对路径"
+                },
+                "status": {
+                  "type": "string",
+                  "enum": [
+                    "synced",
+                    "outdated",
+                    "drifted",
+                    "unbound",
+                    "missing",
+                    "unavailable"
+                  ]
+                },
+                "exists": {
+                  "type": "boolean"
+                },
+                "content": {
+                  "type": "string",
+                  "description": "项目当前 AGENTS.md 全文"
+                },
+                "updatedAt": {
+                  "type": "string",
+                  "description": "文件最后修改时间"
+                },
+                "lineCount": {
+                  "type": "integer",
+                  "description": "文件行数",
+                  "minimum": 0
+                },
+                "templateId": {
+                  "type": "string",
+                  "description": "绑定的模板标识"
+                },
+                "templateName": {
+                  "type": "string",
+                  "description": "绑定的模板名称"
+                },
+                "snippetIds": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "description": "片段标识"
+                  }
+                },
+                "diff": {
+                  "type": "string",
+                  "description": "与绑定目标同步后的行级差异"
+                }
+              },
+              "required": [
+                "id",
+                "name",
+                "path",
+                "filePath",
+                "status",
+                "exists",
+                "content",
+                "updatedAt",
+                "lineCount",
+                "templateId",
+                "templateName",
+                "snippetIds",
+                "diff"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "effect": "读取已登记项目的 AGENTS.md 全文、绑定信息及与上游最新片段的差异。",
+        "module": "项目管理",
+        "remote": false,
+        "example": {},
+        "condition": "本机项目管理插件已启用。",
+        "errors": "项目不可访问、资源不可用或预览已失效。"
+      },
+      "previewAgentsSync": {
+        "title": "预览批量同步或应用模板到项目",
+        "input": {
+          "type": "object",
+          "properties": {
+            "revision": {
+              "type": "integer",
+              "description": "预览时的资产库版本",
+              "minimum": 0
+            },
+            "paths": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "description": "目标项目绝对路径",
+                "minLength": 1,
+                "maxLength": 4096
+              },
+              "minItems": 1,
+              "maxItems": 256
+            },
+            "templateId": {
+              "type": "string",
+              "description": "要应用的模板 ID，省略时按各项目现有绑定同步",
+              "maxLength": 128
+            }
+          },
+          "required": [
+            "revision",
+            "paths"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "properties": {
+                "publicationId": {
+                  "type": "string",
+                  "description": "发布预览和结果查询 ID",
+                  "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                },
+                "targets": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "path": {
+                        "type": "string",
+                        "description": "目标项目路径"
+                      },
+                      "name": {
+                        "type": "string",
+                        "description": "项目名称"
+                      },
+                      "exists": {
+                        "type": "boolean"
+                      },
+                      "composed": {
+                        "type": "boolean"
+                      },
+                      "actionLabel": {
+                        "type": "string",
+                        "description": "本次目标操作说明"
+                      },
+                      "conflict": {
+                        "type": "string",
+                        "description": "非空时跳过本项目"
+                      },
+                      "canMerge": {
+                        "type": "boolean"
+                      },
+                      "warning": {
+                        "type": "string",
+                        "description": "需要确认的风险"
+                      },
+                      "unchanged": {
+                        "type": "boolean"
+                      },
+                      "added": {
+                        "type": "integer",
+                        "description": "新增行数",
+                        "minimum": 0
+                      },
+                      "removed": {
+                        "type": "integer",
+                        "description": "删除行数",
+                        "minimum": 0
+                      }
+                    },
+                    "required": [
+                      "path",
+                      "name",
+                      "exists",
+                      "composed",
+                      "actionLabel",
+                      "conflict",
+                      "canMerge",
+                      "warning",
+                      "unchanged",
+                      "added",
+                      "removed"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
+              },
+              "required": [
+                "publicationId",
+                "targets"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "documentationOutput": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "properties": {
+                "publicationId": {
+                  "type": "string",
+                  "description": "发布预览和结果查询 ID",
+                  "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                },
+                "targets": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "path": {
+                        "type": "string",
+                        "description": "目标项目路径"
+                      },
+                      "name": {
+                        "type": "string",
+                        "description": "项目名称"
+                      },
+                      "exists": {
+                        "type": "boolean"
+                      },
+                      "composed": {
+                        "type": "boolean"
+                      },
+                      "actionLabel": {
+                        "type": "string",
+                        "description": "本次目标操作说明"
+                      },
+                      "conflict": {
+                        "type": "string",
+                        "description": "非空时跳过本项目"
+                      },
+                      "canMerge": {
+                        "type": "boolean"
+                      },
+                      "warning": {
+                        "type": "string",
+                        "description": "需要确认的风险"
+                      },
+                      "unchanged": {
+                        "type": "boolean"
+                      },
+                      "added": {
+                        "type": "integer",
+                        "description": "新增行数",
+                        "minimum": 0
+                      },
+                      "removed": {
+                        "type": "integer",
+                        "description": "删除行数",
+                        "minimum": 0
+                      }
+                    },
+                    "required": [
+                      "path",
+                      "name",
+                      "exists",
+                      "composed",
+                      "actionLabel",
+                      "conflict",
+                      "canMerge",
+                      "warning",
+                      "unchanged",
+                      "added",
+                      "removed"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
+              },
+              "required": [
+                "publicationId",
+                "targets"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "effect": "为目标项目逐一计算合并后的 AGENTS.md 并记录快照，预览保留 30 分钟。",
+        "module": "项目管理",
+        "remote": false,
+        "example": {},
+        "condition": "本机项目管理插件已启用。",
+        "errors": "项目不可访问、资源不可用或预览已失效。"
+      },
+      "previewAgentsDetail": {
+        "title": "查看 AGENTS.md 发布差异",
+        "input": {
+          "type": "object",
+          "properties": {
+            "publicationId": {
+              "type": "string",
+              "description": "发布预览和结果查询 ID",
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+            },
+            "path": {
+              "type": "string",
+              "description": "目标项目路径"
+            }
+          },
+          "required": [
+            "publicationId",
+            "path"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "properties": {
+                "original": {
+                  "type": "string",
+                  "description": "当前正文"
+                },
+                "proposed": {
+                  "type": "string",
+                  "description": "拟写入正文"
+                },
+                "template": {
+                  "type": "string",
+                  "description": "模板或片段全文"
+                },
+                "diff": {
+                  "type": "string",
+                  "description": "逐行差异"
+                }
+              },
+              "required": [
+                "original",
+                "proposed",
+                "template",
+                "diff"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "documentationOutput": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "properties": {
+                "original": {
+                  "type": "string",
+                  "description": "当前正文"
+                },
+                "proposed": {
+                  "type": "string",
+                  "description": "拟写入正文"
+                },
+                "template": {
+                  "type": "string",
+                  "description": "模板或片段全文"
+                },
+                "diff": {
+                  "type": "string",
+                  "description": "逐行差异"
+                }
+              },
+              "required": [
+                "original",
+                "proposed",
+                "template",
+                "diff"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "effect": "读取预览时已冻结的目标内容。",
+        "module": "项目管理",
+        "remote": false,
+        "example": {},
+        "condition": "本机项目管理插件已启用。",
+        "errors": "项目不可访问、资源不可用或预览已失效。"
+      },
+      "resolveAgentsPreview": {
+        "title": "合并 AGENTS.md 冲突并重新预览",
+        "input": {
+          "type": "object",
+          "properties": {
+            "publicationId": {
+              "type": "string",
+              "description": "发布预览和结果查询 ID",
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+            },
+            "path": {
+              "type": "string",
+              "description": "目标项目路径"
+            },
+            "resolution": {
+              "type": "string",
+              "description": "合并后的完整文件",
+              "maxLength": 16000000
+            }
+          },
+          "required": [
+            "publicationId",
+            "path",
+            "resolution"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "properties": {
+                "publicationId": {
+                  "type": "string",
+                  "description": "发布预览和结果查询 ID",
+                  "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                },
+                "targets": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "path": {
+                        "type": "string",
+                        "description": "目标项目路径"
+                      },
+                      "name": {
+                        "type": "string",
+                        "description": "项目名称"
+                      },
+                      "exists": {
+                        "type": "boolean"
+                      },
+                      "composed": {
+                        "type": "boolean"
+                      },
+                      "actionLabel": {
+                        "type": "string",
+                        "description": "本次目标操作说明"
+                      },
+                      "conflict": {
+                        "type": "string",
+                        "description": "非空时跳过本项目"
+                      },
+                      "canMerge": {
+                        "type": "boolean"
+                      },
+                      "warning": {
+                        "type": "string",
+                        "description": "需要确认的风险"
+                      },
+                      "unchanged": {
+                        "type": "boolean"
+                      },
+                      "added": {
+                        "type": "integer",
+                        "description": "新增行数",
+                        "minimum": 0
+                      },
+                      "removed": {
+                        "type": "integer",
+                        "description": "删除行数",
+                        "minimum": 0
+                      }
+                    },
+                    "required": [
+                      "path",
+                      "name",
+                      "exists",
+                      "composed",
+                      "actionLabel",
+                      "conflict",
+                      "canMerge",
+                      "warning",
+                      "unchanged",
+                      "added",
+                      "removed"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
+              },
+              "required": [
+                "publicationId",
+                "targets"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "documentationOutput": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "properties": {
+                "publicationId": {
+                  "type": "string",
+                  "description": "发布预览和结果查询 ID",
+                  "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                },
+                "targets": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "path": {
+                        "type": "string",
+                        "description": "目标项目路径"
+                      },
+                      "name": {
+                        "type": "string",
+                        "description": "项目名称"
+                      },
+                      "exists": {
+                        "type": "boolean"
+                      },
+                      "composed": {
+                        "type": "boolean"
+                      },
+                      "actionLabel": {
+                        "type": "string",
+                        "description": "本次目标操作说明"
+                      },
+                      "conflict": {
+                        "type": "string",
+                        "description": "非空时跳过本项目"
+                      },
+                      "canMerge": {
+                        "type": "boolean"
+                      },
+                      "warning": {
+                        "type": "string",
+                        "description": "需要确认的风险"
+                      },
+                      "unchanged": {
+                        "type": "boolean"
+                      },
+                      "added": {
+                        "type": "integer",
+                        "description": "新增行数",
+                        "minimum": 0
+                      },
+                      "removed": {
+                        "type": "integer",
+                        "description": "删除行数",
+                        "minimum": 0
+                      }
+                    },
+                    "required": [
+                      "path",
+                      "name",
+                      "exists",
+                      "composed",
+                      "actionLabel",
+                      "conflict",
+                      "canMerge",
+                      "warning",
+                      "unchanged",
+                      "added",
+                      "removed"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
+              },
+              "required": [
+                "publicationId",
+                "targets"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "effect": "在原快照上合并并返回新的预览编号。",
+        "module": "项目管理",
+        "remote": false,
+        "example": {},
+        "condition": "本机项目管理插件已启用。",
+        "errors": "项目不可访问、资源不可用或预览已失效。"
+      },
+      "applyAgentsSync": {
+        "title": "执行已预览的 AGENTS.md 批量写入",
+        "input": {
+          "type": "object",
+          "properties": {
+            "revision": {
+              "type": "integer",
+              "description": "预览时的资产库版本",
+              "minimum": 0
+            },
+            "paths": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "description": "目标项目绝对路径",
+                "minLength": 1,
+                "maxLength": 4096
+              },
+              "minItems": 1,
+              "maxItems": 256
+            },
+            "publicationId": {
+              "type": "string",
+              "description": "发布预览和结果查询 ID",
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+            },
+            "confirmedPaths": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "description": "目标项目绝对路径",
+                "minLength": 1,
+                "maxLength": 4096
+              },
+              "minItems": 0,
+              "maxItems": 256
+            }
+          },
+          "required": [
+            "revision",
+            "paths",
+            "publicationId"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "properties": {
+                "publicationId": {
+                  "type": "string",
+                  "description": "发布预览和结果查询 ID",
+                  "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                },
+                "state": {
+                  "type": "string",
+                  "enum": [
+                    "previewed",
+                    "finished"
+                  ]
+                },
+                "results": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "path": {
+                        "type": "string",
+                        "description": "目标项目路径"
+                      },
+                      "name": {
+                        "type": "string",
+                        "description": "项目名称"
+                      },
+                      "outcome": {
+                        "type": "string",
+                        "enum": [
+                          "pending",
+                          "created",
+                          "replaced",
+                          "unchanged",
+                          "conflict",
+                          "failed",
+                          "stopped",
+                          "unknown"
+                        ]
+                      },
+                      "reason": {
+                        "type": "string",
+                        "description": "冲突、失败、停止或待核对的原因"
+                      }
+                    },
+                    "required": [
+                      "path",
+                      "name",
+                      "outcome",
+                      "reason"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
+              },
+              "required": [
+                "publicationId",
+                "state",
+                "results"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "documentationOutput": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "properties": {
+                "publicationId": {
+                  "type": "string",
+                  "description": "发布预览和结果查询 ID",
+                  "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                },
+                "state": {
+                  "type": "string",
+                  "enum": [
+                    "previewed",
+                    "finished"
+                  ]
+                },
+                "results": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "path": {
+                        "type": "string",
+                        "description": "目标项目路径"
+                      },
+                      "name": {
+                        "type": "string",
+                        "description": "项目名称"
+                      },
+                      "outcome": {
+                        "type": "string",
+                        "enum": [
+                          "pending",
+                          "created",
+                          "replaced",
+                          "unchanged",
+                          "conflict",
+                          "failed",
+                          "stopped",
+                          "unknown"
+                        ]
+                      },
+                      "reason": {
+                        "type": "string",
+                        "description": "冲突、失败、停止或待核对的原因"
+                      }
+                    },
+                    "required": [
+                      "path",
+                      "name",
+                      "outcome",
+                      "reason"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
+              },
+              "required": [
+                "publicationId",
+                "state",
+                "results"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "effect": "凭预览 ID 逐项复核磁盘快照并写入。同一 ID 重试只读取原结果。",
+        "module": "项目管理",
+        "remote": false,
+        "example": {},
+        "condition": "本机项目管理插件已启用。",
+        "errors": "项目不可访问、资源不可用或预览已失效。"
+      },
+      "agentsSyncResult": {
+        "title": "查询 AGENTS.md 发布结果",
+        "input": {
+          "type": "object",
+          "properties": {
+            "publicationId": {
+              "type": "string",
+              "description": "发布预览和结果查询 ID",
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+            }
+          },
+          "required": [
+            "publicationId"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "properties": {
+                "publicationId": {
+                  "type": "string",
+                  "description": "发布预览和结果查询 ID",
+                  "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                },
+                "state": {
+                  "type": "string",
+                  "enum": [
+                    "previewed",
+                    "finished"
+                  ]
+                },
+                "results": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "path": {
+                        "type": "string",
+                        "description": "目标项目路径"
+                      },
+                      "name": {
+                        "type": "string",
+                        "description": "项目名称"
+                      },
+                      "outcome": {
+                        "type": "string",
+                        "enum": [
+                          "pending",
+                          "created",
+                          "replaced",
+                          "unchanged",
+                          "conflict",
+                          "failed",
+                          "stopped",
+                          "unknown"
+                        ]
+                      },
+                      "reason": {
+                        "type": "string",
+                        "description": "冲突、失败、停止或待核对的原因"
+                      }
+                    },
+                    "required": [
+                      "path",
+                      "name",
+                      "outcome",
+                      "reason"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
+              },
+              "required": [
+                "publicationId",
+                "state",
+                "results"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "documentationOutput": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "properties": {
+                "publicationId": {
+                  "type": "string",
+                  "description": "发布预览和结果查询 ID",
+                  "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                },
+                "state": {
+                  "type": "string",
+                  "enum": [
+                    "previewed",
+                    "finished"
+                  ]
+                },
+                "results": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "path": {
+                        "type": "string",
+                        "description": "目标项目路径"
+                      },
+                      "name": {
+                        "type": "string",
+                        "description": "项目名称"
+                      },
+                      "outcome": {
+                        "type": "string",
+                        "enum": [
+                          "pending",
+                          "created",
+                          "replaced",
+                          "unchanged",
+                          "conflict",
+                          "failed",
+                          "stopped",
+                          "unknown"
+                        ]
+                      },
+                      "reason": {
+                        "type": "string",
+                        "description": "冲突、失败、停止或待核对的原因"
+                      }
+                    },
+                    "required": [
+                      "path",
+                      "name",
+                      "outcome",
+                      "reason"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
+              },
+              "required": [
+                "publicationId",
+                "state",
+                "results"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "effect": "读取预览状态或本次操作的每项目标结果。",
+        "module": "项目管理",
+        "remote": false,
+        "example": {},
+        "condition": "本机项目管理插件已启用。",
+        "errors": "项目不可访问、资源不可用或预览已失效。"
+      },
+      "recentAgentsPublication": {
+        "title": "恢复并读取最近 AGENTS.md 发布",
+        "input": {
+          "type": "object",
+          "properties": {},
+          "required": [],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "description": "最近完成发布的编号，尚无时为空"
+                }
+              },
+              "required": [
+                "id"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "documentationOutput": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "description": "最近完成发布的编号，尚无时为空"
+                }
+              },
+              "required": [
+                "id"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "effect": "核对中断的发布并恢复已写入的绑定。",
         "module": "项目管理",
         "remote": false,
         "example": {},
@@ -2504,6 +5317,289 @@
         "condition": "本机项目管理插件已启用。",
         "errors": "项目不可访问、资源不可用或预览已失效。"
       },
+      "readMoonProjectConfig": {
+        "title": "读取项目 .moon-project.json 配置",
+        "input": {
+          "type": "object",
+          "properties": {
+            "projectId": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            }
+          },
+          "required": [
+            "projectId"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "properties": {
+                "exists": {
+                  "type": "boolean"
+                },
+                "version": {
+                  "type": "integer",
+                  "description": "配置契约版本",
+                  "minimum": 1
+                },
+                "purpose": {
+                  "type": "string",
+                  "description": "项目用途摘要",
+                  "maxLength": 500
+                },
+                "inheritGlobal": {
+                  "type": "object",
+                  "properties": {
+                    "instructions": {
+                      "type": "boolean"
+                    },
+                    "skills": {
+                      "type": "boolean"
+                    },
+                    "mcp": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "instructions",
+                    "skills",
+                    "mcp"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "required": [
+                "exists",
+                "version",
+                "purpose",
+                "inheritGlobal"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "documentationOutput": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "properties": {
+                "exists": {
+                  "type": "boolean"
+                },
+                "version": {
+                  "type": "integer",
+                  "description": "配置契约版本",
+                  "minimum": 1
+                },
+                "purpose": {
+                  "type": "string",
+                  "description": "项目用途摘要",
+                  "maxLength": 500
+                },
+                "inheritGlobal": {
+                  "type": "object",
+                  "properties": {
+                    "instructions": {
+                      "type": "boolean"
+                    },
+                    "skills": {
+                      "type": "boolean"
+                    },
+                    "mcp": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "instructions",
+                    "skills",
+                    "mcp"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "required": [
+                "exists",
+                "version",
+                "purpose",
+                "inheritGlobal"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "effect": "读取项目目录中的可选 .moon-project.json 调度元数据与全局继承策略。",
+        "module": "项目管理",
+        "remote": false,
+        "example": {},
+        "condition": "本机项目管理插件已启用。",
+        "errors": "项目不可访问、资源不可用或预览已失效。"
+      },
+      "saveMoonProjectConfig": {
+        "title": "保存项目 .moon-project.json 配置",
+        "input": {
+          "type": "object",
+          "properties": {
+            "projectId": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            "purpose": {
+              "type": "string",
+              "description": "项目用途摘要",
+              "maxLength": 500
+            },
+            "inheritGlobal": {
+              "type": "object",
+              "properties": {
+                "instructions": {
+                  "type": "boolean"
+                },
+                "skills": {
+                  "type": "boolean"
+                },
+                "mcp": {
+                  "type": "boolean"
+                }
+              },
+              "required": [],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "projectId"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "properties": {
+                "exists": {
+                  "type": "boolean"
+                },
+                "version": {
+                  "type": "integer",
+                  "description": "配置契约版本",
+                  "minimum": 1
+                },
+                "purpose": {
+                  "type": "string",
+                  "description": "项目用途摘要",
+                  "maxLength": 500
+                },
+                "inheritGlobal": {
+                  "type": "object",
+                  "properties": {
+                    "instructions": {
+                      "type": "boolean"
+                    },
+                    "skills": {
+                      "type": "boolean"
+                    },
+                    "mcp": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "instructions",
+                    "skills",
+                    "mcp"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "required": [
+                "exists",
+                "version",
+                "purpose",
+                "inheritGlobal"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "documentationOutput": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "properties": {
+                "exists": {
+                  "type": "boolean"
+                },
+                "version": {
+                  "type": "integer",
+                  "description": "配置契约版本",
+                  "minimum": 1
+                },
+                "purpose": {
+                  "type": "string",
+                  "description": "项目用途摘要",
+                  "maxLength": 500
+                },
+                "inheritGlobal": {
+                  "type": "object",
+                  "properties": {
+                    "instructions": {
+                      "type": "boolean"
+                    },
+                    "skills": {
+                      "type": "boolean"
+                    },
+                    "mcp": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "instructions",
+                    "skills",
+                    "mcp"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "required": [
+                "exists",
+                "version",
+                "purpose",
+                "inheritGlobal"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "effect": "保存项目目录的 .moon-project.json（用途摘要与全局继承开关）。",
+        "module": "项目管理",
+        "remote": false,
+        "example": {},
+        "condition": "本机项目管理插件已启用。",
+        "errors": "项目不可访问、资源不可用或预览已失效。"
+      },
       "tool_read": {
         "input": {
           "type": "object",
@@ -2612,7 +5708,7 @@
     "name": "项目管理",
     "version": "0.2.0",
     "ui": {
-      "summary": "统一管理项目目录登记，查看并配置项目的 Skills、MCP 与 AGENTS.md。",
+      "summary": "统一管理项目目录登记、工作区元数据、Skills、MCP 与 AGENTS.md 片段/模板库及批量同步。",
       "icon": "folders",
       "category": "workspace",
       "repository": "https://github.com/ANIAN0/nianagent-plugins/tree/main/packages/plugin-apps/project-manager"
@@ -2627,8 +5723,41 @@
         "mcp.manage"
       ],
       "interPluginCall": [
-        "agents-md",
         "skill-workbench"
+      ],
+      "consumes": [
+        "skill.library"
+      ],
+      "provides": [
+        {
+          "capability": "projects.manage",
+          "priority": 100,
+          "kinds": [
+            "project",
+            "workspace"
+          ],
+          "operations": {
+            "list": "listProjects",
+            "inspect": "inspectProject",
+            "updateMetadata": "updateProjectMetadata"
+          }
+        },
+        {
+          "capability": "agents.md",
+          "priority": 100,
+          "kinds": [
+            "snippet",
+            "template",
+            "binding"
+          ],
+          "operations": {
+            "status": "agentsStatus",
+            "read": "readAgentsProject",
+            "library": "listLibrary",
+            "previewSync": "previewAgentsSync",
+            "applySync": "applyAgentsSync"
+          }
+        }
       ]
     },
     "dependencies": [
@@ -2642,7 +5771,7 @@
         "name": "moon_ext__project-manager__read",
         "label": "项目管理 · read",
         "operation": "tool_read",
-        "description": "项目管理 · 项目配置、片段库和变更回执、查询服务定义名称和继承来源。只读。传 {} 查目录，传 {operation, help:true} 查参数，传 {operation, args} 执行。",
+        "description": "项目管理 · 项目配置、AGENTS.md 资产库与同步状态和变更回执、查询服务定义名称和继承来源。只读。传 {} 查目录，传 {operation, help:true} 查参数，传 {operation, args} 执行。",
         "resource": "record",
         "effect": "read",
         "shareable": true,
@@ -2689,6 +5818,95 @@
               "required": [
                 "projectId"
               ],
+              "additionalProperties": false
+            }
+          },
+          {
+            "name": "agents_status",
+            "description": "读取 AGENTS.md 片段库、模板库与项目同步状态",
+            "effect": "read",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "libraryOnly": {
+                  "type": "boolean"
+                }
+              },
+              "required": [],
+              "additionalProperties": false
+            }
+          },
+          {
+            "name": "read_agents_project",
+            "description": "读取指定项目的 AGENTS.md 内容与同步差异",
+            "effect": "read",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "path": {
+                  "type": "string",
+                  "description": "已登记项目绝对路径",
+                  "minLength": 1,
+                  "maxLength": 4096
+                }
+              },
+              "required": [
+                "path"
+              ],
+              "additionalProperties": false
+            }
+          },
+          {
+            "name": "preview_agents_detail",
+            "description": "查看 AGENTS.md 发布差异",
+            "effect": "read",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "publicationId": {
+                  "type": "string",
+                  "description": "发布预览和结果查询 ID",
+                  "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                },
+                "path": {
+                  "type": "string",
+                  "description": "目标项目路径"
+                }
+              },
+              "required": [
+                "publicationId",
+                "path"
+              ],
+              "additionalProperties": false
+            }
+          },
+          {
+            "name": "agents_sync_result",
+            "description": "查询 AGENTS.md 发布结果",
+            "effect": "read",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "publicationId": {
+                  "type": "string",
+                  "description": "发布预览和结果查询 ID",
+                  "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                }
+              },
+              "required": [
+                "publicationId"
+              ],
+              "additionalProperties": false
+            }
+          },
+          {
+            "name": "recent_agents_publication",
+            "description": "恢复并读取最近 AGENTS.md 发布",
+            "effect": "read",
+            "inputSchema": {
+              "type": "object",
+              "properties": {},
+              "required": [],
               "additionalProperties": false
             }
           },
@@ -2828,7 +6046,7 @@
         "name": "moon_ext__project-manager__run",
         "label": "项目管理 · run",
         "operation": "tool_run",
-        "description": "项目管理 · 登记和取消登记项目目录、生成项目变更预览、应用已预览的 Skill、MCP 或 AGENTS.md 修改、登记或导入 MCP 定义、验证可信项目服务，可能启动本机进程。可修改数据。传 {} 查目录，传 {operation, help:true} 查参数，传 {operation, args} 执行。",
+        "description": "项目管理 · 登记、取消登记项目目录与更新工作区元数据、维护 AGENTS.md 片段库、模板库与批量同步、生成项目变更预览、应用已预览的 Skill、MCP 或 AGENTS.md 修改、登记或导入 MCP 定义、验证可信项目服务，可能启动本机进程。可修改数据。传 {} 查目录，传 {operation, help:true} 查参数，传 {operation, args} 执行。",
         "resource": "record",
         "effect": "write",
         "shareable": true,
@@ -2874,6 +6092,273 @@
               },
               "required": [
                 "projectId"
+              ],
+              "additionalProperties": false
+            }
+          },
+          {
+            "name": "update_metadata",
+            "description": "更新项目工作区元数据",
+            "effect": "write",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "projectId": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128
+                },
+                "label": {
+                  "type": "string",
+                  "description": "项目展示标签",
+                  "maxLength": 128
+                },
+                "tags": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "description": "项目标签",
+                    "maxLength": 64
+                  },
+                  "maxItems": 32
+                }
+              },
+              "required": [
+                "projectId"
+              ],
+              "additionalProperties": false
+            }
+          },
+          {
+            "name": "save_snippets",
+            "description": "保存 AGENTS.md 片段库",
+            "effect": "write",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "revision": {
+                  "type": "integer",
+                  "description": "读取时状态版本",
+                  "minimum": 0
+                },
+                "snippets": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "description": "片段唯一标识",
+                        "minLength": 1,
+                        "maxLength": 128
+                      },
+                      "name": {
+                        "type": "string",
+                        "description": "片段名称",
+                        "minLength": 1,
+                        "maxLength": 120
+                      },
+                      "content": {
+                        "type": "string",
+                        "description": "片段 Markdown 内容",
+                        "maxLength": 200000
+                      },
+                      "source": {
+                        "type": "string",
+                        "enum": [
+                          "manual",
+                          "plugin"
+                        ],
+                        "description": "来源（manual 手动添加，plugin 插件提供）"
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "name",
+                      "content",
+                      "source"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "maxItems": 128
+                }
+              },
+              "required": [
+                "revision",
+                "snippets"
+              ],
+              "additionalProperties": false
+            }
+          },
+          {
+            "name": "save_templates",
+            "description": "保存 AGENTS.md 模板库",
+            "effect": "write",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "revision": {
+                  "type": "integer",
+                  "description": "读取时状态版本",
+                  "minimum": 0
+                },
+                "templates": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "description": "模板唯一标识",
+                        "minLength": 1,
+                        "maxLength": 128
+                      },
+                      "name": {
+                        "type": "string",
+                        "description": "模板名称",
+                        "minLength": 1,
+                        "maxLength": 120
+                      },
+                      "snippetIds": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "description": "片段标识",
+                          "minLength": 1,
+                          "maxLength": 128
+                        },
+                        "maxItems": 64,
+                        "uniqueItems": true,
+                        "description": "按顺序引用的片段标识列表"
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "name",
+                      "snippetIds"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "maxItems": 64
+                }
+              },
+              "required": [
+                "revision",
+                "templates"
+              ],
+              "additionalProperties": false
+            }
+          },
+          {
+            "name": "preview_agents_sync",
+            "description": "预览批量同步或应用模板到项目",
+            "effect": "write",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "revision": {
+                  "type": "integer",
+                  "description": "预览时的资产库版本",
+                  "minimum": 0
+                },
+                "paths": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "description": "目标项目绝对路径",
+                    "minLength": 1,
+                    "maxLength": 4096
+                  },
+                  "minItems": 1,
+                  "maxItems": 256
+                },
+                "templateId": {
+                  "type": "string",
+                  "description": "要应用的模板 ID，省略时按各项目现有绑定同步",
+                  "maxLength": 128
+                }
+              },
+              "required": [
+                "revision",
+                "paths"
+              ],
+              "additionalProperties": false
+            }
+          },
+          {
+            "name": "resolve_agents_preview",
+            "description": "合并 AGENTS.md 冲突并重新预览",
+            "effect": "write",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "publicationId": {
+                  "type": "string",
+                  "description": "发布预览和结果查询 ID",
+                  "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                },
+                "path": {
+                  "type": "string",
+                  "description": "目标项目路径"
+                },
+                "resolution": {
+                  "type": "string",
+                  "description": "合并后的完整文件",
+                  "maxLength": 16000000
+                }
+              },
+              "required": [
+                "publicationId",
+                "path",
+                "resolution"
+              ],
+              "additionalProperties": false
+            }
+          },
+          {
+            "name": "apply_agents_sync",
+            "description": "执行已预览的 AGENTS.md 批量写入",
+            "effect": "write",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "revision": {
+                  "type": "integer",
+                  "description": "预览时的资产库版本",
+                  "minimum": 0
+                },
+                "paths": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "description": "目标项目绝对路径",
+                    "minLength": 1,
+                    "maxLength": 4096
+                  },
+                  "minItems": 1,
+                  "maxItems": 256
+                },
+                "publicationId": {
+                  "type": "string",
+                  "description": "发布预览和结果查询 ID",
+                  "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                },
+                "confirmedPaths": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "description": "目标项目绝对路径",
+                    "minLength": 1,
+                    "maxLength": 4096
+                  },
+                  "minItems": 0,
+                  "maxItems": 256
+                }
+              },
+              "required": [
+                "revision",
+                "paths",
+                "publicationId"
               ],
               "additionalProperties": false
             }

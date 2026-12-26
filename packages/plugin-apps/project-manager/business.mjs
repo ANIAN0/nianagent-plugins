@@ -6,25 +6,42 @@ export const business = businessTools({
   label: "项目管理",
   operations: projectManagerOperations,
   guide: {
-    read: "先 list_projects，再 inspect_project。结果未知查 get_receipt。",
-    run: "按 expectedRevision 预览修改，核对差异后用 previewId 和唯一 requestId 提交。",
+    read: "先 list_projects 或 agents_status，再 inspect_project / read_agents_project。结果未知查 get_receipt 或 agents_sync_result。",
+    run: "按 expectedRevision 预览单项目修改，或按 agents_status 版本预览批量 AGENTS.md 同步，核对差异后再应用。",
   },
   groups: {
     read: [
       "read",
-      "项目配置、片段库和变更回执",
+      "项目配置、AGENTS.md 资产库与同步状态和变更回执",
       {
         inspect_project: "inspectProject",
         list_library: "listLibrary",
+        agents_status: "agentsStatus",
+        read_agents_project: "readAgentsProject",
+        preview_agents_detail: "previewAgentsDetail",
+        agents_sync_result: "agentsSyncResult",
+        recent_agents_publication: "recentAgentsPublication",
         get_receipt: "getReceipt",
       },
     ],
     registry: [
       "write",
-      "登记和取消登记项目目录",
+      "登记、取消登记项目目录与更新工作区元数据",
       {
         add_directory: "addDirectory",
         unregister: "unregister",
+        update_metadata: "updateProjectMetadata",
+      },
+    ],
+    agents: [
+      "write",
+      "维护 AGENTS.md 片段库、模板库与批量同步",
+      {
+        save_snippets: "saveSnippets",
+        save_templates: "saveTemplates",
+        preview_agents_sync: "previewAgentsSync",
+        resolve_agents_preview: "resolveAgentsPreview",
+        apply_agents_sync: "applyAgentsSync",
       },
     ],
     preview: [
@@ -50,11 +67,16 @@ export const business = businessTools({
           target: "listMoonMcps",
           description: "列出 Moon 服务名称、说明和传输类型，隐藏连接参数。",
           project: ({ value }) =>
-            value.map(({ name, transport, description }) => ({ name, transport, description })),
+            value.map(({ name, transport, description }) => ({
+              name,
+              transport,
+              description,
+            })),
         },
         definition_info: {
           target: "readDefinition",
-          description: "查看服务修订号与环境变量、请求头引用名称。连接参数由本机管理。",
+          description:
+            "查看服务修订号与环境变量、请求头引用名称。连接参数由本机管理。",
           project: ({ value }) => ({
             name: value.name,
             revision: value.revision,
@@ -68,7 +90,8 @@ export const business = businessTools({
           input: {
             ...projectManagerOperations.projectTrust.input,
             properties: {
-              projectId: projectManagerOperations.projectTrust.input.properties.projectId,
+              projectId:
+                projectManagerOperations.projectTrust.input.properties.projectId,
             },
             required: ["projectId"],
           },

@@ -6,7 +6,6 @@ export const workbenchInputs = [
   "packages/workbench-shared",
   "packages/plugin-app-kit",
   "packages/plugin-apps/board",
-  "packages/plugin-apps/agents-md",
   "packages/plugin-apps/project-manager",
   "packages/plugin-apps/git-repos",
   "pnpm-workspace.yaml",

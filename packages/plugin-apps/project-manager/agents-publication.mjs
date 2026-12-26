@@ -9,7 +9,7 @@ import {
   rm,
 } from "node:fs/promises"
 import { isAbsolute, join } from "node:path"
-import { composeProject, compositionConflict } from "./composition.mjs"
+import { composeProject, compositionConflict } from "./agents-composition.mjs"
 import { randomUUID } from "node:crypto"
 import { replaceJson } from "@moon/workbench-shared/atomic-file.mjs"
 import { operationError } from "@moon/workbench-shared/operation-issue.mjs"
@@ -113,6 +113,7 @@ function complete(target, outcome, reason = "") {
 
 export function createPublications({
   directory,
+  legacyReceiptDirectory,
   withStateLock,
   readState,
   collectRegisteredProjects,
@@ -122,51 +123,62 @@ export function createPublications({
   ensureOpen,
   saveCompositions,
 }) {
-  const receiptDirectory = join(directory, "publications")
+  const receiptDirectory = join(directory, "agents-publications")
   const receiptPath = (id) => join(receiptDirectory, `${id}.json`)
   const save = (receipt) =>
     replaceJson(receiptPath(receipt.publicationId), receipt)
 
-  async function read(id) {
-    try {
-      const doc = JSON.parse(await readFile(receiptPath(id), "utf8"))
+  async function readFromDir(dir, id) {
+    const doc = JSON.parse(await readFile(join(dir, `${id}.json`), "utf8"))
+    if (
+      doc.publicationId !== id ||
+      ![1, 2].includes(doc.version) ||
+      !Array.isArray(doc.targets) ||
+      !["previewed", "running", "finished"].includes(doc.state)
+    ) {
+      throw reject(
+        "agents_receipt_invalid",
+        "发布回执无法读取，请核对项目文件。"
+      )
+    }
+    if (doc.state === "previewed") {
+      if (doc.version === 1)
+        throw reject("agents_preview_expired", "发布预览已升级，请重新预览。")
       if (
-        doc.publicationId !== id ||
-        ![1, 2].includes(doc.version) ||
-        !Array.isArray(doc.targets) ||
-        !["previewed", "running", "finished"].includes(doc.state)
-      ) {
+        !doc.targets.every(
+          (target) => typeof target?.proposedContent === "string"
+        )
+      )
         throw reject(
           "agents_receipt_invalid",
-          "发布回执无法读取，请核对项目文件。"
+          "发布预览缺少目标正文，请重新预览。"
         )
-      }
-      if (doc.state === "previewed") {
-        if (doc.version === 1)
-          throw reject("agents_preview_expired", "发布预览已升级，请重新预览。")
-        if (
-          !doc.targets.every(
-            (target) => typeof target?.proposedContent === "string"
-          )
-        )
-          throw reject(
-            "agents_receipt_invalid",
-            "发布预览缺少目标正文，请重新预览。"
-          )
-      }
-      if (
-        doc.version === 1 &&
-        doc.state === "running" &&
-        doc.composition &&
-        doc.targets.length === 1 &&
-        typeof doc.proposedContent === "string"
-      ) {
-        doc.targets[0].composition = doc.composition
-        doc.targets[0].proposedContent = doc.proposedContent
-      }
-      return doc
+    }
+    if (
+      doc.version === 1 &&
+      doc.state === "running" &&
+      doc.composition &&
+      doc.targets.length === 1 &&
+      typeof doc.proposedContent === "string"
+    ) {
+      doc.targets[0].composition = doc.composition
+      doc.targets[0].proposedContent = doc.proposedContent
+    }
+    return doc
+  }
+
+  async function read(id, { allowLegacy = false } = {}) {
+    try {
+      return await readFromDir(receiptDirectory, id)
     } catch (error) {
       if (error.code !== "ENOENT") throw error
+      if (allowLegacy && legacyReceiptDirectory) {
+        try {
+          return await readFromDir(legacyReceiptDirectory, id)
+        } catch (legacyError) {
+          if (legacyError.code !== "ENOENT") throw legacyError
+        }
+      }
       throw reject("agents_preview_missing", "未找到本次发布预览，请重新预览。")
     }
   }
@@ -206,7 +218,26 @@ export function createPublications({
     const record = await readFile(latestFile, "utf8").catch((error) => {
       if (error.code !== "ENOENT") throw error
     })
-    if (!record) return { id: "" }
+    if (!record) {
+      if (legacyReceiptDirectory) {
+        const legacyRecord = await readFile(
+          join(legacyReceiptDirectory, "latest.json"),
+          "utf8"
+        ).catch((error) => {
+          if (error.code !== "ENOENT") throw error
+        })
+        if (legacyRecord) {
+          const { id } = JSON.parse(legacyRecord)
+          if (receiptName.test(id + ".json")) {
+            const receipt = await read(id, { allowLegacy: true }).catch(
+              () => null
+            )
+            if (receipt?.state === "finished") return { id }
+          }
+        }
+      }
+      return { id: "" }
+    }
     const { id, previous = "" } = JSON.parse(record)
     if (!receiptName.test(id + ".json")) throw new Error("最近发布编号无效。")
     const receipt = await read(id).catch((error) => {
@@ -337,8 +368,6 @@ export function createPublications({
       target.actionLabel = "已合并，待写入"
       receipt.publicationId = randomUUID()
       const updated = await storePreview(receipt)
-      // The old preview remains safe to retry if the response is lost.
-      // A committed binding advances the revision and invalidates sibling previews.
       return updated
     }, signal)
 
@@ -693,7 +722,7 @@ export function createPublications({
 
   const result = async ({ publicationId }, signal) => {
     ensureOpen(signal)
-    const receipt = await read(publicationId)
+    const receipt = await read(publicationId, { allowLegacy: true })
     if (receipt.state === "previewed" && Date.now() >= receipt.expiresAt) {
       throw reject("agents_preview_expired", "发布预览已过期，请重新预览。")
     }

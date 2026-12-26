@@ -1,5 +1,5 @@
 import { forwardRef, useImperativeHandle, useState } from "react";
-import { ArrowDown, ArrowLeft, ArrowUp, ExternalLink, Plus } from "lucide-react";
+import { ArrowDown, ArrowLeft, ArrowUp, Layers, Plus } from "lucide-react";
 import { Button } from "@/ui/button";
 import { Checkbox } from "@/ui/checkbox";
 import { DialogFooter } from "@/ui/dialog";
@@ -23,10 +23,10 @@ export const AgentsComposeDialog = forwardRef<
   ResourceDialogProps & {
     original: string;
     previewing: boolean;
-    openPlugin: (pluginId: string) => void;
+    onOpenLibrary: () => void;
   }
 >(function AgentsComposeDialog(
-  { projectId, pending, run, buildPreview, original, openPlugin, previewing },
+  { projectId, pending, run, buildPreview, original, onOpenLibrary, previewing },
   ref,
 ) {
   const [library, setLibrary] = useState<Snippet[]>();
@@ -165,18 +165,18 @@ export const AgentsComposeDialog = forwardRef<
               {library?.length === 0 ? (
                 <div className="flex flex-col items-center gap-2 py-4 text-xs text-muted-foreground">
                   <span>片段库为空</span>
-                  {
-                    <Button
-                      variant="outline"
-                      className="h-8 text-xs"
-                      onClick={() => {
-                        openPlugin("agents-md");
-                      }}
-                    >
-                      <ExternalLink data-icon="inline-start" />
-                      管理模板库
-                    </Button>
-                  }
+                  <Button
+                    variant="outline"
+                    className="h-8 text-xs"
+                    onClick={() => {
+                      setLibrary(undefined);
+                      setMerge(undefined);
+                      onOpenLibrary();
+                    }}
+                  >
+                    <Layers data-icon="inline-start" />
+                    管理模板库
+                  </Button>
                 </div>
               ) : (
                 library?.map((s) => (
@@ -268,10 +268,13 @@ export const AgentsComposeDialog = forwardRef<
               className="h-8 text-xs"
               disabled={pending}
               onClick={() => {
-                openPlugin("agents-md");
+                if (dirty && !window.confirm("放弃尚未应用的片段选择？")) return;
+                setLibrary(undefined);
+                setMerge(undefined);
+                onOpenLibrary();
               }}
             >
-              <ExternalLink data-icon="inline-start" />
+              <Layers data-icon="inline-start" />
               管理模板库
             </Button>
           )}

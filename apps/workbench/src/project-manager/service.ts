@@ -1,5 +1,13 @@
 import { callPlugin } from "@/workbench/plugin-client";
 
+export type ProjectMetadata = {
+  workspaceId?: string;
+  label?: string;
+  tags?: string[];
+  plugins?: Record<string, Record<string, unknown>>;
+  updatedAt?: string;
+};
+
 export type Project = {
   id: string;
   name: string;
@@ -7,6 +15,8 @@ export type Project = {
   available: boolean;
   sources: string[];
   aliases: string[];
+  workspaceId?: string;
+  metadata?: ProjectMetadata;
 };
 
 export const skillLabels = {
@@ -82,6 +92,96 @@ export type ChangeResult = { outcome: string; reason: string; written?: string[]
 export type Receipt = ChangeResult & Preview;
 export type Snippet = { id: string; name: string; content: string };
 export type Template = { id: string; name: string; snippetIds: string[] };
+
+export type AgentsSnippet = Snippet & {
+  source: "manual" | "plugin";
+};
+
+export type AgentsTemplate = Template;
+
+export type AgentsProjectSummary = {
+  id: string;
+  name: string;
+  path: string;
+  source: "workspace" | "custom";
+  status: AgentsBindingStatus;
+  filePath: string;
+  updatedAt: string;
+  lineCount: number;
+  unavailableReason: string;
+  templateId: string;
+  templateName: string;
+  snippetIds: string[];
+};
+
+export type AgentsLibraryStatus = {
+  revision: number;
+  updatedAt: string;
+  snippets: AgentsSnippet[];
+  templates: AgentsTemplate[];
+  projects: AgentsProjectSummary[];
+};
+
+export type AgentsProjectDetail = {
+  id: string;
+  name: string;
+  path: string;
+  filePath: string;
+  status: AgentsBindingStatus;
+  exists: boolean;
+  content: string;
+  updatedAt: string;
+  lineCount: number;
+  templateId: string;
+  templateName: string;
+  snippetIds: string[];
+  diff: string;
+};
+
+type AgentsReplaceTarget = { path: string; name: string };
+
+export type AgentsReplacePreview = {
+  publicationId: string;
+  targets: Array<
+    AgentsReplaceTarget & {
+      exists: boolean;
+      composed: boolean;
+      actionLabel: string;
+      conflict: string;
+      canMerge: boolean;
+      warning: string;
+      added: number;
+      removed: number;
+      unchanged: boolean;
+    }
+  >;
+};
+
+export type AgentsReplaceResult = {
+  publicationId: string;
+  state: "previewed" | "finished";
+  results: Array<
+    AgentsReplaceTarget & {
+      outcome:
+        | "pending"
+        | "created"
+        | "replaced"
+        | "unchanged"
+        | "conflict"
+        | "failed"
+        | "stopped"
+        | "unknown";
+      reason: string;
+    }
+  >;
+};
+
+export type AgentsPreviewDetail = {
+  original: string;
+  proposed: string;
+  template: string;
+  diff: string;
+};
 
 type Operation =
   keyof typeof import("../../../../packages/plugin-apps/project-manager/contract.mjs").projectManagerOperations;

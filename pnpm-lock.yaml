@@ -134,18 +134,6 @@ importers:
         specifier: 8.20.0
         version: 8.20.0
 
-  packages/plugin-apps/agents-md:
-    devDependencies:
-      '@moon/plugin-app-kit':
-        specifier: workspace:*
-        version: link:../../plugin-app-kit
-      '@moon/workbench-shared':
-        specifier: workspace:*
-        version: link:../../workbench-shared
-      proper-lockfile:
-        specifier: 4.1.2
-        version: 4.1.2
-
   packages/plugin-apps/android-control:
     devDependencies:
       '@moon/plugin-app-kit':
@@ -294,8 +282,6 @@ importers:
       proper-lockfile:
         specifier: 4.1.2
         version: 4.1.2
-
-  plugins/agents-md: {}
 
   plugins/android-control:
     devDependencies:
@@ -1195,7 +1181,7 @@ packages:
       vite: ^8.0.0
 
   '@moon/plugin-sdk@file:vendor/moon-plugin-sdk-1.4.3.tgz':
-    resolution: {integrity: sha512-p74JiDoRQUmL9mcTpVEPkdZjC8mKtnnBQ6e15raV/Z0VQHzxP4bAzRnPjGSfMzyoUgcGIq1jTmh6GcZp2pxx2g==, tarball: file:vendor/moon-plugin-sdk-1.4.3.tgz}
+    resolution: {integrity: sha512-elAcmuDYz8lTHv6FNFjUmhgaCQ4O/hZtArXMIJ0qhelPo+GDVQEuUyNMSxz9kU/X4Jd850bMvEPmKyc1Kv3wkg==, tarball: file:vendor/moon-plugin-sdk-1.4.3.tgz}
     version: 1.4.3
     peerDependencies:
       react: ^19.2.0
