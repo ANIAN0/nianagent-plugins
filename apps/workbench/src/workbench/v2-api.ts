@@ -42,6 +42,20 @@ export function assetUrl(versionId: string, revision: string, path: string) {
   return "/api/v2/asset?" + new URLSearchParams({ versionId, revision, path })
 }
 
+export async function openLocalPath(path: string) {
+  const response = await fetch("/api/v2/open-path", {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      "x-workbench-action": "open-path",
+    },
+    body: JSON.stringify({ path }),
+  })
+  const result = await response.json().catch(() => null)
+  if (!response.ok || !result?.value?.opened)
+    throw new Error(result?.error || "无法打开本地路径，请重试。")
+}
+
 export type V2Project = { id: string; name: string; archivedAt: string | null }
 export type V2Directory = {
   ancestorArchived?: boolean

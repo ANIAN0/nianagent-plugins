@@ -30,8 +30,8 @@ import {
   useBoardViewport,
 } from "../use-board-viewport"
 import type { BoardCanvas } from "../v2-api"
-import { NoteAssetContext } from "../markdown-html"
-import { CommentMarkdown } from "../comment-markdown"
+import { MarkdownResourceContext } from "../markdown-html"
+import { CommentMarkdown, useNoteResources } from "../comment-markdown"
 import {
   buildEdgeMarkers,
   normalizeCanvasSide,
@@ -420,6 +420,7 @@ export function BoardReader({
   onEdit,
   compact,
 }: ReaderProps) {
+  const resources = useNoteResources(version.versionId, version.revision)
   const canvas: BoardCanvas = version.canvas ?? { nodes: [], edges: [] }
   const [fullscreen, setFullscreen] = useState(false)
   const [selected, setSelected] = useState<SelectedBoardObject | null>(null)
@@ -456,7 +457,7 @@ export function BoardReader({
           : "relative h-full min-h-0 min-w-0 flex-1 bg-background"
       }
     >
-      <NoteAssetContext.Provider value={version}>
+      <MarkdownResourceContext.Provider value={resources}>
         <ReactFlowProvider>
           <BoardFlow
             canvas={canvas}
@@ -468,7 +469,7 @@ export function BoardReader({
             compact={compact}
           />
         </ReactFlowProvider>
-      </NoteAssetContext.Provider>
+      </MarkdownResourceContext.Provider>
 
       {selected && onTargetSelect && (
         <div

@@ -1,5 +1,6 @@
 "use client"
 
+import { useNoteResources } from "./comment-markdown"
 import { MarkdownHtml } from "./markdown-html"
 import { versionOptionLabel, versionLabel } from "./v2-api"
 import type { RefObject } from "react"
@@ -120,6 +121,10 @@ export function CompareView(props: {
   pending: PendingComment | null
 }) {
   const { compare, rows } = props
+  const resources = {
+    left: useNoteResources(compare.left.versionId, compare.left.revision),
+    right: useNoteResources(compare.right.versionId, compare.right.revision),
+  }
   useMarkdownHighlights(
     props.leftRef,
     compare.left.blocks ?? [],
@@ -268,9 +273,7 @@ export function CompareView(props: {
                   {block ? (
                     <>
                       <MarkdownHtml
-                        versionId={currentVersionId}
-                        revision={compare[side].revision}
-                        allowLocal
+                        {...resources[side]}
                         prepare={pruneStructuralWhitespace}
                         className="v2-block mb-1"
                         data-block={block.index}

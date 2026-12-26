@@ -2,7 +2,7 @@
 
 import { useState } from "react"
 import { Button } from "@/ui/button"
-import { CodeMirrorMarkdownSurface } from "./editors/markdown-editor"
+import { CodeMirrorMarkdownSurface } from "./codemirror-markdown-surface"
 import { MarkdownHtml } from "./markdown-html"
 import { renderCommentMarkdown } from "./markdown-renderer"
 

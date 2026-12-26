@@ -1,5 +1,6 @@
 "use client"
 
+import { useNoteResources } from "../comment-markdown"
 // Markdown 阅读器（T06/T09 呈现层）：渲染冻结块投影、锚点高亮、授权图片资源。
 // 定位/评论提交由工作台壳负责；本组件只消费 ReaderProps 契约。
 import { MarkdownHtml } from "../markdown-html"
@@ -373,6 +374,7 @@ export function MarkdownReader({
   // AC17：高亮按冻结投影偏移映射（block.start/end 为码点偏移），不再对原始 HTML 按
   // quote 正则替换——重复词、富文本、emoji、跨块与重叠意见均按偏移精确定位，
   // 且经 CSS Custom Highlight 呈现，不改写 DOM 属性。
+  const resources = useNoteResources(version.versionId, version.revision)
   const blocks = useMemo(() => version.blocks ?? [], [version.blocks])
   useMarkdownHighlights(rootRef, blocks, threads, "v2-anchor", version.revision)
 
@@ -496,9 +498,7 @@ export function MarkdownReader({
         {blocks.map((block) => (
           <MarkdownHtml
             key={block.index}
-            versionId={version.versionId}
-            revision={version.revision}
-            allowLocal
+            {...resources}
             prepare={pruneStructuralWhitespace}
             className="v2-block mb-3"
             data-block={block.index}

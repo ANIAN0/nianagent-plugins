@@ -9,31 +9,19 @@ import {
   type ComponentProps,
 } from "react"
 import { createPortal } from "react-dom"
-import { assetUrl } from "./v2-api"
 import { ImageViewer, galleryFor, type Gallery } from "./image-viewer"
 import { MermaidDiagram } from "./mermaid-diagram"
 
 type Diagram = { mount: HTMLElement; pre: HTMLElement; source: string }
 
-async function openLocal(path: string) {
-  const response = await fetch("/api/v2/open-path", {
-    method: "POST",
-    headers: {
-      "content-type": "application/json",
-      "x-workbench-action": "open-path",
-    },
-    body: JSON.stringify({ path }),
-  })
-  const result = await response.json().catch(() => null)
-  if (!response.ok || !result?.value?.opened)
-    throw new Error(result?.error || "无法打开本地路径，请重试。")
+type MarkdownResources = {
+  resolveAsset?: (path: string) => string | null
+  openLocalPath?: (path: string) => Promise<void>
 }
 
-export const NoteAssetContext = createContext<{
-  versionId: string
-  revision: string
-} | null>(null)
-function relativeAsset(raw: string, versionId: string, revision: string) {
+export const MarkdownResourceContext = createContext<MarkdownResources>({})
+
+function relativeAsset(raw: string, resolveAsset: (path: string) => string | null) {
   if (!raw || /^(?:#|\?|[a-z][\w+.-]*:|[\\/]{2})/i.test(raw)) return
   try {
     const url = new URL(raw.replaceAll("\\", "/"), location.origin)
@@ -43,31 +31,28 @@ function relativeAsset(raw: string, versionId: string, revision: string) {
     try {
       path = decodeURIComponent(encoded)
     } catch {}
-    return { href: assetUrl(versionId, revision, path) + url.hash, path }
+    const href = resolveAsset(path)
+    return href ? { href: href + url.hash, path } : null
   } catch {
     return
   }
 }
-type Props = ComponentProps<"div"> & {
+type Props = ComponentProps<"div"> & MarkdownResources & {
   html: string
-  revision?: string
-  allowLocal?: boolean
-  versionId?: string
   prepare?: (element: HTMLDivElement) => void
 }
 
 // Keep the original pre/code nodes in the text projection used by comments.
 export function MarkdownHtml({
   html,
-  versionId,
-  revision,
-  allowLocal = false,
+  resolveAsset,
+  openLocalPath,
   prepare,
   ...props
 }: Props) {
-  const board = useContext(NoteAssetContext)
-  versionId ??= board?.versionId
-  revision ??= board?.revision
+  const resources = useContext(MarkdownResourceContext)
+  resolveAsset ??= resources.resolveAsset
+  openLocalPath ??= resources.openLocalPath
   const [gallery, setGallery] = useState<Gallery | null>(null)
   const [localPath, showPath] = useState("")
   const markup = useMemo(
@@ -91,10 +76,10 @@ export function MarkdownHtml({
       const restore: (() => void)[] = []
       for (const image of root.querySelectorAll("img")) {
         const asset = image.dataset.asset
-        const resolved =
-          versionId && revision && asset
-            ? relativeAsset(asset, versionId, revision)
-            : undefined
+        const resolved = resolveAsset && asset
+          ? relativeAsset(asset, resolveAsset)
+          : undefined
+        if (resolved === null) continue
         if (resolved)
           image.dataset.filename = resolved.path.split("/").pop() || "图片"
         const src = resolved?.href ?? asset
@@ -137,7 +122,7 @@ export function MarkdownHtml({
       for (const link of root.querySelectorAll<HTMLAnchorElement>(
         "a[data-local-path]"
       )) {
-        if (!allowLocal && !board) {
+        if (!openLocalPath) {
           link.removeAttribute("href")
           restore.push(() => link.setAttribute("href", "#"))
           continue
@@ -154,7 +139,7 @@ export function MarkdownHtml({
               null
         })
       }
-      if (versionId && revision && markup.__html.includes("<a ")) {
+      if (resolveAsset && markup.__html.includes("<a ")) {
         for (const link of root.querySelectorAll<HTMLAnchorElement>(
           "a[href]"
         )) {
@@ -165,7 +150,7 @@ export function MarkdownHtml({
             link.removeAttribute("target")
             link.removeAttribute("rel")
           })
-          const target = relativeAsset(raw, versionId, revision)
+          const target = relativeAsset(raw, resolveAsset)
           if (!target) {
             link.removeAttribute("href")
             continue
@@ -195,7 +180,7 @@ export function MarkdownHtml({
         }
       }
     },
-    [prepare, versionId, revision, allowLocal, board, markup]
+    [prepare, resolveAsset, openLocalPath, markup]
   )
 
   return (
@@ -232,10 +217,10 @@ export function MarkdownHtml({
           )
           if (!link) return
           event.preventDefault()
-          if (!allowLocal && !board) return
+          if (!openLocalPath) return
           if (!event.nativeEvent.isTrusted || link.ariaBusy === "true") return
           link.ariaBusy = "true"
-          void openLocal(link.dataset.localPath!)
+          void openLocalPath(link.dataset.localPath!)
             .catch((error) => window.alert(error.message))
             .finally(() => {
               link.ariaBusy = null
