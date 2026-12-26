@@ -1,6 +1,8 @@
 "use client"
 
-import { useEffect, useState, useRef } from "react"
+import { confirmTransfer, localRequest, receive } from "@/workbench/handoff"
+import { useIncoming } from "@/workbench/transfer-actions"
+import { useLayoutEffect, useEffect, useState, useRef } from "react"
 import { ChevronUp, Folder, Plus, X } from "lucide-react"
 import { Button } from "@/ui/button"
 import { Checkbox } from "@/ui/checkbox"
@@ -418,6 +420,136 @@ export function PublicationEditor({
   const accounts = queue.identities.filter((a) => a.platform === t.platform)
   const bound = accounts.find((a) => a.alias === t.alias)
   const [typingAlias, setTypingAlias] = useState(false)
+  const incoming = useIncoming()
+  const [received, setReceived] = useState("")
+  const ticket = useRef<AbortController | null>(null)
+  // Each edit changes requestId. Changing account, switching target or closing invalidates the pending import.
+  useLayoutEffect(
+    () => () => ticket.current?.abort(),
+    [draft.workId, draft.requestId, index, t, incoming]
+  )
+  async function importMedia(compose: boolean) {
+    if (busy) return
+    if (
+      compose &&
+      (copies.length ||
+        ownKey.current ||
+        name ||
+        t.title ||
+        t.body ||
+        t.files.length ||
+        t.tags ||
+        t.cover) &&
+      !window.confirm("将创作内容导入当前目标？已有本地草稿将保留为副本。")
+    )
+      return
+    const controller = new AbortController()
+    ticket.current?.abort()
+    ticket.current = controller
+    const { signal } = controller
+    setBusy(true)
+    setError("")
+    try {
+      const transfer = compose ? await receive("social", signal) : undefined
+      const video = !compose && t.kind === "video"
+      const items = await localRequest<{ path?: string }[]>(
+        "resources",
+        transfer
+          ? {
+              op: "artwork",
+              resources: transfer.resources,
+              projectId: transfer.projectId,
+            }
+          : { op: "pick", target: "social", kind: video ? "video" : "image" },
+        signal
+      )
+      signal.throwIfAborted()
+      if (!transfer && !items.length) return
+      const clean = (p: string) => p.replaceAll("\\", "/").replace(/\/+$/, "")
+      const paths = items.map((item) => {
+        if (!item.path) throw new Error("素材不可用，请检查原件。")
+        const path = clean(item.path)
+        if (!(video ? /\.(mp4|mov|m4v)$/i : /\.(png|jpe?g|webp)$/i).test(path))
+          throw new Error("当前发布类型不支持该文件：" + path)
+        return path
+      })
+      const matches = roots.filter(
+        (root) =>
+          root.state === "online" &&
+          paths.every((path) => {
+            const base = clean(root.path) + "/"
+            return /^[A-Za-z]:/.test(base)
+              ? path.toLowerCase().startsWith(base.toLowerCase())
+              : path.startsWith(base)
+          })
+      )
+      const preserve = !compose && !!(t.files.length || t.cover)
+      const root =
+        matches.find((r) => r.id === t.rootId) ??
+        (!preserve
+          ? matches.sort((a, b) => b.path.length - a.path.length)[0]
+          : undefined)
+      if (paths.length && !root)
+        throw new Error(
+          "素材须位于同一个已登记的在线目录。请在管理目录中添加作品目录或先导入副本，再重试。"
+        )
+      const files = paths.map((path) =>
+        path.slice(clean(root!.path).length + 1)
+      )
+      if (files.some((file) => !file || file.split("/").includes("..")))
+        throw new Error("素材路径无效。")
+      if (video && t.files.length && !window.confirm("替换当前视频？")) return
+      const patchTarget = transfer
+        ? {
+            title: transfer.payload.title,
+            body: transfer.payload.body,
+            tags: transfer.payload.tags.join(","),
+            kind: "note",
+            cover: "",
+          }
+        : {}
+      const target = {
+        ...t,
+        ...patchTarget,
+        rootId: paths.length ? root!.id : t.rootId,
+        files:
+          video || compose
+            ? files
+            : Array.from(new Set([...t.files, ...files])),
+      }
+      const next = {
+        ...draft,
+        requestId: crypto.randomUUID(),
+        name: transfer?.payload.title || name,
+        targets: targets.map((v, i) => (i === index ? target : v)),
+      }
+      signal.throwIfAborted()
+      const key = cacheKey(next)
+      try {
+        localStorage.setItem(key, JSON.stringify(next))
+      } catch {
+        throw new Error("无法保存接收的草稿，请检查浏览器存储空间后重试。")
+      }
+      if (ownKey.current && !compose) localStorage.removeItem(ownKey.current)
+      ownKey.current = key
+      setDraft(next)
+      setReview(undefined)
+      if (transfer) {
+        setReceived(transfer.id)
+        try {
+          await confirmTransfer(transfer)
+        } catch {
+          setError("草稿已保存，但确认回执失败。请勿重复导入。")
+        }
+      }
+    } catch (e) {
+      if (!signal.aborted) setError(e instanceof Error ? e.message : "导入失败")
+      else if (e instanceof Error && e.name !== "AbortError")
+        notifyToast("请核对草稿及交付确认状态")
+    } finally {
+      if (ticket.current === controller) setBusy(false)
+    }
+  }
   function edit(next: Partial<Draft>) {
     const value = { ...draft, ...next, requestId: crypto.randomUUID() }
     setDraft(value)
@@ -908,6 +1040,30 @@ export function PublicationEditor({
                   <Button variant="outline" onClick={onRoots}>
                     管理目录
                   </Button>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  {incoming &&
+                    received !== incoming &&
+                    !work &&
+                    t.kind === "note" && (
+                      <Button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => void importMedia(true)}
+                      >
+                        导入创作草稿
+                      </Button>
+                    )}
+                  {t.kind !== "article" && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      disabled={busy}
+                      onClick={() => void importMedia(false)}
+                    >
+                      从媒体库选择
+                    </Button>
+                  )}
                 </div>
                 <Files
                   key={index + t.rootId + t.kind}

@@ -1,3 +1,6 @@
+import type { ResourceResolveResult } from "@moon/workbench-shared/resource-ref.mjs"
+import { localRequest, receive, confirmTransfer } from "@/workbench/handoff"
+import { useIncoming } from "@/workbench/transfer-actions"
 import { useEffect, useState, type ReactNode } from "react"
 import { Copy, FolderOpen } from "lucide-react"
 import { Button } from "@/ui/button"
@@ -422,11 +425,73 @@ export function Task({ tree, path }: { tree: Tree; path: string }) {
     "creator:task:" + JSON.stringify([tree.root.rootId, p])
   const [brief, setBrief] = useState(() => recall(keyFor(path)) ?? "")
   const [copied, setCopied] = useState(false)
+  const incoming = useIncoming()
+  const [pending, start] = useState(false)
+  const [problem, report] = useState("")
+  const [skills, setSkills] = useState<{ id: string; name: string }[]>([])
+  const [skill, choose] = useState("")
+  const [media, setMedia] = useState<ResourceResolveResult[]>([])
+  const [receipt, setReceipt] = useState<Awaited<ReturnType<typeof receive>>>()
+  async function addResource(mode: "pick" | "skills" | "receive") {
+    start(true)
+    report("")
+    try {
+      if (mode === "skills") {
+        const data = await localRequest<{
+          items: typeof skills
+          warning: string
+        }>("resources", { op: "skills" })
+        setSkills(data.items)
+        if (!data.items.some((row) => row.id === skill)) choose("")
+        setCopied(false)
+        report(data.warning || (!data.items.length ? "暂无技能" : ""))
+        return
+      }
+      const transfer = mode === "receive" ? await receive("creator") : undefined
+      if (transfer?.projectId && transfer.projectId !== tree.root.projectId)
+        throw new Error("请先切换到目标项目。")
+      const items = await localRequest<ResourceResolveResult[]>(
+        "resources",
+        transfer
+          ? { op: "resolve", resources: transfer.resources }
+          : { op: "pick", target: "creator" }
+      )
+      const bad = items.filter(
+        (r) => !r.path || !["available", "moved"].includes(r.status)
+      )
+      if (bad.length)
+        throw new Error(
+          "素材不可用：" +
+            bad.map((r) => r.ref.snapshot?.title || r.ref.id).join("、")
+        )
+      setMedia((prev) =>
+        Array.from(
+          new Map([...prev, ...items].map((r) => [r.ref.id, r])).values()
+        )
+      )
+      if (transfer) setReceipt(transfer)
+      setCopied(false)
+    } catch (e) {
+      report(message(e))
+    } finally {
+      start(false)
+    }
+  }
   const instruction = [
     "创作根目录 " + tree.root.path,
     ...(tree.root.projectId ? ["关联项目 ID " + tree.root.projectId] : []),
     (post ? "修改作品 " : "在此目录下新建独立作品 ") + (dir || "."),
     brief.trim(),
+    ...(skill
+      ? [
+          "使用技能 " +
+            skills.find((row) => row.id === skill)?.name +
+            " (" +
+            skill +
+            ")",
+        ]
+      : []),
+    ...media.map((r) => "只读参考素材 " + r.path),
     "在创作根目录内依次阅读下列规范，缺失可跳过。",
     ...lineage(dir).map((p) => child(p, "AGENTS.md")),
     "参考同系列作品及模板。先写 content.md，再制作静态 index.html，使用本篇 assets/ 下的相对路径。图文用 data-page 分页，检查溢出后在作品目录导出到 images/。长文可连续排版。不要覆盖无关文件。",
@@ -438,10 +503,26 @@ export function Task({ tree, path }: { tree: Tree; path: string }) {
   ].join("\n")
   return (
     <Form
-      dirty={!!brief && !copied}
+      dirty={pending || (!copied && !!(brief || media.length || skill))}
       title="交给 Agent"
       submit={copied ? "已复制" : "复制任务说明"}
       run={async () => {
+        if (pending) throw new Error("请等待资源读取完成。")
+        if (media.length) {
+          const current = await localRequest<ResourceResolveResult[]>(
+            "resources",
+            { op: "resolve", resources: media.map((r) => r.ref) }
+          )
+          if (
+            current.some(
+              (r, i) =>
+                !r.path ||
+                r.path !== media[i].path ||
+                !["available", "moved"].includes(r.status)
+            )
+          )
+            throw new Error("素材已变化，请重新选择。")
+        }
         await request("validate", tree.root, dir, {
           id: initial.identities[dir],
           post,
@@ -451,6 +532,10 @@ export function Task({ tree, path }: { tree: Tree; path: string }) {
           setCopied(true)
         } catch {
           throw new Error("剪贴板不可用，请手动复制上方说明。")
+        }
+        if (receipt) {
+          await confirmTransfer(receipt)
+          setReceipt(undefined)
         }
       }}
     >
@@ -466,6 +551,65 @@ export function Task({ tree, path }: { tree: Tree; path: string }) {
           }}
         />
       )}
+      <div className="flex flex-wrap gap-2">
+        <Button
+          type="button"
+          disabled={pending}
+          onClick={() => void addResource("pick")}
+        >
+          选择媒体
+        </Button>
+        <Button
+          type="button"
+          disabled={pending}
+          onClick={() => void addResource("skills")}
+        >
+          读取技能
+        </Button>
+        {incoming && !receipt && (
+          <Button
+            type="button"
+            disabled={pending}
+            onClick={() => void addResource("receive")}
+          >
+            接收社媒素材
+          </Button>
+        )}
+        {pending && <span role="status">正在读取…</span>}
+      </div>
+      {problem && <p role="alert">{problem}</p>}
+      {skills.length > 0 && (
+        <select
+          aria-label="参考技能"
+          value={skill}
+          onChange={(e) => {
+            choose(e.target.value)
+            setCopied(false)
+          }}
+        >
+          <option value="">不指定技能</option>
+          {skills.map((row) => (
+            <option key={row.id} value={row.id}>
+              {row.name}
+            </option>
+          ))}
+        </select>
+      )}
+      {media.map((row) => (
+        <Button
+          type="button"
+          variant="outline"
+          key={row.ref.id}
+          disabled={pending}
+          onClick={() => {
+            setMedia((list) => list.filter((item) => item !== row))
+            setReceipt(undefined)
+            setCopied(false)
+          }}
+        >
+          移除 {row.ref.snapshot?.title}
+        </Button>
+      ))}
       <textarea
         rows={3}
         required

@@ -1,5 +1,6 @@
 "use client"
 
+import { useIncoming } from "@/workbench/transfer-actions"
 import { references, isIdentity, group as isSet } from "./reference-model"
 import { CreationLibrary } from "./creation-library"
 import { Progress } from "./progress"
@@ -79,6 +80,7 @@ function readMoonContextProjectId(): string {
   }
 }
 export function ImageWorkbench() {
+  const handoffId = useIncoming()
   const [page, navigate] = useState<Page>("studio")
   const [characterId, selectCharacter] = useState("")
   const [promptId, selectPrompt] = useState("")
@@ -637,7 +639,7 @@ export function ImageWorkbench() {
             className="truncate text-xs text-muted-foreground"
             title={storage}
           >
-            {storage}
+            {handoffId ? "请在目标编辑区选择「接收社媒素材」" : storage}
           </div>
         </div>
       }

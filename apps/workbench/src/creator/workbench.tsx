@@ -35,6 +35,7 @@ import {
   message,
   request,
 } from "./client"
+import { useIncoming } from "@/workbench/transfer-actions"
 import { Manage, Rules, SelectRoot, Task } from "./forms"
 import { Picture, Preview } from "./preview"
 import {
@@ -91,6 +92,7 @@ export function Creator() {
   const seq = useRef(0)
   const activeRoot = useRef("")
   const search = useRef<HTMLInputElement>(null)
+  const incoming = useIncoming()
   const view = useRef<HTMLElement>(null)
   const load = useCallback(async (quiet = true) => {
     const ticket = ++seq.current
@@ -495,7 +497,9 @@ export function Creator() {
       topbarActions={
         <Button disabled={!space} onClick={() => show("task")}>
           <Sparkles />
-          <span className="max-sm:sr-only">交给 Agent</span>
+          <span className={incoming ? "" : "max-sm:sr-only"}>
+            {incoming ? "接收社媒素材" : "交给 Agent"}
+          </span>
         </Button>
       }
     >

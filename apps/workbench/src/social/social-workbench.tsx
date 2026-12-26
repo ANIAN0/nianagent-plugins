@@ -66,6 +66,8 @@ export function SocialWorkbench() {
   useEffect(() => {
     let last = ""
     function syncTarget() {
+      if (new URLSearchParams(location.search).has("handoff"))
+        setView("publishing")
       const target =
         new URLSearchParams(window.location.search).get("target") || ""
       if (target === last) return

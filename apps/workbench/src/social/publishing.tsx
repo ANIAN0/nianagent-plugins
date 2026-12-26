@@ -1,5 +1,6 @@
 "use client"
 
+import { useIncoming } from "@/workbench/transfer-actions"
 import { useCallback, useEffect, useRef, useState } from "react"
 import {
   CalendarDays,
@@ -412,6 +413,7 @@ export function Publishing({
   refreshing: boolean
 }) {
   const [queue, setQueue] = useState<Page>()
+  const incoming = useIncoming()
   const [editing, setEditing] = useState(false)
   const [library, setLibrary] = useState(false)
   const [work, setWork] = useState<Work>()
@@ -564,7 +566,7 @@ export function Publishing({
           }}
         >
           <Plus />
-          新建作品
+          {incoming ? "接收创作草稿" : "新建作品"}
         </Button>
       </div>
       {total > 20 && (

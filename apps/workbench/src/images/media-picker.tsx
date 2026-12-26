@@ -1,4 +1,6 @@
-import { useEffect, useState } from "react"
+import { confirmTransfer, receive } from "@/workbench/handoff"
+import { useIncoming } from "@/workbench/transfer-actions"
+import { useEffect, useRef, useState } from "react"
 import { Images, ExternalLink, Check, Search } from "lucide-react"
 import { Button } from "@/ui/button"
 import { Input } from "@/ui/input"
@@ -23,6 +25,46 @@ const message = (e: unknown) =>
   e instanceof Error ? e.message : "媒体库访问失败"
 export function MediaPicker(props: Props) {
   const [shown, toggle] = useState(false)
+  const incoming = useIncoming()
+  const [pending, setPending] = useState(false)
+  const [problem, report] = useState("")
+  const lifetime = useRef<AbortController | null>(null)
+  useEffect(() => () => lifetime.current?.abort(), [incoming, props.role])
+  const latest = useRef(props.add)
+  useEffect(() => {
+    latest.current = props.add
+  }, [props.add])
+  async function accept() {
+    const controller = new AbortController()
+    lifetime.current = controller
+    setPending(true)
+    report("")
+    try {
+      const transfer = await receive("images", controller.signal)
+      if (
+        !window.confirm(
+          "将 " + transfer.resources.length + " 个社媒素材加入当前编辑位置？"
+        )
+      )
+        return
+      const items = await operation<Photo[]>(
+        "acceptMedia",
+        { handoffId: transfer.id, kind: transfer.resources[0].kind },
+        controller.signal
+      )
+      controller.signal.throwIfAborted()
+      latest.current(items.map((item) => ({ ...item, role: props.role })))
+      try {
+        await confirmTransfer(transfer)
+      } catch {
+        report("已添加素材，但确认回执失败，请勿重复导入。")
+      }
+    } catch (error) {
+      if (!controller.signal.aborted) report(message(error))
+    } finally {
+      setPending(false)
+    }
+  }
   return (
     <>
       <Button
@@ -35,6 +77,21 @@ export function MediaPicker(props: Props) {
         <Images />
         媒体库
       </Button>
+      {incoming && (
+        <Button
+          type="button"
+          size="sm"
+          disabled={pending || props.disabled}
+          onClick={() => void accept()}
+        >
+          接收社媒素材
+        </Button>
+      )}
+      {problem && (
+        <span className="text-destructive break-all" role="alert">
+          {problem}
+        </span>
+      )}
       {shown && (
         <Dialog open onOpenChange={(open) => toggle(open)}>
           <DialogContent

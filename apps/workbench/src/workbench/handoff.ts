@@ -17,7 +17,7 @@ export function pendingId() {
 export async function localRequest<T>(
   endpoint: string,
   body: unknown,
-  signal?: AbortSignal,
+  signal?: AbortSignal
 ): Promise<T> {
   const response = await fetch("/api/workbench/" + endpoint, {
     method: "POST",
@@ -47,7 +47,7 @@ export function receive(target: Destination, signal?: AbortSignal) {
   return localRequest<Transfer & Receipt>(
     "handoff",
     { op: "read", ...receipt },
-    signal,
+    signal
   )
 }
 export async function confirmTransfer({ id, target, action }: Receipt) {
@@ -56,5 +56,6 @@ export async function confirmTransfer({ id, target, action }: Receipt) {
     const url = new URL(location.href)
     url.searchParams.delete("handoff")
     history.replaceState(history.state, "", url)
+    window.dispatchEvent(new Event("handoff-confirmed"))
   }
 }

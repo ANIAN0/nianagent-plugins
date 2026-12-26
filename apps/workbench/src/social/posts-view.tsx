@@ -12,6 +12,8 @@ import {
   UserCheck,
   Users,
 } from "lucide-react"
+import { useState } from "react"
+import { archive } from "@/workbench/transfer-actions"
 import { Badge } from "@/ui/badge"
 import { Button } from "@/ui/button"
 import { Checkbox } from "@/ui/checkbox"
@@ -112,8 +114,49 @@ export function PostsView({
   setView,
   runAction,
 }: PostsViewProps) {
+  const [transfer, setTransfer] = useState({
+    url: "",
+    text: "",
+    pending: false,
+  })
+  async function send(post: Post, target: "creator" | "images") {
+    setTransfer({ url: "", text: "正在核对素材…", pending: true })
+    try {
+      const url = await archive(post, target)
+      setTransfer({
+        url,
+        text:
+          target === "creator"
+            ? "打开创作工作台接收素材"
+            : "打开影像工作台接收素材",
+        pending: false,
+      })
+    } catch (e) {
+      setTransfer({
+        url: "",
+        text: e instanceof Error ? e.message : "交付失败",
+        pending: false,
+      })
+    }
+  }
   return (
     <div className="flex h-full min-h-0 flex-col">
+      {transfer.text && (
+        <div role="status" className="break-all px-4 py-2 text-sm">
+          {transfer.url ? (
+            <a
+              href={transfer.url}
+              target="_blank"
+              rel="noreferrer"
+              className="underline"
+            >
+              {transfer.text}
+            </a>
+          ) : (
+            transfer.text
+          )}
+        </div>
+      )}
       <div className="flex max-h-[45dvh] shrink-0 flex-wrap items-center gap-2 overflow-y-auto border-b bg-card px-4 py-2">
         <div className="relative min-w-40 flex-1">
           <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
@@ -221,7 +264,11 @@ export function PostsView({
               下载所选 ({selected.length}，本页{" "}
               {pageIds.filter((id) => selected.includes(id)).length})
             </Button>
-            <Button size="xs" variant="ghost" onClick={() => setSelected(() => [])}>
+            <Button
+              size="xs"
+              variant="ghost"
+              onClick={() => setSelected(() => [])}
+            >
               取消选择
             </Button>
           </>
@@ -431,6 +478,22 @@ export function PostsView({
                           >
                             查看明细
                           </DropdownMenuItem>
+                          {complete && (
+                            <>
+                              <DropdownMenuItem
+                                disabled={transfer.pending}
+                                onClick={() => void send(p, "creator")}
+                              >
+                                发送到创作工作台
+                              </DropdownMenuItem>
+                              <DropdownMenuItem
+                                disabled={transfer.pending}
+                                onClick={() => void send(p, "images")}
+                              >
+                                发送到影像工作台
+                              </DropdownMenuItem>
+                            </>
+                          )}
                           {p.url && (
                             <DropdownMenuItem
                               onClick={() =>

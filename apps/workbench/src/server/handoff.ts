@@ -97,7 +97,12 @@ async function clean(dir: string) {
   return live
 }
 
-export async function handoff(input: Transfer & { id: string; op: string }) {
+type RequestData = Pick<Transfer, "target" | "action"> &
+  (
+    | (Transfer & { op: "create"; id?: never })
+    | { op: "read" | "confirm"; id: string }
+  )
+export async function handoff(input: RequestData) {
   const { op, id, target, action } = input ?? {}
   if (
     !["social", "creator", "images"].includes(target) ||
@@ -108,7 +113,7 @@ export async function handoff(input: Transfer & { id: string; op: string }) {
   const dir = join(workbenchDataRoot(), "workbench", "handoff", target)
   await mkdir(dir, { recursive: true, mode: 0o700 })
   const count = await clean(dir)
-  if (op === "create") {
+  if (input.op === "create") {
     if (count >= 64) reject("待领取内容过多，请稍后重试。", 429)
     const { payload, resources, projectId } = input
     if (
@@ -176,6 +181,6 @@ export function localError(e: unknown) {
     return Response.json({ error: e.message }, { status })
   return Response.json(
     { error: "无法处理交付，请检查本地服务和素材状态。" },
-    { status: 500 },
+    { status: 500 }
   )
 }

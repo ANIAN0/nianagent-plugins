@@ -1,3 +1,5 @@
+import { mediaRefInput } from "@moon/workbench-shared/media-ref.mjs"
+import { handoff } from "../handoff"
 import { pickMediaAssets } from "../ecosystem-media"
 import { copyFilesToClipboard } from "./clipboard"
 import { readRegisteredProjects } from "@moon/workbench-shared/project-registry.mjs"
@@ -49,6 +51,7 @@ import { checkStoredVideos, limit } from "./validation"
 import type { Collection } from "@/images/model"
 
 type Input = {
+  handoffId?: string
   history?: string[]
   tickets?: string[]
   paths?: Record<string, string>
@@ -434,10 +437,39 @@ async function operation(
       }
       return { items, cursor: next }
     }
+    case "acceptMedia":
     case "pickAssets":
     case "selectAssets": {
       let rows: Asset[]
-      if (name === "selectAssets") {
+      if (name === "acceptMedia") {
+        const transfer = await handoff({
+          op: "read",
+          target: "images",
+          action: "attach",
+          id: input.handoffId || "",
+        })
+        const refs =
+          transfer.resources as import("@moon/workbench-shared/resource-ref.mjs").ResourceRef[]
+        if (!refs.length || refs.some((ref) => ref.kind !== mediaKind))
+          throw new Problem("请选择与交付一致的素材类型")
+        const inputs = refs.map(mediaRefInput)
+        rows = await batch(s, "resolve", inputs, signal)
+        for (const [i, row] of rows.entries()) {
+          const ref = refs[i]
+          if (
+            !usable(row) ||
+            row.libraryId !== inputs[i].libraryId ||
+            (inputs[i].sha256 && row.sha256 !== inputs[i].sha256) ||
+            (ref.revision &&
+              ref.revision !== row.sha256 &&
+              ref.revision !== row.version)
+          )
+            throw new Problem(
+              "原件不可用或已变化：" + (ref.snapshot?.title || ref.id),
+              409
+            )
+        }
+      } else if (name === "selectAssets") {
         const ids = validIds(input.ids)
         const invalid: string[] = []
         const bindings: (string | undefined)[] = []

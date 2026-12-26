@@ -1,3 +1,4 @@
+import { SendPublication } from "@/workbench/transfer-actions"
 import { useEffect, useState } from "react"
 import {
   ChevronLeft,
@@ -266,6 +267,16 @@ export function Preview({
         <DialogTitle className="min-w-32 flex-1 truncate" title={post.path}>
           {leaf(post.path)}
         </DialogTitle>
+        <SendPublication
+          key={post.revision + root.rootId + root.projectId}
+          input={{
+            rootId: root.rootId,
+            projectId: root.projectId,
+            path: post.path,
+            revision: post.revision,
+            images: post.images,
+          }}
+        />
         <WorkbenchSegmented
           value={active}
           options={options.map((value) => ({ label: value, value }))}
