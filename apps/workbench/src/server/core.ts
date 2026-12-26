@@ -1,20 +1,12 @@
+import { resolveWorkbenchDataRoot } from "@moon/workbench-shared/data-root.mjs"
 import { readFileSync } from "node:fs"
 import { createHash, randomUUID } from "node:crypto"
 import { workbenchDirectories } from "@moon/workbench-shared/workbench-settings.mjs"
 import { basename, dirname, join, resolve } from "node:path"
 import { workbenchPort } from "./workbench-port"
 
-export function repoRoot(): string {
-  if (process.env.MOON_REPO_ROOT) return resolve(process.env.MOON_REPO_ROOT)
-  const cwd = process.cwd()
-  if (basename(cwd) === "workbench") {
-    return resolve(cwd, "../..")
-  }
-  return cwd
-}
-
 export function workbenchDataRoot() {
-  return resolve(process.env.MOON_DATA_DIR || join(repoRoot(), ".dev", "moon", "data"))
+  return resolveWorkbenchDataRoot()
 }
 
 export function connectionConfig() {
@@ -64,8 +56,8 @@ export function getSharedCore() {
   const conventional = basename(skillPath) === "skill-workbench" && basename(dirname(skillPath)) === "plugins"
   return {
     port: workbenchPort(),
-    projectDataRoot: process.env.MOON_PROJECT_DATA_DIR || process.env.MOON_DATA_DIR ||
-      (conventional ? dirname(dirname(skillPath)) : undefined),
+    projectDataRoot: process.env.MOON_PROJECT_DATA_DIR ||
+      (conventional ? dirname(dirname(skillPath)) : root),
     dataDirs: {
       notes: resolve(current?.notes || process.env.MOON_NOTES_DATA_DIR || dirs.notes),
       skills: skillPath,

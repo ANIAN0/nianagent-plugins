@@ -5,7 +5,8 @@
 - 本机浏览器直接打开即可，无需密钥。仅在可信的个人设备上运行，保持回环监听。工作台校验 Host 和请求来源，写操作要求同源或有效的本机服务凭据。Moon 专属操作仍须从 Moon 打开并通过独立 RPC 鉴权。
 - Moon 0.3.25 起，在「插件 → 开发者」添加可信插件仓库，在「工作台开发服务」点击「启动托管」。所有会话共用一个实例，直接读写 Moon 当前数据。停止托管、关闭开发者模式或退出 Moon 时回收进程。
 - 手动启动仍可用。在插件仓库运行 `pnpm --filter @moon/workbench dev`，打开 `http://127.0.0.1:19831`。如需宿主能力，在 Moon「插件」中开启「开发者模式」，进入「开发者 → 工作台开发服务」连接该地址。实例 ID 和密钥由程序自动管理，断开连接不停止工作台。
-- 开发服务默认读取同级 `nianagent/.dev/moon/bootstrap.json` 指向的数据集。找不到时使用插件仓库自己的开发数据。自定义数据目录可用 `MOON_DATA_DIR` 指定，连接时须与 Moon 一致。
+- 开发、独立和托管启动共用 `resolveWorkbenchDataRoot()`。依次查找 `MOON_WORKBENCH_DATA_DIR` → `MOON_DATA_DIR` → 从 `MOON_WORKBENCH_PLUGIN_CONFIG` 的 `plugins` 父目录推导的数据根 → 同级 `nianagent/.dev/moon/bootstrap.json` → 当前仓库 `.dev/moon/bootstrap.json` → 已存在的同级 `nianagent/.dev/moon/data` → 当前仓库 `.dev/moon/data`。连接 Moon 时应指向同一数据根。
+- 引导文件要求 `formatVersion: 1`，`dataRoot` 为绝对路径或相对引导文件的 `data`。仅在文件不存在时继续查找，读取失败或内容非法会报错。
 - 正式启动（已构建）运行 `pnpm --filter @moon/workbench start`，浏览器打开 `http://127.0.0.1:19830`。
 - 类型与代码检查：`pnpm --filter @moon/workbench typecheck`、`pnpm --filter @moon/workbench lint`
 - 页面入口位于 `src/app/`，模块登记位于 `src/server/workbench-modules.ts`，正式产物由 `prepare-standalone.mjs` 打包为本机 standalone 归档。
@@ -39,10 +40,13 @@ if (media?.protocolVersion === 1 && media.capabilities.includes("thumbnail")) {
 }
 ```
 
-返回 `{id, executable, buildId, version, protocolVersion, capabilities, source}`。未登记或未启用返回 `null`。文件损坏、路径失效或版本探测失败抛出 `application_unavailable`，可在业务边界提示用户修复并保留其他功能。相同构建的并发调用共享版本探测。只把所需能力与业务结果传给浏览器，禁止从 HTTP 参数接受可执行路径或任意命令。
+返回 `{id, executable, buildId, version, protocolVersion, capabilities, source}`。独立和托管模式均按以下顺序发现应用。
 
-- Moon 托管或连接中使用当前启用的插件。工作台独立运行时可以继续读取同一数据目录的最后生效构建，也可通过 `MOON_APPLICATION_MEDIA_LIBRARY` 指定独立安装的 `media.exe` 绝对路径。独立程序优先，构建 ID 为 `null`。其他应用环境变量按 ID 转大写、连字符改下划线。
-- 其他本机 Node 后端可以从 `@moon/workbench-shared/native-applications.mjs` 导入同名函数，第二个参数传 `{ directory, managed }`，分别为可信的插件数据根目录和是否受 Moon 管理。工作台模块直接使用上面的服务端封装。
+1. 用户指定的绝对路径（`source: "standalone"`）。环境变量名为 `MOON_APPLICATION_` 加大写 ID，连字符换成下划线，例如 `MOON_APPLICATION_MEDIA_LIBRARY`。路径或版本探测失败时抛出 `application_unavailable`，不回退。
+2. 系统 PATH（`source: "path"`）。按绝对目录顺序查找，跳过重复路径及探测失败或协议不兼容的候选（当前要求 version 响应的 schemaVersion 和 protocolVersion 均为 1）。媒体库默认查找 `media-library.exe` 和 `media.exe`（非 Windows 去掉扩展名）。模块可用第二个参数 `{ commandNames: ["my-tool"] }` 在每个目录优先尝试自己的命令，再尝试默认命令。
+3. Moon 独占写入的 `native-applications.json`（`source: "moon"`）。连接或托管时仅允许读取已启用插件的入口，独立运行时可读取上次选择。清单读取异常或格式损坏抛出 `application_unavailable`。清单不存在、未登记或登记的程序不可用时返回 `null`。
+
+前两种来源的 `buildId` 为 `null`。只向浏览器传递所需能力和业务结果，禁止从 HTTP 参数接受可执行路径或命令名。其他本机 Node 后端可从 `@moon/workbench-shared/native-applications.mjs` 导入同名函数，传入 `{ directory, commandNames, allowMoonRegistry }`。其中 `directory` 为可信的插件数据目录绝对路径，命令名默认空数组，`allowMoonRegistry` 默认开启，仅控制最后一步。
 
 ## 本地会话事件
 

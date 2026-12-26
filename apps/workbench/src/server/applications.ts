@@ -6,12 +6,24 @@ import { activePluginConfig, connectionConfig, isWorkbenchPluginEnabled } from "
 
 export type NativeApplication = NonNullable<Awaited<ReturnType<typeof resolveNative>>>
 
-export async function resolveApplication(id: string): Promise<NativeApplication | null> {
+const STANDALONE_COMMANDS: Record<string, string[]> = {
+  "media-library":
+    process.platform === "win32"
+      ? ["media-library.exe", "media.exe"]
+      : ["media-library", "media"],
+}
+
+export async function resolveApplication(
+  id: string,
+  { commandNames = [] }: { commandNames?: string[] } = {},
+): Promise<NativeApplication | null> {
   const active = await activePluginConfig()
-  if (active && !(await isWorkbenchPluginEnabled(id))) return null
+  const allowMoonRegistry = !active || (await isWorkbenchPluginEnabled(id))
   const config = active || connectionConfig()
+  const defaults = Object.hasOwn(STANDALONE_COMMANDS, id) ? STANDALONE_COMMANDS[id] : []
   return resolveNative(id, {
-    managed: !!active,
+    allowMoonRegistry,
     directory: config ? dirname(config) : join(workbenchDataRoot(), "plugins"),
+    commandNames: [...new Set([...commandNames, ...defaults])],
   })
 }
