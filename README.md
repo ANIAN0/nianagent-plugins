@@ -37,6 +37,34 @@ Board、AGENTS.md、项目管理和 Git 仓库通过 `POST /api/{模块}/{操作
 
 发布前将独立仓库完整的 Git 提交号写入包内 `source.commit`，同步更新 `source.sha256` 并确保该提交已推送。CI 按标签中的提交号检出并校验内容。开发构建会输出不匹配的当前摘要。官方插件集拉取独立仓库并校验 Go 模块和源码资源摘要，不符时中止该次构建。更新锁文件会触发插件集重建媒体库。卸载插件保留独立媒体库的目录登记、索引、缓存和原件。
 
+## 独立 R2 / S3 上传
+
+在仓库根目录用 Node.js 24 运行 [asset-upload.mjs](scripts/asset-upload.mjs)。只上传已获授权的文件。默认模式用于公开发布。
+
+```sh
+node scripts/asset-upload.mjs ./cover.png --prefix posts/2026
+node scripts/asset-upload.mjs ./cover.png --url-only
+node scripts/asset-upload.mjs ./report.pdf --private --key reports/2026/report.pdf
+```
+
+通过环境变量或 keydex 注入凭据。两种模式共用服务根地址 `S3_ENDPOINT`（例如 `https://<account-id>.r2.cloudflarestorage.com`）和签名区域 `S3_REGION`（默认 `auto`，其他服务按实际区域设置）。使用 HTTPS，仅本机回环允许 HTTP。地址不能包含用户信息、查询参数或片段。
+
+| 配置 | 默认公开模式 | `--private` 私有模式 |
+| --- | --- | --- |
+| 存储桶 | `S3_BUCKET` | `S3_PRIVATE_BUCKET` |
+| 访问密钥 ID | `S3_ACCESS_KEY_ID` | `S3_PRIVATE_ACCESS_KEY_ID` |
+| 访问密钥 | `S3_SECRET_ACCESS_KEY` | `S3_PRIVATE_SECRET_ACCESS_KEY` |
+| 可选前缀 | `S3_PREFIX` | `S3_PRIVATE_PREFIX` |
+| 公开地址 | `S3_PUBLIC_BASE_URL` 或 `--public-base-url`，可带路径，须与 API 不同源 | 忽略公开环境变量，拒绝公开地址参数 |
+
+每次只接受一个普通文件。默认键为 `uploads/YYYY/MM/摘要前12位-清理后的文件名`，按 UTC 取年月。`--prefix` 覆盖默认前缀，`--key` 直接指定完整键，两者互斥。键和前缀按原文传入，使用单个正斜杠分段，禁止空段、点段、反斜杠和控制字符。完整键最长 1024 个 UTF-8 字节。**写入同名键可能覆盖已有对象。**
+
+成功时标准输出为 JSON，包含 `ok`、`visibility`、`url`、`uri`、`bucket`、`key`、`size`、`contentType`、`sha256`。私有模式的 `url` 为 `null`。`--url-only` 只打印一行公开链接或私有对象的 `s3://` URI。失败写入标准错误并以非零状态退出。
+
+工具用同一文件句柄读取两遍，先计算摘要，再用 SigV4 签名并通过路径式 S3 API 执行一次 PUT。上传超时 15 分钟，不跟随重定向，不自动重试，无分片续传。中断后先核对对象状态。
+
+公开链接按配置拼接，`visibility` 表示所选模式，CLI 不检查实际访问策略。请分别配置两个桶和仅限各自桶的凭据。私有桶须关闭公开域名及 `r2.dev`。Memos 附件仍由 Evework 接口管理权限。仓库只交付上传工具，不创建云端资源，本组未核验实际桶、域名或 CORS。
+
 ## 发布官方插件集
 
 维护者给准备发布的提交打一个 catalog-v主.次.修订 标签并推送。GitHub Actions 在 Windows x64 上安装锁定的依赖，首次构建全部登记制品，后续按路径和公共构建输入重建受影响的 Web、后端和共享工作台，未变条目继续指向原公开附件，全部成功后公开一个 Release。每个包保留独立的构建标识和下载附件，同名插件的前后端使用不同文件名。构建使用 vendor/ 中固定版本的 SDK 分发包，pnpm-lock.yaml 锁定其完整性。升级 SDK 时，从核心仓库的 packages/plugin-sdk 打包新版本，同步更新插件依赖和锁文件。
