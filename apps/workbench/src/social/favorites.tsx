@@ -13,6 +13,12 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/ui/dialog"
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuGroup,
+  DropdownMenuTrigger,
+} from "@/ui/dropdown-menu"
 import { Skeleton } from "@/ui/skeleton"
 import { Tabs, TabsList, TabsTrigger } from "@/ui/tabs"
 import {
@@ -27,6 +33,7 @@ import {
 } from "@/ui/alert-dialog"
 import { notifyToast } from "@/workbench/plugin-client"
 import { MediaThumbnail, PostDetailSheet } from "./dialogs"
+import { useArchiveTransfer } from "./use-archive-transfer"
 import {
   api,
   canDownloadPost,
@@ -304,6 +311,7 @@ function AccountFavorites({
   const downloading = tasks.find((j) => j.kind === "download_favorites")
   const removed = filter === "removed"
   const ready = account.state === "ready" || account.state === "rate_limited"
+  const transfer = useArchiveTransfer()
   const rows = data?.posts ?? []
   const ids = removed ? [] : rows.filter(pending).map((p) => p.id)
   const all = ids.every((id) => selected.includes(id))
@@ -376,6 +384,7 @@ function AccountFavorites({
   return (
     <div className="relative min-h-0 flex-1 overflow-y-auto overscroll-contain">
       <div className="sticky top-0 z-10 max-h-[45dvh] overflow-y-auto bg-card">
+        {transfer.status}
         {account.platform !== "weibo" && (
           <p className="px-4 pt-2 text-xs text-muted-foreground">
             {account.platform === "x"
@@ -616,6 +625,22 @@ function AccountFavorites({
                     >
                       <FolderOpen />
                     </Button>
+                  )}
+                  {p.assetsTotal > 0 && p.assetsCompleted === p.assetsTotal && (
+                    <DropdownMenu>
+                      <DropdownMenuTrigger
+                        render={
+                          <Button size="xs" variant="outline" disabled={busy}>
+                            发送到
+                          </Button>
+                        }
+                      />
+                      <DropdownMenuContent align="end">
+                        <DropdownMenuGroup>
+                          {transfer.menuItems(p)}
+                        </DropdownMenuGroup>
+                      </DropdownMenuContent>
+                    </DropdownMenu>
                   )}
                   {!removed && pending(p) && (
                     <Button
