@@ -1,6 +1,7 @@
 import {
   resourceRefSchema as skillResourceRefSchema,
   resourcePurposeSchema,
+  resourceResolutionSchema,
 } from "../../resource-schema.mjs"
 // @ts-check
 import {
@@ -119,7 +120,21 @@ export const skillCapabilityOperations = {
     },
     output: {
       type: "object",
-      additionalProperties: true,
+      properties: {
+        ref: skillResourceRefSchema,
+        kind: { type: "string", enum: ["authored", "external"] },
+        skill: { type: "object" },
+        pagePath: { type: "string" },
+        files: { type: "array", items: { type: "string" } },
+        file: { type: "string" },
+        binary: { type: "boolean" },
+        content: { type: "string" },
+        compiledMd: { type: "string" },
+        assets: { type: "array", items: { type: "string" } },
+        blocks: { type: "array", items: { type: "object" } },
+      },
+      required: ["ref", "kind", "skill", "pagePath"],
+      additionalProperties: false,
     },
     readOnly: true,
     module: "Moon Skill 工作台",
@@ -198,10 +213,7 @@ export const skillCapabilityOperations = {
       required: ["ref", "purpose"],
       additionalProperties: false,
     },
-    output: {
-      type: "object",
-      additionalProperties: true,
-    },
+    output: resourceResolutionSchema,
     readOnly: true,
     timeoutMs: 60000,
   },

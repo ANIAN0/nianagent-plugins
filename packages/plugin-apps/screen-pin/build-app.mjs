@@ -1,4 +1,4 @@
-import {resourceRefSchema,resourcePurposeSchema} from "../../workbench-shared/src/resource-schema.mjs"
+import {resourceRefSchema,resourcePurposeSchema,resourceResolutionSchema} from "../../workbench-shared/src/resource-schema.mjs"
 import { execFileSync } from "node:child_process"
 import { mkdirSync, readdirSync } from "node:fs"
 import { join } from "node:path"
@@ -10,7 +10,7 @@ export const operations = {
     readOnly:true,
     remote:false,
     input:{type:"object",properties:{ref:resourceRefSchema,purpose:resourcePurposeSchema},required:["ref","purpose"],additionalProperties:false},
-    output:{type:"object",additionalProperties:true},
+    output: resourceResolutionSchema,
   },
   triggerCapture: {
     title: "触发截图或贴图动作",

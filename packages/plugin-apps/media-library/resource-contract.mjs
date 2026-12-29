@@ -1,6 +1,7 @@
 import {
   resourceRefSchema,
   resourcePurposeSchema,
+  resourceResolutionSchema,
 } from "../../workbench-shared/src/resource-schema.mjs"
 import { RESOURCE_RESOLVE_STATUSES } from "../../workbench-shared/src/resource-ref.mjs"
 import {
@@ -138,10 +139,7 @@ export const mediaCapabilityOperations = {
       required: ["ref", "purpose"],
       additionalProperties: false,
     },
-    output: {
-      type: "object",
-      additionalProperties: true,
-    },
+    output: resourceResolutionSchema,
     readOnly: true,
     timeoutMs: 600000,
   },

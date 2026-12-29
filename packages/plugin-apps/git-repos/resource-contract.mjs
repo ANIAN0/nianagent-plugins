@@ -1,6 +1,7 @@
 import {
   resourceRefSchema as gitReposResourceRefSchema,
   resourcePurposeSchema,
+  resourceResolutionSchema,
 } from "../../workbench-shared/src/resource-schema.mjs"
 
 // @ts-check
@@ -47,10 +48,7 @@ export const gitReposCapabilityOperations = {
       required: ["ref", "purpose"],
       additionalProperties: false,
     },
-    output: {
-      type: "object",
-      additionalProperties: true,
-    },
+    output: resourceResolutionSchema,
     readOnly: true,
     timeoutMs: 30000,
   },

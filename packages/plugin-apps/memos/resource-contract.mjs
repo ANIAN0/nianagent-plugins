@@ -1,6 +1,7 @@
 import {
   resourceRefSchema as memoResourceRefSchema,
   resourcePurposeSchema,
+  resourceResolutionSchema,
 } from "../../workbench-shared/src/resource-schema.mjs"
 import { isResourceRef } from "../../workbench-shared/src/resource-ref.mjs"
 // @ts-check
@@ -85,7 +86,20 @@ export const memosCapabilityOperations = {
     },
     output: {
       type: "object",
-      additionalProperties: true,
+      properties: {
+        items: {
+          type: "array",
+          items: {
+            type: "object",
+            properties: { ref: memoResourceRefSchema, memo: { type: "object" } },
+            required: ["ref", "memo"],
+            additionalProperties: false,
+          },
+        },
+        nextPageToken: { type: "string" },
+      },
+      required: ["items", "nextPageToken"],
+      additionalProperties: false,
     },
     readOnly: true,
     module: "Memos 插件",
@@ -107,10 +121,7 @@ export const memosCapabilityOperations = {
       required: ["ref", "purpose"],
       additionalProperties: false,
     },
-    output: {
-      type: "object",
-      additionalProperties: true,
-    },
+    output: resourceResolutionSchema,
     readOnly: true,
     timeoutMs: 60000,
   },

@@ -195,7 +195,106 @@
         },
         "output": {
           "type": "object",
-          "additionalProperties": true
+          "properties": {
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "ref": {
+                    "type": "object",
+                    "properties": {
+                      "version": {
+                        "type": "integer",
+                        "enum": [
+                          1
+                        ]
+                      },
+                      "provider": {
+                        "type": "string",
+                        "pattern": "^[a-z][a-z0-9-]{0,63}$",
+                        "maxLength": 64
+                      },
+                      "kind": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 128,
+                        "pattern": "\\S"
+                      },
+                      "id": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 2048,
+                        "pattern": "\\S"
+                      },
+                      "revision": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 512,
+                        "pattern": "\\S"
+                      },
+                      "snapshot": {
+                        "type": "object",
+                        "properties": {
+                          "title": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 512,
+                            "pattern": "\\S"
+                          },
+                          "mimeType": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 256,
+                            "pattern": "\\S"
+                          },
+                          "thumbnail": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "title"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "required": [
+                      "version",
+                      "provider",
+                      "kind",
+                      "id"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "draft": {
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "ref",
+                  "draft"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "complete": {
+              "type": "boolean",
+              "description": "本页是否完整"
+            },
+            "nextCursor": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "下一页 keyset 游标"
+            }
+          },
+          "required": [
+            "items",
+            "complete",
+            "nextCursor"
+          ],
+          "additionalProperties": false
         },
         "readOnly": true,
         "module": "Moon 笔记工作台",
@@ -228,7 +327,136 @@
         },
         "output": {
           "type": "object",
-          "additionalProperties": true
+          "properties": {
+            "versionId": {
+              "type": "string",
+              "description": "实际版本标识"
+            },
+            "revision": {
+              "type": "string",
+              "description": "正文修订标识"
+            },
+            "current": {
+              "type": "boolean",
+              "description": "是否当前内容"
+            },
+            "openUrl": {
+              "type": "string",
+              "description": "文档入口"
+            },
+            "sequence": {
+              "type": "integer",
+              "description": "版本序号"
+            },
+            "kind": {
+              "type": "string",
+              "description": "内容类型"
+            },
+            "rawMarkdown": {
+              "type": "string",
+              "description": "markdown：原文"
+            },
+            "blocks": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              },
+              "description": "markdown：冻结块投影"
+            },
+            "canvas": {
+              "type": "object",
+              "description": "board：规范化画布（nodes/edges）"
+            },
+            "manifest": {
+              "type": "object",
+              "description": "ui：路由清单（routes）"
+            },
+            "files": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "description": "包内文件路径"
+              }
+            },
+            "reviewRevision": {
+              "type": "integer",
+              "description": "审阅修订号"
+            },
+            "ref": {
+              "type": "object",
+              "properties": {
+                "version": {
+                  "type": "integer",
+                  "enum": [
+                    1
+                  ]
+                },
+                "provider": {
+                  "type": "string",
+                  "pattern": "^[a-z][a-z0-9-]{0,63}$",
+                  "maxLength": 64
+                },
+                "kind": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128,
+                  "pattern": "\\S"
+                },
+                "id": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 2048,
+                  "pattern": "\\S"
+                },
+                "revision": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 512,
+                  "pattern": "\\S"
+                },
+                "snapshot": {
+                  "type": "object",
+                  "properties": {
+                    "title": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 512,
+                      "pattern": "\\S"
+                    },
+                    "mimeType": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 256,
+                      "pattern": "\\S"
+                    },
+                    "thumbnail": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "title"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "required": [
+                "version",
+                "provider",
+                "kind",
+                "id"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "versionId",
+            "sequence",
+            "kind",
+            "files",
+            "reviewRevision",
+            "ref"
+          ],
+          "additionalProperties": false
         },
         "readOnly": true,
         "module": "Moon 笔记工作台",
@@ -379,7 +607,140 @@
         },
         "output": {
           "type": "object",
-          "additionalProperties": true
+          "properties": {
+            "ref": {
+              "type": "object",
+              "properties": {
+                "version": {
+                  "type": "integer",
+                  "enum": [
+                    1
+                  ]
+                },
+                "provider": {
+                  "type": "string",
+                  "pattern": "^[a-z][a-z0-9-]{0,63}$",
+                  "maxLength": 64
+                },
+                "kind": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128,
+                  "pattern": "\\S"
+                },
+                "id": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 2048,
+                  "pattern": "\\S"
+                },
+                "revision": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 512,
+                  "pattern": "\\S"
+                },
+                "snapshot": {
+                  "type": "object",
+                  "properties": {
+                    "title": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 512,
+                      "pattern": "\\S"
+                    },
+                    "mimeType": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 256,
+                      "pattern": "\\S"
+                    },
+                    "thumbnail": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "title"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "required": [
+                "version",
+                "provider",
+                "kind",
+                "id"
+              ],
+              "additionalProperties": false
+            },
+            "purpose": {
+              "type": "string",
+              "enum": [
+                "preview",
+                "read",
+                "attach",
+                "open"
+              ]
+            },
+            "status": {
+              "type": "string",
+              "enum": [
+                "available",
+                "moved",
+                "missing",
+                "disabled",
+                "modified",
+                "ambiguous",
+                "offline",
+                "error"
+              ]
+            },
+            "message": {
+              "type": "string"
+            },
+            "path": {
+              "type": "string"
+            },
+            "url": {
+              "type": "string"
+            },
+            "mimeType": {
+              "type": "string"
+            },
+            "size": {
+              "type": "number"
+            },
+            "width": {
+              "type": "number"
+            },
+            "height": {
+              "type": "number"
+            },
+            "sha256": {
+              "type": "string"
+            },
+            "candidates": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "data": {
+              "type": [
+                "string",
+                "object"
+              ]
+            },
+            "meta": {
+              "type": "object"
+            }
+          },
+          "required": [
+            "ref",
+            "purpose",
+            "status"
+          ],
+          "additionalProperties": false
         },
         "readOnly": true,
         "timeoutMs": 60000

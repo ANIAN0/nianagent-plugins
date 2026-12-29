@@ -1,6 +1,7 @@
 import {
   resourceRefSchema as fileResourceRefSchema,
   resourcePurposeSchema,
+  resourceResolutionSchema,
 } from "../../workbench-shared/src/resource-schema.mjs"
 import { isResourceRef } from "../../workbench-shared/src/resource-ref.mjs"
 // @ts-check
@@ -69,7 +70,14 @@ export const fileCapabilityOperations = {
     },
     output: {
       type: "object",
-      additionalProperties: true,
+      properties: {
+        ...resourceResolutionSchema.properties,
+        requested: { type: "boolean" },
+        requestedPath: { type: "string" },
+        name: { type: "string" },
+      },
+      required: ["ref", "requested"],
+      additionalProperties: false,
     },
     readOnly: false,
     module: "文件工作栏",
@@ -91,10 +99,7 @@ export const fileCapabilityOperations = {
       required: ["ref", "purpose"],
       additionalProperties: false,
     },
-    output: {
-      type: "object",
-      additionalProperties: true,
-    },
+    output: resourceResolutionSchema,
     readOnly: true,
     timeoutMs: 30000,
   },

@@ -1,6 +1,8 @@
+import { noteOperations } from "../../workbench-shared/src/plugins/notes-workbench/tool-catalog.mjs"
 import {
   resourceRefSchema as noteResourceRefSchema,
   resourcePurposeSchema,
+  resourceResolutionSchema,
 } from "../../workbench-shared/src/resource-schema.mjs"
 import { isResourceRef } from "../../workbench-shared/src/resource-ref.mjs"
 // @ts-check
@@ -80,6 +82,9 @@ export function buildNotesPagePath({
   return `/notes${searchStr ? `?${searchStr}` : ""}${hashStr ? `#v2?${hashStr}` : ""}`
 }
 
+const versionOutput = noteOperations.v2_read_version.output.properties.value
+const listOutput = noteOperations.v2_list_drafts.output.properties.value
+
 export const notesCapabilityOperations = {
   notesList: {
     title: "列出笔记文档并返回标准 ResourceRef",
@@ -95,8 +100,19 @@ export const notesCapabilityOperations = {
       additionalProperties: false,
     },
     output: {
-      type: "object",
-      additionalProperties: true,
+      ...listOutput,
+      properties: {
+        ...listOutput.properties,
+        items: {
+          type: "array",
+          items: {
+            type: "object",
+            properties: { ref: noteResourceRefSchema, draft: { type: "object" } },
+            required: ["ref", "draft"],
+            additionalProperties: false,
+          },
+        },
+      },
     },
     readOnly: true,
     module: "Moon 笔记工作台",
@@ -118,8 +134,9 @@ export const notesCapabilityOperations = {
       additionalProperties: false,
     },
     output: {
-      type: "object",
-      additionalProperties: true,
+      ...versionOutput,
+      properties: { ...versionOutput.properties, ref: noteResourceRefSchema },
+      required: [...versionOutput.required, "ref"],
     },
     readOnly: true,
     module: "Moon 笔记工作台",
@@ -171,10 +188,7 @@ export const notesCapabilityOperations = {
       required: ["ref", "purpose"],
       additionalProperties: false,
     },
-    output: {
-      type: "object",
-      additionalProperties: true,
-    },
+    output: resourceResolutionSchema,
     readOnly: true,
     timeoutMs: 60000,
   },
