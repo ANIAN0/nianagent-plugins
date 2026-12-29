@@ -383,6 +383,17 @@
             }
           },
           {
+            "name": "workspaces",
+            "description": "读取注册项目名录，供创作项目按需关联 projectId。读取失败时返回 available=false 和 error。",
+            "effect": "read",
+            "inputSchema": {
+              "type": "object",
+              "properties": {},
+              "required": [],
+              "additionalProperties": false
+            }
+          },
+          {
             "name": "media_status",
             "description": "查询媒体库 ID 和能力。",
             "effect": "read",
@@ -395,7 +406,7 @@
           },
           {
             "name": "search_assets",
-            "description": "分页搜索可用的图片素材。",
+            "description": "分页搜索可用的图片或视频素材。",
             "effect": "read",
             "inputSchema": {
               "type": "object",
@@ -408,6 +419,13 @@
                 },
                 "cursor": {
                   "type": "string"
+                },
+                "mediaType": {
+                  "type": "string",
+                  "enum": [
+                    "image",
+                    "video"
+                  ]
                 }
               },
               "required": [
@@ -798,7 +816,7 @@
           },
           {
             "name": "upload",
-            "description": "保存记录并上传 JPEG、PNG 或 WebP。图片 src 使用 blob: 开头的唯一键，与 files 对应。",
+            "description": "保存记录并上传 JPEG、PNG、WebP 图片或 MP4、WebM、MOV 视频。素材 src 使用 blob: 开头的唯一键，与 files 对应。",
             "effect": "write",
             "inputSchema": {
               "type": "object",
@@ -986,7 +1004,7 @@
           },
           {
             "name": "select_assets",
-            "description": "按搜索结果登记素材，返回可写入 photos 的 src。",
+            "description": "按搜索结果登记图片或视频素材，返回可写入 photos/outputs 的 src。",
             "effect": "write",
             "inputSchema": {
               "type": "object",
@@ -1008,6 +1026,13 @@
                   "items": {
                     "type": "string"
                   }
+                },
+                "mediaType": {
+                  "type": "string",
+                  "enum": [
+                    "image",
+                    "video"
+                  ]
                 }
               },
               "required": [
