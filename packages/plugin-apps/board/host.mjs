@@ -112,7 +112,8 @@ export async function activate(host) {
   };
 
   const assertWritable = () => {
-    if (config.readOnly) throw new Error("Board 当前处于只读模式，已拒绝写入操作。");
+    if (config.readOnly)
+      throw Object.assign(new Error("Board 当前处于只读模式，已拒绝写入操作。"), { status: 403 });
   };
 
   const listChannelsData = async () => {
@@ -179,7 +180,7 @@ export async function activate(host) {
   const postMessageData = async (input, action = "post_message") => {
     assertWritable();
     const text = String(input?.text || "").trim();
-    if (!text) throw new Error("消息正文不能为空。");
+    if (!text) throw Object.assign(new Error("消息正文不能为空。"), { status: 400 });
     const channel = normalizeName(input?.channel, config.defaultChannel);
     const handle = actorHandle(input?.actor);
     const created = await handle.post(channel, {
@@ -194,7 +195,7 @@ export async function activate(host) {
   const createTaskData = async (input, action = "create_task") => {
     assertWritable();
     const text = String(input?.text || "").trim();
-    if (!text) throw new Error("任务描述不能为空。");
+    if (!text) throw Object.assign(new Error("任务描述不能为空。"), { status: 400 });
     const channel = normalizeName(input?.channel, config.defaultChannel);
     const handle = actorHandle(input?.actor);
     const created = await handle.tasks.create(channel, {
@@ -249,7 +250,7 @@ export async function activate(host) {
       assertWritable();
       const handle = actorHandle(input?.actor);
       const text = input.text.trim();
-      if (!text) throw new Error("回复不能为空。");
+      if (!text) throw Object.assign(new Error("回复不能为空。"), { status: 400 });
       const created = await handle.reply(input.threadId, {
         text,
         ...(input.clientId ? { id: input.clientId } : {}),

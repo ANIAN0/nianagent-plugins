@@ -9,6 +9,7 @@ import {
   int,
   str,
   clientId,
+  channelName,
   settingsSchema,
   boardOperations,
 } from "../../../../packages/plugin-apps/board/contract.mjs";
@@ -30,7 +31,7 @@ export async function resolveSettings(settings) {
 }
 
 const target = str("页面打开时的配置标识");
-const channel = str("频道", { minLength: 1 });
+const channel = channelName("频道");
 const threadId = str("根消息 ID", { minLength: 1 });
 const cursor = str("事件或分页游标", { minLength: 1 });
 const limit = int("每页条数", 1, 100);

@@ -173,6 +173,10 @@ export function composeProject(current, previous, snippets, ids, resolution) {
       content += group.join(eol + eol)
     } else if (source.startsWith(eol + eol, cursor)) {
       cursor += 2 * eol.length
+    } else if (cursor + eol.length === source.length && source.endsWith(eol)) {
+      // The final line ending belongs to the removed segment. Keeping it
+      // would insert a blank line before each replacement template.
+      cursor += eol.length
     }
   }
   content += source.slice(cursor)

@@ -183,6 +183,8 @@ export function Discussions({
   const [search, setSearch] = useState("");
   const [history, setHistory] = useState<History>();
   const [thread, setThread] = useState<Thread>();
+  const discussionChannel =
+    thread?.root.channel ?? data.tasks.find((task) => task.id === id)?.channel ?? channel;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [pages, setPages] = useState(1);
@@ -242,7 +244,7 @@ export function Discussions({
         <DialogHeader>
           <DialogTitle>{id ? "讨论 #" + id : "历史讨论"}</DialogTitle>
           <DialogDescription className="wrap-anywhere">
-            #{thread?.root.channel ?? channel}
+            #{discussionChannel}
           </DialogDescription>
         </DialogHeader>
         {!id && (

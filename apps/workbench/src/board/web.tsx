@@ -193,7 +193,7 @@ export default function Page() {
       {warning}
       <div className="flex flex-wrap items-center gap-2">
         <h2 className="min-w-0 text-base font-semibold wrap-anywhere">{config.boardName}</h2>
-        <Badge variant="outline">频道 {data.channels.length}</Badge>
+        <Badge variant="outline">频道 {channels.length}</Badge>
         <Badge variant="secondary">未结束任务 {data.open}</Badge>
         {config.readOnly && <Badge variant="destructive">只读</Badge>}
         <div className="ml-auto flex gap-2">

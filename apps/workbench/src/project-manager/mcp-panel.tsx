@@ -229,16 +229,15 @@ export const McpPanel = forwardRef<
                   const client = row.client;
                   const rowKey = row.path + ":" + row.name;
                   const verified = verifyMap[rowKey];
-                  const statusDot = verified
-                    ? verified.error
-                      ? "bg-destructive"
-                      : "bg-emerald-500"
-                    : "bg-muted-foreground/40";
-                  const statusLabel = verified
-                    ? verified.error
-                      ? "验证失败"
-                      : verified.state || "已连通"
-                    : "未验证";
+                  const connected = verified?.state === "connected" && !verified.error;
+                  const statusDot = !verified
+                    ? "bg-muted-foreground/40"
+                    : connected ? "bg-emerald-500" : "bg-destructive";
+                  const statusLabel = !verified
+                    ? "未验证"
+                    : connected
+                      ? "已连通"
+                      : verified.state === "needs-auth" ? "需要授权" : "验证失败";
                   const statusTooltip = verified
                     ? [verified.state, verified.testedAt, verified.error]
                         .filter(Boolean)
@@ -267,7 +266,7 @@ export const McpPanel = forwardRef<
                         <div
                           title={statusTooltip}
                           className={
-                            verified?.error
+                            verified && !connected
                               ? "flex items-center gap-1.5 text-xs text-destructive"
                               : "flex items-center gap-1.5 text-xs text-muted-foreground"
                           }
