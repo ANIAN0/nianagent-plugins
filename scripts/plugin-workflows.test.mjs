@@ -28,7 +28,12 @@ test("同名 MCP 按来源预览，拒绝过期版本，落盘保留变量引用
     return [state,previewId];
   }
   const [local]=await preview("definition");
-  assert.match(local.files[0].after,/local\.js/);
+  const localConfig = local.files.find(item => item.file === ".codex/config.toml");
+  assert.ok(localConfig, "预览应包含 Codex 配置");
+  assert.match(localConfig.after,/local\.js/);
+  const ignore = local.files.find(item => item.file === ".gitignore");
+  assert.ok(ignore, "预览应包含项目忽略规则");
+  assert.match(ignore.after, /^\/\.codex\/config\.toml$/m);
   const stale=await preview("moon");
   server.revision++;
   server.configuration.url += "?project=demo";
