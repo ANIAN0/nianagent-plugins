@@ -33,6 +33,7 @@ import {
   isSupportedMediaFile,
   isVideoFile,
   Picture,
+  Text,
   Upload,
   useLocalPhotos,
 } from "./controls"
@@ -1008,6 +1009,15 @@ export function Studio({
 
           {externalHandoff ? (
             <div className="grid gap-2">
+              {f.provider === "手动" && (
+                <Text
+                  f={f}
+                  set={updateFields}
+                  k="model"
+                  title="模型"
+                  placeholder="填写外部工具使用的模型名称"
+                />
+              )}
               <div className="grid grid-cols-2 gap-1.5">
                 <Button
                   size="sm"
@@ -1262,7 +1272,8 @@ export function Studio({
         <RecipeSave
           draft={current}
           items={items}
-          commit={commit}
+          busy={busy}
+          commit={(item) => commit(item, () => show(""))}
           problem={problem}
           close={() => show("")}
         />

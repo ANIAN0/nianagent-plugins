@@ -631,15 +631,13 @@ export function Detail({ r, w }: { r: Item; w: W }) {
                 <Choose
                   label="历史版本"
                   value={"v" + (version + 1)}
-                  options={versions.map((_, i) => "v" + (i + 1))}
+                  options={versions.slice(0, -1).map((_, i) => "v" + (i + 1))}
                   change={(k) => v(+k.slice(1) - 1)}
                 />
               </Field>
               <Diff
-                values={[
-                  versions[version],
-                  { ...r.fields, _name: r.name, _note: r.note },
-                ]}
+                values={[versions[version], versions[versions.length - 1]]}
+                labels={["v" + (version + 1), "v" + versions.length + "（当前）"]}
               />
             </>
           )}

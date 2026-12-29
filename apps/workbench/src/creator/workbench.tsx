@@ -304,7 +304,7 @@ export function Creator() {
           )}
           <button
             className="creator-nav"
-            aria-current={dir === path && !library}
+            aria-current={dir === path}
             title={path}
             onClick={() => navigate(path)}
           >
@@ -425,7 +425,7 @@ export function Creator() {
           <div className="mt-auto border-t border-border pt-2">
             <button
               className="creator-nav"
-              aria-current={library === "templates"}
+              aria-current={!dir && library === "templates"}
               onClick={() => navigate("", "templates")}
             >
               <Library />
@@ -433,7 +433,7 @@ export function Creator() {
             </button>
             <button
               className="creator-nav"
-              aria-current={library === "resources"}
+              aria-current={!dir && library === "resources"}
               onClick={() => navigate("", "resources")}
             >
               <Images />

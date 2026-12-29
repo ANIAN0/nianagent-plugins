@@ -229,12 +229,14 @@ export function Projects({
 export function RecipeSave({
   draft,
   items,
+  busy,
   close,
   commit,
   problem,
 }: {
   draft: Item
   items: Item[]
+  busy: boolean
   close: () => void
   commit: (i: Item) => void
   problem: string
@@ -279,7 +281,7 @@ export function RecipeSave({
       {problem && <p className="text-destructive">{problem}</p>}
       <Action
         active
-        disabled={!v.name.trim()}
+        disabled={busy || !v.name.trim()}
         on={() => {
           const x = recipeFrom(draft, v.name, v.type === "模板")
           if (source && mode === "保存新版本") {
@@ -289,7 +291,7 @@ export function RecipeSave({
           commit({ ...x, note: v.note || "" })
         }}
       >
-        保存方案
+        {busy ? "保存中…" : "保存方案"}
       </Action>
     </Modal>
   )

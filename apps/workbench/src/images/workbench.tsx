@@ -881,7 +881,12 @@ export function ImageWorkbench() {
               busy={busy}
               after={(i) => {
                 if (page === "reference") visitReference(i.id)
-                else if (page === "studio") setStudioAsset(i)
+                else if (page === "studio") {
+                  // Saving an output to the library must not change the run's inputs.
+                  if (editor.photos.some((photo) => photo.origin))
+                    notify("成片已存为参考素材")
+                  else setStudioAsset(i)
+                }
               }}
             />
           ) : editor?.kind === "prompt" ? (

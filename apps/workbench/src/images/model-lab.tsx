@@ -300,7 +300,7 @@ export function Lab({ items, list, close, persist, busy, problem }: Props) {
     </Modal>
   )
 }
-export function Diff({ values }: { values: Fields[] }) {
+export function Diff({ values, labels }: { values: Fields[]; labels?: string[] }) {
   const [only, filter] = useState(true)
   const rows = Object.entries({
     ...keys,
@@ -324,6 +324,8 @@ export function Diff({ values }: { values: Fields[] }) {
     models: "支持模型",
     _name: "名称",
     _note: "说明",
+    scene: "适用场景",
+    issues: "已知问题",
     reason: "版本说明",
   }).filter(([k]) => values.some((v) => v[k]))
   return (
@@ -342,7 +344,7 @@ export function Diff({ values }: { values: Fields[] }) {
             <tr>
               <th>参数</th>
               {values.map((_, i) => (
-                <th key={i}>方案 {i + 1}</th>
+                <th key={i}>{labels?.[i] ?? `方案 ${i + 1}`}</th>
               ))}
             </tr>
           </thead>

@@ -374,7 +374,7 @@ export function Preview({
         <Button variant="ghost" size="sm" onClick={onManage}>
           管理目录
         </Button>
-        {notice && (
+        {notice && !post.stale && post.images.length > 0 && (
           <span role="status" className="max-h-20 overflow-auto wrap-anywhere">
             {notice}
           </span>
