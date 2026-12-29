@@ -166,7 +166,7 @@ export async function discoverAntigravitySessions(
         nativeId,
         brainDir: sessionBrainDir,
         sourcePath: transcriptPath,
-        sourceVersion: `p${PARSER_VERSION}:${Math.floor(st.mtimeMs)}:${st.size}:${sha256Short(artSig, 8)}`,
+        sourceVersion: `p${PARSER_VERSION}:${Math.floor(st.mtimeMs)}:${st.size}:${sha256Short(artSig, 8)}:time2`,
         sizeBytes: st.size,
         artifactFiles,
       })
@@ -275,14 +275,17 @@ export async function parseAntigravitySession(
     }
   }
 
+  const fileTime = new Date(Number(item.sourceVersion.split(":")[1])).toISOString()
   let firstTimestamp = ""
   let lastTimestamp = ""
   let cwdHint = ""
 
   for (const step of steps) {
-    const ts = step.created_at || new Date().toISOString()
-    if (!firstTimestamp) firstTimestamp = ts
-    lastTimestamp = ts
+    if (step.created_at) {
+      firstTimestamp ||= step.created_at
+      lastTimestamp = step.created_at
+    }
+    const ts = lastTimestamp || fileTime
 
     if (step.source === "USER_EXPLICIT" || step.type === "USER_INPUT") {
       flushTurn()
@@ -454,8 +457,8 @@ export async function parseAntigravitySession(
       projectName: deriveProjectName(cwdHint),
       gitBranch: "",
       parentSessionId: "",
-      startedAt: firstTimestamp || new Date().toISOString(),
-      updatedAt: lastTimestamp || firstTimestamp || new Date().toISOString(),
+      startedAt: firstTimestamp || fileTime,
+      updatedAt: lastTimestamp || fileTime,
       turnCount: turns.length,
       messageCount: messages.length,
       toolCallCount: toolCalls.length,
@@ -664,6 +667,7 @@ export async function parseAntigravityL0(
 
   const recentTurnsSnapshot = state.cur ? [...state.recentTurns, state.cur] : state.recentTurns
   const mtimeMs = Number(item.sourceVersion.split(":")[1] || 0)
+  const fileTime = new Date(mtimeMs).toISOString()
   const recentlyModified = mtimeMs > 0 && Date.now() - mtimeMs < 120_000
   const status: "idle" | "running" | "completed" =
     recentlyModified && (state.lastStepRunning || state.lastStepIsUser)
@@ -685,8 +689,8 @@ export async function parseAntigravityL0(
     projectName: deriveProjectName(state.cwdHint),
     gitBranch: "",
     parentSessionId: "",
-    startedAt: state.firstTimestamp || new Date().toISOString(),
-    updatedAt: state.lastTimestamp || state.firstTimestamp || new Date().toISOString(),
+    startedAt: state.firstTimestamp || fileTime,
+    updatedAt: state.lastTimestamp || fileTime,
     turnCount: recentTurnsSnapshot.length,
     messageCount: 0,
     toolCallCount: 0,

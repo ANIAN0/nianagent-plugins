@@ -200,6 +200,7 @@ export function TranscriptReader({
   }, [changeSeq])
   const requestKey = JSON.stringify([id, start, anchor, search, rev])
   const busy = completion.key !== requestKey || loadingMore
+  const searching = find.trim() !== search || completion.key !== requestKey
   const error = completion.key === requestKey ? completion.error : ""
   const path = "/api/sessions/library"
   const [downloading, setDownloading] = useState(false)
@@ -537,7 +538,7 @@ export function TranscriptReader({
     <section className="session-reader flex min-h-0 min-w-0 flex-1 flex-col bg-card">
       <header className="session-masthead shrink-0 border-b bg-card px-3 py-2 sm:px-7 sm:py-4">
         <div className="flex flex-wrap items-start justify-between gap-3">
-          <div className="min-w-0 flex-1">
+          <div className="min-w-0 grow basis-64">
             <div className="flex flex-wrap items-center gap-2.5">
               <h2
                 ref={titleRef}
@@ -809,10 +810,12 @@ export function TranscriptReader({
               ))}
             </div>
           )}
-          {search && page && (
+          {find.trim() && page && (!error || searching) && (
             <div className="flex items-center gap-2 border-b bg-muted/25 px-5 py-1.5 text-xs text-muted-foreground sm:px-7">
-              <span>{page.matches.length} 条匹配消息</span>
-              {page.matches.length > 0 && (
+              <span role="status">
+                {searching ? "正在查找…" : `${page.matches.length} 条匹配消息`}
+              </span>
+              {!searching && page.matches.length > 0 && (
                 <>
                   <Button
                     size="xs"
