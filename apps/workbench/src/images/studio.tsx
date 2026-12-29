@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react"
+import { useEffect, useEffectEvent, useMemo, useState } from "react"
 import {
   ArrowLeft,
   ArrowRight,
@@ -216,11 +216,14 @@ export function Studio({
     setPickerQuery("")
   }
 
+  const acceptAsset = useEffectEvent((asset: Item) => {
+    applySource(asset)
+    consumeIncomingAsset?.()
+  })
   useEffect(() => {
     if (!incomingAsset) return
     const frame = requestAnimationFrame(() => {
-      applySource(incomingAsset)
-      consumeIncomingAsset?.()
+      acceptAsset(incomingAsset)
     })
     return () => cancelAnimationFrame(frame)
   }, [incomingAsset])
@@ -540,13 +543,6 @@ export function Studio({
   const canResumeWeb =
     hasHttpLink && (!webHome || (conversationLink.startsWith(webHome) && conversationLink !== webHome))
   const externalHandoff = isExternalHandoff(f)
-  const externalLabel =
-    f.provider === "GPT" || f.provider === "Gemini"
-      ? f.provider
-      : f.provider && f.provider !== "手动"
-        ? f.provider
-        : "外部工具"
-
   const activeRunIndex = activeRunId
     ? allRuns.findIndex((r) => r.id === activeRunId)
     : -1

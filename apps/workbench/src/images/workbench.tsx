@@ -11,7 +11,7 @@ import { ModelEditor } from "./model-fields"
 
 import { References } from "./references"
 import { ReferenceEditor } from "./reference-editor"
-import { Suspense, lazy, useEffect, useRef, useState } from "react"
+import { Suspense, lazy, useEffect, useEffectEvent, useRef, useState } from "react"
 import { Plus, RotateCcw, X } from "lucide-react"
 import { Button } from "@/ui/button"
 
@@ -273,13 +273,16 @@ export function ImageWorkbench() {
       window.removeEventListener("hashchange", route)
     }
   }, [])
+  const collectionState = useEffectEvent(() => ({ loaded, rows }))
+  const presetPage = page === "preset"
   useEffect(() => {
     if (!ready) return
     const controller = new AbortController()
+    const { loaded, rows } = collectionState()
     const histories =
-      page === "training"
+      scope === "training"
         ? []
-        : page === "preset"
+        : presetPage
           ? ["asset", "preset", "recipe", "prompt"]
           : ["recipe", "prompt"]
     Promise.all([
@@ -321,7 +324,7 @@ export function ImageWorkbench() {
         }
       })
     return () => controller.abort()
-  }, [ready, retry, scope, page === "preset"])
+  }, [ready, retry, scope, presetPage])
   const items = inCollection(rows || [], scope)
   if (scope === "active") items.push(...presets)
   function persist(changes: Item[], done?: () => void) {

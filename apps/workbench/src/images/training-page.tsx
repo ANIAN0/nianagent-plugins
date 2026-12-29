@@ -24,7 +24,6 @@ import {
 import { TrainingEdit } from "./training-edit"
 import { Job } from "./training-job"
 import { exportExperiments, saveFile } from "./training-files"
-import { operation } from "./client"
 
 type Props = Workspace & {
   catalog: Item[]

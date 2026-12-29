@@ -1768,6 +1768,7 @@ export function AgentsLibraryPanel({
 
       {syncPreview && (
         <AgentsPublicationDialog
+          key={syncPreview.publicationId}
           preview={syncPreview}
           pending={pending}
           error={error}

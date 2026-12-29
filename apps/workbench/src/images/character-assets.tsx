@@ -1,17 +1,9 @@
 import { useRef, useState } from "react"
-import {
-  ArrowLeft,
-  ArrowRight,
-  ExternalLink,
-  LayoutGrid,
-  Plus,
-  Star,
-  X,
-} from "lucide-react"
+import { ExternalLink, LayoutGrid, Plus, Star } from "lucide-react"
 import { Button } from "@/ui/button"
 import { Input } from "@/ui/input"
 import { DropdownMenuItem } from "@/ui/dropdown-menu"
-import { Choose, Field, isVideo, Picture } from "./controls"
+import { Choose, isVideo } from "./controls"
 import { Action, Gallery, Modal, Tools, type Tile } from "./gallery"
 import { field, pickOf } from "./creation"
 import { references } from "./reference-model"
@@ -29,16 +21,13 @@ import {
   addCharacterSettings,
   digest,
   fresh,
-  isDefaultRef,
   isImageFile,
   live,
-  moveDefaultRef,
   photoSet,
   selectionKey,
   setBaselineRef,
   setDefaultRefs,
   split,
-  thumb,
   titleOf,
   unique,
   type DetailProps,

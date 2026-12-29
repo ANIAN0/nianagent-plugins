@@ -162,6 +162,7 @@ export function SessionActivity({
   }
   return (
     <L3ToolDetailView
+      key={JSON.stringify([selectedId, revision, initialCallId])}
       allowTools={allowTools}
       onSettings={onSettings}
       selectedId={selectedId}
@@ -621,20 +622,17 @@ function L3ToolDetailView({
     callsRequest.current?.abort()
     const ctrl = new AbortController()
     callsRequest.current = ctrl
-    setLoading(true)
-    setError("")
-    try {
-      const list = await readCalls(selectedId, revision, ctrl.signal)
+    return readCalls(selectedId, revision, ctrl.signal).then((list) => {
       if (ctrl.signal.aborted) return
       setCalls(list)
       if (initialCallId && !list.some((item) => item.call_id === initialCallId))
         throw new Error("原工具调用已不可用，请刷新会话。")
       setSelectedCallId(initialCallId || list[0]?.call_id || "")
-    } catch (e) {
+    }).catch((e) => {
       if (!ctrl.signal.aborted) setError(String(e))
-    } finally {
+    }).finally(() => {
       if (!ctrl.signal.aborted) setLoading(false)
-    }
+    })
   }, [selectedId, initialCallId, revision])
   useEffect(() => {
     void loadCalls()
@@ -657,17 +655,18 @@ function L3ToolDetailView({
   const activeCall =
     filteredCalls.find((c) => c.call_id === selectedCallId) ?? filteredCalls[0]
   const callId = error || !allowTools ? undefined : activeCall?.call_id
+  const [previousCall, setPreviousCall] = useState(callId)
+  if (previousCall !== callId) {
+    setPreviousCall(callId)
+    setCopyIssue("")
+    setDetail(undefined)
+  }
   const activeDetail = detail?.id === callId ? detail : undefined
   useEffect(() => {
-    if (!callId) {
-      setDetail(undefined)
-      return
-    }
+    if (!callId) return
     const id = callId
     const ctrl = new AbortController()
-    setCopyIssue("")
     const initial = { id, loading: true, content: "", truncated: false }
-    setDetail(initial)
     void (async () => {
       const params = new URLSearchParams({
         target_type: "tool_call",
@@ -757,7 +756,11 @@ function L3ToolDetailView({
             <Button
               size="sm"
               variant="outline"
-              onClick={() => void loadCalls()}
+              onClick={() => {
+                setLoading(true)
+                setError("")
+                void loadCalls()
+              }}
             >
               重试
             </Button>
@@ -901,9 +904,9 @@ function L3ToolDetailView({
                   索引设置
                 </Button>
               </div>
-            ) : activeDetail?.loading ? (
+            ) : !activeDetail || activeDetail.loading ? (
               <WorkbenchLoading
-                label={"正在读取完整调用参数与结果… " + activeDetail.content}
+                label={"正在读取完整调用参数与结果… " + (activeDetail?.content ?? "")}
                 rows={3}
               />
             ) : activeDetail?.error ? (
@@ -911,7 +914,7 @@ function L3ToolDetailView({
                 <AlertCircle className="size-4" />
                 <AlertDescription>
                   {activeDetail.error}
-                  <Button size="sm" onClick={() => retry((v) => v + 1)}>
+                  <Button size="sm" onClick={() => { setDetail(undefined); retry((v) => v + 1) }}>
                     重试
                   </Button>
                 </AlertDescription>

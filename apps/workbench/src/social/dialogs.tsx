@@ -70,7 +70,11 @@ const profileHints: Record<string, string> = {
 const selectClass =
   "h-8 w-full rounded-lg border border-input bg-background px-2.5 text-xs text-foreground outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:opacity-50"
 
-export function SubscriptionDialog({
+export function SubscriptionDialog(props: Parameters<typeof SubscriptionForm>[0]) {
+  return props.open ? <SubscriptionForm key={props.editing?.id ?? "new"} {...props} /> : null
+}
+
+function SubscriptionForm({
   platforms,
   open,
   onOpenChange,
@@ -93,81 +97,34 @@ export function SubscriptionDialog({
   onSaved: (message: string) => void
   onError: (message: string) => void
 }) {
-  const [platform, setPlatform] = useState("weibo")
+  const [platform, setPlatform] = useState(() => editing
+    ? editing.source?.platform || "weibo"
+    : platforms.find((p) => accounts.some((a) => a.platform === p.platform))?.platform ?? platforms[0]?.platform ?? "weibo"
+  )
+  const platformAccounts = accounts.filter((a) => a.platform === platform)
   const [biliFeed, setBiliFeed] = useState("video")
-  const [url, setUrl] = useState("")
-  const [preview, setPreview] = useState<{
-    remoteUid: string
-    profileUrl: string
-  } | null>(null)
-  const [name, setName] = useState("")
-  const [accountId, setAccountId] = useState("")
-  const [rootId, setRootId] = useState("")
-  const [mode, setMode] = useState<"archive" | "record_only">("archive")
+  const [url, setUrl] = useState(editing?.source?.profileUrl || editing?.source?.remoteUid || "")
+  const [preview, setPreview] = useState<{ remoteUid: string; profileUrl: string } | null>(editing?.source ?? null)
+  const [name, setName] = useState(editing?.source?.name || "")
+  const [accountId, setAccountId] = useState(editing?.accountId ?? platformAccounts[0]?.id ?? "")
+  const [rootId, setRootId] = useState(() => {
+    if (editing) return editing.rootId || ""
+    let last = defaultRootId
+    try {
+      last = localStorage.getItem("social.archiveRoot") || last
+    } catch {}
+    return roots.find((r) => r.id === last)?.id ?? (roots.length === 1 ? roots[0].id : "")
+  })
+  const [mode, setMode] = useState<"archive" | "record_only">(
+    (editing ? editing.mode === "record_only" : !roots.length) ? "record_only" : "archive"
+  )
   const [initial, setInitial] = useState("none")
   const [since, setSince] = useState("")
-  const [intervalMinutes, setIntervalMinutes] = useState(1440)
-  const [includeImages, setIncludeImages] = useState(true)
-  const [includeVideos, setIncludeVideos] = useState(true)
+  const [intervalMinutes, setIntervalMinutes] = useState(editing?.intervalMinutes || 1440)
+  const [includeImages, setIncludeImages] = useState(editing?.includeImages ?? true)
+  const [includeVideos, setIncludeVideos] = useState(editing?.includeVideos ?? true)
   const [busy, setBusy] = useState(false)
   const [resolving, setResolving] = useState(false)
-
-  const platformAccounts = accounts.filter((a) => a.platform === platform)
-  const initialized = useRef<string | null>(null)
-  useEffect(() => {
-    if (!open) {
-      initialized.current = null
-      return
-    }
-    const key = editing?.id ?? "new"
-    if (initialized.current === key) return
-    initialized.current = key
-    if (editing) {
-      setPlatform(editing.source?.platform || "weibo")
-      setUrl(editing.source?.profileUrl || editing.source?.remoteUid || "")
-      setPreview(
-        editing.source
-          ? {
-              remoteUid: editing.source.remoteUid,
-              profileUrl: editing.source.profileUrl,
-            }
-          : null
-      )
-      setName(editing.source?.name || "")
-      setAccountId(editing.accountId)
-      setRootId(editing.rootId || "")
-      setMode(editing.mode === "record_only" ? "record_only" : "archive")
-      setIntervalMinutes(editing.intervalMinutes || 1440)
-      setIncludeImages(editing.includeImages)
-      setIncludeVideos(editing.includeVideos)
-    } else {
-      const initial =
-        platforms.find((p) => accounts.some((a) => a.platform === p.platform))
-          ?.platform ??
-        platforms[0]?.platform ??
-        "weibo"
-      setPlatform(initial)
-      setBiliFeed("video")
-      setUrl("")
-      setPreview(null)
-      setName("")
-      setAccountId(accounts.find((a) => a.platform === initial)?.id || "")
-      let last = defaultRootId
-      try {
-        last = localStorage.getItem("social.archiveRoot") || last
-      } catch {}
-      setRootId(
-        roots.find((r) => r.id === last)?.id ??
-          (roots.length === 1 ? roots[0].id : "")
-      )
-      setMode(roots.length > 0 ? "archive" : "record_only")
-      setInitial("none")
-      setSince("")
-      setIntervalMinutes(1440)
-      setIncludeImages(true)
-      setIncludeVideos(true)
-    }
-  }, [open, editing, accounts, roots, defaultRootId, platforms])
 
   const profileUrl = (() => {
     const value = url.trim()
@@ -178,14 +135,16 @@ export function SubscriptionDialog({
     return match ? `https://space.bilibili.com/${match[1]}/${biliFeed}` : value
   })()
 
-  const resolvingId = useRef(0)
-  useEffect(() => {
-    resolvingId.current++
+  const resolvingId = useRef<symbol | null>(null)
+  useEffect(() => () => { resolvingId.current = null }, [])
+  function resetPreview() {
+    resolvingId.current = null
     setResolving(false)
-    if (!editing) setPreview(null)
-  }, [platform, profileUrl, open, editing])
+    setPreview(null)
+  }
   const resolve = async () => {
-    const id = ++resolvingId.current
+    const id = Symbol()
+    resolvingId.current = id
     if (!url.trim()) return
     setResolving(true)
     try {
@@ -275,7 +234,7 @@ export function SubscriptionDialog({
                     accounts.find((a) => a.platform === next)?.id || ""
                   )
                   setUrl("")
-                  setPreview(null)
+                  resetPreview()
                 }}
               >
                 {platforms.map((p) => (
@@ -298,7 +257,7 @@ export function SubscriptionDialog({
                         : "video"
                     )
                   }
-                  setPreview(null)
+                  resetPreview()
                 }}
                 placeholder={profileHints[platform] || "作者主页链接或 ID"}
               />
@@ -321,7 +280,7 @@ export function SubscriptionDialog({
                 value={biliFeed}
                 onChange={(e) => {
                   setBiliFeed(e.target.value)
-                  setPreview(null)
+                  resetPreview()
                 }}
               >
                 <option value="video">视频投稿</option>
@@ -587,7 +546,11 @@ export function RootsDialog({
   )
 }
 
-export function AddAccountDialog({
+export function AddAccountDialog(props: Parameters<typeof AccountForm>[0]) {
+  return props.open ? <AccountForm key={props.account?.id ?? "new"} {...props} /> : null
+}
+
+function AccountForm({
   platforms,
   open,
   onOpenChange,
@@ -610,15 +573,6 @@ export function AddAccountDialog({
   const [cookieText, setCookieText] = useState("")
   const [busy, setBusy] = useState(false)
 
-  useEffect(() => {
-    if (!open) {
-      setIssue("")
-      setShowAdvanced(false)
-      setUid("")
-      setCookieText("")
-      setDisplayName("")
-    }
-  }, [open])
 
   const platform = account?.platform ?? selectedPlatform
   const bind = async () => {

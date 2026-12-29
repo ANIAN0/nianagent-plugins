@@ -1,5 +1,4 @@
 import { useRef, useState } from "react"
-import { Button } from "@/ui/button"
 import { Input } from "@/ui/input"
 import {
   AlertDialog,
@@ -11,27 +10,11 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/ui/alert-dialog"
-import { Choose, Field, Picture } from "./controls"
+import { Choose, Field } from "./controls"
 import { Action, Modal, Tools } from "./gallery"
-import { MediaPicker } from "./media-picker"
 import type { Workspace } from "./workspace-types"
-import {
-  blank,
-  renderPrompt,
-  settingTags,
-  type Fields,
-  type Item,
-  type Photo,
-} from "./model"
-import {
-  build,
-  fresh,
-  isImageFile,
-  live,
-  photoSet,
-  split,
-  unique,
-} from "./character-model"
+import { blank, renderPrompt, type Fields, type Item } from "./model"
+import { build, isImageFile, split, unique } from "./character-model"
 
 export function ImportCharacters({
   existing,

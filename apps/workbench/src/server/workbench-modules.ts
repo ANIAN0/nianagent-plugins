@@ -32,8 +32,8 @@ for (const entry of workbenchModules) {
 }
 
 export function moduleForPath(path: string) {
-  for (const [prefix, module] of moduleRoutes)
-    if (contains(prefix, path)) return module
+  for (const [prefix, ownerModule] of moduleRoutes)
+    if (contains(prefix, path)) return ownerModule
 }
 
 export function isPluginRpcPath(path: string) {
@@ -71,8 +71,8 @@ async function readPluginConfig(file: string | undefined): Promise<PluginConfig 
 }
 
 function dataDirectory(file: string, plugin: string, id: string) {
-  const module = workbenchModules.find(item => item.plugin === plugin)
-  return (module && hostRuntime()?.directories[module.id]) || join(dirname(file), id)
+  const ownerModule = workbenchModules.find(item => item.plugin === plugin)
+  return (ownerModule && hostRuntime()?.directories[ownerModule.id]) || join(dirname(file), id)
 }
 
 export async function businessSettings(plugin: string) {

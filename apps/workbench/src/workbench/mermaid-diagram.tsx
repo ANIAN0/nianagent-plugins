@@ -53,13 +53,10 @@ export function MermaidDiagram({
   source: string
   onPreview: (image: HTMLImageElement, fullscreen?: boolean) => void
 }) {
-  const [visible, activate] = useState(false)
+  const [visible, activate] = useState(() => !pre.previousElementSibling || !window.IntersectionObserver)
   useEffect(() => {
     const target = pre.previousElementSibling
-    if (!target || !window.IntersectionObserver) {
-      activate(true)
-      return
-    }
+    if (!target || !window.IntersectionObserver) return
     const observer = new IntersectionObserver(
       (entries) => {
         if (entries.some((e) => e.isIntersecting)) {
@@ -81,7 +78,7 @@ export function MermaidDiagram({
   const [attempt, retry] = useState(0)
 
   useEffect(() => {
-    pre.hidden = !showSource && !failed
+    pre.toggleAttribute("hidden", !showSource && !failed)
   }, [pre, showSource, failed])
 
   useEffect(() => {

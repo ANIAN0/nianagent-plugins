@@ -292,7 +292,13 @@ function AccountFavorites({
   const [selected, setSelected] = useState<string[]>([])
   const [detail, setDetail] = useState("")
   const [remove, setRemove] = useState<Post | null>(null)
-  const [root, setRoot] = useState("")
+  const [root, setRoot] = useState(() => {
+    try {
+      return localStorage.getItem("social.favoriteRoot." + account.id) || ""
+    } catch {
+      return ""
+    }
+  })
   const target = root
     ? roots.find((r) => r.id === root)
     : (roots.find((r) => r.state === "online" && r.id.startsWith("lib_")) ??
@@ -366,13 +372,6 @@ function AccountFavorites({
       setBusy(false)
     }
   }
-  useEffect(() => {
-    try {
-      setRoot(localStorage.getItem("social.favoriteRoot." + account.id) || "")
-    } catch {
-      setRoot("")
-    }
-  }, [account.id])
   const download = (items: { postId: string; assetIds?: string[] }[]) => {
     if (!target || target.state !== "online") {
       onRoots()

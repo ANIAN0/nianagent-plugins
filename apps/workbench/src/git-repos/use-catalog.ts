@@ -7,13 +7,14 @@ export function useCatalog() {
   const [status, setStatus] = useState<GitReposStatus | null>(null);
   const [stale, setStale] = useState("");
   const alive = useRef(true);
-  const request = useRef(0);
+  const request = useRef<symbol | null>(null);
   const loading = useRef(false);
   const lifecycle = useRef<AbortController | null>(null);
   const refresh = useCallback(async (signal?: AbortSignal, background = false) => {
     if (background && loading.current) return;
     loading.current = true;
-    const number = ++request.current;
+    const number = Symbol();
+    request.current = number;
     try {
       const res = await invoke<GitReposStatus>("status", {}, signal ?? lifecycle.current?.signal);
       if (alive.current && number === request.current) {
@@ -35,7 +36,7 @@ export function useCatalog() {
     const off = watchPlugin(() => void refresh(undefined, true));
     return () => {
       alive.current = false;
-      request.current++;
+      request.current = null;
       lifecycle.current?.abort();
       off();
     };

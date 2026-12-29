@@ -1,7 +1,7 @@
 "use client"
 
 import { Button as ButtonPrimitive } from "@ui-sdk/react/button"
-import { useEffect, useState } from "react"
+import { useEffect, useState, useSyncExternalStore } from "react"
 import {
   MoreHorizontal,
   ArrowDown,
@@ -35,9 +35,17 @@ type Draft = {
 type Session = { entries: Record<string, Draft>; block: string; file: string }
 
 const volatileDrafts = new Map<string, Session>()
+const storageListeners = new Set<() => void>()
+function subscribeStorage(listener: () => void) {
+  storageListeners.add(listener)
+  return () => { storageListeners.delete(listener) }
+}
+function notifyStorage() {
+  for (const listener of storageListeners) listener()
+}
 export function clearSkillDrafts(id: string) {
   const key = "moon.skill.drafts." + id
-  volatileDrafts.delete(key)
+  if (volatileDrafts.delete(key)) notifyStorage()
   try {
     sessionStorage.removeItem(key)
   } catch {}
@@ -92,17 +100,16 @@ export function BlocksTab({
     } catch {}
     return { entries: {}, block: "", file: "new" }
   })
-  const [storageError, setStorageError] = useState(false)
+  const storageError = useSyncExternalStore(subscribeStorage, () => volatileDrafts.has(key), () => false)
   useEffect(() => {
     try {
       if (Object.keys(session.entries).length)
         sessionStorage.setItem(key, JSON.stringify(session))
       else sessionStorage.removeItem(key)
-      volatileDrafts.delete(key)
-      setStorageError(false)
+      if (volatileDrafts.delete(key)) notifyStorage()
     } catch {
       volatileDrafts.set(key, session)
-      setStorageError(true)
+      notifyStorage()
       const warn = (event: BeforeUnloadEvent) => {
         event.preventDefault()
         event.returnValue = true

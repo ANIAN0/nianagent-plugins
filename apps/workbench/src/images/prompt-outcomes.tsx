@@ -1,14 +1,13 @@
 import { useState } from "react"
-import { ExternalLink, Star } from "lucide-react"
+import { ExternalLink } from "lucide-react"
 import { Button } from "@/ui/button"
 import { Input } from "@/ui/input"
-import { Choose, Field, isVideo, Picture } from "./controls"
+import { Choose, Field, isVideo } from "./controls"
 import { Action, EditFields, Gallery, Modal, Tools } from "./gallery"
 import { keyOf } from "./reference-model"
 import type { Workspace } from "./workspace-types"
 import {
   blank,
-  caption,
   promptVersion,
   readParts,
   variableNames,
@@ -26,7 +25,6 @@ import {
   models,
   people,
   refs,
-  results,
   verified,
   version,
   type Detail,

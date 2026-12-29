@@ -1,5 +1,5 @@
 import { useRef, useState } from "react"
-import { Boxes, Camera, Layers as LayersIcon, Server, Star } from "lucide-react"
+import { Boxes, Layers as LayersIcon, Server, Star } from "lucide-react"
 import { Button } from "@/ui/button"
 import { Input } from "@/ui/input"
 import { Choose } from "./controls"
@@ -21,22 +21,19 @@ import { checkWeights } from "./client"
 import { blank, providers, type Fields, type Item } from "./model"
 import {
   changed,
-  clone,
   download,
   frames,
   history,
-  link,
   owned,
   runs,
   stats,
-  summary,
   views,
   type Props,
   type W,
 } from "./models-shared"
 import { Batch } from "./models-batch"
 import { Detail } from "./models-detail"
-import { Comparisons, Matrix } from "./models-compare"
+import { Comparisons } from "./models-compare"
 
 export function Models(props: Props) {
   const { items, id, visit, open, persist, applyItem } = props

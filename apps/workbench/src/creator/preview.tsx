@@ -37,8 +37,8 @@ export function Picture({
       </span>
     )
   // These files are local and can change outside Next's image cache.
-  // eslint-disable-next-line @next/next/no-img-element
   return (
+    // eslint-disable-next-line @next/next/no-img-element
     <img
       loading={cover ? "lazy" : "eager"}
       src={src}

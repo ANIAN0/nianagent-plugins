@@ -60,7 +60,7 @@ export function ExpiredSession({ id }: { id: string }) {
       </EmptyHeader>
       <code className="max-w-full break-all select-all">{id}</code>
       <div className="flex flex-wrap justify-center gap-2">
-        <Button onClick={() => location.assign("/sessions")}>返回会话库</Button>
+        <Button onClick={() => location.assign(new URL("/sessions", location.origin))}>返回会话库</Button>
         <Button
           variant="outline"
           onClick={async () => {
@@ -201,18 +201,19 @@ export function SessionWorkbench({
     invalidate,
     reloadList
   )
-  useEffect(() => () => exporting.current?.abort(), [])
-  useEffect(() => {
-    if (!result || !status) return
-    if (
-      status.policyVersion !== undefined &&
-      status.policyVersion > result.policyVersion
-    ) {
-      invalidate()
-    } else if (status.generation > result.generation) {
-      refresh((n) => n + 1)
-    }
-  }, [status, result?.generation, result?.policyVersion, invalidate])
+  useEffect(() => () => exporting.current?.abort(), [policyEpoch])
+  const policyChanged = !!result && status?.policyVersion !== undefined &&
+    status.policyVersion > result.policyVersion
+  const [observed, setObserved] = useState({ status, generation: result?.generation })
+  if (policyChanged) {
+    setResult(undefined)
+    check([])
+    resetPolicy((n) => n + 1)
+    refresh((n) => n + 1)
+  } else if (observed.status !== status || observed.generation !== result?.generation) {
+    setObserved({ status, generation: result?.generation })
+    if (status && result && status.generation > result.generation) refresh((n) => n + 1)
+  }
   useEffect(() => {
     if (selected || settings || !result || !scroll.current) return
     const node = scroll.current

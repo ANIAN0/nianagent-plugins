@@ -2,31 +2,21 @@ import { useState } from "react"
 import { ArrowLeft, ArrowRight, Camera, ExternalLink, Link2, X } from "lucide-react"
 import { Button } from "@/ui/button"
 import { DropdownMenuItem } from "@/ui/dropdown-menu"
-import { Choose, Field, isVideo, Picture } from "./controls"
-import { Action, Gallery, Modal, Tools, type Tile } from "./gallery"
-import { references } from "./reference-model"
-import { byTime, pickOf, statusOf } from "./creation"
+import { Choose, Picture } from "./controls"
+import { Action, Gallery, Modal, Tools } from "./gallery"
+import { byTime, statusOf } from "./creation"
 import type { Workspace } from "./workspace-types"
+import { caption, defaultsFor, type Item, type Photo } from "./model"
 import {
-  blank,
-  caption,
-  defaultsFor,
-  type Item,
-  type Photo,
-} from "./model"
-import {
-  Tabs,
   build,
   cover,
   creations,
-  fresh,
   history,
   live,
   moveDefaultRef,
   promptOf,
   selectionKey,
   setDefaultRefs,
-  split,
   statusTone,
   thumb,
   titleOf,

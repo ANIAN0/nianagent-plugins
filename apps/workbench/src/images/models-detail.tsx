@@ -1,10 +1,9 @@
 import { useState } from "react"
-import { ArrowLeft, Boxes, Camera, Star } from "lucide-react"
-import { Button } from "@/ui/button"
+import { ArrowLeft, Boxes, Camera } from "lucide-react"
 import { Choose, Field, Picture } from "./controls"
 import { Action, Gallery, Modal, Tools } from "./gallery"
-import { FieldsGrid, Layers, Select, Tabs } from "./model-fields"
-import { Compare, Diff, Lab } from "./model-lab"
+import { FieldsGrid, Layers, Tabs } from "./model-fields"
+import { Diff } from "./model-lab"
 import { Evaluation } from "./prompt-outcomes"
 import {
   assets,
@@ -15,11 +14,9 @@ import {
   layers,
   matches,
   presetFor,
-  types,
   unique,
 } from "./generation"
-import { group, references } from "./reference-model"
-import { operation } from "./client"
+import { references } from "./reference-model"
 import { apply } from "./studio-apply"
 import { blank, type Fields, type Item, type Photo } from "./model"
 import {
@@ -30,7 +27,6 @@ import {
   link,
   owned,
   results,
-  runs,
   score,
   stats,
   summary,

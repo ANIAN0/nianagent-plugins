@@ -1012,6 +1012,7 @@ export default function Page({ desktop }: { desktop: boolean }) {
       />
 
       <ProjectMetadataDialog
+        key={JSON.stringify([metadataOpen, selected?.id, selected?.available])}
         open={metadataOpen}
         project={selected}
         onOpenChange={setMetadataOpen}

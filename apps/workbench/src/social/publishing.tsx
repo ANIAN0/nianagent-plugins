@@ -14,10 +14,9 @@ import { Button } from "@/ui/button"
 import { Input } from "@/ui/input"
 import { Skeleton } from "@/ui/skeleton"
 import { notifyToast } from "@/workbench/plugin-client"
-import { api, PLATFORM_LABEL, type Root } from "./types"
+import { PLATFORM_LABEL, type Root } from "./types"
 import {
   AccountTools,
-  base,
   localTime,
   post,
   PublicationEditor,
@@ -73,18 +72,20 @@ const attention = [
   "awaiting_qr",
 ]
 const day = (p: Delivery) => localTime(new Date(p.publishAt)).slice(0, 10)
-const needsAction = (p: Delivery) =>
+const needsAction = (p: Delivery, now: number) =>
   attention.includes(p.state) ||
-  (p.state === "scheduled_remote" && Date.parse(p.publishAt) <= Date.now())
+  (p.state === "scheduled_remote" && Date.parse(p.publishAt) <= now)
 function DeliveryRow({
   p,
   queue,
   reload,
   targeted,
+  now,
 }: {
   p: Delivery
   queue: Page
   reload: () => void
+  now: number
   targeted: boolean
 }) {
   const row = useRef<HTMLDetailsElement>(null)
@@ -103,7 +104,7 @@ function DeliveryRow({
       acknowledge()
       return () => document.removeEventListener("visibilitychange", acknowledge)
     }
-  }, [targeted, p.id])
+  }, [targeted, p.id, p.revision])
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState("")
   const [link, setLink] = useState("")
@@ -163,8 +164,8 @@ function DeliveryRow({
           {localTime(new Date(p.publishAt)).replace("T", " ")}
         </time>
         <Badge
-          variant={needsAction(p) ? "outline" : "secondary"}
-          className={needsAction(p) ? "text-amber-700 dark:text-amber-400" : ""}
+          variant={needsAction(p, now) ? "outline" : "secondary"}
+          className={needsAction(p, now) ? "text-amber-700 dark:text-amber-400" : ""}
         >
           {states[p.state]}
         </Badge>
@@ -220,7 +221,7 @@ function DeliveryRow({
           )}
           {["failed", "missed"].includes(p.state) &&
             (p.mode !== "native" ||
-              Date.parse(p.publishAt) > Date.now() + 7200000) && (
+              Date.parse(p.publishAt) > now + 7200000) && (
               <Button
                 size="xs"
                 variant="outline"
@@ -256,7 +257,7 @@ function DeliveryRow({
           )}
           {p.mode === "native" &&
             p.state === "needs_review" &&
-            Date.parse(p.publishAt) > Date.now() && (
+            Date.parse(p.publishAt) > now && (
               <Button
                 size="xs"
                 variant="outline"
@@ -315,7 +316,7 @@ function DeliveryRow({
               <span>下次核对 {new Date(p.checkAt).toLocaleString()}</span>
             )}
             {p.state === "needs_review" &&
-              Date.parse(p.publishAt) <= Date.now() && (
+              Date.parse(p.publishAt) <= now && (
                 <Button
                   variant="outline"
                   size="xs"
@@ -367,7 +368,7 @@ function DeliveryRow({
               ["submitted", "needs_review", "scheduled_remote"].includes(
                 p.state
               ) &&
-              Date.parse(p.publishAt) <= Date.now() && (
+              Date.parse(p.publishAt) <= now && (
                 <Button
                   variant="outline"
                   disabled={busy || !link}
@@ -412,6 +413,7 @@ export function Publishing({
   onRoots: () => void
   refreshing: boolean
 }) {
+  const [now, setNow] = useState(Date.now)
   const [queue, setQueue] = useState<Page>()
   const incoming = useIncoming()
   const [editing, setEditing] = useState(false)
@@ -423,30 +425,28 @@ export function Publishing({
   const [calendar, setCalendar] = useState(false)
   const [month, setMonth] = useState(() => new Date())
   const [error, setError] = useState("")
-  const seq = useRef(0)
+  const seq = useRef<symbol | null>(null)
   const cache = useRef<{
     pid: number
     items: Map<string, Delivery>
     works: Map<string, Work>
   }>({ pid: 0, items: new Map(), works: new Map() })
   const [listPage, move] = useState(0)
-  useEffect(() => {
-    move(0)
-  }, [filter, search, date, library])
-  useEffect(() => {
+  const [previousDelivery, setPreviousDelivery] = useState(deliveryId)
+  if (previousDelivery !== deliveryId) {
+    setPreviousDelivery(deliveryId)
     if (deliveryId) {
       setFilter("all")
       setDate("")
       setLibrary(false)
       setCalendar(false)
     }
-  }, [deliveryId])
+  }
   const previous = useRef(new Map<string, string>())
-  const fetching = useRef(0)
   const reload = useCallback(async () => {
-    const id = ++seq.current
-    fetching.current = id
-    try {
+    const id = Symbol()
+    seq.current = id
+    async function readChanges() {
       const state = cache.current
       const revisions = (rows: Map<string, { revision: number }>) =>
         Object.fromEntries([...rows].map(([k, v]) => [k, v.revision]))
@@ -475,29 +475,34 @@ export function Publishing({
       data.works = [...state.works.values()].sort(
         (a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt)
       )
-      if (id !== seq.current) return
+      return data
+    }
+    return readChanges().then((data) => {
+      if (!data || id !== seq.current) return
+      const now = Date.now()
+      setNow(now)
       for (const p of data.items) {
         const old = previous.current.get(p.id)
-        if (old && old !== p.state && needsAction(p))
+        if (old && old !== p.state && needsAction(p, now))
           notifyToast(p.title + " · " + p.events[p.events.length - 1].message)
         previous.current.set(p.id, p.state)
       }
       setQueue(data)
       setError("")
-    } catch (e) {
+    }).catch((e) => {
       if (id === seq.current) setError((e as Error).message)
-    } finally {
-      if (fetching.current === id) fetching.current = 0
-    }
+    }).finally(() => {
+      if (seq.current === id) seq.current = null
+    })
   }, [])
   useEffect(() => {
     if (!refreshing) void reload()
     const timer = setInterval(() => {
-      if (!fetching.current) void reload()
+      if (!seq.current) void reload()
     }, 5000)
     return () => {
       clearInterval(timer)
-      seq.current++
+      seq.current = null
     }
   }, [reload, refreshing])
   const all = queue?.items ?? []
@@ -505,7 +510,7 @@ export function Publishing({
     (p) =>
       (!date || day(p) === date) &&
       (filter === "all" ||
-        (filter === "action" && needsAction(p)) ||
+        (filter === "action" && needsAction(p, now)) ||
         (filter === "pending" &&
           [
             "queued",
@@ -533,9 +538,13 @@ export function Publishing({
     ? all.find((p) => p.id === deliveryId)?.planId
     : undefined
   const targetIndex = targetPlan ? [...groups.keys()].indexOf(targetPlan) : -1
-  useEffect(() => {
+  const pageKey = JSON.stringify([filter, search, date, library])
+  const [previousPage, setPreviousPage] = useState({ pageKey, deliveryId, targetIndex })
+  if (previousPage.pageKey !== pageKey || previousPage.deliveryId !== deliveryId || previousPage.targetIndex !== targetIndex) {
+    setPreviousPage({ pageKey, deliveryId, targetIndex })
     if (deliveryId && targetIndex >= 0) move(Math.floor(targetIndex / 20))
-  }, [deliveryId, targetIndex])
+    else if (previousPage.pageKey !== pageKey) move(0)
+  }
   const y = month.getFullYear(),
     m = month.getMonth()
   const counts = new Map<string, number>()
@@ -601,7 +610,7 @@ export function Publishing({
             <option value="all">全部投递 {all.length}</option>
             <option value="pending">待发布</option>
             <option value="action">
-              待处理 {all.filter(needsAction).length}
+              待处理 {all.filter((p) => needsAction(p, now)).length}
             </option>
             <option value="published">已发布</option>
             <option value="checked">填写检查已结束</option>
@@ -801,6 +810,7 @@ export function Publishing({
                 </h3>
                 {items.map((p) => (
                   <DeliveryRow
+                    now={now}
                     key={p.id}
                     p={p}
                     queue={queue}

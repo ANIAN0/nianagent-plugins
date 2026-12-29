@@ -43,8 +43,6 @@ export function AgentsPublicationDialog({ preview, pending, error, close, publis
   useEffect(() => {
     const controller = new AbortController();
     const { signal } = controller;
-    setDetail(undefined);
-    setFailure("");
     void invoke<AgentsPreviewDetail>("previewAgentsDetail", { publicationId, path }, signal)
       .then((value) => {
         if (!signal.aborted) setDetail(value);
@@ -54,12 +52,6 @@ export function AgentsPublicationDialog({ preview, pending, error, close, publis
       });
     return () => controller.abort();
   }, [publicationId, path, retry]);
-
-  useEffect(() => {
-    setDraft(undefined);
-    confirm([]);
-    setTab("diff");
-  }, [publicationId]);
 
   useEffect(() => {
     if (!editing) return;
@@ -147,7 +139,7 @@ export function AgentsPublicationDialog({ preview, pending, error, close, publis
               <p role="alert" className="text-destructive">
                 {failure}{" "}
                 {!detail && (
-                  <Button size="sm" onClick={() => setRetry((n) => n + 1)}>
+                  <Button size="sm" onClick={() => { setFailure(""); setRetry((n) => n + 1); }}>
                     重试
                   </Button>
                 )}

@@ -17,14 +17,12 @@ import {
   Users,
   X,
 } from "lucide-react"
-import { Badge } from "@/ui/badge"
 import { Button } from "@/ui/button"
 import {
   Empty,
   EmptyContent,
   EmptyDescription,
   EmptyHeader,
-  EmptyMedia,
   EmptyTitle,
 } from "@/ui/empty"
 import { Separator } from "@/ui/separator"

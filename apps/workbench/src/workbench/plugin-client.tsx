@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
 import Link from "next/link";
 import { Home } from "lucide-react";
 import { useWorkbenchTheme } from "@/ui/workbench-shell";
@@ -74,6 +74,8 @@ export function openPlugin(id: string) {
   window.open("/" + encodeURIComponent(path), "_blank", "noopener,noreferrer");
 }
 
+const subscribeReady = () => () => {};
+
 export function PluginPage({
   title,
   children,
@@ -85,11 +87,10 @@ export function PluginPage({
 }) {
   useWorkbenchTheme();
   const [notice, setNotice] = useState<Notice>();
-  const [ready, setReady] = useState(false);
+  const ready = useSyncExternalStore(subscribeReady, () => true, () => false);
   useEffect(() => {
     const receive = (event: Event) => setNotice((event as CustomEvent<Notice>).detail);
     window.addEventListener("plugin-notice", receive);
-    setReady(true);
     return () => window.removeEventListener("plugin-notice", receive);
   }, []);
   useEffect(() => {

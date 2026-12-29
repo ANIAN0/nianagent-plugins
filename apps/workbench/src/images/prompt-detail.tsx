@@ -1,13 +1,10 @@
 import { useState } from "react"
-import { ArrowLeft, Camera, ExternalLink, Plus } from "lucide-react"
+import { ArrowLeft, Camera } from "lucide-react"
 import { Input } from "@/ui/input"
-import { Textarea } from "@/ui/textarea"
-import { Button } from "@/ui/button"
-import { Choose, Field, isVideo, Picture, Upload } from "./controls"
+import { Choose, Picture, Upload } from "./controls"
 import { Action, EditFields, Gallery, Modal, Tools } from "./gallery"
 import { inputPhotos, keyOf, references } from "./reference-model"
 import {
-  blank,
   caption,
   matchesPrompt,
   promptVersion,
@@ -15,7 +12,6 @@ import {
   relatedTo,
   renderPrompt,
   roles,
-  variableNames,
   versionFields,
   type Fields,
   type Item,
@@ -35,7 +31,6 @@ import {
   Nav,
   PromptPicture,
   Select,
-  Starters,
   cover,
   formal,
   modelName,
@@ -50,7 +45,6 @@ import {
   type Detail,
   type W,
 } from "./prompts-shared"
-import { PromptEditor } from "./prompt-editor"
 import { Experiment, Outcomes } from "./prompt-outcomes"
 
 export function Details(w: Detail) {

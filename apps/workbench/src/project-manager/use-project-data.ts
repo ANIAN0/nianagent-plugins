@@ -13,43 +13,42 @@ export function useProjectData() {
   const [detailError, setDetailError] = useState("");
   const [draft, setDraft] = useState("");
   const [listError, setListError] = useState("");
-  const [loading, setLoading] = useState(true);
+  const [loadedVersion, setLoadedVersion] = useState(-1);
+  const loading = loadedVersion !== version;
 
   const selected = projects.find((row) => row.id === target || row.aliases.includes(target));
   const projectId = selected?.id ?? "";
-  const [inspecting, setInspecting] = useState(false);
+  const [inspected, setInspected] = useState<{ projectId: string; version: number }>();
+  const inspecting = !!projectId && (inspected?.projectId !== projectId || inspected.version !== version);
   function select(id: string) {
+    if (id === target || (id && id === projectId)) return;
     setTarget(id);
+    setInspected(undefined);
     setDetail(undefined);
     setDetailError("");
     setDraft("");
   }
   useEffect(() => {
     const controller = new AbortController();
-    setLoading(true);
     invoke<Project[]>("listProjects", {}, controller.signal)
       .then((rows) => {
         if (!controller.signal.aborted) {
           setProjects(rows);
           setListError("");
-          setLoading(false);
+          setLoadedVersion(version);
         }
       })
       .catch((e) => {
         if (!controller.signal.aborted) {
           setListError(message(e));
-          setLoading(false);
+          setLoadedVersion(version);
         }
       });
     return () => controller.abort();
   }, [version]);
 
   useEffect(() => {
-    if (!projectId) {
-      setInspecting(false);
-      return;
-    }
-    setInspecting(true);
+    if (!projectId) return;
     const controller = new AbortController();
     invoke<Detail>("inspectProject", { projectId }, controller.signal)
       .then((data) => {
@@ -63,7 +62,7 @@ export function useProjectData() {
         if (!controller.signal.aborted) setDetailError(message(e));
       })
       .finally(() => {
-        if (!controller.signal.aborted) setInspecting(false);
+        if (!controller.signal.aborted) setInspected({ projectId, version });
       });
     return () => controller.abort();
   }, [projectId, version]);

@@ -30,13 +30,13 @@ export function trackWorkbenchRequests() {
   })
 }
 
-export function trackBackgroundWrite<T>(module: string, task: Promise<T>) {
+export function trackBackgroundWrite<T>(ownerModule: string, task: Promise<T>) {
   const writes = (state.moonBackgroundWrites ??= new Map<string, number>())
-  writes.set(module, (writes.get(module) ?? 0) + 1)
+  writes.set(ownerModule, (writes.get(ownerModule) ?? 0) + 1)
   return task.finally(() => {
-    const count = (writes.get(module) ?? 1) - 1
-    if (count) writes.set(module, count)
-    else writes.delete(module)
+    const count = (writes.get(ownerModule) ?? 1) - 1
+    if (count) writes.set(ownerModule, count)
+    else writes.delete(ownerModule)
   })
 }
 
@@ -46,8 +46,8 @@ export function activeWorkbenchWrites(modules: readonly {id: string}[], owner: (
   const moduleWrites = Object.fromEntries(modules.map(({ id }) => [id, 0]))
   let activeWrites = requests.size
   for (const path of requests.values()) {
-    const module = owner(path)
-    if (module) moduleWrites[module.id]++
+    const ownerModule = owner(path)
+    if (ownerModule) moduleWrites[ownerModule.id]++
   }
   for (const [id, count] of state.moonBackgroundWrites ?? []) {
     moduleWrites[id] = (moduleWrites[id] ?? 0) + count

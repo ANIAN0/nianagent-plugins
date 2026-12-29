@@ -32,43 +32,28 @@ export function ProjectMetadataDialog({
   onOpenChange: (open: boolean) => void;
   onSaved: () => void;
 }) {
-  const [label, setLabel] = useState("");
-  const [tagsText, setTagsText] = useState("");
+  const [label, setLabel] = useState(project?.metadata?.label ?? "");
+  const [tagsText, setTagsText] = useState(project?.metadata?.tags?.join(", ") ?? "");
   const [purpose, setPurpose] = useState("");
   const [configExists, setConfigExists] = useState(false);
   const [inheritInstructions, setInheritInstructions] = useState(true);
   const [inheritSkills, setInheritSkills] = useState(true);
   const [inheritMcp, setInheritMcp] = useState(true);
-  const [loadingConfig, setLoadingConfig] = useState(false);
+  const [loadingConfig, setLoadingConfig] = useState(Boolean(open && project?.available));
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
 
-  const [initialMeta, setInitialMeta] = useState({ label: "", tags: [] as string[] });
+  const [initialMeta, setInitialMeta] = useState({ label, tags: project?.metadata?.tags ?? [] });
   const [initialConfig, setInitialConfig] = useState<MoonProjectConfig>();
   const [loadError, setLoadError] = useState("");
   const [retry, setRetry] = useState(0);
 
+  const projectId = open && project?.available ? project.id : undefined;
   useEffect(() => {
-    if (!open || !project) return;
-    const label = project.metadata?.label ?? "";
-    const tags = project.metadata?.tags ?? [];
-    setLabel(label);
-    setTagsText(tags.join(", "));
-    setInitialMeta({ label, tags });
-    setError("");
-  }, [open, project]);
-
-  useEffect(() => {
-    if (!open || !project) return;
-    setLoadError("");
-    setInitialConfig(undefined);
-    setPurpose("");
-    setConfigExists(false);
-    setLoadingConfig(project.available);
-    if (!project.available) return;
+    if (!projectId) return;
     const controller = new AbortController();
     void invoke<MoonProjectConfig>("readMoonProjectConfig", {
-      projectId: project.id,
+      projectId,
     }, controller.signal)
       .then((cfg) => {
         if (controller.signal.aborted) return;
@@ -87,7 +72,7 @@ export function ProjectMetadataDialog({
         if (!controller.signal.aborted) setLoadingConfig(false);
       });
     return () => controller.abort();
-  }, [open, project, retry]);
+  }, [projectId, retry]);
 
   const tags = [...new Set(tagsText.split(/[,，\n]/).map((item) => item.trim()).filter(Boolean))];
   const labelChanged = label.trim() !== initialMeta.label;
@@ -173,7 +158,11 @@ export function ProjectMetadataDialog({
         {loadError && (
           <div role="alert" className="text-xs text-destructive wrap-anywhere">
             项目配置读取失败，仅可修改本机标签。{loadError}
-            <Button variant="outline" size="sm" disabled={saving} onClick={() => setRetry((n) => n + 1)}>
+            <Button variant="outline" size="sm" disabled={saving} onClick={() => {
+              setLoadError("");
+              setLoadingConfig(true);
+              setRetry((n) => n + 1);
+            }}>
               重试
             </Button>
           </div>

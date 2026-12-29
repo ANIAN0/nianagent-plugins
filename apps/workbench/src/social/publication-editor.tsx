@@ -97,11 +97,16 @@ function Files({
   const [list, setList] = useState<{ dirs: string[]; files: string[] }>()
   const [error, setError] = useState("")
   const [refresh, reload] = useState(0)
+  const requestKey = JSON.stringify([dir, t.rootId, refresh])
+  const [previousKey, setPreviousKey] = useState(requestKey)
+  if (previousKey !== requestKey) {
+    setPreviousKey(requestKey)
+    setList(undefined)
+    setError("")
+  }
   useEffect(() => {
     if (!t.rootId) return
     let live = true
-    setError("")
-    setList(undefined)
     api<{ dirs: string[]; files: string[] }>(
       base + "/files?" + new URLSearchParams({ dir, rootId: t.rootId })
     )

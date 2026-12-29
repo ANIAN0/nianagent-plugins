@@ -19,23 +19,25 @@ export function PublisherAccounts() {
   const [platform, setPlatform] = useState("douyin")
   const [alias, setAlias] = useState("main")
   const [error, setError] = useState("")
-  const seq = useRef(0)
-  const reload = useCallback(async () => {
-    const id = ++seq.current
-    try {
-      const next = await api<Queue>(base + "/identities")
-      if (id === seq.current) {
+  const seq = useRef<symbol | null>(null)
+  const reload = useCallback(() => {
+    const id = Symbol()
+    seq.current = id
+    return api<Queue>(base + "/identities").then(
+      (next) => {
+        if (id !== seq.current) return
         setQueue(next)
         setError("")
+      },
+      (e) => {
+        if (id === seq.current) setError((e as Error).message)
       }
-    } catch (e) {
-      if (id === seq.current) setError((e as Error).message)
-    }
+    )
   }, [])
   useEffect(() => {
     void reload()
     return () => {
-      seq.current++
+      seq.current = null
     }
   }, [reload])
   const busy = !!queue && Object.keys(queue.busy).length > 0

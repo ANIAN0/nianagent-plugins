@@ -65,9 +65,7 @@ export default function Page() {
     const { signal } = controller;
     const previous = current.current;
     let query: Query = reset ? {} : { ...previous?.query, ...patch };
-    if (!background) setLoading(true);
-    try {
-      let data = await board<Snapshot>("snapshot", query, signal);
+    return board<Snapshot>("snapshot", query, signal).then(async (data) => {
       const changed = previous && previous.data.target !== data.target;
       if (changed && !reset) {
         query = {};
@@ -88,15 +86,19 @@ export default function Page() {
       setView(next);
       setError("");
       setOffline(false);
-    } catch (e) {
+    }).catch((e) => {
       if (!signal.aborted) setError(message(e));
-    } finally {
+    }).finally(() => {
       if (!signal.aborted) {
         request.current = null;
         setLoading(false);
       }
-    }
+    });
   }, []);
+  function load(patch?: Query, reset = false) {
+    setLoading(true);
+    return reload(patch, reset);
+  }
   useEffect(() => {
     mounted.current = true;
     void reload();
@@ -176,7 +178,7 @@ export default function Page() {
       className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-destructive/40 p-3 text-sm text-destructive wrap-anywhere"
     >
       {error || "同步中断，正在重新连接。"} {view && "当前保留上次读取的内容。"}
-      <Button size="sm" variant="outline" disabled={loading} onClick={() => void reload()}>
+      <Button size="sm" variant="outline" disabled={loading} onClick={() => void load()}>
         重新读取
       </Button>
     </div>
@@ -197,7 +199,7 @@ export default function Page() {
         <Badge variant="secondary">未结束任务 {data.open}</Badge>
         {config.readOnly && <Badge variant="destructive">只读</Badge>}
         <div className="ml-auto flex gap-2">
-          <Button variant="outline" size="sm" disabled={loading} onClick={() => void reload()}>
+          <Button variant="outline" size="sm" disabled={loading} onClick={() => void load()}>
             <RefreshCw className={loading ? "animate-spin" : ""} />
             {loading ? "读取中" : "刷新"}
           </Button>
@@ -232,7 +234,7 @@ export default function Page() {
               aria-pressed={name === channel}
               variant={name === channel ? "default" : "outline"}
               disabled={loading}
-              onClick={() => void reload({ channel: name })}
+              onClick={() => void load({ channel: name })}
             >
               #{name}
             </Button>
@@ -265,7 +267,7 @@ export default function Page() {
           onSent={() => {
             follow.current = true;
             notifyToast("已提交到 #" + channel, { tone: "success" });
-            void reload({ offset: 0 });
+            void load({ offset: 0 });
           }}
         />
       </section>
@@ -276,13 +278,13 @@ export default function Page() {
             label="全部频道"
             items={Object.fromEntries(channels.map((c) => [c, "#" + c]))}
             value={query.taskChannel}
-            change={(taskChannel) => void reload({ taskChannel, offset: 0 })}
+            change={(taskChannel) => void load({ taskChannel, offset: 0 })}
           />
           <Filter
             label="全部状态"
             items={labels}
             value={query.status}
-            change={(status) => void reload({ status, offset: 0 })}
+            change={(status) => void load({ status, offset: 0 })}
           />
         </div>
         {data.tasks.length === 0 && (
@@ -322,7 +324,7 @@ export default function Page() {
               size="sm"
               variant="outline"
               disabled={loading || !data.offset}
-              onClick={() => void reload({ offset: data.offset - 30 })}
+              onClick={() => void load({ offset: data.offset - 30 })}
             >
               上一页
             </Button>
@@ -331,7 +333,7 @@ export default function Page() {
               size="sm"
               variant="outline"
               disabled={loading || data.offset + 30 >= data.total}
-              onClick={() => void reload({ offset: data.offset + 30 })}
+              onClick={() => void load({ offset: data.offset + 30 })}
             >
               下一页
             </Button>
@@ -344,7 +346,7 @@ export default function Page() {
           close={() => setSettings(undefined)}
           refresh={() => {
             notifyToast("配置已保存");
-            void reload(undefined, true);
+            void load(undefined, true);
           }}
         />
       )}
@@ -354,7 +356,7 @@ export default function Page() {
           id={discussion}
           open={setDiscussion}
           close={() => setDiscussion(null)}
-          refresh={() => void reload()}
+          refresh={() => void load()}
           data={data}
           drafts={drafts}
           scope={scope}

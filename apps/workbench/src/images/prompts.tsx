@@ -1,9 +1,9 @@
 import { useState } from "react"
-import { Camera, FileText, Plus } from "lucide-react"
+import { Plus } from "lucide-react"
 import { Choose } from "./controls"
 import { Action, Gallery, Tools } from "./gallery"
 import { blank, type Item } from "./model"
-import { exportPrompts, makeDraft, setFields, split, unique } from "./prompt-tools"
+import { exportPrompts, setFields, split, unique } from "./prompt-tools"
 import {
   Clipboard,
   Favorite,
@@ -12,9 +12,6 @@ import {
   cover,
   formal,
   linked,
-  modelName,
-  people,
-  refs,
   results,
   sourcePhotos,
   state,

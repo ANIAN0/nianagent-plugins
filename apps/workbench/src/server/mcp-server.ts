@@ -156,11 +156,11 @@ async function toolsFor(id: Plugin) {
 // Re-evaluate availability on both discovery and execution. Never cache policy.
 async function catalog(requested?: string) {
   const entries = new Map<string, { id: Plugin; spec: Spec }>()
-  for (const module of await enabledModules()) {
-    if (!Object.hasOwn(modules, module.plugin)) continue
-    const id = module.plugin as Plugin
+  for (const ownerModule of await enabledModules()) {
+    if (!Object.hasOwn(modules, ownerModule.plugin)) continue
+    const id = ownerModule.plugin as Plugin
     if (requested && !requested.startsWith(prefix(id))) continue
-    if (await workbenchIsUpdating(module.id)) {
+    if (await workbenchIsUpdating(ownerModule.id)) {
       if (requested) throw new Error("工作台正在更新 " + id)
       continue
     }

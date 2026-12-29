@@ -1,11 +1,8 @@
-import { useState } from "react"
-import { Field, Picture } from "./controls"
+import { Picture } from "./controls"
 import { Action, Tools } from "./gallery"
-import { Checks, Select } from "./model-fields"
-import { Compare } from "./model-lab"
-import { matches, presetFor, unique } from "./generation"
+import { presetFor, unique } from "./generation"
 import type { Item } from "./model"
-import { changed, frames, history, results, runs, summary, type W } from "./models-shared"
+import { changed, history, results, runs, type W } from "./models-shared"
 import { Outcomes } from "./models-detail"
 
 export function Matrix({ peers, w }: { peers: Item[]; w: W }) {

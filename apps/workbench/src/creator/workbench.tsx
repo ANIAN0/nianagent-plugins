@@ -65,10 +65,11 @@ export function Creator() {
   const [projects, setProjects] = useState<CreatorProjects>()
   const [binding, setBinding] = useState(false)
   const [bindingError, setBindingError] = useState("")
-  const projectSeq = useRef(0)
+  const projectSeq = useRef<symbol | null>(null)
   const projectChanges = useRef<BroadcastChannel | null>(null)
   const refreshProjects = useCallback(async () => {
-    const ticket = ++projectSeq.current
+    const ticket = Symbol()
+    projectSeq.current = ticket
     const result = await listCreatorProjects().catch((e) => ({
       available: false,
       items: [],
@@ -89,13 +90,14 @@ export function Creator() {
   const [panel, setPanel] = useState<{ name: Panel; path: string }>()
   const dialog = useRef<HTMLDivElement>(null)
   const [retry, setRetry] = useState(0)
-  const seq = useRef(0)
+  const seq = useRef<symbol | null>(null)
   const activeRoot = useRef("")
   const search = useRef<HTMLInputElement>(null)
   const incoming = useIncoming()
   const view = useRef<HTMLElement>(null)
   const load = useCallback(async (quiet = true) => {
-    const ticket = ++seq.current
+    const ticket = Symbol()
+    seq.current = ticket
     try {
       const space = await request<Root | null>("root")
       if (ticket !== seq.current) return
@@ -178,8 +180,8 @@ export function Creator() {
       disposed = true
       channel?.close()
       projectChanges.current = null
-      seq.current++
-      projectSeq.current++
+      seq.current = null
+      projectSeq.current = null
       window.removeEventListener("focus", refreshProjects)
       window.removeEventListener("keydown", key)
     }

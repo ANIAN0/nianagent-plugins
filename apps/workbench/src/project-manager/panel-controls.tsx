@@ -129,9 +129,7 @@ export function ProjectDialog({
   const narrow = useContext(Narrow);
   const [sheet, setSheet] = useState(narrow);
   // Changing dialog primitives while typing would remount the form.
-  useEffect(() => {
-    if (!open) setSheet(narrow);
-  }, [open, narrow]);
+  if (!open && sheet !== narrow) setSheet(narrow);
   if (sheet) {
     return (
       <Sheet open={open} onOpenChange={onOpenChange}>

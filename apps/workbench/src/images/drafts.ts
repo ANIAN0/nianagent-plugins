@@ -122,6 +122,7 @@ export function useDrafts() {
     window.addEventListener("beforeunload", guard)
     return () => window.removeEventListener("beforeunload", guard)
   }, [])
+  const [initialDraft] = useState(draft)
   const queue = useRef(Promise.resolve()),
     last = useRef<Item | null>(null)
   useEffect(() => {
@@ -142,7 +143,7 @@ export function useDrafts() {
           set(d)
           id(row.id)
         } else {
-          last.current = draft
+          last.current = initialDraft
           id(crypto.randomUUID())
         }
         tell(row ? "草稿已恢复" : "")
@@ -159,7 +160,7 @@ export function useDrafts() {
     return () => {
       alive = false
     }
-  }, [])
+  }, [initialDraft])
   useEffect(() => {
     if (!key || !ready || last.current === draft) return
     last.current = draft

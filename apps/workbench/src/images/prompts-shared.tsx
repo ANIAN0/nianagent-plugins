@@ -1,8 +1,8 @@
 import { useState } from "react"
 import { Camera, Copy, FileText, Star } from "lucide-react"
 import { Button } from "@/ui/button"
-import { Field, Picture } from "./controls"
-import { Action, Tools } from "./gallery"
+import { Picture } from "./controls"
+import { Action } from "./gallery"
 import type { Workspace } from "./workspace-types"
 import {
   matchesPrompt,

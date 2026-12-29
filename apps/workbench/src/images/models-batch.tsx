@@ -1,12 +1,10 @@
-import { useRef, useState } from "react"
-import { Input } from "@/ui/input"
-import { Choose, Field } from "./controls"
-import { Action, Modal, Tools } from "./gallery"
+import { useState } from "react"
+import { Action, Modal } from "./gallery"
 import { Checks, FieldsGrid, Select } from "./model-fields"
 import { assets, ids, issues, keys, layer, layers, stack, unique } from "./generation"
 import { group, references } from "./reference-model"
-import { blank, providers, type Fields, type Item } from "./model"
-import { changed, clone, type W } from "./models-shared"
+import { type Fields, type Item } from "./model"
+import { clone, type W } from "./models-shared"
 
 export function Batch({
   mode,

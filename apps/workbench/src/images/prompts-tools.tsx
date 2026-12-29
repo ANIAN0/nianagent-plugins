@@ -1,12 +1,12 @@
 import { useRef, useState } from "react"
 import { Input } from "@/ui/input"
 import { Textarea } from "@/ui/textarea"
-import { Choose, Field } from "./controls"
+import { Field } from "./controls"
 import { Action, Modal, Tools } from "./gallery"
 import { inputPhotos, keyOf, references } from "./reference-model"
-import { blank, type Fields, type Item, type Photo } from "./model"
+import { type Fields, type Item } from "./model"
 import { importFiles, normalize, setFields, similar, split, unique } from "./prompt-tools"
-import { Diff, PromptPicture, Select, linked, people, version, type W } from "./prompts-shared"
+import { Diff, Select, people, type W } from "./prompts-shared"
 
 type Panel = W & { list: Item[]; close: () => void }
 export function Duplicates({
