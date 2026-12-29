@@ -1,7 +1,7 @@
 import { execFileSync, spawn } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { cp, writeFile, lstat, mkdir, readFile, rename, rm, mkdtemp } from "node:fs/promises";
-import { isAbsolute, join, relative, resolve } from "node:path";
+import { isAbsolute, join, resolve } from "node:path";
 import { createRequire } from "node:module";
 import lock from "proper-lockfile";
 import { workbenchInputs } from "../../scripts/workbench-inputs.mjs";
@@ -59,6 +59,7 @@ async function dependencyKey() {
     "package.json",
     "apps/workbench/package.json",
     "packages/workbench-shared",
+    "vendor",
     "apps/workbench/workbench-deploy.mjs",
     ".npmrc",
     ".pnpmfile.cjs",
@@ -97,11 +98,12 @@ async function dependencies() {
   const stage = await mkdtemp(join(cache, "incoming-"));
   try {
     const deploy = join(stage, "deploy");
-    await run(pnpm, deployArgs(relative(root, deploy)), root);
+    await run(pnpm, await deployArgs(root, stage), root);
     if (key !== (await dependencyKey())) throw new Error("打包期间依赖发生变化，已放弃写入缓存。");
     // Never retain the deploy command's copy of the application sources.
     await rename(join(deploy, "node_modules"), join(stage, "node_modules"));
     await rm(deploy, { recursive: true, force: true, maxRetries: 5 });
+    await rm(join(stage, "workspace"), { recursive: true, force: true, maxRetries: 5 });
     await rename(stage, destination);
   } finally {
     await rm(stage, { recursive: true, force: true, maxRetries: 5 });

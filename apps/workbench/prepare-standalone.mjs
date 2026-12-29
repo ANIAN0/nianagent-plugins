@@ -101,7 +101,7 @@ try {
     await cp(publicPath, join(runtime, "public"), { recursive: true });
   }
   const deploy = join(stage, "deploy");
-  if (!local) run("pnpm", deployArgs(relative(root, deploy)), true);
+  if (!local) run("pnpm", await deployArgs(root, stage), true);
   // Next traces individual runtime files. pnpm deploy supplies the portable,
   // link-free dependency layout, including nested versions of a dependency.
   const installedModules = local

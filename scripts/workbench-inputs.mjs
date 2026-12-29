@@ -4,6 +4,7 @@ export const workbenchInputs = [
   "scripts/workbench-inputs.mjs",
   "package.json",
   "packages/workbench-shared",
+  "vendor",
   "packages/plugin-app-kit",
   "packages/plugin-apps/board",
   "packages/plugin-apps/project-manager",
