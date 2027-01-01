@@ -33,9 +33,9 @@ Board、AGENTS.md、项目管理和 Git 仓库通过 `POST /api/{模块}/{操作
 
 ### 独立运行
 
-Windows x64 使用 Go 和 MyGo 构建的单个 `decide.exe`。需要 PATH 中已配置 Evework 的 [memos-cli v1.1.0](#memos)。Decide 不保存凭据，不需要 Moon、浏览器、工作台或常驻服务。
+Windows x64 使用 Go 和 MyGo 构建的单个 `decide.exe`。需要 PATH 中已配置 Evework 的 [memos-cli](#memos)，提交回答要求支持 `comment create --visibility`。Decide 不保存凭据，不需要 Moon、浏览器、工作台或常驻服务。
 
-- 双击文件或运行 `.\decide.exe open` 查看记录。窗口里的「命令行」可管理独立安装。运行 `.\decide.exe --help` 查看命令。
+- 双击文件或运行 `.\decide.exe open` 查看待答问题和历史记录。用「记录判断」直接保存自己的决定，右上角「命令行设置」管理独立安装。运行 `.\decide.exe --help` 查看命令。
 - 在下载目录执行 `.\decide.exe install` 将程序安装到 `%LOCALAPPDATA%\Programs\Decide`，按需加入用户 PATH。重新打开终端后可直接运行 `decide`。
 - 使用新版下载文件执行 `.\decide.exe upgrade`。用 `decide status` 查看安装位置、版本与 PATH 状态。
 - 关闭窗口后，从下载目录执行 `.\decide.exe uninstall`。仅移除安装的程序和自行添加的 PATH 项，保留 Memos 和已有记录。
@@ -60,23 +60,23 @@ $id = $result.data.id
 
 | 命令 | 用途 |
 | --- | --- |
-| `decide ask --stdin` | 创建私密问题，启动同一程序的原生窗口，返回 ID。推荐选项不会自动选中。 |
+| `decide ask --stdin` | 创建本站登录用户可见的问题，启动同一程序的原生窗口，返回 ID。推荐选项不会自动选中。 |
 | `decide get $id` | 查询状态与回答。`pending` 待答，`answered` 有回答，`declined` 全部拒绝，`recorded` 已直接记录。 |
 | `decide popup $id` | 重新打开已有问题或查看结果。关窗不提交，逐题可选一项、填写文字或拒绝。 |
 | `decide record --stdin` | 直接记录本人已明确表达的 `context`、`question` 和 `decision`。可附 `reason`、`projectId`、`topic`。 |
 | `decide search 周报` | 匹配主记录正文。`search --stdin` 另支持 `query`、`projectId`、`topic`、`pageToken`。 |
 
-Evework 是唯一存储。问题沿用 `#Ask`，回答作为该记录的私密评论，直接记录的判断使用 `#判断`。旧 Ask 记录可按原 ID 打开，无需迁移。`answered` 中仍可能有单题 `declined: true`，拒绝与未答都不代表授权或偏好。
+Evework 是唯一存储。问题沿用 `#Ask`，直接记录的判断使用 `#判断`，新记录均为本站登录用户可见（`PROTECTED`）。回答写成原问题的评论，沿用该问题的可见性。Decide 只检索和处理当前账号创建的记录，仍可读取自己的旧私密记录。`answered` 中仍可能有单题 `declined: true`，拒绝与未答都不代表授权或偏好。
 
 ### Moon 接入
 
-运行 `pnpm release:artifact decide backend` 构建独立程序与 Moon 插件。单文件位于 `.dev/artifacts/decide-<版本>/decide.exe`。插件打开同一个程序，移除插件不影响单独安装的命令。旧 Ask 的工作台路由和工具入口已移除。
+运行 `pnpm release:artifact decide backend` 构建独立程序与 Moon 插件。单文件位于 `.dev/artifacts/decide-<版本>/decide.exe`。插件只打包原生安装入口 `setup.exe` 和压缩安装材料 `decide.gz`。从 Moon 打开时按需安装或升级，保留已有的更新版本。Moon、Agent 和终端都使用 `%LOCALAPPDATA%\Programs\Decide\decide.exe`。查询、Agent 调用和启用插件不会自动安装。移除插件保留程序和数据。
 
 Moon MCP 的 `decide__read` 提供 `get`、`search`，`decide__run` 提供 `ask`、`record`。传入 `{ "operation": "get", "args": { "id": "memos/…" } }` 等[命令参数](packages/plugin-apps/decide/contract.mjs)。仅用户窗口提交回答，Agent 不可通过这些工具代答。
 
 ## Memos
 
-Windows x64 下，使用 Memos 设置页或直接运行 [Memos 安装脚本](packages/plugin-apps/memos/manage.ps1)。两种方式都管理 `%LOCALAPPDATA%\Programs\memos-cli\memos-cli.exe`。单独使用只需要 PowerShell 和安装脚本所在目录中的 [release.json](packages/plugin-apps/memos/release.json)。发行包附带 [memos-cli v1.1.0](https://github.com/ANIAN0/memos-cli/releases/tag/v1.1.0)，从源码安装时脚本自行下载相同的 Windows x64 程序，安装前校验 SHA-256。
+Windows x64 下，使用 Memos 设置页或直接运行 [Memos 安装脚本](packages/plugin-apps/memos/manage.ps1)。两种方式都管理 `%LOCALAPPDATA%\Programs\memos-cli\memos-cli.exe`。单独使用只需要 PowerShell 和安装脚本所在目录中的 [release.json](packages/plugin-apps/memos/release.json)。发行包附带 [memos-cli v1.2.0](https://github.com/ANIAN0/memos-cli/releases/tag/v1.2.0)，从源码安装时脚本自行下载相同的 Windows x64 程序，安装前校验 SHA-256。
 
 在安装脚本所在目录运行以下命令。
 
@@ -139,6 +139,8 @@ node scripts/asset-upload.mjs ./report.pdf --private --key reports/2026/report.p
 ## 发布官方插件集
 
 维护者给准备发布的提交打一个 catalog-v主.次.修订 标签并推送。GitHub Actions 在 Windows x64 上安装锁定的依赖，首次构建全部登记制品，后续按路径和公共构建输入重建受影响的 Web、后端和共享工作台，未变条目继续指向原公开附件，全部成功后公开一个 Release。每个包保留独立的构建标识和下载附件，同名插件的前后端使用不同文件名。构建使用 vendor/ 中固定版本的 SDK 分发包，pnpm-lock.yaml 锁定其完整性。升级 SDK 时，从核心仓库的 packages/plugin-sdk 打包新版本，同步更新插件依赖和锁文件。
+
+发布日志会列出重建数量、复用数量及每个重建项的首个触发原因。新增独立插件只增加自己的制品。锁文件变动时，逐包比较工作区链接、直接和间接依赖、SDK 附件及构建工具。全局安装设置或无法识别的公共构建输入变化时，保守地重新构建。跨包引用应声明工作区依赖，直接用相对路径引用的源码需登记在[插件构建输入](scripts/catalog-inputs.mjs)或[工作台构建输入](scripts/workbench-inputs.mjs)中。
 
 上传中断后可以重新运行工作流，CI 会重新构建并更新同一提交的草稿，核对附件清单后公开。已公开版本的修复通过新的插件集标签发布。Moon 桌面端通过「插件 → 插件市场」在线读取已发布的插件集，无需在核心仓库维护随包版本锁。
 

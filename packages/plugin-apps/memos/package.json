@@ -1,7 +1,7 @@
 {
   "name": "@moon/memos-app",
   "displayName": "Memos",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "private": true,
   "description": "管理本机 memos-cli 和连接，提供备忘录、评论和附件操作。其他工具可通过 PATH 直接调用已安装的 CLI。",
   "type": "module",
@@ -2260,7 +2260,7 @@
     "schemaVersion": 2,
     "minHostVersion": "0.3.20",
     "name": "Memos",
-    "version": "0.3.0",
+    "version": "0.3.1",
     "ui": {
       "summary": "管理本机 memos-cli 和连接，提供备忘录、评论和附件操作。其他工具可通过 PATH 直接调用已安装的 CLI。",
       "icon": "notebook",

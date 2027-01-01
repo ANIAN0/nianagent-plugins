@@ -1,6 +1,7 @@
 import { collectPluginDependencies } from "./plugin-dependencies.mjs";
-import { workbenchInputs } from "./workbench-inputs.mjs";
-import { mkdir, readdir, readFile, unlink, writeFile } from "node:fs/promises";
+import { catalogChanges } from "./catalog-inputs.mjs";
+import { JSON_SCHEMA, load } from "js-yaml";
+import { mkdir, readFile, unlink, writeFile } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { packagePlugin, root, run } from "./package-plugin.mjs";
 
@@ -41,7 +42,7 @@ const tags = run("git", [
 const current = tags.indexOf(tag);
 if (current < 0) throw new Error("缺少当前标签历史。");
 let previous;
-let changes = [];
+let changedInput;
 for (const ancestor of tags.slice(current + 1)) {
   if (!/^catalog-v\d+\.\d+\.\d+$/.test(ancestor)) continue;
   const url = origin + "/releases/download/" + ancestor + "/" + ancestor + ".json";
@@ -58,61 +59,52 @@ for (const ancestor of tags.slice(current + 1)) {
     previous.sourceCommit !== run("git", ["rev-parse", ancestor + "^{commit}"])
   )
     throw new Error("前次发布目录与标签不一致。");
-  changes = run("git", ["diff", "--no-renames", "--name-only", ancestor, "HEAD"])
-    .split(/\r?\n/)
+  const changes = run("git", ["diff", "--no-renames", "--name-only", "-z", ancestor, "HEAD"])
+    .split("\0")
     .filter(Boolean);
+  const prior = (file) => run("git", ["show", ancestor + ":" + file]);
+  const after = load(await readFile(join(root, "pnpm-lock.yaml"), "utf8"), { schema: JSON_SCHEMA });
+  changedInput = catalogChanges({
+    changes,
+    before: changes.includes("pnpm-lock.yaml")
+      ? load(prior("pnpm-lock.yaml"), { schema: JSON_SCHEMA })
+      : after,
+    after,
+    oldRoot: JSON.parse(prior("package.json")),
+    newRoot: JSON.parse(await readFile(join(root, "package.json"), "utf8")),
+  });
   break;
 }
-const manifests = new Map();
 const pluginManifests = [];
-const directories = [...index.packages, ...index.backends, "apps/workbench"];
-for (const entry of await readdir(join(root, "packages"), { withFileTypes: true })) {
-  if (entry.isDirectory() && entry.name !== "plugin-apps" && entry.name !== "plugin-style")
-    directories.push("packages/" + entry.name);
-}
-for (const directory of directories) {
-  const pkg = JSON.parse(await readFile(join(root, directory, "package.json"), "utf8"));
-  if (index.packages.includes(directory) || index.backends.includes(directory) || directory === "apps/workbench") {
-    const moon = pkg.moon;
-    if (moon?.schemaVersion !== 2) throw new Error("插件必须声明 schemaVersion: 2：" + directory);
-    pluginManifests.push({ dir: directory, moon });
+const rebuild = new Map();
+for (const dir of [...index.packages, ...index.backends, "apps/workbench"]) {
+  const { moon } = JSON.parse(await readFile(join(root, dir, "package.json"), "utf8"));
+  if (moon?.schemaVersion !== 2) throw new Error("插件必须声明 schemaVersion: 2：" + dir);
+  if (moon.id !== (dir === "apps/workbench" ? "moon-workbench" : basename(dir)))
+    throw new Error("插件标识与发布目录不一致：" + dir);
+  pluginManifests.push({ dir, moon });
+  const group = dir.startsWith("packages/plugin-apps/") ? "backends" : "plugins";
+  const coordinate = previous?.[group]?.[moon.id];
+  let reason = "没有可复用的历史制品";
+  if (coordinate?.schemaVersion === 2) {
+    const frontend = dir.startsWith("plugins/");
+    const styles = frontend && moon.web
+      ? await readFile(join(root, dir, "scope.css"), "utf8").catch((error) => {
+          if (error.code !== "ENOENT") throw error;
+          return "";
+        })
+      : "";
+    reason = changedInput(dir, {
+      manifestOnly: frontend && !moon.web && moon.frontendOnly,
+      sharedStyle: styles.includes("packages/plugin-style/"),
+    });
   }
-  manifests.set(pkg.name, {
-    directory,
-    dependencies: Object.keys({
-      ...pkg.dependencies,
-      ...pkg.devDependencies,
-      ...pkg.optionalDependencies,
-      ...pkg.peerDependencies,
-    }),
-  });
+  if (reason) rebuild.set(dir, reason);
 }
 const pluginDependencies = collectPluginDependencies(pluginManifests);
 catalog.dependencies = pluginDependencies;
-function buildInputs(directory) {
-  const visited = new Set();
-  const walk = (pkg) => {
-    if (!pkg || visited.has(pkg.directory)) return;
-    visited.add(pkg.directory);
-    for (const name of pkg.dependencies) walk(manifests.get(name));
-  };
-  walk([...manifests.values()].find((pkg) => pkg.directory === directory));
-  return [...visited];
-}
-function reusable(group, id, directory) {
-  const coordinate = previous?.[group]?.[id];
-  if (coordinate?.schemaVersion !== 2) return false;
-  const inputs = buildInputs(directory);
-  if (directory === "apps/workbench") inputs.push(...workbenchInputs);
-  return changes.every((path) => {
-    if (inputs.some((input) => path === input || path.startsWith(input + "/"))) return false;
-    if (path.startsWith("packages/plugin-style/"))
-      return group !== "plugins" || id === "moon-workbench";
-    if (directories.some((input) => path.startsWith(input + "/"))) return true;
-    if (/^(plugins\/|packages\/plugin-apps\/|apps\/workbench\/)/.test(path)) return true;
-    return path === "README.md" || path === ".gitignore" || path === "moon.plugins.json";
-  });
-}
+console.log("重建 %d 个制品，复用 %d 个制品", rebuild.size, pluginManifests.length - rebuild.size);
+for (const [dir, reason] of rebuild) console.log("  %s ← %s", dir, reason);
 for (const [group, paths] of [
   ["plugins", index.packages],
   ["backends", index.backends],
@@ -126,12 +118,12 @@ for (const [group, paths] of [
       Object.hasOwn(catalog[group], id)
     )
       throw new Error("插件目录登记无效：" + path);
-    catalog[group][id] = reusable(group, id, path)
-      ? previous[group][id]
-      : await packagePlugin(join(root, path), id, backend, context);
+    catalog[group][id] = rebuild.has(path)
+      ? await packagePlugin(join(root, path), id, backend, context)
+      : previous[group][id];
   }
 }
-if (reusable("plugins", "moon-workbench", "apps/workbench")) {
+if (!rebuild.has("apps/workbench")) {
   catalog.plugins["moon-workbench"] = previous.plugins["moon-workbench"];
 } else {
   process.env.MOON_CATALOG_TAG = tag;

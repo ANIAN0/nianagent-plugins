@@ -34,18 +34,20 @@ func (w *window) configure(action string) {
 
 func (w *window) manageView(c *ui.Context) {
 	t := c.Theme()
-	if ui.Button(c, "返回记录").Disabled(w.saving).Clicked() {
-		w.managing = false
-		return
-	}
-	ui.Text(c, "Decide 命令行").FontSize(21).FontWeight(650)
+	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(10).Children(func() {
+		if iconButton(c, "back", "返回记录", backIcon, w.saving) {
+			w.back()
+		}
+		ui.Text(c, "命令行设置").FontSize(20).FontWeight(650)
+	})
 	if w.saving {
 		ui.Spinner(c)
 		return
 	}
 	state := w.installed
 	ui.Scroll(c).FillWidth().Grow(1).Children(func() {
-		ui.Column(c).FillWidth().Padding(3).Gap(12).Children(func() {
+		ui.Column(c).FillWidth().Padding(16).Gap(12).Background(t.Surface).Radius(12).Border(1, t.Border).Children(func() {
+			ui.Text(c, "Decide 命令行").FontSize(16).FontWeight(600)
 			if w.installMessage != "" {
 				ui.Text(c, w.installMessage).FillWidth()
 			}

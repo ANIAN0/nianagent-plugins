@@ -1,7 +1,7 @@
 {
   "name": "@moon/decide-app",
   "displayName": "决策助手 Decide",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "description": "在 Windows 原生窗口回答问题，按需检索和记录个人判断。通过 memos-cli 保存到 Evework。",
   "type": "module",
@@ -12,7 +12,7 @@
     "schemaVersion": 2,
     "id": "decide",
     "name": "决策助手 Decide",
-    "version": "0.1.0",
+    "version": "0.1.1",
     "apiVersion": 1,
     "hostRange": "^1",
     "minHostVersion": "0.3.20",
@@ -43,8 +43,8 @@
       "additionalProperties": false
     },
     "effects": [
-      "按需打开独立窗口，向已配置的 memos-cli 请求读取和写入私密记录及回答。",
-      "仅在用户主动安装独立命令时添加用户 PATH。移除 Moon 插件保留独立安装和 Evework 数据。"
+      "通过 memos-cli 保存问题和判断，Evework 本站登录用户可见。回答沿用原问题的可见性。",
+      "从 Moon 打开时按需安装或更新用户目录中的 Decide，安装时加入用户 PATH。移除插件保留 Decide 和 Evework 数据。"
     ],
     "contributions": {
       "cli": [
@@ -62,17 +62,17 @@
     },
     "cli": {
       "open-application": {
-        "entry": "decide.exe",
+        "entry": "setup.exe",
         "runtime": "native",
         "args": [
           "open",
           "--json"
         ],
         "forwardArgs": false,
-        "timeoutMs": 15000
+        "timeoutMs": 30000
       },
       "version": {
-        "entry": "decide.exe",
+        "entry": "setup.exe",
         "runtime": "native",
         "args": [
           "version",
@@ -82,7 +82,7 @@
         "sideEffects": false
       },
       "status": {
-        "entry": "decide.exe",
+        "entry": "setup.exe",
         "runtime": "native",
         "args": [
           "status",
@@ -93,7 +93,7 @@
         "timeoutMs": 30000
       },
       "install": {
-        "entry": "decide.exe",
+        "entry": "setup.exe",
         "runtime": "native",
         "args": [
           "install",
@@ -104,7 +104,7 @@
         "timeoutMs": 30000
       },
       "upgrade": {
-        "entry": "decide.exe",
+        "entry": "setup.exe",
         "runtime": "native",
         "args": [
           "upgrade",
@@ -115,7 +115,7 @@
         "timeoutMs": 30000
       },
       "uninstall": {
-        "entry": "decide.exe",
+        "entry": "setup.exe",
         "runtime": "native",
         "args": [
           "uninstall",

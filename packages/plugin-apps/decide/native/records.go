@@ -54,6 +54,7 @@ type Entry struct {
 	AnsweredAt string   `json:"answeredAt,omitempty"`
 	revision   string
 	creator    string
+	visibility string
 }
 
 var (
@@ -188,7 +189,7 @@ func revision(m memo) string {
 }
 func parse(m memo) (Entry, error) {
 	blocks := strings.Split(m.Content, "\n\n")
-	if m.Visibility != "PRIVATE" || m.Parent != "" || m.Creator == "" || m.Created == "" || !idPattern.MatchString(m.Name) || len(blocks) < 3 || len(blocks) > 5 {
+	if (m.Visibility != "PROTECTED" && m.Visibility != "PRIVATE") || m.Parent != "" || m.Creator == "" || m.Created == "" || !idPattern.MatchString(m.Name) || len(blocks) < 3 || len(blocks) > 5 {
 		return Entry{}, invalidRecord
 	}
 	h := headerPattern.FindStringSubmatch(blocks[0])
@@ -196,7 +197,7 @@ func parse(m memo) (Entry, error) {
 		return Entry{}, invalidRecord
 	}
 	src := Source{Topic: h[2], ProjectID: h[3], RequestID: h[5], Context: unquote(blocks[1])}
-	e := Entry{ID: m.Name, Created: m.Created, creator: m.Creator, revision: revision(m)}
+	e := Entry{ID: m.Name, Created: m.Created, creator: m.Creator, visibility: m.Visibility, revision: revision(m)}
 	if h[1] == "判断" {
 		if len(blocks) < 4 {
 			return Entry{}, invalidRecord
@@ -276,7 +277,7 @@ func (e *Entry) applyComment(m memo) error {
 		return errors.New("发现多份回答，请在 Evework 核对")
 	}
 	parts := strings.Split(m.Content, "\n\n")
-	if m.Visibility != "PRIVATE" || len(parts) != len(e.Questions)+1 || parts[0] != "#Ask/回答\n"+marker("ask-answer", e.revision) {
+	if m.Visibility != e.visibility || len(parts) != len(e.Questions)+1 || parts[0] != "#Ask/回答\n"+marker("ask-answer", e.revision) {
 		return invalidRecord
 	}
 	status := "declined"

@@ -9,11 +9,12 @@
   "scripts": {
     "check:activation": "node --experimental-test-module-mocks --test scripts/plugin-activation.test.mjs",
     "check:plugins": "node scripts/check-plugins.mjs && pnpm check:activation",
-    "check": "pnpm check:plugins && pnpm --filter @moon/workbench typecheck && pnpm --filter @moon/workbench lint && pnpm --filter @moon/workbench exec next build && node --test scripts/session-workbench-cold-start.test.mjs scripts/plugin-workflows.test.mjs",
+    "check": "node --test scripts/catalog-inputs.test.mjs && pnpm check:plugins && pnpm --filter @moon/workbench typecheck && pnpm --filter @moon/workbench lint && pnpm --filter @moon/workbench exec next build && node --test scripts/session-workbench-cold-start.test.mjs scripts/plugin-workflows.test.mjs",
     "release:artifact": "node scripts/build-local-artifact.mjs",
     "release:catalog": "node scripts/build-catalog.mjs"
   },
   "devDependencies": {
+    "js-yaml": "4.3.2",
     "rolldown": "1.2.19"
   }
 }

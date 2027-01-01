@@ -9,7 +9,7 @@ export function activate(host) {
     let reply, code
     try {
       const proc = await host.processes.exec({
-        binary: join(import.meta.dirname, "decide.exe"),
+        binary: join(import.meta.dirname, "setup.exe"),
         args: [command, "--stdin", "--json"],
         stdinText: JSON.stringify(input),
         timeoutMs: 110000,

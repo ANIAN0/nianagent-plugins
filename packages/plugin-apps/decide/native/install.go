@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"debug/buildinfo"
 	"encoding/json"
 	"errors"
@@ -16,6 +17,35 @@ import (
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/registry"
 )
+
+var version = "0.1.1"
+
+func writeResult(command string, data any, err error) {
+	out := map[string]any{"schemaVersion": 1, "command": command, "ok": err == nil}
+	if err != nil {
+		out["error"] = map[string]string{"message": err.Error()}
+	} else {
+		out["data"] = data
+	}
+	enc := json.NewEncoder(os.Stdout)
+	enc.SetEscapeHTML(false)
+	if enc.Encode(out) != nil || err != nil {
+		os.Exit(1)
+	}
+}
+
+// A named kernel object serializes local writers without a database or stale lock files.
+func lockID(key string) (func(), error) {
+	name, _ := windows.UTF16PtrFromString(fmt.Sprintf("Local\\Decide-%x", sha256.Sum256([]byte(key))))
+	handle, err := windows.CreateMutex(nil, false, name)
+	if err != nil {
+		if handle != 0 {
+			windows.CloseHandle(handle)
+		}
+		return nil, errors.New("该记录正在处理，请稍后再查")
+	}
+	return func() { windows.CloseHandle(handle) }, nil
+}
 
 // One receipt identifies our own files and whether we added the user PATH entry.
 // It contains no service configuration or decision data.
@@ -147,6 +177,20 @@ func manage(command string) (installation, error) {
 	} else if !os.IsNotExist(err) {
 		return result, err
 	}
+	if command == "open" && result.Installed {
+		current, err := releaseNumber(result.Version)
+		if err != nil {
+			return result, err
+		}
+		packaged, err := releaseNumber(version)
+		if err != nil {
+			return result, err
+		}
+		// Opening an older plugin must never downgrade a newer standalone app.
+		if slices.Compare(current[:], packaged[:]) >= 0 {
+			return result, nil
+		}
+	}
 	if command == "status" {
 		return result, nil
 	}
@@ -218,7 +262,7 @@ func manage(command string) (installation, error) {
 		if err := os.MkdirAll(dir, 0755); err != nil {
 			return result, err
 		}
-		input, err := os.Open(exe)
+		input, err := installSource(exe)
 		if err != nil {
 			return result, err
 		}
