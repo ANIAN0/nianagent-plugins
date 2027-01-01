@@ -12,7 +12,6 @@ export const workbenchModules = [
   { id: "images", plugin: "image-workbench", title: "影像", routes: [] },
   { id: "sessions", plugin: "session-workbench", title: "会话", routes: [] },
   { id: "social", plugin: "social", title: "社交", routes: [] },
-  { id: "board", plugin: "board", title: "Board 消息板", routes: [] },
   { id: "project-manager", plugin: "project-manager", title: "项目管理", routes: [] },
   { id: "git-repos", plugin: "git-repos", title: "Git 仓库", routes: [] },
 ].filter(({ id }) => pages.has(id))

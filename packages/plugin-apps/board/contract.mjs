@@ -1,207 +1,63 @@
-// Pure metadata. Importing this catalog must never activate the Board plugin or open SQLite.
-export const READ_ONLY_TOOLS = new Set([
-  "list_channels",
-  "read_channel",
-  "read_thread",
-  "list_threads",
-  "list_tasks",
-]);
-
-export const DESTRUCTIVE_TOOLS = new Set(["fail_task"]);
-
 export const object = (properties = {}, required = Object.keys(properties)) => ({
-  type: "object",
-  properties,
-  required,
-  additionalProperties: false,
+  type: "object", properties, required, additionalProperties: false,
 });
-export const str = (description, extra = {}) => ({
-  type: "string",
-  description,
-  ...extra,
+export const str = (description, extra = {}) => ({ type: "string", description, ...extra });
+const channelPath = "[a-z0-9][a-z0-9_-]*(/[a-z0-9][a-z0-9_-]*)*";
+// vb post and tasks create interpret bare message and thread IDs as existing threads.
+const messageId = "([0-9]+|msg_[0-9a-f-]{36}_[1-9][0-9]*|thr_[0-9a-f-]{36})";
+export const channel = str("频道路径", {
+  maxLength: 2048,
+  pattern: "^(?!" + messageId + "$)" + channelPath + "$",
 });
-const bool = (description, extra = {}) => ({ type: "boolean", description, ...extra });
-export const int = (description, minimum = 0, maximum) => ({
-  type: "integer",
-  description,
-  minimum,
-  ...(maximum !== undefined ? { maximum } : {}),
+export const scope = str("频道路径，末尾加 / 包含子频道", {
+  maxLength: 2049, pattern: "^(?=.{1,2048}/?$)(?!" + messageId + "$)" + channelPath + "/?$",
 });
-const nullable = (schema) => ({ anyOf: [schema, { type: "null" }] });
-
-const toolItem = object({
-  name: str("工具本地稳定标识"),
-  description: str("工具说明"),
-  effect: str("读写分类", { enum: ["read", "write"] }),
-  destructive: bool("是否属于破坏性操作"),
-  enabled: bool("当前模式下是否允许执行"),
+export const profile = str("官方 Board Profile，默认沿用插件配置", {
+  maxLength: 128,
+  pattern: "^[a-zA-Z][a-zA-Z0-9-]*(/[a-zA-Z0-9]([a-zA-Z0-9_-]*[a-zA-Z0-9])?)*$",
 });
-
-const channelItem = object({
-  name: str("频道名称"),
-  messageCount: nullable(int("消息数量", 0)),
-});
-
-export const clientId = str("同一次提交重试时复用的 UUID", {
-  pattern: "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$",
-});
-export const channelName = (description, extra = {}) =>
-  str(description, {
-    maxLength: 2048,
-    pattern: "^[a-z0-9][a-z0-9_-]*(/[a-z0-9][a-z0-9_-]*)*$",
-    ...extra,
-  });
-export const actorName = (description, extra = {}) =>
-  str(description, {
-    maxLength: 128,
-    pattern: "^[A-Za-z][A-Za-z0-9-]*(/[A-Za-z0-9]([A-Za-z0-9_-]*[A-Za-z0-9])?)*$",
-    ...extra,
-  });
-export const settingsSchema = object({
-  boardName: str("对应插件数据目录下的 SQLite 看板库名，例如 moon。", {
-    title: "本机看板名称",
-    minLength: 1,
-    maxLength: 64,
-    pattern: '^(?!.*\\.\\.)(?!\\.$)[^\\\\/\\x00<>:"|?*]+$',
+export const defaults = {
+  boardName: "moon", defaultChannel: "general", defaultActor: "moon", port: 4100, external: false,
+};
+const settings = {
+  boardName: str("看板数据目录名", {
+    minLength: 1, maxLength: 64, pattern: '^(?!.*\\.\\.)(?!\\.$)[^\\\\/\\x00<>:"|?*]+$',
   }),
-  defaultChannel: channelName("未显式指定频道时默认读取与发送的频道名称。", {
-    title: "默认频道",
-  }),
-  defaultActor: actorName("未显式指定 actor 时使用的本机看板身份标识。", {
-    title: "默认发帖身份",
-  }),
-  readOnly: bool("开启后拒绝所有发帖、回复、建任务与认领/变更状态等写入操作。", {
-    title: "只读模式",
-  }),
-});
-const messageItem = object({
-  id: str("消息 ID"),
-  channel: str("所属频道"),
-  threadId: nullable(str("所属线程 ID")),
-  text: str("消息正文"),
-  by: nullable(str("发帖身份")),
-  createdAt: nullable(str("创建时间")),
-});
-
-const taskItem = object({
-  id: str("任务线程 ID"),
-  channel: str("所属频道"),
-  text: str("任务内容"),
-  status: str("任务状态"),
-  owner: nullable(str("认领或指派身份")),
-  creator: nullable(str("创建者")),
-  assignee: nullable(str("指定执行者")),
-  claimant: nullable(str("实际认领者")),
-  until: nullable(str("租约到期时间")),
-  result: nullable(str("完成结果")),
-  reason: nullable(str("失败或阻塞原因")),
-  updatedAt: nullable(str("最近活动时间")),
-  createdAt: nullable(str("创建时间")),
-});
-
-export const boardStatus = object({
-  boardName: str("当前本机看板名称"),
-  defaultChannel: str("默认频道"),
-  defaultActor: str("默认发帖身份"),
-  storageDir: str("SQLite 存储目录"),
-  readOnly: bool("是否处于只读模式"),
-  channelCount: int("当前频道数", 0),
-  taskCount: int("未结束任务数", 0),
-  tools: { type: "array", items: toolItem, maxItems: 64 },
-});
-
-const operation = (title, input, value, effect, example = {}) => ({
-  title,
-  input,
-  output: object({ value }),
-  documentationOutput: object({ value }),
-  module: "Board 插件",
-  remote: false,
-  effect,
-  example,
-  condition: "Board 插件已启用，支持本机工作台业务接口，插件管理操作限本机。",
-  errors: "参数不合法、只读模式拒绝写入、任务租约冲突或本地 SQLite 存储失败。",
-});
-
-export const boardModule = {
-  source: "backend/plugins/board/host.mjs",
-  storage: "plugins/board/boards/（node:sqlite 单文件落盘）",
-  responsibility:
-    "在 Moon 本机宿主内运行 @vercel/board/backend-local，为多 Agent 提供频道消息、线程回复与租约任务板能力。",
+  // The host validates existing settings before opening the page. v0.1 allowed numeric names.
+  defaultChannel: { ...channel, pattern: "^" + channelPath + "$" },
+  defaultActor: profile,
+  port: { type: "integer", minimum: 1024, maximum: 65535 },
+  external: { type: "boolean" },
+};
+export const settingsSchema = {
+  ...object({ ...settings, readOnly: { type: "boolean", deprecated: true } },
+    ["boardName", "defaultChannel", "defaultActor"]),
+  if: { required: ["port"] },
+  then: { properties: { defaultChannel: channel } },
 };
 
+const status = object({
+  version: str("已安装版本，空串表示未安装"),
+  latest: str("最近一次查询的 npm 最新版本"),
+  directory: str("托管数据目录"),
+  origin: str("Inspector 地址"),
+  state: { type: "string", enum: ["stopped", "running", "external", "occupied", "missing"] },
+  inspector: { type: "boolean" },
+  detail: str("状态说明"),
+});
+const operation = (title, effect, timeoutMs = 30000, example = {}, extra = {}) => ({
+  title, input: object(Object.fromEntries(Object.keys(example).map(key => [key, status.properties[key]]))),
+  output: object({ value: status, ...extra }), remote: false, timeoutMs,
+  module: "Board", effect, condition: "仅本机用户可管理 Board。", example,
+  errors: "程序管理或服务连接失败时返回原因，请先刷新状态。",
+});
 export const boardOperations = {
-  status: operation(
-    "读取 Board 插件状态与统计",
-    object(),
-    boardStatus,
-    "读取当前看板名称、存储路径、频道/任务计数及可用工具清单。",
-  ),
-  listChannels: operation(
-    "列出当前看板频道",
-    object(),
-    object({ channels: { type: "array", items: channelItem } }),
-    "列出本机看板中的所有频道。",
-  ),
-  readChannel: operation(
-    "读取指定频道消息",
-    object(
-      {
-        channel: channelName("频道名称"),
-        limit: int("最多返回条数", 1, 100),
-      },
-      [],
-    ),
-    object({
-      channel: str("频道名称"),
-      messages: { type: "array", items: messageItem },
-    }),
-    "读取指定频道的最近消息列表。",
-    { channel: "general", limit: 30 },
-  ),
-  postMessage: operation(
-    "向指定频道发布消息",
-    object(
-      {
-        channel: channelName("频道名称"),
-        clientId,
-        text: str("消息正文", { minLength: 1, maxLength: 10000 }),
-        actor: actorName("发帖身份标识"),
-      },
-      ["text"],
-    ),
-    object({ message: messageItem }),
-    "在指定频道发布一条新消息。",
-    { channel: "general", text: "Hello from Moon Board", actor: "moon" },
-  ),
-  listTasks: operation(
-    "列出看板任务",
-    object(
-      {
-        channel: channelName("按频道过滤"),
-        after: str("从上一页的 cursor 继续"),
-        status: str("按状态过滤，默认 open，可传 all"),
-        limit: int("最多返回条数", 1, 100),
-      },
-      [],
-    ),
-    object({ tasks: { type: "array", items: taskItem }, cursor: str("下一页游标") }),
-    "列出本机看板中的任务列表。",
-    { channel: "general", limit: 30 },
-  ),
-  createTask: operation(
-    "创建看板任务",
-    object(
-      {
-        channel: channelName("频道名称"),
-        clientId,
-        text: str("任务描述", { minLength: 1, maxLength: 10000 }),
-        actor: actorName("创建者身份标识"),
-      },
-      ["text"],
-    ),
-    object({ task: taskItem }),
-    "在指定频道创建一个可被 Agent 认领的异步任务。",
-    { channel: "general", text: "Review latest changes", actor: "moon" },
-  ),
+  status: operation("读取 Board 状态", "查询本地安装、配置和运行状态。", 45000, {}, { settings: object(settings) }),
+  checkUpdate: operation("检查 Board 更新", "读取 npm 最新稳定版本。", 60000),
+  install: operation("安装 Board", "全局安装官方 npm 包。", 240000),
+  upgrade: operation("更新 Board", "更新官方全局 npm 包。", 240000, { version: "0.87.1", latest: "0.89.0" }),
+  uninstall: operation("卸载 Board", "移除官方全局 npm 包，保留数据。", 240000, { version: "0.89.0" }),
+  start: operation("启动或连接 Board", "启动托管服务或检查外部服务。", 45000),
+  stop: operation("停止 Board", "只停止 Moon 启动的实例。", 90000),
+  restart: operation("重启 Board", "仅重启托管服务。", 90000),
 };

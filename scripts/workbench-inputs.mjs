@@ -6,7 +6,6 @@ export const workbenchInputs = [
   "packages/workbench-shared",
   "vendor",
   "packages/plugin-app-kit",
-  "packages/plugin-apps/board",
   "packages/plugin-apps/creator-workbench",
   "packages/plugin-apps/image-workbench",
   "packages/plugin-apps/notes-workbench",

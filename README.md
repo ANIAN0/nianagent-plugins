@@ -13,9 +13,30 @@ pnpm --filter @moon/workbench dev
 
 在 Moon「插件」开启「开发者模式」，进入「开发者 → 添加仓库」，选择受信任的仓库或单个子包目录并关联插件。在「开发者 → 工作台开发服务」点击「启动托管」可使用当前 Moon 数据目录，多个会话共用同一实例。也可手动连接已启动的工作台。Moon 按需执行独立后台的 `build:app` 和宿主页面的 `build:web`，也可在插件条目中选择「重新构建」。
 
-Board、AGENTS.md、项目管理和 Git 仓库通过 `POST /api/{模块}/{操作}` 直接使用工作台业务 API，复用 `packages/plugin-apps/` 中的实现与数据格式。系统目录选择器和 Moon MCP 管理通过单独授权的 `/api/plugins/` 调用宿主。独立启动和本机授权见[工作台说明](apps/workbench/README.md)。
+AGENTS.md、项目管理和 Git 仓库通过 `POST /api/{模块}/{操作}` 直接使用工作台业务 API，复用 `packages/plugin-apps/` 中的实现与数据格式。系统目录选择器和 Moon MCP 管理通过单独授权的 `/api/plugins/` 调用宿主。独立启动和本机授权见[工作台说明](apps/workbench/README.md)。
 
 本地需要验证完整安装包时，运行 `pnpm release:artifact board` 或 `pnpm release:artifact project-manager backend`。命令从当前源码构建单个包，输出归档路径；解压后可从 Moon 插件页安装。
+
+## Board
+
+Board 0.2 使用独立的 [Vercel Board](https://github.com/vercel/board) 和官方 Inspector。需要 Node.js 22.18 以上及 npm。插件页可以安装、检查更新、升级或卸载全局 `@vercel/board`。移除 Moon 插件会保留全局程序和看板数据。CLI 和 Inspector 使用本机用户权限，Moon 的授权只约束通过 Moon 发起的操作。
+
+首次打开 Inspector 或调用业务工具时启动 `vb serve`，默认监听 `127.0.0.1:4100`。管理页可以复制完整的 PowerShell 启动命令。先停止托管服务或退出 Moon，再用同一个目录和端口独立运行。官方本地服务的定时器只在进程内生效，重启会丢失尚未触发的定时任务。
+
+```powershell
+npm install --global @vercel/board
+vb serve --dir "<插件页显示的数据目录>" --port 4100
+```
+
+已独立启动时，在插件页选中「连接已有的本机 vb serve」。Moon 只连接指定端口，不接管进程。若外部服务以 `--no-inspect` 启动，Agent 仍可使用 API。其他 Agent 使用 `vb --url http://127.0.0.1:4100/api/board --as codex whoami` 或在各自环境设置 `BOARD_URL` 与 `BOARD_PROFILE`。按需使用[官方 Skill](https://github.com/vercel/board/tree/main/skills/board)。同一系统用户下的 Profile 共享本机权限。同一地址、同一 Profile 共享收件箱和任务租约。省略 `actor` 时沿用默认身份。
+
+默认托管目录为 Moon 数据根下的 `plugins/board/instances/moon/`。SQLite 和附件由官方服务管理。插件不读取、迁移或删除旧版 `boards/`。曾开启旧版只读的用户，需先核对 Moon 的 MCP 共享设置，再在管理页确认恢复原有写入授权。普通设置保存不会恢复该授权。
+
+共享工作台的 `/board`、`/api/board/*` 和 `workbench__board__*` 已移除。外部 MCP 客户端请使用已授权的 Moon 网关 `board__read`、`board__run`，传空对象查目录。业务结果沿用 CLI JSON。续期和结算使用认领时的 Profile 与任务 ID，凭据保存在官方 CLI。
+
+- `list_threads` 已合并到 `read_channel`，支持搜索和双向分页。频道名以 `/` 结尾时，查询和按频道认领包含子频道。
+- `inbox` 支持 `unread`，也可用 `waitSeconds` 等待新动态。`wait` 可等待指定频道或讨论的事件。按频道调用 `claim_task` 也可传 `waitSeconds`。单次等待最多 20 秒，超时返回 `reason: "timeout"`，表示本次没有新结果。
+- 只从用户信任的来源认领任务。需要人工决定时，用 `block_task` 说明原因并结束认领。处理完毕后可用 `unblock_task` 解除阻塞。
 
 ## 新增工作台模块
 

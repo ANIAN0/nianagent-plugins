@@ -110,7 +110,6 @@ type Spec = {
 const modules = {
   "project-manager": () =>
     import("../../../../packages/plugin-apps/project-manager/agent-tools.mjs"),
-  board: () => import("../../../../packages/plugin-apps/board/agent-tools.mjs"),
   "git-repos": () =>
     import("../../../../packages/plugin-apps/git-repos/agent-tools.mjs"),
   "skill-workbench": () =>

@@ -44,7 +44,7 @@ test("共享源码按工作区链接及相对引用传播，运行时依赖不�
   const kit = affected(["packages/plugin-app-kit/src/tools.mjs"]);
   assert.ok(kit.includes(decide) && kit.includes(memos) && kit.includes(workbench));
   assert.ok(!kit.includes("packages/plugin-apps/task-scripts"));
-  assert.deepEqual(affected(["packages/plugin-apps/board/host.mjs"]), ["packages/plugin-apps/board", workbench]);
+  assert.deepEqual(affected(["packages/plugin-apps/board/host.mjs"]), ["packages/plugin-apps/board"]);
   assert.deepEqual(affected(["scripts/build-plugin-app.mjs"]), index.backends);
 });
 
@@ -65,7 +65,8 @@ test("SDK 附件和共享样式只影响引用它们的包", () => {
   assert.ok(changed.includes("plugins/memos") && !changed.includes(decide));
   const style = catalogChanges({ changes: ["packages/plugin-style/theme.css"], before: lock, after: lock });
   assert.ok(style("plugins/memos", { sharedStyle: true }));
-  assert.equal(style("plugins/board", { manifestOnly: true }), undefined);
+  assert.ok(style("plugins/board", { sharedStyle: true }));
+  assert.equal(style("plugins/git-repos", { manifestOnly: true }), undefined);
 });
 
 test("公共安装设置变更不能沿用旧构建", () => {

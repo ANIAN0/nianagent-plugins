@@ -29,7 +29,7 @@ const nextConfig: NextConfig = {
   outputFileTracingExcludes: {
     "/*": ["../../.dev/**/*", "../../src-tauri/runtime/**/*"],
   },
-  serverExternalPackages: ["node:sqlite", "@vercel/board", "playwright-core"],
+  serverExternalPackages: ["node:sqlite", "playwright-core"],
   turbopack: {
     root: repoRoot,
     rules: {

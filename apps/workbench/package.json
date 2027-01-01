@@ -1,6 +1,6 @@
 {
   "name": "@moon/workbench",
-  "version": "0.3.2",
+  "version": "0.3.3",
   "private": true,
   "type": "module",
   "scripts": {
@@ -23,7 +23,6 @@
     "@moon/workbench-shared": "workspace:*",
     "@ui-sdk/core": "0.1.0-beta.16",
     "@ui-sdk/react": "0.1.0-beta.16",
-    "@vercel/board": "0.87.1",
     "@xyflow/react": "^12.12.1",
     "ajv": "8.20.0",
     "class-variance-authority": "^0.7.1",
@@ -59,7 +58,7 @@
     "schemaVersion": 2,
     "minHostVersion": "0.3.21",
     "name": "Next.js 工作台",
-    "version": "0.3.2",
+    "version": "0.3.3",
     "ui": {
       "summary": "可独立运行的本地 Web 应用，承载已启用的工作台应用。",
       "icon": "panels-top-left",

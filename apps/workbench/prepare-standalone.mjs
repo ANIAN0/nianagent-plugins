@@ -65,7 +65,7 @@ try {
     if (name === join(compiled, ".next/server/route-cache")) return false;
     if (!(await lstat(name)).isSymbolicLink()) return true;
     const alias = relative(compiled, name).split(sep).join("/");
-    const match = alias.match(/\/node_modules\/(@vercel\/board|playwright-core)-[a-f0-9]+$/);
+    const match = alias.match(/\/node_modules\/(playwright-core)-[a-f0-9]+$/);
     if (match && !expanded.some(parent => name.startsWith(parent + sep))) {
       const target = await realpath(name);
       const path = relative(repository, target);

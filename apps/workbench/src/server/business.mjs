@@ -17,7 +17,6 @@ import { createTasks, execGit } from "./git-tasks.mjs"
 
 // Both the desktop tool adapters and the HTTP API use the same domain code.
 const loaders = new Map([
-  ["board", () => import("./board.mjs")],
   [
     "git-repos",
     () => import("./git-repos.mjs"),

@@ -20,7 +20,7 @@
 - 优先使用启动进程的 `MOON_WORKBENCH_MCP_TOKEN`，修改后重启该进程。使用独立随机值，至少 24 个无空白字符，不能复用 Moon 连接凭据。
 - 未设置环境变量时，首次 POST 会在上文数据根下生成 `workbench-mcp-token`。可以先不带凭据发起一次 POST，收到 401 后从本机文件读取，保存到客户端的秘密配置。轮换时以仅当前用户可读写的新文件原子替换，下一次请求即生效。已有凭据无效会返回 503，服务不会覆盖文件。
 - 客户端先 `initialize`，再发 `notifications/initialized`、`tools/list` 和 `tools/call`。请求使用 `Content-Type: application/json`，`Accept` 包含 `application/json`，初始化后可通过 `MCP-Protocol-Version` 传协商版本。单条 JSON 请求最多 2 MiB，包含上传的 Base64 数据。通知返回 202。无会话、无 SSE，GET 和 DELETE 返回 405。
-- 项目管理、Board、Git 仓库、Skill、笔记、影像和创作按构建、启停及更新状态开放。工具名以 `workbench__` 开头，以当前 `tools/list` 为准。Board 和 Git 仓库处于只读模式时隐藏写工具。桌面专属操作不开放，涉及宿主 MCP 配置的预览和应用仍需 Moon。
+- 项目管理、Git 仓库、Skill、笔记、影像和创作按构建、启停及更新状态开放。工具名以 `workbench__` 开头，以当前 `tools/list` 为准。Git 仓库处于只读模式时隐藏写工具。桌面专属操作不开放，涉及宿主 MCP 配置的预览和应用仍需 Moon。
 - 无效 JSON、非法请求、未知方法与参数错误返回 JSON-RPC `error`。工具执行失败返回 `result.isError: true`。写入中断时先查业务状态再决定是否重试。
 
 ## 本机增量构建

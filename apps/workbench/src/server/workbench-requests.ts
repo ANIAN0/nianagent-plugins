@@ -23,8 +23,6 @@ export function trackWorkbenchRequests() {
     // Track the original route before Next rewrites it. Plugin RPC can itself
     // initiate a save, so it belongs to the global count only.
     const path = request.url.split("?")[0]
-    // The Board client continuously renews this read-only POST long poll.
-    if (path === "/api/board/changes") return
     writes.set(response, path)
     response.once("close", () => writes.delete(response))
   })
