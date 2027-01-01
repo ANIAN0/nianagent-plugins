@@ -98,7 +98,7 @@ export const toolSpecifications = [
     inputSchema: object(
       {
         memoId: str("备忘录 ID", { minLength: 1 }),
-        content: str("更新后的正文"),
+        content: str("更新后的正文", { minLength: 1 }),
         visibility: str("更新后的可见性", {
           enum: ["PRIVATE", "PROTECTED", "PUBLIC"],
         }),

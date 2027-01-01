@@ -1,9 +1,9 @@
 {
   "name": "memos",
   "displayName": "Memos",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
-  "description": "直连自托管 Memos 服务，为 Agent 提供读写分离的备忘录、评论与附件能力，并支持经 MCP 网关对外共享。",
+  "description": "管理本机 memos-cli 和连接，提供备忘录、评论和附件操作。其他工具可通过 PATH 直接调用已安装的 CLI。",
   "type": "module",
   "scripts": {
     "build:web": "vite build --config vite.config.ts",
@@ -39,9 +39,9 @@
     "schemaVersion": 2,
     "minHostVersion": "0.3.20",
     "name": "Memos",
-    "version": "0.2.0",
+    "version": "0.3.0",
     "ui": {
-      "summary": "直连自托管 Memos 服务，为 Agent 提供读写分离的备忘录、评论与附件能力，并支持经 MCP 网关对外共享。",
+      "summary": "管理本机 memos-cli 和连接，提供备忘录、评论和附件操作。其他工具可通过 PATH 直接调用已安装的 CLI。",
       "icon": "notebook",
       "category": "integration",
       "repository": "https://github.com/ANIAN0/nianagent-plugins/tree/main/plugins/memos"
@@ -50,7 +50,7 @@
     "dependencies": [],
     "compatibility": {
       "webSdk": "^2.0.0",
-      "backend": "^0.2.0"
+      "backend": "^0.3.0"
     }
   }
 }

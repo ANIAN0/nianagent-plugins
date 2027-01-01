@@ -1,15 +1,16 @@
 {
   "name": "@moon/memos-app",
   "displayName": "Memos",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
-  "description": "直连自托管 Memos 服务，为 Agent 提供读写分离的备忘录、评论与附件能力，并支持经 MCP 网关对外共享。",
+  "description": "管理本机 memos-cli 和连接，提供备忘录、评论和附件操作。其他工具可通过 PATH 直接调用已安装的 CLI。",
   "type": "module",
   "scripts": {
     "build:app": "node ../../../scripts/build-plugin-app.mjs memos"
   },
   "devDependencies": {
-    "@moon/plugin-app-kit": "workspace:*"
+    "@moon/plugin-app-kit": "workspace:*",
+    "js-yaml": "4.3.2"
   },
   "moon": {
     "id": "memos",
@@ -22,8 +23,8 @@
       "properties": {
         "instanceUrl": {
           "type": "string",
-          "title": "Memos 服务地址",
-          "description": "例如 http://localhost:5230"
+          "title": "旧版服务地址",
+          "description": "仅用于迁移，连接由 Memos 设置页管理。"
         },
         "defaultVisibility": {
           "type": "string",
@@ -49,11 +50,10 @@
         "readOnly": {
           "type": "boolean",
           "title": "只读模式",
-          "description": "开启后拒绝所有创建、修改、删除及上传下载写入操作。"
+          "description": "限制通过 Moon 发起的写操作。直接调用 CLI 的权限由服务端凭据决定。"
         }
       },
       "required": [
-        "instanceUrl",
         "defaultVisibility",
         "defaultPageSize",
         "timeoutSeconds",
@@ -62,7 +62,6 @@
       "additionalProperties": false
     },
     "defaultConfiguration": {
-      "instanceUrl": "",
       "defaultVisibility": "PRIVATE",
       "defaultPageSize": 20,
       "timeoutSeconds": 30,
@@ -84,8 +83,8 @@
       ]
     },
     "effects": [
-      "通过 HTTP 访问用户配置的 Memos 服务实例，读写备忘录、评论和附件",
-      "将 Access Token 与实例地址绑定后保存在插件私有数据目录，仅本机管理页可查看",
+      "在用户目录安装、升级或卸载 memos-cli，维护其用户 PATH 项。移除 Moon 插件保留 CLI 和连接",
+      "读写当前用户的 memos-cli/config.yaml，使用已安装的 CLI 访问配置的 Memos 服务。其他本机程序可直接使用此连接",
       "按传入的本机文件路径上传附件或将附件下载到指定本机路径",
       "通过 Moon 对外 MCP 网关按用户授权共享语义工具"
     ],
@@ -434,13 +433,13 @@
         "errors": "实例地址无效、凭据缺失或失效、API 路由或响应格式不兼容、服务不可达、请求取消、超时或存储失败。"
       },
       "setCredentials": {
-        "title": "保存 Memos Access Token",
+        "title": "保存 Memos 连接",
         "input": {
           "type": "object",
           "properties": {
             "instanceUrl": {
               "type": "string",
-              "description": "预期实例地址"
+              "description": "要保存的实例地址"
             },
             "credentialRevision": {
               "type": "string",
@@ -748,7 +747,7 @@
         },
         "module": "Memos 插件",
         "remote": false,
-        "effect": "将 Access Token 与当前实例地址绑定并原子写入插件私有目录。",
+        "effect": "将实例地址和 Access Token 原子写入当前用户的 memos-cli 配置。",
         "example": {
           "instanceUrl": "http://localhost:5230",
           "credentialRevision": "从 status 获取",
@@ -764,7 +763,7 @@
           "properties": {
             "instanceUrl": {
               "type": "string",
-              "description": "预期实例地址"
+              "description": "要保存的实例地址"
             },
             "credentialRevision": {
               "type": "string",
@@ -1065,7 +1064,7 @@
         },
         "module": "Memos 插件",
         "remote": false,
-        "effect": "删除插件私有目录中的凭据文件并重置连接状态。",
+        "effect": "清除 memos-cli 配置中的凭据并重置连接状态。",
         "example": {
           "instanceUrl": "http://localhost:5230",
           "credentialRevision": "从 status 获取"
@@ -1173,11 +1172,146 @@
         },
         "module": "Memos 插件",
         "remote": false,
-        "effect": "探测可用的 API 路径并读取已认证用户，更新当前配置的连通状态。",
+        "effect": "使用 memos-cli whoami 读取当前账号并更新连接状态。",
         "example": {},
         "condition": "Memos 插件已启用，仅本机插件详情页可管理凭据与连通性。",
         "errors": "实例地址无效、凭据缺失或失效、API 路由或响应格式不兼容、服务不可达、请求取消、超时或存储失败。",
         "timeoutMs": 125000
+      },
+      "manageCli": {
+        "title": "管理本机 memos-cli",
+        "input": {
+          "type": "object",
+          "properties": {
+            "action": {
+              "type": "string",
+              "description": "维护操作",
+              "enum": [
+                "status",
+                "install",
+                "upgrade",
+                "uninstall"
+              ]
+            }
+          },
+          "required": [
+            "action"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "properties": {
+                "installed": {
+                  "type": "boolean",
+                  "description": "已安装"
+                },
+                "version": {
+                  "type": "string",
+                  "description": "当前版本"
+                },
+                "available": {
+                  "type": "string",
+                  "description": "发行包版本"
+                },
+                "canUpgrade": {
+                  "type": "boolean",
+                  "description": "可升级"
+                },
+                "onPath": {
+                  "type": "boolean",
+                  "description": "安装目录已加入 PATH"
+                },
+                "conflict": {
+                  "type": "string",
+                  "description": "PATH 中优先匹配的其他目录"
+                },
+                "executable": {
+                  "type": "string",
+                  "description": "安装位置"
+                }
+              },
+              "required": [
+                "installed",
+                "version",
+                "available",
+                "canUpgrade",
+                "onPath",
+                "conflict",
+                "executable"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "documentationOutput": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "object",
+              "properties": {
+                "installed": {
+                  "type": "boolean",
+                  "description": "已安装"
+                },
+                "version": {
+                  "type": "string",
+                  "description": "当前版本"
+                },
+                "available": {
+                  "type": "string",
+                  "description": "发行包版本"
+                },
+                "canUpgrade": {
+                  "type": "boolean",
+                  "description": "可升级"
+                },
+                "onPath": {
+                  "type": "boolean",
+                  "description": "安装目录已加入 PATH"
+                },
+                "conflict": {
+                  "type": "string",
+                  "description": "PATH 中优先匹配的其他目录"
+                },
+                "executable": {
+                  "type": "string",
+                  "description": "安装位置"
+                }
+              },
+              "required": [
+                "installed",
+                "version",
+                "available",
+                "canUpgrade",
+                "onPath",
+                "conflict",
+                "executable"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "module": "Memos 插件",
+        "remote": false,
+        "effect": "查看版本，安装、升级或卸载用户目录中的 CLI，维护用户 PATH。保留连接配置。",
+        "example": {
+          "action": "status"
+        },
+        "condition": "仅允许本机 Memos 设置页发起维护。",
+        "errors": "程序不可用、安装文件校验失败、进程占用、用户 PATH 写入失败或超时。",
+        "timeoutMs": 150000
       },
       "memoList": {
         "title": "列出 Memos 备忘录并返回标准 ResourceRef",
@@ -1760,7 +1894,7 @@
         "name": "moon_ext__memos__read",
         "label": "Memos · read",
         "operation": "tool_read",
-        "description": "搜索和阅读 Memos 备忘录、评论与附件列表。只读。传 {} 查目录，传 {operation, help:true} 查参数，传 {operation, args} 执行。",
+        "description": "按关键词或专题标签查询 Memos（Evework）备忘录，读取正文、评论和附件列表。只读。传 {} 查目录，传 {operation, help:true} 查参数，传 {operation, args} 执行。",
         "resource": "record",
         "effect": "read",
         "shareable": true,
@@ -1924,7 +2058,7 @@
         "name": "moon_ext__memos__run",
         "label": "Memos · run",
         "operation": "tool_run",
-        "description": "创建或编辑 Memos 备忘录、修改可见性、发表评论、上传和下载附件、永久删除备忘录或附件。可修改数据。传 {} 查目录，传 {operation, help:true} 查参数，传 {operation, args} 执行。",
+        "description": "创建或编辑 Memos（Evework）备忘录、用标签组织专题、修改可见性、发表评论、上传和下载附件、永久删除备忘录或附件。可修改数据。传 {} 查目录，传 {operation, help:true} 查参数，传 {operation, args} 执行。",
         "resource": "record",
         "effect": "write",
         "shareable": true,
@@ -1978,7 +2112,8 @@
                 },
                 "content": {
                   "type": "string",
-                  "description": "更新后的正文"
+                  "description": "更新后的正文",
+                  "minLength": 1
                 },
                 "visibility": {
                   "type": "string",
@@ -2125,21 +2260,23 @@
     "schemaVersion": 2,
     "minHostVersion": "0.3.20",
     "name": "Memos",
-    "version": "0.2.0",
+    "version": "0.3.0",
     "ui": {
-      "summary": "直连自托管 Memos 服务，为 Agent 提供读写分离的备忘录、评论与附件能力，并支持经 MCP 网关对外共享。",
+      "summary": "管理本机 memos-cli 和连接，提供备忘录、评论和附件操作。其他工具可通过 PATH 直接调用已安装的 CLI。",
       "icon": "notebook",
       "category": "integration",
       "repository": "https://github.com/ANIAN0/nianagent-plugins/tree/main/packages/plugin-apps/memos"
     },
     "capabilities": {
       "backend": [
-        "secrets"
+        "secrets",
+        "processes"
       ]
     },
     "dependencies": [],
     "compatibility": {
       "webSdk": "^2.0.0"
-    }
+    },
+    "artifactPlatform": "win32-x64"
   }
 }

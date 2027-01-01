@@ -206,6 +206,9 @@ importers:
       '@moon/plugin-app-kit':
         specifier: workspace:*
         version: link:../../plugin-app-kit
+      js-yaml:
+        specifier: 4.3.2
+        version: 4.3.2
 
   packages/plugin-apps/notes-workbench:
     devDependencies:

@@ -9,6 +9,14 @@ export default function createPlugin(sdk: PluginWebSDK): PluginWebModule {
     AlertDescription,
     AlertTitle,
     Button,
+    Dialog,
+    DialogClose,
+    DialogContent,
+    DialogDescription,
+    DialogFooter,
+    DialogHeader,
+    DialogTitle,
+    DialogTrigger,
     Input,
     Select,
     SelectContent,
@@ -47,6 +55,20 @@ export default function createPlugin(sdk: PluginWebSDK): PluginWebModule {
       error: string;
     };
   };
+
+  type CliAction = "status" | "install" | "upgrade" | "uninstall";
+  type CliStatus = {
+    installed: boolean;
+    version: string;
+    available: string;
+    canUpgrade: boolean;
+    onPath: boolean;
+    conflict: string;
+    executable: string;
+  };
+
+  const requestCli = async (action: CliAction, signal: AbortSignal) =>
+    (await sdk.call<{ value: CliStatus }>("manageCli", { action }, undefined, signal)).value;
 
   type TestResult = {
     ok: boolean;
@@ -120,6 +142,9 @@ export default function createPlugin(sdk: PluginWebSDK): PluginWebModule {
 
   function Page() {
     const [status, setStatus] = useState<MemosStatus>();
+    const [cli, setCli] = useState<CliStatus>();
+    const [cliError, setCliError] = useState("");
+    const [cliNotice, setCliNotice] = useState("");
     const [savedConfig, setSavedConfig] = useState<MemosConfig>(defaultConfig);
     const [instanceUrl, setInstanceUrl] = useState("");
     const [defaultVisibility, setDefaultVisibility] = useState<Visibility>("PRIVATE");
@@ -133,7 +158,7 @@ export default function createPlugin(sdk: PluginWebSDK): PluginWebModule {
     const [copied, setCopied] = useState(false);
     const [actionName, setActionName] = useState("");
 
-    const [refreshing, setRefreshing] = useState(false);
+    const [refreshing, setRefreshing] = useState(true);
     const pending = refreshing || Boolean(actionName);
     const [retry, setRetry] = useState(0);
     const [conflict, setConflict] = useState(false);
@@ -172,11 +197,9 @@ export default function createPlugin(sdk: PluginWebSDK): PluginWebModule {
       ]);
       const entry = configuration;
       if (!entry) throw new Error("Memos 配置不可用，请重新加载。");
-      if (normalizeConfig(entry.configuration).instanceUrl.trim() !== statusRes.value.instanceUrl)
-        throw new Error("服务配置正在变化，请重新加载。");
       return {
         entry,
-        cfg: normalizeConfig(entry.configuration),
+        cfg: { ...normalizeConfig(entry.configuration), instanceUrl: statusRes.value.instanceUrl },
         status: statusRes.value,
       };
     };
@@ -220,6 +243,15 @@ export default function createPlugin(sdk: PluginWebSDK): PluginWebModule {
           });
       };
       load(true);
+      void requestCli("status", controller.signal)
+        .then((value) => {
+          if (controller.signal.aborted) return;
+          setCli(value);
+          setCliError("");
+        })
+        .catch((reason) => {
+          if (!controller.signal.aborted) setCliError(errorText(reason));
+        });
       const off = sdk.onEvent("status-changed", () => load());
       const unsubscribe = sdk.host.onConfigurationChange(() => load());
       return () => {
@@ -236,7 +268,7 @@ export default function createPlugin(sdk: PluginWebSDK): PluginWebModule {
       busy.current = true;
       sequence.current++;
       setActionName(name);
-      if (name !== "copy") setError("");
+      if (name !== "copy" && !name.startsWith("cli-")) setError("");
       try {
         await action(controller.signal);
       } catch (reason) {
@@ -245,6 +277,33 @@ export default function createPlugin(sdk: PluginWebSDK): PluginWebModule {
         busy.current = false;
         if (!controller.signal.aborted) setActionName("");
       }
+    };
+
+    const manageCli = (action: CliAction) => {
+      void run("cli-" + action, async (signal) => {
+        setCliError("");
+        try {
+          const value = await requestCli(action, signal);
+          if (signal.aborted) return;
+          setCli(value);
+          if (action !== "status" || (cli && cli.version !== value.version)) {
+            setCliNotice("已打开的终端或应用可能需要重新启动才能识别 PATH 变化。");
+            setStatus((old) => old && ({
+              ...old,
+              connection: { state: old.configured ? "unknown" : "unconfigured", user: null, checkedAt: null, error: "" },
+            }));
+          }
+          if (action !== "status") {
+            sdk.host.notify(action === "uninstall" ? "已卸载 CLI，连接配置已保留" : "已更新 memos-cli", {
+              tone: "success",
+            });
+          }
+        } catch (reason) {
+          if (signal.aborted) return;
+          setCli(undefined);
+          setCliError(errorText(reason));
+        }
+      });
     };
 
     const invalidUrl = !isValidHttpUrl(instanceUrl);
@@ -274,7 +333,6 @@ export default function createPlugin(sdk: PluginWebSDK): PluginWebModule {
     };
 
     const configDirty =
-      nextConfig.instanceUrl !== savedConfig.instanceUrl ||
       nextConfig.defaultVisibility !== savedConfig.defaultVisibility ||
       nextConfig.defaultPageSize !== savedConfig.defaultPageSize ||
       nextConfig.timeoutSeconds !== savedConfig.timeoutSeconds ||
@@ -288,8 +346,8 @@ export default function createPlugin(sdk: PluginWebSDK): PluginWebModule {
       Boolean(savedToken) &&
       trimmedToken === savedToken;
     const blocked = needsConsent && !reuseToken;
-    const tokenDirty = partial || trimmedToken !== savedToken || needsConsent;
-    const canTest = Boolean(nextConfig.instanceUrl && trimmedToken);
+    const tokenDirty = partial || trimmedToken !== savedToken || addressChanged;
+    const canTest = Boolean(nextConfig.instanceUrl && trimmedToken && cli?.installed);
     const dirty = configDirty || tokenDirty || hasInvalid;
     dirtyRef.current = dirty;
 
@@ -310,7 +368,8 @@ export default function createPlugin(sdk: PluginWebSDK): PluginWebModule {
             {
               revision: baseline.current.revision,
               enabled: baseline.current.enabled,
-              configuration: JSON.stringify(nextConfig),
+              // The native CLI file owns the URL and token together.
+              configuration: JSON.stringify({ ...nextConfig, instanceUrl: undefined }),
             },
             signal,
           )
@@ -322,7 +381,7 @@ export default function createPlugin(sdk: PluginWebSDK): PluginWebModule {
           });
         baseline.current = saved;
         configured = true;
-        setSavedConfig(nextConfig);
+        setSavedConfig({ ...nextConfig, instanceUrl: savedConfig.instanceUrl });
       }
       try {
         if (tokenDirty) {
@@ -345,6 +404,7 @@ export default function createPlugin(sdk: PluginWebSDK): PluginWebModule {
         signal.throwIfAborted();
         if (
           fresh.entry.revision !== baseline.current.revision ||
+          fresh.status.instanceUrl !== nextConfig.instanceUrl ||
           fresh.status.accessToken !== trimmedToken
         ) {
           setConflict(true);
@@ -355,14 +415,14 @@ export default function createPlugin(sdk: PluginWebSDK): PluginWebModule {
         signal.throwIfAborted();
         const fresh = await fetchAll(signal).catch(() => null);
         if (fresh && fresh.entry.revision === baseline.current.revision) {
-          if (
-            fresh.status.credentialRevision !== credentialRef.current &&
-            fresh.status.accessToken !== trimmedToken
-          )
+          const connectionChanged =
+            fresh.status.instanceUrl !== nextConfig.instanceUrl ||
+            fresh.status.accessToken !== trimmedToken;
+          if (fresh.status.credentialRevision !== credentialRef.current && connectionChanged)
             setConflict(true);
           else credentialRef.current = fresh.status.credentialRevision;
           setStatus(fresh.status);
-          setPartial(tokenDirty && fresh.status.accessToken !== trimmedToken);
+          setPartial(tokenDirty && connectionChanged);
         } else setConflict(true);
         throw new Error(
           (configured ? "配置已保存，凭据或回读未确认。请核对后重试。" : "") + errorText(reason),
@@ -429,6 +489,87 @@ export default function createPlugin(sdk: PluginWebSDK): PluginWebModule {
 
     return (
       <div className="flex min-w-0 flex-col gap-4" aria-label="Memos 服务配置">
+        <section
+          className="flex min-w-0 flex-col gap-2 rounded-xl border bg-card p-4"
+          aria-label="memos-cli"
+          aria-busy={actionName.startsWith("cli-") || (!cli && !cliError)}
+        >
+          <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
+            <div className="flex min-w-0 flex-wrap items-center gap-2 text-sm">
+              <span className="font-medium">memos-cli</span>
+              {cli ? (
+                <span className="text-muted-foreground">{cli.installed ? "v" + cli.version : "未安装"}</span>
+              ) : !cliError ? <Skeleton className="h-4 w-16" /> : null}
+              <Button
+                variant="ghost"
+                size="icon"
+                aria-label="刷新 CLI 状态"
+                className="size-7"
+                disabled={pending || (!cli && !cliError)}
+                onClick={() => manageCli("status")}
+              >
+                <RefreshCw className={actionName === "cli-status" ? "animate-spin" : ""} />
+              </Button>
+            </div>
+            {cli && (
+              <div className="flex flex-wrap items-center gap-2">
+                {(!cli.installed || cli.canUpgrade || !cli.onPath) && (
+                  <Button
+                    size="sm"
+                    disabled={pending}
+                    onClick={() => manageCli(cli.canUpgrade ? "upgrade" : "install")}
+                  >
+                    {actionName === "cli-install" || actionName === "cli-upgrade"
+                      ? "处理中…"
+                      : !cli.installed
+                        ? "安装 v" + cli.available
+                        : cli.canUpgrade ? "升级至 v" + cli.available : "加入 PATH"}
+                  </Button>
+                )}
+                {cli.installed && (
+                  <Dialog>
+                    <DialogTrigger
+                      render={
+                        <Button size="sm" variant="outline" disabled={pending}>
+                          {actionName === "cli-uninstall" ? "卸载中…" : "卸载 CLI"}
+                        </Button>
+                      }
+                    />
+                    <DialogContent>
+                      <DialogHeader>
+                        <DialogTitle>卸载 memos-cli？</DialogTitle>
+                        <DialogDescription>
+                          将移除本机程序和安装脚本添加的 PATH 项，保留服务地址和 Token。
+                          其他使用该程序的工具也将无法调用它。
+                        </DialogDescription>
+                      </DialogHeader>
+                      <DialogFooter>
+                        <DialogClose render={<Button variant="outline">取消</Button>} />
+                        <DialogClose
+                          render={
+                            <Button variant="destructive" disabled={pending} onClick={() => manageCli("uninstall")}>
+                              确认卸载
+                            </Button>
+                          }
+                        />
+                      </DialogFooter>
+                    </DialogContent>
+                  </Dialog>
+                )}
+              </div>
+            )}
+          </div>
+          {cliError && <p role="alert" className="text-sm break-all text-destructive">{cliError}</p>}
+          {cli && (
+            <p className="break-all font-mono text-xs text-muted-foreground">{cli.executable}</p>
+          )}
+          {cli?.conflict && (
+            <p role="alert" className="text-sm break-all text-destructive">
+              PATH 优先指向 {cli.conflict} 中的同名程序，请核对后再调用。
+            </p>
+          )}
+          {cliNotice && <p role="status" className="text-xs text-muted-foreground">{cliNotice}</p>}
+        </section>
         {error && (
           <Alert>
             <AlertTitle>操作未完成</AlertTitle>
@@ -602,10 +743,13 @@ export default function createPlugin(sdk: PluginWebSDK): PluginWebModule {
               </div>
               <div className="flex items-center justify-between gap-3">
                 <label htmlFor="memos-read-only" className="text-sm font-medium">
-                  只读模式
+                  Moon 只读模式
                 </label>
                 <Switch id="memos-read-only" checked={readOnly} onCheckedChange={setReadOnly} />
               </div>
+              <p className="text-xs text-muted-foreground">
+                直接调用 memos-cli 的权限由 Token 决定。连接信息保存在当前用户的 memos-cli/config.yaml 中。
+              </p>
               <details className="group min-w-0 text-sm">
                 <summary className="flex cursor-pointer list-none items-center gap-2 font-medium select-none [&::-webkit-details-marker]:hidden">
                   <ChevronRight className="size-4 shrink-0 text-muted-foreground transition-transform group-open:rotate-90" />

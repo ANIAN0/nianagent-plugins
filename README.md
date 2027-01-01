@@ -27,6 +27,30 @@ Board、AGENTS.md、项目管理和 Git 仓库通过 `POST /api/{模块}/{操作
 
 工作台通过相对路径直接引用其他包源码时，在 [工作台构建输入](scripts/workbench-inputs.mjs) 中登记目录，供正式制备和增量发布共用。Moon 本地开发构建的公共输入由 `moon.plugins.json` 的 `buildInputs` 指定。
 
+## Memos
+
+Windows x64 下，使用 Memos 设置页或直接运行 [Memos 安装脚本](packages/plugin-apps/memos/manage.ps1)。两种方式都管理 `%LOCALAPPDATA%\Programs\memos-cli\memos-cli.exe`。单独使用只需要 PowerShell 和安装脚本所在目录中的 [release.json](packages/plugin-apps/memos/release.json)。发行包附带 [memos-cli v1.1.0](https://github.com/ANIAN0/memos-cli/releases/tag/v1.1.0)，从源码安装时脚本自行下载相同的 Windows x64 程序，安装前校验 SHA-256。
+
+在安装脚本所在目录运行以下命令。
+
+```powershell
+.\manage.ps1 install
+.\manage.ps1 status
+```
+
+脚本把安装目录加入当前用户 PATH。安装后新开终端。首次使用时，在 Memos 设置页填写服务地址及 Access Token，或在终端执行 `memos-cli config init`，编辑 `%APPDATA%\memos-cli\config.yaml`。已有配置可直接使用，无需初始化。Token 在本机文件中以明文或 CLI 支持的环境变量引用保存。旧版 Moon 中的凭据仅在地址匹配且目标文件不存在时迁移，核对成功才清除旧凭据。
+
+```powershell
+memos-cli whoami --json
+memos-cli memo list --json
+```
+
+其他插件按命令名调用，使用参数数组传入业务参数，读取 JSON 结果。无需 Moon 运行、应用清单或额外的配置参数。CLI 直调使用服务端授予 Token 的权限。Moon 的只读开关仅限制经过 Moon 的调用。若 PATH 中存在更靠前的同名程序，或 `MEMOS_CLI_CONFIG`、程序目录及其上级的 `config.yaml` 覆盖了用户配置，应先核对来源。
+
+- `.\manage.ps1 upgrade` 升级至当前发行包锁定的版本，保留已有的更新版本。
+- `.\manage.ps1 uninstall` 明确卸载工具，移除程序和脚本添加的 PATH 项，保留连接配置。
+- 移除 Moon 或其 Memos 管理入口会保留独立安装的程序、PATH 和配置。
+
 ## 独立媒体库
 
 影像工作台和 Social 优先使用显式指定的程序，未配置时使用 Moon 当前登记的媒体库。Social 独立启动时可以通过 PATH 查找程序。插件提供 media_help、media_read、media_manage，分别用于按需查看说明、读取和预览、执行删除合并及重关联。批量整理先核对库、离线状态、修改数量和版本，写入结果不明先按 requestId 查状态。

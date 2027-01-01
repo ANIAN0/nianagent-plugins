@@ -70,9 +70,9 @@ const operation = (title, input, value, effect, example = {}) => ({
 
 export const memosModule = {
   source: "packages/plugin-apps/memos/host.mjs",
-  storage: "plugins/memos/.secrets.json（仅本机私有目录）",
+  storage: "%APPDATA%/memos-cli/config.yaml（与独立 CLI 共用）",
   responsibility:
-    "直连自托管 Memos HTTP API，提供读写分离的备忘录、评论、附件工具并支持对外 MCP 共享。",
+    "管理 memos-cli 安装和连接，通过已安装的 CLI 提供备忘录、评论、附件工具及 MCP 共享。",
 };
 
 export const memosOperations = {
@@ -121,9 +121,9 @@ export const memosOperations = {
     "读取当前配置摘要、凭据是否已保存、最近连通状态和工具列表。",
   ),
   setCredentials: operation(
-    "保存 Memos Access Token",
+    "保存 Memos 连接",
     object({
-      instanceUrl: str("预期实例地址"),
+      instanceUrl: str("要保存的实例地址"),
       credentialRevision: str("加载时的凭据修订标识"),
       accessToken: str("Memos Personal Access Token", {
         minLength: 1,
@@ -131,7 +131,7 @@ export const memosOperations = {
       }),
     }),
     memosStatus,
-    "将 Access Token 与当前实例地址绑定并原子写入插件私有目录。",
+    "将实例地址和 Access Token 原子写入当前用户的 memos-cli 配置。",
     {
       instanceUrl: "http://localhost:5230",
       credentialRevision: "从 status 获取",
@@ -140,9 +140,9 @@ export const memosOperations = {
   ),
   clearCredentials: operation(
     "清除 Memos Access Token",
-    object({ instanceUrl: str("预期实例地址"), credentialRevision: str("加载时的凭据修订标识") }),
+    object({ instanceUrl: str("要保存的实例地址"), credentialRevision: str("加载时的凭据修订标识") }),
     memosStatus,
-    "删除插件私有目录中的凭据文件并重置连接状态。",
+    "清除 memos-cli 配置中的凭据并重置连接状态。",
     { instanceUrl: "http://localhost:5230", credentialRevision: "从 status 获取" },
   ),
   testConnection: {
@@ -150,8 +150,28 @@ export const memosOperations = {
       "测试 Memos 服务连接与凭据",
       object(),
       testResult,
-      "探测可用的 API 路径并读取已认证用户，更新当前配置的连通状态。",
+      "使用 memos-cli whoami 读取当前账号并更新连接状态。",
     ),
     timeoutMs: 125000,
+  },
+  manageCli: {
+    ...operation(
+      "管理本机 memos-cli",
+      object({ action: str("维护操作", { enum: ["status", "install", "upgrade", "uninstall"] }) }),
+      object({
+        installed: bool("已安装"),
+        version: str("当前版本"),
+        available: str("发行包版本"),
+        canUpgrade: bool("可升级"),
+        onPath: bool("安装目录已加入 PATH"),
+        conflict: str("PATH 中优先匹配的其他目录"),
+        executable: str("安装位置"),
+      }),
+      "查看版本，安装、升级或卸载用户目录中的 CLI，维护用户 PATH。保留连接配置。",
+      { action: "status" },
+    ),
+    condition: "仅允许本机 Memos 设置页发起维护。",
+    errors: "程序不可用、安装文件校验失败、进程占用、用户 PATH 写入失败或超时。",
+    timeoutMs: 150000,
   },
 };

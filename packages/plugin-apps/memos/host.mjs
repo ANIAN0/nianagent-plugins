@@ -9,6 +9,8 @@ import {
 } from "@moon/plugin-app-kit/tools.mjs";
 import { redactSensitive } from "@moon/plugin-app-kit/redact.mjs";
 import { createMemosClient, normalizeBaseUrl } from "./client.mjs";
+import { openConnection } from "./connection.mjs";
+import { manageCli } from "./software.mjs";
 import { memosOperations } from "./contract.mjs";
 import {
   attachmentToResourceRef,
@@ -35,8 +37,8 @@ export async function activate(host) {
     readOnly: Boolean(host.configuration?.readOnly),
   };
 
-  const instanceKey = instanceKeyFor(config.instanceUrl);
-  const { group } = await host.secrets.migrateGroupOnce({
+  let instanceKey = instanceKeyFor(config.instanceUrl);
+  const { group: legacy } = await host.secrets.migrateGroupOnce({
     groupId: "default",
     legacyFile: "credentials.json",
     label: "Memos 凭据",
@@ -47,15 +49,15 @@ export async function activate(host) {
         : null;
     },
   });
+  const credentials = await openConnection(host, legacy, instanceKey);
   const credentialId = (url, token) =>
     createHash("sha256")
       .update(JSON.stringify([url || "", token || ""]))
       .digest("hex");
-  let credentialRevision = credentialId(group?.instanceUrl, group?.accessToken);
-  let accessToken =
-    instanceKey && instanceKeyFor(group?.instanceUrl) === instanceKey
-      ? String(group.accessToken ?? "").trim()
-      : "";
+  let accessToken = "";
+  let credentialRevision = credentialId(instanceKey, accessToken);
+  const scopeId = (url) => createHash("sha256").update(url).digest("base64url") + ":";
+  let prefix = scopeId(instanceKey);
 
   let closed = false;
   let frozen = false;
@@ -73,7 +75,8 @@ export async function activate(host) {
 
   const client = createMemosClient({
     config,
-    getToken: () => accessToken,
+    credentials,
+    exec: (options) => host.processes.exec(options),
     onAuthFailure(error) {
       connection = { state: "error", user: null, checkedAt: new Date().toISOString(), error };
       host.emit?.("status-changed", { reason: "authorization-failed" });
@@ -86,14 +89,32 @@ export async function activate(host) {
       issue: { code, summary, recovery: code === "task_uncertain" ? "check" : "settings" },
     });
   async function checkTarget(context, signal) {
-    ensureAvailable();
+    await ensureAvailable();
     if (!context.task || config.readOnly || !accessToken || !instanceKey)
       throw taskError("请检查 Memos 连接与写入权限。");
-    const active = AbortSignal.any([signal, lifecycle.signal, credentialLifetime.signal]);
-    const user = await client.whoami(active).catch(() => {
+    const active = AbortSignal.any([
+      signal, lifecycle.signal, credentialLifetime.signal, AbortSignal.timeout(config.timeoutSeconds * 1000),
+    ]);
+    // Task preflight forbids starting a process and needs the stable users/... name.
+    let user;
+    try {
+      await client.requireConnection();
+      active.throwIfAborted();
+      const response = await fetch(instanceKey + "/api/auth/me", {
+        headers: { Authorization: "Bearer " + accessToken.replace(/\$\{([A-Z_][A-Z0-9_]*)\}/g, (_, name) => {
+          if (!process.env[name]) throw new Error("Memos 凭据环境变量未设置。");
+          return process.env[name];
+        }) },
+        redirect: "error",
+        signal: active,
+      });
+      if (response.ok) user = (await response.json()).user;
+    } catch {
+      active.throwIfAborted();
       throw taskError("无法确认 Memos 账号，请检查连接和凭据。");
-    });
+    }
     active.throwIfAborted();
+    if (!user) throw taskError("无法确认 Memos 账号，请检查连接和凭据。");
     if (typeof user.name !== "string" || !/^users\/[^/\s]+$/.test(user.name))
       throw taskError("Memos 未返回有效的账号标识。");
     return {
@@ -103,33 +124,46 @@ export async function activate(host) {
       summary: instanceKey + " · " + user.username,
     };
   }
-  function requireInstance(input) {
-    if (input.credentialRevision !== credentialRevision)
-      throw new Error("凭据已在其他窗口更改，请重新加载后再保存。");
-    if ((input.instanceUrl ? normalizeBaseUrl(input.instanceUrl) : "") !== instanceKey)
-      throw new Error("Memos 实例已变化，请重新读取后再操作凭据。");
+  function applyConnection(url, token) {
+    const revision = credentialId(url, token);
+    if (revision === credentialRevision) return;
+    credentialLifetime.abort(new Error("Memos 凭据已变更，请重新发起请求。"));
+    credentialLifetime = new AbortController();
+    instanceKey = config.instanceUrl = url;
+    prefix = scopeId(url);
+    credentialRevision = revision;
+    accessToken = token;
+    connection = resetConnection();
   }
 
-  const changeCredentials = (signal, change) => {
+  // The revision covers both the saved URL and token. Commit them in one rename.
+  const changeCredentials = (input, nextToken, signal) => {
     const pending = credentialWrites.then(async () => {
       signal.throwIfAborted();
-      const nextToken = await change();
-      credentialLifetime.abort(new Error("Memos 凭据已变更，请重新发起请求。"));
-      credentialLifetime = new AbortController();
-      client.invalidate();
-      credentialRevision = credentialId(nextToken ? instanceKey : "", nextToken);
-      accessToken = nextToken;
-      connection = resetConnection();
+      if (input.credentialRevision !== credentialRevision)
+        throw new Error("连接已在其他窗口更改，请重新加载后再保存。");
+      const url = input.instanceUrl ? normalizeBaseUrl(input.instanceUrl) : "";
+      if (nextToken && !url) throw new Error("请先设置 Memos 服务地址。");
+      await credentials.write(url, nextToken, signal);
+      applyConnection(url, nextToken);
       return buildStatus();
     });
     credentialWrites = pending.catch(() => {});
     return pending;
   };
 
-  const ensureAvailable = () => {
+  const ensureAvailable = async () => {
     host.scope.guard();
     if (closed) throw new Error("Memos 插件已停用。");
     if (frozen) throw new Error("Moon 正在维护，Memos 插件暂不接受新请求。");
+    // A user or another process can edit the native configuration while Moon stays open.
+    const pending = credentialWrites.then(async () => {
+      const saved = await credentials.read();
+      applyConnection(saved.instanceUrl ? normalizeBaseUrl(saved.instanceUrl) : "", saved.accessToken);
+    });
+    credentialWrites = pending.catch(() => {});
+    await pending;
+    host.scope.guard();
   };
 
   const runners = {
@@ -172,7 +206,7 @@ export async function activate(host) {
         },
         async execute(input, context, signal) {
           try {
-            ensureAvailable();
+            await ensureAvailable();
             if (!readOnly && config.readOnly) {
               return formatToolError(new Error("Memos 插件当前处于只读模式，已拒绝写入操作。"));
             }
@@ -231,13 +265,12 @@ export async function activate(host) {
   const operation = (name, action) => ({
     ...memosOperations[name],
     execute: async (input, _context, signal) => {
-      ensureAvailable();
+      await ensureAvailable();
       const combined = signal ? AbortSignal.any([lifecycle.signal, signal]) : lifecycle.signal;
       return { value: await action(input || {}, combined) };
     },
   });
 
-  const prefix = createHash("sha256").update(instanceKey).digest("base64url") + ":";
   const scoped = (ref) => ({ ...ref, id: prefix + ref.id });
   async function attachment(id, cache, signal) {
     while (!cache.done && !cache.rows.has(id)) {
@@ -367,7 +400,7 @@ export async function activate(host) {
       memoList: {
         ...memosCapabilityOperations.memoList,
         async execute(input = {}, _context, signal) {
-          ensureAvailable();
+          await ensureAvailable();
           const combined = AbortSignal.any([
             lifecycle.signal,
             credentialLifetime.signal,
@@ -404,12 +437,14 @@ export async function activate(host) {
       resourceResolve: {
         ...memosCapabilityOperations.resourceResolve,
         async execute(input, _context, signal) {
+          await ensureAvailable();
           return resolveMemoResource(input.ref, input.purpose, signal);
         },
       },
       resourceResolveMany: {
         ...memosCapabilityOperations.resourceResolveMany,
         async execute(input, _context, signal) {
+          await ensureAvailable();
           const refs = Array.isArray(input?.refs) ? input.refs : [];
           const items = [],
             cache = pages();
@@ -424,8 +459,8 @@ export async function activate(host) {
         ...memosOperations.createPrivateMemo,
         preflight: (_input, context, signal) => checkTarget(context, signal),
         async execute({ content }, context, signal) {
+          const target = await checkTarget(context, AbortSignal.any([signal, AbortSignal.timeout(15000)]));
           const active = AbortSignal.any([signal, lifecycle.signal, credentialLifetime.signal]);
-          const target = await checkTarget(context, AbortSignal.any([active, AbortSignal.timeout(15000)]));
           if (target.fingerprint !== context.task.fingerprint)
             throw taskError("Memos 账号已变化，请重新核对任务。");
           active.throwIfAborted();
@@ -448,25 +483,30 @@ export async function activate(host) {
           return { name: memo.name };
         },
       },
+      manageCli: {
+        ...memosOperations.manageCli,
+        async execute({ action }, context, signal) {
+          host.scope.guard();
+          if (context?.source !== "local" || context.task)
+            throw new Error("只能在本机 Memos 设置页管理 CLI。");
+          const value = await manageCli(host, action, signal);
+          if (action !== "status") {
+            connection = resetConnection();
+            host.emit?.("status-changed", { reason: "cli-changed" });
+          }
+          return { value };
+        },
+      },
       status: operation("status", () => buildStatus()),
       setCredentials: operation("setCredentials", async (input, signal) => {
         const nextToken = String(input.accessToken || "").trim();
         if (!nextToken || /[\r\n]/.test(nextToken)) throw new Error("Access Token 不能为空或包含换行。");
-        const result = await changeCredentials(signal, async () => {
-          requireInstance(input);
-          const instanceUrl = normalizeBaseUrl(config.instanceUrl);
-          await host.secrets.setGroup("default", { accessToken: nextToken, instanceUrl }, { signal });
-          return nextToken;
-        });
+        const result = await changeCredentials(input, nextToken, signal);
         host.emit?.("status-changed", { reason: "credentials-updated" });
         return result;
       }),
       clearCredentials: operation("clearCredentials", async (input, signal) => {
-        const result = await changeCredentials(signal, async () => {
-          requireInstance(input);
-          await host.secrets.deleteGroup("default", "credentials.json");
-          return "";
-        });
+        const result = await changeCredentials(input, "", signal);
         host.emit?.("status-changed", { reason: "credentials-cleared" });
         return result;
       }),
@@ -510,7 +550,6 @@ export async function activate(host) {
     close() {
       closed = true;
       frozen = true;
-      client.invalidate();
       lifecycle.abort();
     },
   };
