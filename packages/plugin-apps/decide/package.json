@@ -1,0 +1,488 @@
+{
+  "name": "@moon/decide-app",
+  "displayName": "决策助手 Decide",
+  "version": "0.1.0",
+  "private": true,
+  "description": "在 Windows 原生窗口回答问题，按需检索和记录个人判断。通过 memos-cli 保存到 Evework。",
+  "type": "module",
+  "scripts": {
+    "build:app": "node ../../../scripts/build-plugin-app.mjs decide"
+  },
+  "moon": {
+    "schemaVersion": 2,
+    "id": "decide",
+    "name": "决策助手 Decide",
+    "version": "0.1.0",
+    "apiVersion": 1,
+    "hostRange": "^1",
+    "minHostVersion": "0.3.20",
+    "artifactPlatform": "win32-x64",
+    "app": "app.mjs",
+    "appRuntime": "on-demand-process",
+    "appPolicy": "demand",
+    "ui": {
+      "summary": "在 Windows 原生窗口回答问题，按需检索和记录个人判断。通过 memos-cli 保存到 Evework。",
+      "icon": "messages-square",
+      "category": "desktop",
+      "repository": "https://github.com/ANIAN0/nianagent-plugins/tree/main/packages/plugin-apps/decide"
+    },
+    "capabilities": {
+      "backend": [
+        "processes"
+      ]
+    },
+    "dependencies": [],
+    "compatibility": {
+      "webSdk": "^2.0.0"
+    },
+    "defaultConfiguration": {},
+    "configurationSchema": {
+      "type": "object",
+      "properties": {},
+      "required": [],
+      "additionalProperties": false
+    },
+    "effects": [
+      "按需打开独立窗口，向已配置的 memos-cli 请求读取和写入私密记录及回答。",
+      "仅在用户主动安装独立命令时添加用户 PATH。移除 Moon 插件保留独立安装和 Evework 数据。"
+    ],
+    "contributions": {
+      "cli": [
+        "open-application",
+        "version",
+        "status",
+        "install",
+        "upgrade",
+        "uninstall"
+      ],
+      "piTools": [
+        "moon_ext__decide__read",
+        "moon_ext__decide__run"
+      ]
+    },
+    "cli": {
+      "open-application": {
+        "entry": "decide.exe",
+        "runtime": "native",
+        "args": [
+          "open",
+          "--json"
+        ],
+        "forwardArgs": false,
+        "timeoutMs": 15000
+      },
+      "version": {
+        "entry": "decide.exe",
+        "runtime": "native",
+        "args": [
+          "version",
+          "--json"
+        ],
+        "forwardArgs": false,
+        "sideEffects": false
+      },
+      "status": {
+        "entry": "decide.exe",
+        "runtime": "native",
+        "args": [
+          "status",
+          "--json"
+        ],
+        "forwardArgs": false,
+        "sideEffects": false,
+        "timeoutMs": 30000
+      },
+      "install": {
+        "entry": "decide.exe",
+        "runtime": "native",
+        "args": [
+          "install",
+          "--json"
+        ],
+        "forwardArgs": false,
+        "sideEffects": true,
+        "timeoutMs": 30000
+      },
+      "upgrade": {
+        "entry": "decide.exe",
+        "runtime": "native",
+        "args": [
+          "upgrade",
+          "--json"
+        ],
+        "forwardArgs": false,
+        "sideEffects": true,
+        "timeoutMs": 30000
+      },
+      "uninstall": {
+        "entry": "decide.exe",
+        "runtime": "native",
+        "args": [
+          "uninstall",
+          "--json"
+        ],
+        "forwardArgs": false,
+        "sideEffects": true,
+        "timeoutMs": 30000
+      }
+    },
+    "operations": {
+      "tool_read": {
+        "input": {
+          "type": "object",
+          "properties": {
+            "operation": {
+              "type": "string",
+              "description": "操作名。传空对象查看本入口目录。",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            "help": {
+              "type": "boolean",
+              "description": "传 true 只查指定操作的参数，不执行。请勿同时传 args。"
+            },
+            "args": {
+              "type": "object",
+              "additionalProperties": true,
+              "description": "符合该操作 Schema 的参数对象，无参数时可省略。"
+            }
+          },
+          "required": [],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "content": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            },
+            "details": {
+              "type": "object"
+            },
+            "structuredContent": {
+              "type": "object"
+            },
+            "isError": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "content"
+          ],
+          "additionalProperties": false
+        },
+        "readOnly": true,
+        "toolOnly": true,
+        "timeoutMs": 120000
+      },
+      "tool_run": {
+        "input": {
+          "type": "object",
+          "properties": {
+            "operation": {
+              "type": "string",
+              "description": "操作名。传空对象查看本入口目录。",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            "help": {
+              "type": "boolean",
+              "description": "传 true 只查指定操作的参数，不执行。请勿同时传 args。"
+            },
+            "args": {
+              "type": "object",
+              "additionalProperties": true,
+              "description": "符合该操作 Schema 的参数对象，无参数时可省略。"
+            }
+          },
+          "required": [],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "content": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            },
+            "details": {
+              "type": "object"
+            },
+            "structuredContent": {
+              "type": "object"
+            },
+            "isError": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "content"
+          ],
+          "additionalProperties": false
+        },
+        "readOnly": false,
+        "toolOnly": true,
+        "timeoutMs": 120000
+      }
+    },
+    "piTools": [
+      {
+        "name": "moon_ext__decide__read",
+        "label": "决策助手 · read",
+        "operation": "tool_read",
+        "description": "决策助手 · 检索记录、查询判断与回答。只读。传 {} 查目录，传 {operation, help:true} 查参数，传 {operation, args} 执行。",
+        "resource": "record",
+        "effect": "read",
+        "shareable": true,
+        "sharedName": "read",
+        "annotations": {
+          "readOnlyHint": true,
+          "destructiveHint": false,
+          "idempotentHint": false,
+          "openWorldHint": true
+        },
+        "commands": [
+          {
+            "name": "get",
+            "description": "按 ID 核对背景、问题和结果。pending 待答，answered 已回答，declined 全部拒绝，recorded 已记录。逐题检查 declined，拒绝后不追问。",
+            "effect": "read",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 96,
+                  "pattern": "^memos/[A-Za-z0-9_-]+$",
+                  "description": "创建返回的 id，格式为 memos/…"
+                }
+              },
+              "required": [
+                "id"
+              ],
+              "additionalProperties": false
+            }
+          },
+          {
+            "name": "search",
+            "description": "按项目、专题或主记录关键词查找记录摘要。返回 nextPageToken 时可继续翻页，按 id 用 get 查看原文与答案。",
+            "effect": "read",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "projectId": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 80,
+                  "pattern": "^[^\\s#/\\x00-\\x1f]+(?:/[^\\s#/\\x00-\\x1f]+)*$",
+                  "description": "已有的项目 ID。"
+                },
+                "topic": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 80,
+                  "pattern": "^[^\\s#/\\x00-\\x1f]+(?:/[^\\s#/\\x00-\\x1f]+)*$",
+                  "description": "专题名称，不带 #专题/。"
+                },
+                "query": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 300,
+                  "pattern": "^(?=.*\\S)[^\\r\\n\\x00]+$",
+                  "description": "主记录中的关键词。"
+                },
+                "pageToken": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 2048,
+                  "pattern": "^(?=[\\s\\S]*\\S)[^\\x00]+$",
+                  "description": "下一页游标。"
+                }
+              },
+              "required": [],
+              "additionalProperties": false
+            }
+          }
+        ]
+      },
+      {
+        "name": "moon_ext__decide__run",
+        "label": "决策助手 · run",
+        "operation": "tool_run",
+        "description": "决策助手 · 提问或记录本人已做的判断。可修改数据。传 {} 查目录，传 {operation, help:true} 查参数，传 {operation, args} 执行。",
+        "resource": "record",
+        "effect": "write",
+        "shareable": true,
+        "sharedName": "run",
+        "annotations": {
+          "readOnlyHint": false,
+          "destructiveHint": true,
+          "idempotentHint": false,
+          "openWorldHint": true
+        },
+        "commands": [
+          {
+            "name": "ask",
+            "description": "提供简短背景和 1–3 个具体问题。各选项说明实际后果。窗口自带拒绝回答。保存后立即返回 id，不等待或推送回答。",
+            "effect": "write",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "context": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 1600,
+                  "pattern": "^(?=[\\s\\S]*\\S)[^\\x00]+$",
+                  "description": "判断所需的简短背景和适用条件，不含凭据或完整对话。"
+                },
+                "topic": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 80,
+                  "pattern": "^[^\\s#/\\x00-\\x1f]+(?:/[^\\s#/\\x00-\\x1f]+)*$",
+                  "description": "专题名称，不带 #专题/。"
+                },
+                "projectId": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 80,
+                  "pattern": "^[^\\s#/\\x00-\\x1f]+(?:/[^\\s#/\\x00-\\x1f]+)*$",
+                  "description": "已有的项目 ID。"
+                },
+                "requestId": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 64,
+                  "pattern": "^[A-Za-z0-9_-]{8,64}$",
+                  "description": "可选。重试同一次写入时沿用，不能复用于其他内容。"
+                },
+                "questions": {
+                  "type": "array",
+                  "minItems": 1,
+                  "maxItems": 3,
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "text": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 300,
+                        "pattern": "^(?=.*\\S)[^\\r\\n\\x00]+$",
+                        "description": "一件需要本人取舍的事。"
+                      },
+                      "options": {
+                        "type": "array",
+                        "minItems": 2,
+                        "maxItems": 6,
+                        "uniqueItems": true,
+                        "items": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 240,
+                          "pattern": "^(?=.*\\S)[^\\r\\n\\x00]+$",
+                          "description": "具体选项。可省略整个 options，仅接受文字回复。"
+                        }
+                      },
+                      "recommended": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 6,
+                        "description": "推荐选项序号，从 1 开始，不替用户选择。"
+                      },
+                      "reason": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 300,
+                        "pattern": "^(?=.*\\S)[^\\r\\n\\x00]+$",
+                        "description": "推荐理由。"
+                      }
+                    },
+                    "required": [
+                      "text"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
+              },
+              "required": [
+                "context",
+                "questions"
+              ],
+              "additionalProperties": false
+            }
+          },
+          {
+            "name": "record",
+            "description": "直接记录本人在对话中明确作出的判断，不弹窗。不得代答、补写推测或重复记录已提交的问答。",
+            "effect": "write",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "context": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 1600,
+                  "pattern": "^(?=[\\s\\S]*\\S)[^\\x00]+$",
+                  "description": "判断所需的简短背景和适用条件，不含凭据或完整对话。"
+                },
+                "topic": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 80,
+                  "pattern": "^[^\\s#/\\x00-\\x1f]+(?:/[^\\s#/\\x00-\\x1f]+)*$",
+                  "description": "专题名称，不带 #专题/。"
+                },
+                "projectId": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 80,
+                  "pattern": "^[^\\s#/\\x00-\\x1f]+(?:/[^\\s#/\\x00-\\x1f]+)*$",
+                  "description": "已有的项目 ID。"
+                },
+                "requestId": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 64,
+                  "pattern": "^[A-Za-z0-9_-]{8,64}$",
+                  "description": "可选。重试同一次写入时沿用，不能复用于其他内容。"
+                },
+                "question": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 300,
+                  "pattern": "^(?=.*\\S)[^\\r\\n\\x00]+$",
+                  "description": "当时需要判断的具体问题。"
+                },
+                "decision": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 2000,
+                  "pattern": "^(?=[\\s\\S]*\\S)[^\\x00]+$",
+                  "description": "本人明确表达过的判断。"
+                },
+                "reason": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 2000,
+                  "pattern": "^(?=[\\s\\S]*\\S)[^\\x00]+$",
+                  "description": "本人说明的原因，未说明时省略。"
+                }
+              },
+              "required": [
+                "context",
+                "question",
+                "decision"
+              ],
+              "additionalProperties": false
+            }
+          }
+        ]
+      }
+    ]
+  }
+}

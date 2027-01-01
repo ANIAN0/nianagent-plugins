@@ -155,6 +155,8 @@ importers:
         specifier: workspace:*
         version: link:../../plugin-app-kit
 
+  packages/plugin-apps/decide: {}
+
   packages/plugin-apps/desktop-control:
     devDependencies:
       '@moon/plugin-app-kit':

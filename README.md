@@ -27,6 +27,53 @@ Board、AGENTS.md、项目管理和 Git 仓库通过 `POST /api/{模块}/{操作
 
 工作台通过相对路径直接引用其他包源码时，在 [工作台构建输入](scripts/workbench-inputs.mjs) 中登记目录，供正式制备和增量发布共用。Moon 本地开发构建的公共输入由 `moon.plugins.json` 的 `buildInputs` 指定。
 
+## Decide 决策助手
+
+方案清楚时直接执行。需要本人取舍时，一次提 1–3 个问题，写明背景和各选项的实际后果。保存后继续其他工作，按 ID 查询结果。Decide 不绑定会话，不推送回答。
+
+### 独立运行
+
+Windows x64 使用 Go 和 MyGo 构建的单个 `decide.exe`。需要 PATH 中已配置 Evework 的 [memos-cli v1.1.0](#memos)。Decide 不保存凭据，不需要 Moon、浏览器、工作台或常驻服务。
+
+- 双击文件或运行 `.\decide.exe open` 查看记录。窗口里的「命令行」可管理独立安装。运行 `.\decide.exe --help` 查看命令。
+- 在下载目录执行 `.\decide.exe install` 将程序安装到 `%LOCALAPPDATA%\Programs\Decide`，按需加入用户 PATH。重新打开终端后可直接运行 `decide`。
+- 使用新版下载文件执行 `.\decide.exe upgrade`。用 `decide status` 查看安装位置、版本与 PATH 状态。
+- 关闭窗口后，从下载目录执行 `.\decide.exe uninstall`。仅移除安装的程序和自行添加的 PATH 项，保留 Memos 和已有记录。
+
+### 使用
+
+以下示例使用 PowerShell 7。命令以 UTF-8 JSON 输出，成功时读取 `data`，失败时读取 `error.message`。`ask` 和 `record` 可选填 `requestId`。同一次写入重试时沿用原 ID 和原文，避免重复保存或弹窗。
+
+```powershell
+$request = @{
+  projectId = "toolwork"
+  topic = "周报"
+  context = "周报既用于逐项目跟进，也用于回顾一周的时间分配。"
+  questions = @(@{
+    text = "打开周报时，你更想先看到什么？"
+    options = @("每个项目的进展和待办", "每天完成的工作，按时间倒序")
+  })
+} | ConvertTo-Json -Depth 5
+$result = $request | decide ask --stdin | ConvertFrom-Json
+$id = $result.data.id
+```
+
+| 命令 | 用途 |
+| --- | --- |
+| `decide ask --stdin` | 创建私密问题，启动同一程序的原生窗口，返回 ID。推荐选项不会自动选中。 |
+| `decide get $id` | 查询状态与回答。`pending` 待答，`answered` 有回答，`declined` 全部拒绝，`recorded` 已直接记录。 |
+| `decide popup $id` | 重新打开已有问题或查看结果。关窗不提交，逐题可选一项、填写文字或拒绝。 |
+| `decide record --stdin` | 直接记录本人已明确表达的 `context`、`question` 和 `decision`。可附 `reason`、`projectId`、`topic`。 |
+| `decide search 周报` | 匹配主记录正文。`search --stdin` 另支持 `query`、`projectId`、`topic`、`pageToken`。 |
+
+Evework 是唯一存储。问题沿用 `#Ask`，回答作为该记录的私密评论，直接记录的判断使用 `#判断`。旧 Ask 记录可按原 ID 打开，无需迁移。`answered` 中仍可能有单题 `declined: true`，拒绝与未答都不代表授权或偏好。
+
+### Moon 接入
+
+运行 `pnpm release:artifact decide backend` 构建独立程序与 Moon 插件。单文件位于 `.dev/artifacts/decide-<版本>/decide.exe`。插件打开同一个程序，移除插件不影响单独安装的命令。旧 Ask 的工作台路由和工具入口已移除。
+
+Moon MCP 的 `decide__read` 提供 `get`、`search`，`decide__run` 提供 `ask`、`record`。传入 `{ "operation": "get", "args": { "id": "memos/…" } }` 等[命令参数](packages/plugin-apps/decide/contract.mjs)。仅用户窗口提交回答，Agent 不可通过这些工具代答。
+
 ## Memos
 
 Windows x64 下，使用 Memos 设置页或直接运行 [Memos 安装脚本](packages/plugin-apps/memos/manage.ps1)。两种方式都管理 `%LOCALAPPDATA%\Programs\memos-cli\memos-cli.exe`。单独使用只需要 PowerShell 和安装脚本所在目录中的 [release.json](packages/plugin-apps/memos/release.json)。发行包附带 [memos-cli v1.1.0](https://github.com/ANIAN0/memos-cli/releases/tag/v1.1.0)，从源码安装时脚本自行下载相同的 Windows x64 程序，安装前校验 SHA-256。

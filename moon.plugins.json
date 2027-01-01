@@ -39,6 +39,7 @@
     "packages/plugin-apps/task-scripts",
     "packages/plugin-apps/resource-monitor",
     "packages/plugin-apps/board",
+    "packages/plugin-apps/decide",
     "packages/plugin-apps/filebrowser",
     "packages/plugin-apps/memos",
     "packages/plugin-apps/keydex",
