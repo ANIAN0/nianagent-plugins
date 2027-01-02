@@ -3,3 +3,4 @@
 @import "../../packages/plugin-style/theme.css";
 
 @source "./web.tsx";
+@source "./node_modules/@moon/plugin-sdk/management.tsx";

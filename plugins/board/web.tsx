@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { createManagementUi } from "@moon/plugin-sdk/management";
 import type { PluginOpenResult, PluginWebModule, PluginWebSDK } from "@moon/plugin-sdk";
-import { Check, ChevronRight, Copy, ExternalLink, RefreshCw } from "lucide-react";
+import { Check, ChevronRight, Copy } from "lucide-react";
 import "./scope.css";
 
 type BoardState = "missing" | "running" | "external" | "stopped" | "occupied";
@@ -103,6 +104,8 @@ export default function createPlugin(sdk: PluginWebSDK): PluginWebModule {
     Skeleton,
     Switch,
   } = sdk.ui;
+
+  const { ActionGroup } = createManagementUi(sdk.ui);
 
   function Page() {
     const [status, setStatus] = useState<Status>();
@@ -443,43 +446,34 @@ export default function createPlugin(sdk: PluginWebSDK): PluginWebModule {
                     </span>
                   )}
                 </div>
-                <div className="flex flex-wrap items-center gap-2">
-                  <Button variant="outline" size="sm" disabled={busy} onClick={handleRefresh}>
-                    <RefreshCw className={action === "status" ? "size-3.5 animate-spin" : "size-3.5"} />
-                    {action === "status" ? "刷新中…" : "刷新"}
-                  </Button>
-                  {status.state === "missing" ? (
-                    <Button size="sm" disabled={busy} onClick={() => handleService("install")}>
-                      {action === "install" ? "安装中…" : "安装官方 Board"}
-                    </Button>
-                  ) : (
-                    <>
-                      {canOpen && (
-                        <Button size="sm" disabled={busy} onClick={() => handleService("open")}>
-                          <ExternalLink className="size-3.5" />
-                          {action === "open" ? "打开中…" : "打开 Inspector"}
-                        </Button>
-                      )}
-                      {status.state === "stopped" && (
-                        <Button variant="outline" size="sm" disabled={busy} onClick={() => handleService("start")}>
-                          {action === "start"
-                            ? baseline?.settings.external ? "检测中…" : "启动中…"
-                            : baseline?.settings.external ? "检测连接" : "启动服务"}
-                        </Button>
-                      )}
-                      {running && (
-                        <>
-                          <Button variant="outline" size="sm" disabled={busy} onClick={() => handleService("restart")}>
-                            {action === "restart" ? "重启中…" : "重启"}
-                          </Button>
-                          <Button variant="outline" size="sm" disabled={busy} onClick={() => handleService("stop")}>
-                            {action === "stop" ? "停止中…" : "停止"}
-                          </Button>
-                        </>
-                      )}
-                    </>
-                  )}
-                </div>
+                <ActionGroup
+                  label="Board 服务操作"
+                  actions={[
+                    { label: "刷新", disabled: busy, onClick: handleRefresh,
+                      pendingLabel: action === "status" ? "刷新中…" : undefined },
+                    status.state === "missing" && {
+                      label: "安装官方 Board", kind: "primary", disabled: busy,
+                      onClick: () => handleService("install"),
+                      pendingLabel: action === "install" ? "安装中…" : undefined,
+                    },
+                    status.state !== "missing" && canOpen && {
+                      label: "打开 Inspector", kind: "primary", disabled: busy,
+                      onClick: () => handleService("open"),
+                      pendingLabel: action === "open" ? "打开中…" : undefined,
+                    },
+                    status.state === "stopped" && {
+                      label: baseline?.settings.external ? "检测连接" : "启动服务",
+                      disabled: busy, onClick: () => handleService("start"),
+                      pendingLabel: action === "start"
+                        ? baseline?.settings.external ? "检测中…" : "启动中…"
+                        : undefined,
+                    },
+                    running && { label: "重启", disabled: busy, onClick: () => handleService("restart"),
+                      pendingLabel: action === "restart" ? "重启中…" : undefined },
+                    running && { label: "停止", disabled: busy, onClick: () => handleService("stop"),
+                      pendingLabel: action === "stop" ? "停止中…" : undefined },
+                  ]}
+                />
               </div>
 
               {status.state === "missing" && (

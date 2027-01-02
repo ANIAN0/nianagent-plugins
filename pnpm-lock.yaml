@@ -146,8 +146,8 @@ importers:
         specifier: workspace:*
         version: link:../../plugin-app-kit
       '@moon/plugin-sdk':
-        specifier: file:../../../vendor/moon-plugin-sdk-1.5.0.tgz
-        version: file:vendor/moon-plugin-sdk-1.5.0.tgz(react-dom@19.3.0(react@19.3.0))(react@19.3.0)(vite@8.3.1(@types/node@20.19.43)(jiti@2.7.0))
+        specifier: file:../../../vendor/moon-plugin-sdk-1.6.0.tgz
+        version: file:vendor/moon-plugin-sdk-1.6.0.tgz(react-dom@19.3.0(react@19.3.0))(react@19.3.0)(vite@8.3.1(@types/node@20.19.43)(jiti@2.7.0))
 
   packages/plugin-apps/creator-workbench:
     devDependencies:
@@ -315,8 +315,8 @@ importers:
   plugins/board:
     devDependencies:
       '@moon/plugin-sdk':
-        specifier: file:../../vendor/moon-plugin-sdk-1.5.0.tgz
-        version: file:vendor/moon-plugin-sdk-1.5.0.tgz(react-dom@19.3.0(react@19.3.0))(react@19.3.0)(vite@8.3.1(@types/node@20.19.43)(jiti@2.7.0))
+        specifier: file:../../vendor/moon-plugin-sdk-1.6.0.tgz
+        version: file:vendor/moon-plugin-sdk-1.6.0.tgz(react-dom@19.3.0(react@19.3.0))(react@19.3.0)(vite@8.3.1(@types/node@20.19.43)(jiti@2.7.0))
       '@tailwindcss/vite':
         specifier: 4.3.3
         version: 4.3.3(vite@8.3.1(@types/node@20.19.43)(jiti@2.7.0))
@@ -1222,9 +1222,9 @@ packages:
       vite:
         optional: true
 
-  '@moon/plugin-sdk@file:vendor/moon-plugin-sdk-1.5.0.tgz':
-    resolution: {integrity: sha512-3nAfVCqhikMetJontKJMEqTsC4Ykmrjx0C3LALtCvQ88NiSg2L9jzD7FSvASFCjDtGNoHTxSO3KaYaqH5un4bA==, tarball: file:vendor/moon-plugin-sdk-1.5.0.tgz}
-    version: 1.5.0
+  '@moon/plugin-sdk@file:vendor/moon-plugin-sdk-1.6.0.tgz':
+    resolution: {integrity: sha512-kugAnbIhPzKH1m+BO881kq0NzYPndr9qbT/K2KTlJlSU7qTscSrJD1xA/HCypsX6h9Ubgfd0FTT1bOhfk4X+CA==, tarball: file:vendor/moon-plugin-sdk-1.6.0.tgz}
+    version: 1.6.0
     peerDependencies:
       react: ^19.2.0
       react-dom: ^19.2.0
@@ -4722,7 +4722,7 @@ snapshots:
       react-dom: 19.3.0(react@19.3.0)
       vite: 8.3.1(@types/node@20.19.43)(jiti@2.7.0)
 
-  '@moon/plugin-sdk@file:vendor/moon-plugin-sdk-1.5.0.tgz(react-dom@19.3.0(react@19.3.0))(react@19.3.0)(vite@8.3.1(@types/node@20.19.43)(jiti@2.7.0))':
+  '@moon/plugin-sdk@file:vendor/moon-plugin-sdk-1.6.0.tgz(react-dom@19.3.0(react@19.3.0))(react@19.3.0)(vite@8.3.1(@types/node@20.19.43)(jiti@2.7.0))':
     optionalDependencies:
       react: 19.3.0
       react-dom: 19.3.0(react@19.3.0)

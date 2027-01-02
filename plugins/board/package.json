@@ -33,6 +33,7 @@
     },
     "schemaVersion": 2,
     "minHostVersion": "0.3.29",
+    "requires": { "host": { "pages.local": "^1", "ui.management": "^1" } },
     "name": "Board",
     "version": "0.2.0",
     "ui": {
@@ -57,7 +58,7 @@
     "dev:web": "vite build --config vite.config.ts --watch"
   },
   "devDependencies": {
-    "@moon/plugin-sdk": "file:../../vendor/moon-plugin-sdk-1.5.0.tgz",
+    "@moon/plugin-sdk": "file:../../vendor/moon-plugin-sdk-1.6.0.tgz",
     "@tailwindcss/vite": "4.3.3",
     "lucide-react": "1.49.0",
     "react": "19.3.0",
