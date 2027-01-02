@@ -1,13 +1,10 @@
 import { useState, useEffect } from "react";
+import { readProjectId } from "@/workbench/page-context";
 import { invoke, type Project, type Detail } from "./service";
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
 export function useProjectData() {
   const [projects, setProjects] = useState<Project[]>([]);
-  const [target, setTarget] = useState(() =>
-    typeof window === "undefined"
-      ? ""
-      : (new URLSearchParams(window.location.search).get("target") ?? ""),
-  );
+  const [target, setTarget] = useState(readProjectId);
   const [version, setVersion] = useState(0);
   const [detail, setDetail] = useState<Detail>();
   const [detailError, setDetailError] = useState("");

@@ -102,6 +102,7 @@ export async function activate(host) {
                   resolved: data.resolved === true,
                   pageId: "social",
                   target: "publishing." + data.delivery,
+                  context: { deliveryId: data.delivery },
                   message: data.resolved ? "" : (platform ?? "发布中心") + " · " + ({
                     failed: "发布未完成，请查看原因",
                     needs_review: "请核对平台上的发布结果",

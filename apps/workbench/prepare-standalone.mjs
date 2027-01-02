@@ -141,7 +141,8 @@ try {
   } else {
     const sourceManifest = JSON.parse(await readFile(join(import.meta.dirname, "package.json"), "utf8")).moon;
     const service = sourceManifest.services.workbench;
-    await cp(join(app, "inspect.mjs"), join(payload, service.inspect));
+    await cp(join(app, service.inspect), join(payload, service.inspect));
+    if (service.migrate) await cp(join(app, service.migrate), join(payload, service.migrate));
     await cp(join(app, "src/server/notes/schema.mjs"), join(payload, "src/server/notes/schema.mjs"));
     if ((await readFile(join(runtime, ".next/BUILD_ID"), "utf8")).trim() !== buildId)
       throw new Error("工作台构建标识与发布目录不一致。");

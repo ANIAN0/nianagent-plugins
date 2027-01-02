@@ -1223,7 +1223,7 @@ packages:
         optional: true
 
   '@moon/plugin-sdk@file:vendor/moon-plugin-sdk-1.6.0.tgz':
-    resolution: {integrity: sha512-kugAnbIhPzKH1m+BO881kq0NzYPndr9qbT/K2KTlJlSU7qTscSrJD1xA/HCypsX6h9Ubgfd0FTT1bOhfk4X+CA==, tarball: file:vendor/moon-plugin-sdk-1.6.0.tgz}
+    resolution: {integrity: sha512-Qy/Kkap0yqs6jKoFghtWHR0rPOjufJIdLTvocjaSOh/vFazKsl7JMP4Bb7n6mCdPJ45609hSuH+qv6Rya9DP0Q==, tarball: file:vendor/moon-plugin-sdk-1.6.0.tgz}
     version: 1.6.0
     peerDependencies:
       react: ^19.2.0

@@ -1,4 +1,5 @@
 "use client"
+import { readPageContext } from "@/workbench/page-context"
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 import {
@@ -84,15 +85,14 @@ function Workbench() {
     deliveryId === undefined ? "posts" : "publishing"
   )
   useEffect(() => {
-    let last = ""
+    let last: string | undefined
     function syncTarget() {
       if (new URLSearchParams(location.search).has("handoff"))
         setView("publishing")
-      const target =
-        new URLSearchParams(window.location.search).get("target") || ""
-      if (target === last) return
-      last = target
-      const id = target.startsWith("publishing.") ? target.slice(11) : undefined
+      const delivery = readPageContext()?.deliveryId
+      const id = typeof delivery === "string" ? delivery : undefined
+      if (id === last) return
+      last = id
       setDeliveryId(id)
       if (id) setView("publishing")
     }

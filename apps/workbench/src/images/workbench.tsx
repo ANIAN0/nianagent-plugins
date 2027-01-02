@@ -1,4 +1,5 @@
 "use client"
+import { readProjectId } from "@/workbench/page-context"
 
 import { useIncoming } from "@/workbench/transfer-actions"
 import { references, isIdentity, group as isSet } from "./reference-model"
@@ -62,23 +63,6 @@ const TrainingLab = lazy(() => import("./training-lab"))
 const message = (e: unknown) =>
   e instanceof Error ? e.message : "操作失败，请重试"
 
-function readMoonContextProjectId(): string {
-  try {
-    const raw = new URLSearchParams(location.search).get("moonContext")
-    if (!raw) return ""
-    const json = raw.trim().startsWith("{") ? raw : new TextDecoder().decode(
-      Uint8Array.from(atob(raw.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0))
-    )
-    const parsed = JSON.parse(json)
-    for (const key of ["projectId", "workspaceId"]) {
-      const value = parsed?.[key]
-      if (typeof value === "string" && value.trim()) return value.trim()
-    }
-    return ""
-  } catch {
-    return ""
-  }
-}
 export function ImageWorkbench() {
   const handoffId = useIncoming()
   const [page, navigate] = useState<Page>("studio")
@@ -154,7 +138,7 @@ export function ImageWorkbench() {
   const appliedProjectContext = useRef(false)
   useEffect(() => {
     if (appliedProjectContext.current || !rows || !drafts.ready || loadingMore || scope !== "active") return
-    const id = readMoonContextProjectId()
+    const id = readProjectId()
     if (!id) return
     const controller = new AbortController()
     function applyContext(projects: ProjectDirectory["items"]) {

@@ -1,5 +1,5 @@
 import { redirect } from "next/navigation"
-import { decodeMoonContext } from "@/server/page-context"
+import { decodeMoonContext } from "@/workbench/page-context"
 import { sessionPath } from "@/sessions/session-path"
 import { SessionWorkbench } from "@/sessions/SessionWorkbench"
 

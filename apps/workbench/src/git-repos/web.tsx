@@ -1,4 +1,5 @@
 "use client";
+import { readProjectId } from "@/workbench/page-context";
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Download, FolderPlus, Plus, RefreshCw, Search, Trash2, X } from "lucide-react";
@@ -55,25 +56,6 @@ import { tagError } from "./types";
 
 const UNLINKED_PROJECT = "__unlinked__";
 
-function readInitialProjectContext(): string {
-  if (typeof window === "undefined") return "";
-  try {
-    const params = new URLSearchParams(window.location.search);
-    const direct = params.get("projectId")?.trim() || params.get("workspaceId")?.trim();
-    if (direct) return direct;
-    const raw = params.get("moonContext");
-    if (raw) {
-      const bytes = Uint8Array.from(atob(raw.replaceAll("-", "+").replaceAll("_", "/")), (c) => c.charCodeAt(0));
-      const ctx = JSON.parse(new TextDecoder().decode(bytes));
-      for (const id of [ctx?.projectId, ctx?.workspaceId])
-        if (typeof id === "string" && id.trim()) return id.trim();
-    }
-  } catch {
-    /* Ignore malformed context query. */
-  }
-  return "";
-}
-
 export default function Page() {
   const { status, refresh, stale, alive } = useCatalog();
   const [report, setReport] = useState<string>("");
@@ -109,7 +91,7 @@ export default function Page() {
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
   const [source, setSource] = useState<"all" | RepoItem["source"]>("all");
   const [projectFilter, setSelectedProject] = useState<string>(() =>
-    readInitialProjectContext(),
+    readProjectId(),
   );
   const [sort, setSort] = useState<Sort>({ key: "name", descending: false });
   function changeSort(key: SortKey) {

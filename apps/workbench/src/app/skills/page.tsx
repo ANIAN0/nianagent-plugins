@@ -1,4 +1,4 @@
-import { decodeMoonContext } from "@/server/page-context"
+import { decodeMoonContext } from "@/workbench/page-context"
 import { SkillLibrary } from "@/skills/library-page"
 import { SkillWorkbench } from "@/skills/skill-workbench"
 
