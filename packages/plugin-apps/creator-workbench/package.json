@@ -331,7 +331,7 @@
       }
     },
     "schemaVersion": 2,
-    "minHostVersion": "0.3.7",
+    "minHostVersion": "0.3.29",
     "name": "创作工作台",
     "version": "0.1.0",
     "ui": {
@@ -340,9 +340,10 @@
       "category": "workspace",
       "repository": "https://github.com/ANIAN0/nianagent-plugins/tree/main/packages/plugin-apps/creator-workbench"
     },
+    "requires": { "host": { "desktop.dialog": "^1" } },
     "capabilities": {
       "backend": [
-        "workspaces.pickDirectory",
+        "desktop.dialog",
         "workbench.host"
       ]
     },

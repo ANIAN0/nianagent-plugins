@@ -531,10 +531,10 @@ export async function activate(host) {
       resourceResolveMany: resourceOperation("resourceResolveMany"),
       status: operation("status", (_input, signal) => buildStatus(signal)),
       pickDirectory: operation("pickDirectory", async (_input, signal) => {
-        if (typeof host.workspaces?.pickDirectory !== "function") {
+        if (typeof host.dialog?.pickDirectory !== "function") {
           throw new Error("系统目录选择器需要 Moon 桌面宿主。");
         }
-        const path = await host.workspaces.pickDirectory(signal);
+        const path = await host.dialog.pickDirectory(signal);
         return { path: typeof path === "string" ? path : null };
       }),
       addRoot: operation("addRoot", async (input, signal) => {

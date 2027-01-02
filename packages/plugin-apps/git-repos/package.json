@@ -4763,7 +4763,7 @@
       }
     ],
     "schemaVersion": 2,
-    "minHostVersion": "0.3.7",
+    "minHostVersion": "0.3.29",
     "name": "本地 Git 仓库",
     "version": "0.1.1",
     "ui": {
@@ -4772,10 +4772,11 @@
       "category": "workspace",
       "repository": "https://github.com/ANIAN0/nianagent-plugins/tree/main/packages/plugin-apps/git-repos"
     },
+    "requires": { "host": { "desktop.dialog": "^1" } },
     "capabilities": {
       "backend": [
         "processes",
-        "workspaces.pickDirectory",
+        "desktop.dialog",
         "storage",
         "projects.read"
       ]

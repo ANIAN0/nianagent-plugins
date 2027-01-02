@@ -181,7 +181,7 @@ export async function activate(host) {
       return host.projects.updateMetadata(entry.id, patch, signal)
     },
     async chooseDirectory(_input, signal) {
-      const path = await host.workspaces.pickDirectory(signal)
+      const path = await host.dialog.pickDirectory(signal)
       return path
         ? { cancelled: false, path: await host.projects.register(path, signal) }
         : { cancelled: true, path: "" }

@@ -77,7 +77,7 @@ export async function activate(host) {
       chooseDirectory: {
         ...operations.chooseDirectory,
         async execute(_input, _context, signal) {
-          const path = await host.workspaces.pickDirectory(signal)
+          const path = await host.dialog.pickDirectory(signal)
           return { value: { cancelled: !path, path: path || "" } }
         },
       },

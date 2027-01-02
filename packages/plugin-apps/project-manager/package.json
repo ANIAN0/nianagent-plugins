@@ -5704,7 +5704,7 @@
       }
     },
     "schemaVersion": 2,
-    "minHostVersion": "0.3.7",
+    "minHostVersion": "0.3.29",
     "name": "项目管理",
     "version": "0.2.0",
     "ui": {
@@ -5713,14 +5713,14 @@
       "category": "workspace",
       "repository": "https://github.com/ANIAN0/nianagent-plugins/tree/main/packages/plugin-apps/project-manager"
     },
-    "requires": { "host": { "intents.dispatch": "^1" } },
+    "requires": { "host": { "intents.dispatch": "^1", "desktop.dialog": "^1" } },
     "capabilities": {
       "backend": [
         "processes",
         "storage",
         "projects.read",
         "projects.write",
-        "workspaces.pickDirectory",
+        "desktop.dialog",
         "mcp.manage"
       ],
       "consumes": [
