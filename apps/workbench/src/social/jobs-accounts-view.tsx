@@ -46,6 +46,7 @@ import {
 function quotaLabel(job: Job) {
   if (job.state !== "waiting") return
   if (job.errorCode === "budget_wait") return "等待采集额度恢复"
+  if (job.errorCode === "interval_wait") return "等待请求间隔"
   if (job.errorCode === "download_wait") return "等待下载额度恢复"
 }
 
@@ -65,7 +66,27 @@ function JobDetails({ job }: { job: Job }) {
       !progress.restricted)
   return (
     <div className="mt-1.5 space-y-1 break-words text-muted-foreground">
-      {progress && !showSummary && (
+      {progress?.discovery && (
+        <p>
+          已检查 {progress.scanned} 篇 ·{" "}
+          {progress.recordOnly
+            ? "仅记录列表"
+            : "已安排保存 " + (progress.enqueued ?? 0) + " 篇"}
+          {progress.visibleEnd ? " · 已到可见末尾" : ""}
+        </p>
+      )}
+      {!!progress?.selected && (
+        <p>
+          {job.state === "succeeded" && !progress.restricted
+            ? "所选 " +
+              progress.selected +
+              "/" +
+              progress.selected +
+              " 项已保存"
+            : "本次选择 " + progress.selected + " 项"}
+        </p>
+      )}
+      {progress && !progress.discovery && !showSummary && (
         <div className="flex flex-wrap gap-x-4 gap-y-1 tabular-nums">
           <span>已下载 {progress.downloaded}</span>
           {progress.restricted > 0 && (
@@ -81,8 +102,15 @@ function JobDetails({ job }: { job: Job }) {
           {progress.pending > 0 && <span>待处理 {progress.pending}</span>}
         </div>
       )}
-      {showSummary && <p>{job.summary || job.errorMessage}</p>}
-      {!showSummary && progress?.visibleEnd && <p>已到可见范围末尾</p>}
+      {showSummary &&
+        !(
+          progress?.discovery &&
+          job.state === "queued" &&
+          !!progress.scanned
+        ) && <p>{job.summary || job.errorMessage}</p>}
+      {!showSummary && !progress?.discovery && progress?.visibleEnd && (
+        <p>已到可见范围末尾</p>
+      )}
       {!showSummary && job.errorCode === "coverage_unknown" && (
         <p>采集范围未能核实</p>
       )}
@@ -97,77 +125,91 @@ function JobDetails({ job }: { job: Job }) {
 
 export type JobTab = "all" | "attention" | "active" | "done"
 
-export function JobsView({
-  jobTab,
-  setJobTab,
-  jobCounts,
-  attentionJobsCount,
-  activeJobsCount,
-  jobOffset,
-  setJobOffset,
-  refreshing,
-  filteredJobs,
-  subs,
-  runAction,
-}: {
+export type TaskFilters = {
   jobTab: JobTab
   setJobTab: (tab: JobTab) => void
   jobCounts: Record<JobTab, number>
-  attentionJobsCount: number
-  activeJobsCount: number
   jobOffset: number
   setJobOffset: (updater: (prev: number) => number) => void
   refreshing: boolean
+}
+export function TaskToolbar({
+  jobTab,
+  setJobTab,
+  jobCounts,
+  jobOffset,
+  setJobOffset,
+  refreshing,
+  pageSize,
+}: TaskFilters & { pageSize: number }) {
+  return (
+    <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b bg-card px-4 py-2">
+      <Tabs
+        className="min-w-0 max-w-full"
+        value={jobTab}
+        onValueChange={(next) => setJobTab(next as JobTab)}
+      >
+        <TabsList className="h-auto! max-w-full flex-wrap [&_[role=tab]]:h-7">
+          <TabsTrigger value="all" className="text-xs">
+            全部 ({jobCounts.all})
+          </TabsTrigger>
+          <TabsTrigger value="attention" className="text-xs">
+            需处理 ({jobCounts.attention})
+          </TabsTrigger>
+          <TabsTrigger value="active" className="text-xs">
+            进行中 ({jobCounts.active})
+          </TabsTrigger>
+          <TabsTrigger value="done" className="text-xs">
+            已结束 ({jobCounts.done})
+          </TabsTrigger>
+        </TabsList>
+      </Tabs>
+      {jobCounts[jobTab] > pageSize && (
+        <div className="flex items-center gap-2 text-xs">
+          <Button
+            size="xs"
+            variant="outline"
+            disabled={refreshing || jobOffset === 0}
+            onClick={() => setJobOffset((v) => Math.max(v - pageSize, 0))}
+          >
+            上一页
+          </Button>
+          {jobOffset + 1}–{Math.min(jobOffset + pageSize, jobCounts[jobTab])} /{" "}
+          {jobCounts[jobTab]}
+          <Button
+            size="xs"
+            variant="outline"
+            disabled={refreshing || jobOffset + pageSize >= jobCounts[jobTab]}
+            onClick={() => setJobOffset((v) => v + pageSize)}
+          >
+            下一页
+          </Button>
+        </div>
+      )}
+    </div>
+  )
+}
+export function JobsView({
+  onPosts,
+  onBatch,
+  onAccount,
+  accounts,
+  filteredJobs,
+  subs,
+  runAction,
+  ...toolbar
+}: TaskFilters & {
+  onPosts?: (job: Job) => void
+  onBatch?: (id: string) => void
+  onAccount: (a: Account) => void
+  accounts: Account[]
   filteredJobs: Job[]
   subs: Subscription[]
   runAction: (fn: () => Promise<unknown>, okMsg?: string) => Promise<void>
 }) {
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b bg-card px-4 py-2">
-        <Tabs
-          className="min-w-0 max-w-full"
-          value={jobTab}
-          onValueChange={(next) => setJobTab(next as JobTab)}
-        >
-          <TabsList className="h-auto! max-w-full flex-wrap [&_[role=tab]]:h-7">
-            <TabsTrigger value="all" className="text-xs">
-              全部 ({jobCounts.all})
-            </TabsTrigger>
-            <TabsTrigger value="attention" className="text-xs">
-              需处理 ({attentionJobsCount})
-            </TabsTrigger>
-            <TabsTrigger value="active" className="text-xs">
-              进行中 ({activeJobsCount})
-            </TabsTrigger>
-            <TabsTrigger value="done" className="text-xs">
-              已完成
-            </TabsTrigger>
-          </TabsList>
-        </Tabs>
-        {jobCounts[jobTab] > 60 && (
-          <div className="flex items-center gap-2 text-xs">
-            <Button
-              size="xs"
-              variant="outline"
-              disabled={refreshing || jobOffset === 0}
-              onClick={() => setJobOffset((v) => Math.max(v - 60, 0))}
-            >
-              上一页
-            </Button>
-            {jobOffset + 1}–{Math.min(jobOffset + 60, jobCounts[jobTab])} /{" "}
-            {jobCounts[jobTab]}
-            <Button
-              size="xs"
-              variant="outline"
-              disabled={refreshing || jobOffset + 60 >= jobCounts[jobTab]}
-              onClick={() => setJobOffset((v) => v + 60)}
-            >
-              下一页
-            </Button>
-          </div>
-        )}
-      </div>
+      <TaskToolbar {...toolbar} pageSize={60} />
       {filteredJobs.length === 0 ? (
         <div className="flex min-h-0 flex-1 overflow-y-auto p-6">
           <Empty>
@@ -184,6 +226,7 @@ export function JobsView({
           {filteredJobs.map((j) => {
             const isRunning = j.state === "queued" || j.state === "running"
             const managed = j.businessKey?.startsWith("transfer:")
+            const account = accounts.find((a) => a.id === j.accountId)
             const author = subs.find(
               (sub) => sub.id === j.subscriptionId
             )?.source
@@ -211,7 +254,10 @@ export function JobsView({
                   <div className="flex flex-wrap items-center gap-1.5">
                     <span className="max-w-full break-words text-sm font-medium text-foreground">
                       {author && (author.name || author.remoteUid) + " · "}
-                      {JOB_KIND_LABEL[j.kind] || j.kind}
+                      {j.kind === "sync_favorites" &&
+                      j.businessKey?.endsWith(":latest")
+                        ? "同步最新收藏"
+                        : JOB_KIND_LABEL[j.kind] || j.kind}
                     </span>
                     <Badge
                       variant={
@@ -227,6 +273,24 @@ export function JobsView({
                           ? "已完成，含受限内容"
                           : STATE_LABEL[j.state] || j.state)}
                     </Badge>
+                    {onBatch && j.batchId && (
+                      <Button
+                        size="xs"
+                        variant="ghost"
+                        onClick={() => onBatch(j.batchId!)}
+                      >
+                        查看整批
+                      </Button>
+                    )}
+                    {!!j.postCount && onPosts && (
+                      <Button
+                        size="xs"
+                        variant="ghost"
+                        onClick={() => onPosts(j)}
+                      >
+                        查看作品 ({j.postCount})
+                      </Button>
+                    )}
                     {j.attempt > 0 && (
                       <span className="text-muted-foreground">
                         第 {j.attempt + 1} 次
@@ -234,14 +298,53 @@ export function JobsView({
                     )}
                   </div>
                   <JobDetails job={j} />
+                  <p className="mt-1 break-all text-muted-foreground">
+                    {account &&
+                      (account.displayName || account.loginUid) + " · "}
+                    {j.id}
+                  </p>
                 </div>
 
-                <div className="flex shrink-0 items-center gap-1.5">
+                <div className="flex max-w-full flex-wrap items-center gap-1.5">
                   {j.state !== "waiting" && (
                     <span className="mr-1 text-muted-foreground tabular-nums">
                       {formatTime(j.updatedAt)}
                     </span>
                   )}
+                  {account &&
+                    accountNeedsAttention(account.state) &&
+                    (j.state === "blocked" || j.state === "failed") && (
+                      <Button
+                        size="xs"
+                        variant="outline"
+                        onClick={() => onAccount(account)}
+                      >
+                        重新登录
+                      </Button>
+                    )}
+                  {j.kind === "browse" &&
+                    j.state === "blocked" &&
+                    j.errorCode === "coverage_unknown" &&
+                    j.subscriptionId && (
+                      <Button
+                        variant="outline"
+                        size="xs"
+                        onClick={() =>
+                          void runAction(
+                            () =>
+                              api(
+                                "/v1/subscriptions/" +
+                                  j.subscriptionId +
+                                  "/browse?restart=1",
+                                { method: "POST" }
+                              ),
+                            "已排队从第一页重新定位，不下载附件"
+                          )
+                        }
+                      >
+                        从头定位
+                      </Button>
+                    )}
                   {managed && (isRunning || j.state === "waiting") && (
                     <Button
                       variant="outline"

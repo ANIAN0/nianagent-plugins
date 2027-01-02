@@ -41,6 +41,7 @@ import {
 } from "./types"
 
 type SubscriptionsViewProps = {
+  impact: (sub: Subscription) => React.ReactNode
   visibleSubs: Subscription[]
   roots: Root[]
   accountById: Record<string, Account>
@@ -55,6 +56,7 @@ type SubscriptionsViewProps = {
 
 export function SubscriptionsView({
   visibleSubs,
+  impact,
   roots,
   accountById,
   selectAuthor,
@@ -135,7 +137,7 @@ export function SubscriptionsView({
                 </div>
                 <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-muted-foreground">
                   <span>{formatInterval(s.intervalMinutes)}</span>
-                  <span>上次成功：{formatTime(s.lastSuccessAt)}</span>
+                  <span>上次检查成功 {formatTime(s.lastSuccessAt)}</span>
                   <span>下次：{formatTime(s.nextRunAt)}</span>
                   <span className="truncate">
                     账号：{s.accountName || acc?.loginUid || s.accountId}
@@ -158,12 +160,12 @@ export function SubscriptionsView({
                         api(`/v1/subscriptions/${s.id}/sync`, {
                           method: "POST",
                         }),
-                      "已入队同步任务"
+                      "已排队检查更新"
                     )
                   }
                 >
                   <RefreshCw className="size-3" />
-                  立即同步
+                  检查更新
                 </Button>
                 <DropdownMenu>
                   <DropdownMenuTrigger
@@ -237,10 +239,19 @@ export function SubscriptionsView({
                 </DropdownMenu>
               </div>
             </div>
+            {impact(s)}
             {s.coverageGap && (
-              <p className="rounded-md bg-amber-500/10 px-2.5 py-1 text-xs text-amber-700 dark:text-amber-300">
-                覆盖缺口：{s.coverageGap}
-              </p>
+              <div className="flex flex-wrap items-center gap-2 text-xs text-destructive">
+                {s.coverageGap}
+                <Button
+                  size="xs"
+                  variant="outline"
+                  disabled={s.state !== "active"}
+                  onClick={() => onBackfillSubscription(s)}
+                >
+                  补采历史
+                </Button>
+              </div>
             )}
           </div>
         )

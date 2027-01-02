@@ -100,6 +100,9 @@ export type Asset = {
 }
 
 export type Post = {
+  savedAt?: string
+  archiveIssue?: "manifest" | "index" | "unknown" | ""
+  activeJobId?: string
   id: string
   platform: string
   remotePostId: string
@@ -122,11 +125,23 @@ export type Post = {
   assets?: Asset[]
 }
 
+export function archiveLabel(post: Post, roots: Root[]) {
+  const root = roots.find((r) => r.id === post.rootId)
+  if (post.rootId && (!root || root.state !== "online"))
+    return root?.state === "offline" ? "原目录离线" : "保存位置待核对"
+  if (post.assetsFailed) return "失败 " + post.assetsFailed
+  if (post.archiveIssue === "index") return "待索引"
+  if (post.archiveIssue === "manifest") return "清单待修复"
+  if (post.archiveIssue === "unknown") return "归档待核对"
+  return ""
+}
+
 export function canDownloadAsset(a: Asset) {
   return !["done", "supporter_only", "downloading"].includes(a.state)
 }
 
 export function canDownloadPost(post: Post) {
+  if (post.activeJobId) return false
   return (
     post.assets?.some(canDownloadAsset) ??
     post.assetsTotal > post.assetsCompleted + (post.assetsRestricted ?? 0)
@@ -134,7 +149,13 @@ export function canDownloadPost(post: Post) {
 }
 
 export type Job = {
+  batchId?: string
+  postCount?: number
   progress?: {
+    discovery?: boolean
+    recordOnly?: boolean
+    enqueued?: number
+    selected?: number
     visibleEnd?: boolean
     downloaded: number
     restricted: number
@@ -159,7 +180,13 @@ export type Job = {
 }
 
 export type ViewId =
-  "favorites" | "publishing" | "posts" | "subscriptions" | "jobs" | "accounts"
+  | "archive"
+  | "favorites"
+  | "publishing"
+  | "posts"
+  | "subscriptions"
+  | "jobs"
+  | "accounts"
 
 export const STATE_LABEL: Record<string, string> = {
   ready: "已就绪",
@@ -200,11 +227,12 @@ export const PLATFORM_LABEL: Record<string, string> = {
 
 export const JOB_KIND_LABEL: Record<string, string> = {
   sync_favorites: "同步收藏",
+  download_auto: "自动保存",
   download_favorites: "下载收藏",
   browse: "浏览历史",
   download_selection: "手动下载",
-  sync_incremental: "增量同步",
-  sync_backfill: "历史下载",
+  sync_incremental: "检查更新",
+  sync_backfill: "补采历史",
   download_post: "附件补全",
   check_account: "身份核验",
   commit_manifest: "清单提交",
@@ -251,11 +279,7 @@ export function formatInterval(minutes?: number): string {
 }
 
 export function accountNeedsAttention(state?: string): boolean {
-  return (
-    state === "auth_required" ||
-    state === "risk_paused" ||
-    state === "rate_limited"
-  )
+  return state === "auth_required" || state === "risk_paused"
 }
 
 let waking: Promise<boolean> | undefined
@@ -286,7 +310,10 @@ export async function api<T>(
     ...(init?.headers as Record<string, string> | undefined),
   }
   const read =
-    method === "GET" || method === "HEAD" || path === "/v1/publishing/changes"
+    method === "GET" ||
+    method === "HEAD" ||
+    path === "/v1/publishing/changes" ||
+    path.endsWith("/download/preview")
   const stable =
     !read &&
     (/^\/v1\/(subscriptions|roots|accounts|accounts\/opencli|posts\/download)$/.test(
@@ -350,7 +377,9 @@ export async function api<T>(
       return await request()
     } catch (e) {
       if (init?.signal?.aborted || !(e instanceof TypeError)) throw e
-      throw new Error(read ? "暂时无法连接，请稍后重试" : "连接中断，请先刷新确认操作结果")
+      throw new Error(
+        read ? "暂时无法连接，请稍后重试" : "连接中断，请先刷新确认操作结果"
+      )
     }
   }
   const { res, text } = await send()

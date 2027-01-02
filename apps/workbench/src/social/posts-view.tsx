@@ -1,28 +1,11 @@
 "use client"
 
-import {
-  Copy,
-  ExternalLink,
-  FolderOpen,
-  ListChecks,
-  LockKeyhole,
-  MoreHorizontal,
-  Newspaper,
-  Search,
-  UserCheck,
-  Users,
-} from "lucide-react"
-import { useArchiveTransfer } from "./use-archive-transfer"
-import { Badge } from "@/ui/badge"
+import { Newspaper, Search, UserCheck, Users } from "lucide-react"
 import { Button } from "@/ui/button"
-import { Checkbox } from "@/ui/checkbox"
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuGroup,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@/ui/dropdown-menu"
+import { useListScroll, viewKey } from "./view-state"
+import { Skeleton } from "@/ui/skeleton"
+import { PostList, type PostActions } from "./post-list"
+import type { Dispatch, SetStateAction } from "react"
 import {
   Empty,
   EmptyContent,
@@ -33,11 +16,8 @@ import {
 } from "@/ui/empty"
 import { Input } from "@/ui/input"
 import { Tabs, TabsList, TabsTrigger } from "@/ui/tabs"
-import { MediaThumbnail } from "./dialogs"
 import {
   api,
-  canDownloadPost,
-  formatTime,
   type Account,
   type Post,
   type Subscription,
@@ -45,14 +25,18 @@ import {
 } from "./types"
 
 export type PostStateFilter =
-  | ""
-  | "complete"
-  | "available"
-  | "partial"
-  | "restricted"
-  | "text"
+  "" | "saved" | "available" | "partial" | "restricted" | "text"
 
 type PostsViewProps = {
+  scope: string
+  pending: boolean
+  failed: boolean
+  updates: number
+  opened: boolean
+  opening: boolean
+  onUpdates: () => void
+  onEdit: (s: Subscription) => void
+  onHistory: (s: Subscription) => void
   posts: Post[]
   filteredPosts: Post[]
   accounts: Account[]
@@ -60,23 +44,16 @@ type PostsViewProps = {
   author?: Subscription
   searchInput: string
   setSearchInput: (value: string) => void
-  setPostQuery: (value: string) => void
   postStateFilter: PostStateFilter
-  setPostStateFilter: (value: PostStateFilter) => void
   filterPosts: (next: { q?: string; state?: PostStateFilter }) => void
   pageStarts: string[]
   hasOlder: boolean
-  changePage: (starts: string[]) => Promise<void>
-  pageIds: string[]
-  pageSelected: boolean
+  changePage: (starts: string[]) => void
+  actions: PostActions
   selected: string[]
-  setSelected: (updater: (prev: string[]) => string[]) => void
+  setSelected: Dispatch<SetStateAction<string[]>>
   hasPostFilters: boolean
   clearPostFilters: () => void
-  download: (items: { postId: string; assetIds?: string[] }[]) => void
-  openMedia: (post: Post) => void
-  copyArchivePath: (post: Post) => Promise<void>
-  setDetailPostId: (id: string | null) => void
   setAccountDialog: (target: Account | "new" | null) => void
   openNewSubDialog: () => void
   setView: (view: ViewId) => void
@@ -84,6 +61,15 @@ type PostsViewProps = {
 }
 
 export function PostsView({
+  scope,
+  pending,
+  failed,
+  updates,
+  opened,
+  opening,
+  onUpdates,
+  onEdit,
+  onHistory,
   posts,
   filteredPosts,
   accounts,
@@ -91,32 +77,24 @@ export function PostsView({
   author,
   searchInput,
   setSearchInput,
-  setPostQuery,
   postStateFilter,
-  setPostStateFilter,
   filterPosts,
   pageStarts,
   hasOlder,
   changePage,
-  pageIds,
-  pageSelected,
+  actions,
   selected,
   setSelected,
   hasPostFilters,
   clearPostFilters,
-  download,
-  openMedia,
-  copyArchivePath,
-  setDetailPostId,
   setAccountDialog,
   openNewSubDialog,
   setView,
   runAction,
 }: PostsViewProps) {
-  const transfer = useArchiveTransfer()
+  const scrollRef = useListScroll(viewKey(scope, pageStarts.at(-1)), !pending)
   return (
     <div className="flex h-full min-h-0 flex-col">
-      {transfer.status}
       <div className="flex max-h-[45dvh] shrink-0 flex-wrap items-center gap-2 overflow-y-auto border-b bg-card px-4 py-2">
         <div className="relative min-w-40 flex-1">
           <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
@@ -125,11 +103,10 @@ export function PostsView({
             onChange={(e) => setSearchInput(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === "Enter" && !e.nativeEvent.isComposing) {
-                setPostQuery(searchInput)
                 filterPosts({ q: searchInput })
               }
             }}
-            placeholder="搜索正文、作者或 ID"
+            placeholder="搜索标题、正文、作者或 ID"
             className="h-7 pl-8 text-xs"
           />
         </div>
@@ -138,7 +115,6 @@ export function PostsView({
           value={postStateFilter || "all"}
           onValueChange={(next) => {
             const mapped = next === "all" ? "" : (next as PostStateFilter)
-            setPostStateFilter(mapped)
             filterPosts({ state: mapped })
           }}
         >
@@ -146,8 +122,8 @@ export function PostsView({
             <TabsTrigger value="all" className="text-xs">
               全部
             </TabsTrigger>
-            <TabsTrigger value="complete" className="text-xs">
-              已下载
+            <TabsTrigger value="saved" className="text-xs">
+              已保存
             </TabsTrigger>
             <TabsTrigger value="available" className="text-xs">
               可下载
@@ -163,6 +139,44 @@ export function PostsView({
             </TabsTrigger>
           </TabsList>
         </Tabs>
+        {opened && (
+          <Button size="xs" variant="secondary" onClick={() => filterPosts({})}>
+            本次新增 · 返回动态
+          </Button>
+        )}
+        {author && (
+          <>
+            {author.state === "active" && (
+              <>
+                <Button
+                  size="xs"
+                  variant="outline"
+                  onClick={() =>
+                    void runAction(
+                      () =>
+                        api("/v1/subscriptions/" + author.id + "/sync", {
+                          method: "POST",
+                        }),
+                      "已排队检查更新"
+                    )
+                  }
+                >
+                  检查更新
+                </Button>
+                <Button
+                  size="xs"
+                  variant="outline"
+                  onClick={() => onHistory(author)}
+                >
+                  补采历史
+                </Button>
+              </>
+            )}
+            <Button size="xs" variant="ghost" onClick={() => onEdit(author)}>
+              订阅设置
+            </Button>
+          </>
+        )}
         {pageStarts.length > 0 && (
           <Button
             size="xs"
@@ -180,59 +194,31 @@ export function PostsView({
               void changePage([...pageStarts, posts[posts.length - 1].id])
             }
           >
-            更早作品
+            下一页
           </Button>
         )}
-        {author?.state === "active" && !hasOlder && (
-          <Button
-            size="xs"
-            variant="outline"
-            onClick={() =>
-              void runAction(
-                () =>
-                  api(`/v1/subscriptions/${author.id}/browse`, {
-                    method: "POST",
-                  }),
-                "已排队加载历史作品，不下载附件"
-              )
-            }
-          >
-            加载作者历史
-          </Button>
-        )}
-        {pageIds.length > 0 && (
-          <Button
-            size="xs"
-            variant="outline"
-            onClick={() =>
-              setSelected((prev) =>
-                pageSelected
-                  ? prev.filter((id) => !pageIds.includes(id))
-                  : Array.from(new Set([...prev, ...pageIds])).slice(0, 200)
-              )
-            }
-          >
-            {pageSelected ? "取消本页" : "全选本页"}
-          </Button>
-        )}
-        {selected.length > 0 && (
-          <>
+        {author?.state === "active" &&
+          !pending &&
+          !hasOlder &&
+          !opened &&
+          !postStateFilter &&
+          !searchInput.trim() && (
             <Button
               size="xs"
-              onClick={() => download(selected.map((postId) => ({ postId })))}
+              variant="outline"
+              onClick={() =>
+                void runAction(
+                  () =>
+                    api(`/v1/subscriptions/${author.id}/browse`, {
+                      method: "POST",
+                    }),
+                  "已排队加载历史作品，不下载附件"
+                )
+              }
             >
-              下载所选 ({selected.length}，本页{" "}
-              {pageIds.filter((id) => selected.includes(id)).length})
+              从平台加载更早作品
             </Button>
-            <Button
-              size="xs"
-              variant="ghost"
-              onClick={() => setSelected(() => [])}
-            >
-              取消选择
-            </Button>
-          </>
-        )}
+          )}
         {hasPostFilters && (
           <Button variant="ghost" size="xs" onClick={clearPostFilters}>
             清除
@@ -240,7 +226,29 @@ export function PostsView({
         )}
       </div>
 
-      {filteredPosts.length === 0 ? (
+      {updates > 0 && (
+        <div className="flex shrink-0 justify-center border-b py-1">
+          <Button
+            disabled={opening}
+            size="xs"
+            variant="secondary"
+            onClick={onUpdates}
+          >
+            {opening ? "读取中…" : "查看 " + updates + " 篇新动态"}
+          </Button>
+        </div>
+      )}
+      {failed && (
+        <div role="alert" className="flex items-center gap-2 p-4 text-xs text-destructive">
+          读取动态失败
+          <Button size="xs" variant="outline" onClick={() => void actions.refresh()}>
+            重试
+          </Button>
+        </div>
+      )}
+      {pending ? (
+        !failed && <Skeleton className="m-4 h-28" />
+      ) : !filteredPosts.length && !selected.length ? (
         <div className="flex min-h-0 flex-1 overflow-y-auto p-6">
           {accounts.length === 0 ? (
             <Empty>
@@ -283,7 +291,11 @@ export function PostsView({
                   <Newspaper />
                 </EmptyMedia>
                 <EmptyTitle>
-                  {hasPostFilters ? "没有匹配的作品" : "暂无作品记录"}
+                  {updates
+                    ? "新动态已就绪"
+                    : hasPostFilters
+                      ? "没有匹配的作品"
+                      : "暂无作品记录"}
                 </EmptyTitle>
                 <EmptyDescription>
                   {hasPostFilters
@@ -314,178 +326,15 @@ export function PostsView({
           )}
         </div>
       ) : (
-        <div className="relative min-h-0 flex-1 divide-y divide-border overflow-y-auto overscroll-contain">
-          {filteredPosts.map((p) => {
-            const cover =
-              p.assets?.find(
-                (a) => a.state === "done" && p.rootId?.startsWith("lib_")
-              ) ?? p.assets?.[0]
-            const canDownload = canDownloadPost(p)
-            const restricted = p.assetsRestricted ?? 0
-            const multi = p.assetsTotal > 1
-            const complete =
-              p.assetsTotal > 0 && p.assetsCompleted === p.assetsTotal
-            return (
-              <article
-                key={p.id}
-                className="group relative flex flex-col gap-1.5 px-4 py-3 transition-colors hover:bg-muted/40"
-              >
-                <div className="grid grid-cols-[1rem_3.5rem_minmax(0,1fr)] items-center gap-x-2 gap-y-1 sm:grid-cols-[1rem_3.5rem_minmax(0,1fr)_auto] sm:gap-x-3">
-                  <div className="relative self-center">
-                    {canDownload && (
-                      <Checkbox
-                        aria-label={`选择作品 ${p.id}`}
-                        checked={selected.includes(p.id)}
-                        disabled={
-                          selected.length >= 200 && !selected.includes(p.id)
-                        }
-                        onCheckedChange={(v) =>
-                          setSelected((prev) =>
-                            v
-                              ? [...prev, p.id]
-                              : prev.filter((id) => id !== p.id)
-                          )
-                        }
-                      />
-                    )}
-                  </div>
-                  <div className="row-span-2 sm:row-span-1">
-                    {cover && (
-                      <button
-                        onClick={() => setDetailPostId(p.id)}
-                        className="shrink-0"
-                      >
-                        <MediaThumbnail post={p} assetId={cover.id} />
-                      </button>
-                    )}
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setDetailPostId(p.id)}
-                    className="flex min-w-0 flex-1 flex-col gap-1 text-left"
-                  >
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="truncate text-sm font-medium text-foreground">
-                        {p.authorName || p.authorUid}
-                      </span>
-                      <span className="text-xs text-muted-foreground">
-                        {formatTime(p.publishedAt)}
-                      </span>
-                      {p.pinned && <Badge variant="secondary">置顶</Badge>}
-                      {restricted > 0 && (
-                        <Badge variant="outline">
-                          <LockKeyhole className="size-3" />
-                          充电专属{multi ? " " + restricted : ""}
-                        </Badge>
-                      )}
-                      {p.assetsFailed > 0 && (
-                        <Badge variant="destructive">
-                          {multi ? "失败 " + p.assetsFailed : "下载失败"}
-                        </Badge>
-                      )}
-                      {complete ? (
-                        <Badge variant="secondary">已下载</Badge>
-                      ) : multi ? (
-                        <span className="text-xs tabular-nums text-muted-foreground">
-                          已下载 {p.assetsCompleted}/{p.assetsTotal}
-                        </span>
-                      ) : p.assets?.[0]?.state === "downloading" ? (
-                        <Badge variant="outline">下载中</Badge>
-                      ) : null}
-                    </div>
-                    <p className="line-clamp-2 text-xs leading-5 break-words whitespace-pre-wrap text-foreground/85">
-                      {p.text ||
-                        p.title ||
-                        (!p.assetsTotal ? "无正文内容" : null)}
-                    </p>
-                  </button>
-                  <div className="col-start-3 flex flex-wrap items-center gap-1.5 sm:col-start-4 sm:self-center">
-                    {canDownload && (
-                      <Button
-                        size="xs"
-                        onClick={() => download([{ postId: p.id }])}
-                      >
-                        {p.assetsFailed > 0 ? "重试" : "下载"}
-                      </Button>
-                    )}
-                    {p.archiveRelDir && p.assetsCompleted > 0 && (
-                      <Button
-                        variant="ghost"
-                        size="icon-sm"
-                        title="在媒体库打开"
-                        aria-label="在媒体库打开"
-                        onClick={() => openMedia(p)}
-                      >
-                        <FolderOpen className="size-3.5" />
-                      </Button>
-                    )}
-                    <DropdownMenu>
-                      <DropdownMenuTrigger
-                        render={
-                          <Button
-                            variant="ghost"
-                            size="icon-sm"
-                            aria-label="更多操作"
-                          >
-                            <MoreHorizontal className="size-3.5" />
-                          </Button>
-                        }
-                      />
-                      <DropdownMenuContent align="end">
-                        <DropdownMenuGroup>
-                          <DropdownMenuItem
-                            onClick={() => setDetailPostId(p.id)}
-                          >
-                            查看明细
-                          </DropdownMenuItem>
-                          {complete && transfer.menuItems(p)}
-                          {p.url && (
-                            <DropdownMenuItem
-                              onClick={() =>
-                                window.open(
-                                  p.url,
-                                  "_blank",
-                                  "noopener,noreferrer"
-                                )
-                              }
-                            >
-                              <ExternalLink />
-                              打开原文
-                            </DropdownMenuItem>
-                          )}
-                          {p.archiveRelDir && p.assetsCompleted > 0 && (
-                            <>
-                              <DropdownMenuItem
-                                onClick={() =>
-                                  void runAction(
-                                    () =>
-                                      api(
-                                        "/v1/posts/" + p.id + "/check-archive",
-                                        { method: "POST" }
-                                      ),
-                                    "已核对现有附件与清单"
-                                  )
-                                }
-                              >
-                                <ListChecks />
-                                检查并修复清单
-                              </DropdownMenuItem>
-                              <DropdownMenuItem
-                                onClick={() => void copyArchivePath(p)}
-                              >
-                                <Copy />
-                                复制归档路径
-                              </DropdownMenuItem>
-                            </>
-                          )}
-                        </DropdownMenuGroup>
-                      </DropdownMenuContent>
-                    </DropdownMenu>
-                  </div>
-                </div>
-              </article>
-            )
-          })}
+        <div ref={scrollRef} className="relative min-h-0 flex-1 overflow-y-auto overscroll-contain">
+          <PostList
+            key={scope}
+            scope={scope}
+            {...actions}
+            posts={filteredPosts}
+            selected={selected}
+            setSelected={setSelected}
+          />
         </div>
       )}
     </div>

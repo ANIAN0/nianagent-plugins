@@ -27,7 +27,13 @@ type Limits = {
   seconds: number
 }
 type Budget = Limits & {
-  usage: { pages: number; favoritePages: number; today: number; posts: number; assets: number }
+  usage: {
+    pages: number
+    favoritePages: number
+    today: number
+    posts: number
+    assets: number
+  }
 }
 
 const collection = [
@@ -61,6 +67,7 @@ export function TransferDialog({
   const id = sub?.accountId ?? account?.id
   const path = `/v1/accounts/${id}/limits`
   const [budget, setBudget] = useState<Budget>()
+  const [recordOnly, setRecordOnly] = useState(true)
   const [single, setSingle] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState("")
@@ -86,7 +93,12 @@ export function TransferDialog({
     setError("")
     try {
       const body = sub
-        ? { from: form.get("from"), to: form.get("to"), singleBatch: single }
+        ? {
+            from: form.get("from"),
+            to: form.get("to"),
+            singleBatch: single,
+            recordOnly,
+          }
         : Object.fromEntries(
             fields
               .filter(([key]) => form.has(key))
@@ -94,6 +106,9 @@ export function TransferDialog({
           )
       await api(sub ? `/v1/subscriptions/${sub.id}/backfill` : path, {
         method: "POST",
+        headers: sub && recordOnly
+          ? { "X-Social-Require": "recordOnlyBackfill" }
+          : undefined,
         body: JSON.stringify(body),
       })
       saved(Boolean(sub))
@@ -151,6 +166,21 @@ export function TransferDialog({
           >
             {sub ? (
               <>
+                <label className="grid gap-1.5 text-sm">
+                  补采方式
+                  <select
+                    className="h-8 min-w-0 rounded-lg border bg-background px-2 text-xs"
+                    value={recordOnly ? "list" : "save"}
+                    onChange={(e) => setRecordOnly(e.target.value === "list")}
+                  >
+                    <option value="list">只记录作品列表</option>
+                    <option value="save" disabled={!sub.rootId}>
+                      {sub.rootId
+                        ? "记录并下载到订阅目录"
+                        : "下载需先设置订阅目录"}
+                    </option>
+                  </select>
+                </label>
                 <div className="grid gap-3 sm:grid-cols-2">
                   {(["from", "to"] as const).map((key) => (
                     <label className="grid min-w-0 gap-1.5 text-xs" key={key}>
@@ -160,19 +190,26 @@ export function TransferDialog({
                   ))}
                 </div>
                 <p className="text-xs leading-5 text-muted-foreground">
-                  日期含首尾两天。留空将分批向前查找全部可见作品，跳过已归档文件。日常更新保持不变。
+                  日期含首尾两天。留空将分批向前查找全部可见作品。日常更新保持不变。
                 </p>
                 <label className="flex items-center gap-2 text-sm">
                   <Checkbox
                     checked={single}
                     onCheckedChange={(v) => setSingle(v === true)}
                   />
-                  采集或下载额度用完后暂停
+                  {recordOnly
+                    ? "采集额度用完后暂停"
+                    : "采集和下载各自在额度用完后暂停"}
                 </label>
                 <p className="text-xs text-muted-foreground">
                   每 {budget.minutes} 分钟采集 {budget.pages ?? 2} 页作品列表。
-                  每 {budget.downloadMinutes ?? budget.minutes} 分钟最多下载{" "}
-                  {budget.posts} 篇、{budget.assets} 个附件。
+                  {!recordOnly && (
+                    <>
+                      每 {budget.downloadMinutes ?? budget.minutes} 分钟最多下载{" "}
+                      {budget.posts} 篇、{budget.assets}{" "}
+                      个附件。暂停补采不会停止已入队的下载。
+                    </>
+                  )}
                 </p>
               </>
             ) : (
@@ -182,16 +219,23 @@ export function TransferDialog({
                     当前后台共用采集和下载周期，更新 Social 后可单独设置。
                   </p>
                 )}
-                {([
-                  ["列表采集", collection],
-                  ["文件下载", downloads],
-                ] as const).map(([title, group]) => (
+                {(
+                  [
+                    ["列表采集", collection],
+                    ["文件下载", downloads],
+                  ] as const
+                ).map(([title, group]) => (
                   <fieldset key={title} className="min-w-0">
-                    <legend className="mb-2 text-sm font-medium">{title}</legend>
+                    <legend className="mb-2 text-sm font-medium">
+                      {title}
+                    </legend>
                     <div className="grid grid-cols-1 gap-3 min-[360px]:grid-cols-2">
                       {group.map(([key, label, max]) =>
                         budget[key] == null ? null : (
-                          <label key={key} className="grid min-w-0 gap-1.5 text-xs">
+                          <label
+                            key={key}
+                            className="grid min-w-0 gap-1.5 text-xs"
+                          >
                             {label}
                             <Input
                               name={key}
@@ -211,14 +255,17 @@ export function TransferDialog({
             )}
             <div className="rounded-lg bg-muted/50 p-3 text-xs leading-5 text-muted-foreground">
               <p>
-                本批采集 · 作品列表 {budget.usage.pages} / {budget.pages ?? 2} 页，
-                收藏 {budget.usage.favoritePages} / {budget.favoritePages} 页
+                本批采集 · 作品列表 {budget.usage.pages} / {budget.pages ?? 2}{" "}
+                页， 收藏 {budget.usage.favoritePages} / {budget.favoritePages}{" "}
+                页
               </p>
               <p>
                 本批下载 · {budget.usage.posts} / {budget.posts} 篇，
                 {budget.usage.assets} / {budget.assets} 个附件
               </p>
-              <p>今日下载额度 · {budget.usage.today} / {budget.daily} 个附件</p>
+              <p>
+                今日下载额度 · {budget.usage.today} / {budget.daily} 个附件
+              </p>
             </div>
             <DialogFooter>
               <Button

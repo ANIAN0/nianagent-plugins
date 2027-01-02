@@ -45,6 +45,7 @@ import {
 import { Textarea } from "@/ui/textarea"
 import {
   api,
+  archiveLabel,
   canDownloadAsset,
   canDownloadPost,
   formatBytes,
@@ -70,8 +71,12 @@ const profileHints: Record<string, string> = {
 const selectClass =
   "h-8 w-full rounded-lg border border-input bg-background px-2.5 text-xs text-foreground outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:opacity-50"
 
-export function SubscriptionDialog(props: Parameters<typeof SubscriptionForm>[0]) {
-  return props.open ? <SubscriptionForm key={props.editing?.id ?? "new"} {...props} /> : null
+export function SubscriptionDialog(
+  props: Parameters<typeof SubscriptionForm>[0]
+) {
+  return props.open ? (
+    <SubscriptionForm key={props.editing?.id ?? "new"} {...props} />
+  ) : null
 }
 
 function SubscriptionForm({
@@ -79,6 +84,7 @@ function SubscriptionForm({
   open,
   onOpenChange,
   editing,
+  impact,
   accounts,
   roots,
   defaultRootId,
@@ -89,6 +95,7 @@ function SubscriptionForm({
   open: boolean
   onOpenChange: (open: boolean) => void
   platforms: PlatformCaps[]
+  impact?: React.ReactNode
   editing: Subscription | null
   accounts: Account[]
   roots: Root[]
@@ -97,32 +104,56 @@ function SubscriptionForm({
   onSaved: (message: string) => void
   onError: (message: string) => void
 }) {
-  const [platform, setPlatform] = useState(() => editing
-    ? editing.source?.platform || "weibo"
-    : platforms.find((p) => accounts.some((a) => a.platform === p.platform))?.platform ?? platforms[0]?.platform ?? "weibo"
+  const [platform, setPlatform] = useState(() =>
+    editing
+      ? editing.source?.platform || "weibo"
+      : (platforms.find((p) => accounts.some((a) => a.platform === p.platform))
+          ?.platform ??
+        platforms[0]?.platform ??
+        "weibo")
   )
   const platformAccounts = accounts.filter((a) => a.platform === platform)
   const [biliFeed, setBiliFeed] = useState("video")
-  const [url, setUrl] = useState(editing?.source?.profileUrl || editing?.source?.remoteUid || "")
-  const [preview, setPreview] = useState<{ remoteUid: string; profileUrl: string } | null>(editing?.source ?? null)
+  const [url, setUrl] = useState(
+    editing?.source?.profileUrl || editing?.source?.remoteUid || ""
+  )
+  const [preview, setPreview] = useState<{
+    remoteUid: string
+    profileUrl: string
+  } | null>(editing?.source ?? null)
   const [name, setName] = useState(editing?.source?.name || "")
-  const [accountId, setAccountId] = useState(editing?.accountId ?? platformAccounts[0]?.id ?? "")
+  const [accountId, setAccountId] = useState(
+    editing?.accountId ?? platformAccounts[0]?.id ?? ""
+  )
   const [rootId, setRootId] = useState(() => {
     if (editing) return editing.rootId || ""
     let last = defaultRootId
     try {
       last = localStorage.getItem("social.archiveRoot") || last
     } catch {}
-    return roots.find((r) => r.id === last)?.id ?? (roots.length === 1 ? roots[0].id : "")
+    return (
+      roots.find((r) => r.id === last)?.id ??
+      (roots.length === 1 ? roots[0].id : "")
+    )
   })
   const [mode, setMode] = useState<"archive" | "record_only">(
-    (editing ? editing.mode === "record_only" : !roots.length) ? "record_only" : "archive"
+    editing?.mode === "archive" ? "archive" : "record_only"
   )
   const [initial, setInitial] = useState("none")
+  const needsRoot =
+    mode === "archive" || initial === "all" || initial === "since"
+  const needsDate = initial === "since" || initial === "list_since"
+  const saveRoot = needsRoot || editing ? rootId : ""
   const [since, setSince] = useState("")
-  const [intervalMinutes, setIntervalMinutes] = useState(editing?.intervalMinutes || 1440)
-  const [includeImages, setIncludeImages] = useState(editing?.includeImages ?? true)
-  const [includeVideos, setIncludeVideos] = useState(editing?.includeVideos ?? true)
+  const [intervalMinutes, setIntervalMinutes] = useState(
+    editing?.intervalMinutes || 1440
+  )
+  const [includeImages, setIncludeImages] = useState(
+    editing?.includeImages ?? true
+  )
+  const [includeVideos, setIncludeVideos] = useState(
+    editing?.includeVideos ?? true
+  )
   const [busy, setBusy] = useState(false)
   const [resolving, setResolving] = useState(false)
 
@@ -136,7 +167,12 @@ function SubscriptionForm({
   })()
 
   const resolvingId = useRef<symbol | null>(null)
-  useEffect(() => () => { resolvingId.current = null }, [])
+  useEffect(
+    () => () => {
+      resolvingId.current = null
+    },
+    []
+  )
   function resetPreview() {
     resolvingId.current = null
     setResolving(false)
@@ -176,17 +212,17 @@ function SubscriptionForm({
           expectedUid: preview?.remoteUid,
           sourceName: name.trim(),
           accountId,
-          rootId,
+          rootId: saveRoot,
           mode,
           initialDownload: editing ? undefined : initial,
-          since: !editing && initial === "since" ? since : undefined,
+          since: !editing && needsDate ? since : undefined,
           intervalMinutes,
-          includeImages,
-          includeVideos,
+          includeImages: !needsRoot && !editing ? true : includeImages,
+          includeVideos: !needsRoot && !editing ? true : includeVideos,
         }),
       })
       try {
-        if (rootId) localStorage.setItem("social.archiveRoot", rootId)
+        if (saveRoot) localStorage.setItem("social.archiveRoot", saveRoot)
       } catch {}
       onOpenChange(false)
       onSaved(editing ? "已更新订阅" : "已添加订阅")
@@ -202,10 +238,10 @@ function SubscriptionForm({
     resolving ||
     !url.trim() ||
     !platformAccounts.some((a) => a.id === accountId) ||
-    (!editing && initial === "since" && !since) ||
-    ((mode === "archive" || (!editing && initial !== "none") || !!rootId) &&
+    (!editing && needsDate && !since) ||
+    ((needsRoot || !!saveRoot) &&
       !roots.some((r) => r.id === rootId && r.state === "online")) ||
-    (!includeImages && !includeVideos)
+    ((needsRoot || !!editing) && !includeImages && !includeVideos)
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -220,6 +256,7 @@ function SubscriptionForm({
         </DialogHeader>
 
         <div className="flex flex-col gap-3">
+          {impact}
           {!editing && (
             <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] gap-2 sm:grid-cols-[6rem_minmax(0,1fr)_auto]">
               <select
@@ -331,17 +368,19 @@ function SubscriptionForm({
           <div className="grid gap-3 sm:grid-cols-2">
             {!editing && (
               <label className="flex flex-col gap-1 text-xs text-muted-foreground">
-                <span>首次下载</span>
+                <span>首次补采</span>
                 <select
                   className={selectClass}
                   value={initial}
                   onChange={(e) => setInitial(e.target.value)}
                 >
-                  <option value="none">不下载历史作品</option>
+                  <option value="none">暂不补采</option>
+                  <option value="list">仅记录全部可见历史</option>
+                  <option value="list_since">仅记录指定日期起的作品</option>
                   <option value="all">下载全部可见历史作品</option>
                   <option value="since">下载指定日期起的作品</option>
                 </select>
-                {initial === "since" && (
+                {needsDate && (
                   <Input
                     type="date"
                     value={since}
@@ -380,54 +419,58 @@ function SubscriptionForm({
                 <option value="record_only">仅关注，手动下载</option>
               </select>
             </label>
-            <div className="flex flex-col gap-1 text-xs text-muted-foreground">
-              <div className="flex items-center justify-between">
-                <span>归档位置</span>
-                <button
-                  type="button"
-                  onClick={onOpenRoots}
-                  className="text-primary hover:underline"
-                >
-                  管理目录
-                </button>
-              </div>
-              <select
-                className={selectClass}
-                value={rootId}
-                onChange={(e) => setRootId(e.target.value)}
-              >
-                <option value="">选择媒体库或目录</option>
-                {roots.map((r) => (
-                  <option
-                    key={r.id}
-                    value={r.id}
-                    disabled={r.state !== "online"}
+            {(needsRoot || editing) && (
+              <div className="flex flex-col gap-1 text-xs text-muted-foreground">
+                <div className="flex items-center justify-between">
+                  <span>归档位置</span>
+                  <button
+                    type="button"
+                    onClick={onOpenRoots}
+                    className="text-primary hover:underline"
                   >
-                    {r.path}
-                    {(r.state !== "online" || r.indexReady === false) &&
-                      "（" + rootStatus(r) + "）"}
-                  </option>
-                ))}
-              </select>
-            </div>
+                    管理目录
+                  </button>
+                </div>
+                <select
+                  className={selectClass}
+                  value={rootId}
+                  onChange={(e) => setRootId(e.target.value)}
+                >
+                  <option value="">选择媒体库或目录</option>
+                  {roots.map((r) => (
+                    <option
+                      key={r.id}
+                      value={r.id}
+                      disabled={r.state !== "online"}
+                    >
+                      {r.path}
+                      {(r.state !== "online" || r.indexReady === false) &&
+                        "（" + rootStatus(r) + "）"}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
           </div>
 
-          <div className="flex flex-wrap items-center gap-5 pt-1 text-xs">
-            <label className="flex cursor-pointer items-center gap-2">
-              <Checkbox
-                checked={includeImages}
-                onCheckedChange={(v) => setIncludeImages(Boolean(v))}
-              />
-              <span>图片 / GIF</span>
-            </label>
-            <label className="flex cursor-pointer items-center gap-2">
-              <Checkbox
-                checked={includeVideos}
-                onCheckedChange={(v) => setIncludeVideos(Boolean(v))}
-              />
-              <span>视频 / 实况动图</span>
-            </label>
-          </div>
+          {(needsRoot || editing) && (
+            <div className="flex flex-wrap items-center gap-5 pt-1 text-xs">
+              <label className="flex cursor-pointer items-center gap-2">
+                <Checkbox
+                  checked={includeImages}
+                  onCheckedChange={(v) => setIncludeImages(Boolean(v))}
+                />
+                <span>图片 / GIF</span>
+              </label>
+              <label className="flex cursor-pointer items-center gap-2">
+                <Checkbox
+                  checked={includeVideos}
+                  onCheckedChange={(v) => setIncludeVideos(Boolean(v))}
+                />
+                <span>视频 / 实况动图</span>
+              </label>
+            </div>
+          )}
         </div>
 
         <DialogFooter>
@@ -441,7 +484,9 @@ function SubscriptionForm({
                 ? "保存修改"
                 : initial === "none"
                   ? "添加订阅"
-                  : "订阅并下载历史"}
+                  : initial.startsWith("list")
+                    ? "订阅并记录历史"
+                    : "订阅并下载历史"}
           </Button>
         </DialogFooter>
       </DialogContent>
@@ -547,7 +592,9 @@ export function RootsDialog({
 }
 
 export function AddAccountDialog(props: Parameters<typeof AccountForm>[0]) {
-  return props.open ? <AccountForm key={props.account?.id ?? "new"} {...props} /> : null
+  return props.open ? (
+    <AccountForm key={props.account?.id ?? "new"} {...props} />
+  ) : null
 }
 
 function AccountForm({
@@ -572,7 +619,6 @@ function AccountForm({
   const [displayName, setDisplayName] = useState("")
   const [cookieText, setCookieText] = useState("")
   const [busy, setBusy] = useState(false)
-
 
   const platform = account?.platform ?? selectedPlatform
   const bind = async () => {
@@ -735,6 +781,8 @@ function AccountForm({
 }
 
 export function PostDetailSheet({
+  chosen,
+  setChosen,
   post,
   roots,
   onClose,
@@ -742,23 +790,32 @@ export function PostDetailSheet({
   onCopyPath,
   onDownload,
   onCheckAccess,
+  onJobs,
+  previous,
+  next,
+  onRepair,
   favoriteAccount,
   readOnly,
 }: {
   favoriteAccount?: string
   readOnly?: boolean
+  chosen: string[]
+  setChosen: (ids: string[]) => void
   post: Post | null
   roots: Root[]
   onClose: () => void
   onOpenMedia: (post: Post, assetId?: string) => void
   onCopyPath: (post: Post) => void
   onCheckAccess?: (post: Post) => void
+  previous?: () => void
+  next?: () => void
+  onJobs: (post: Post) => void
+  onRepair: (post: Post) => void
   onDownload: (post: Post, ids?: string[]) => void
 }) {
   const rootPath = post?.rootId
     ? roots.find((r) => r.id === post.rootId)?.path
     : undefined
-  const [chosen, setChosen] = useState<string[]>([])
   const selected = chosen.filter((id) =>
     post?.assets?.some((a) => a.id === id && canDownloadAsset(a))
   )
@@ -792,9 +849,9 @@ export function PostDetailSheet({
             </SheetHeader>
 
             <div className="flex flex-1 flex-col gap-4 overflow-auto p-4">
-              {post.text ? (
+              {post.text || post.title ? (
                 <p className="text-sm leading-6 break-words whitespace-pre-wrap text-foreground">
-                  {post.text}
+                  {post.text || post.title}
                 </p>
               ) : (
                 <p className="text-xs text-muted-foreground">无正文内容</p>
@@ -820,7 +877,9 @@ export function PostDetailSheet({
                       onClick={() => onOpenMedia(post)}
                     >
                       <FolderOpen className="size-3.5" />
-                      在媒体库打开
+                      {post.rootId?.startsWith("lib_")
+                        ? "在媒体库打开"
+                        : "打开作品目录"}
                     </Button>
                     <Button
                       variant="outline"
@@ -832,7 +891,49 @@ export function PostDetailSheet({
                     </Button>
                   </>
                 )}
-                {!readOnly && canDownloadPost(post) && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => onJobs(post)}
+                >
+                  相关任务
+                </Button>
+                {(previous || next) && (
+                  <>
+                    <Button
+                      size="xs"
+                      variant="ghost"
+                      disabled={!previous}
+                      onClick={previous}
+                    >
+                      上一篇
+                    </Button>
+                    <Button
+                      size="xs"
+                      variant="ghost"
+                      disabled={!next}
+                      onClick={next}
+                    >
+                      下一篇
+                    </Button>
+                  </>
+                )}
+                {post.archiveRelDir && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => onRepair(post)}
+                  >
+                    {post.archiveIssue === "index"
+                      ? "重建索引"
+                      : "检查并修复归档"}
+                  </Button>
+                )}
+                {!readOnly && selected.length !== chosen.length ? (
+                  <Button size="sm" variant="outline" onClick={() => setChosen([])}>
+                    附件状态已变化，清除选择
+                  </Button>
+                ) : !readOnly && canDownloadPost(post) && (
                   <Button
                     size="sm"
                     onClick={() =>
@@ -843,7 +944,9 @@ export function PostDetailSheet({
                       ? `下载所选 (${selected.length})`
                       : post.assetsRestricted
                         ? "下载可用附件"
-                        : "下载整篇"}
+                        : post.assetsCompleted
+                          ? "下载其余附件"
+                          : "下载整篇"}
                   </Button>
                 )}
               </div>
@@ -851,7 +954,7 @@ export function PostDetailSheet({
               {!!post.assetsRestricted && (
                 <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
                   <span>充电专属 · 当前账号暂无观看权限</span>
-                  {!readOnly && onCheckAccess && (
+                  {!readOnly && !post.activeJobId && onCheckAccess && (
                     <Button
                       variant="outline"
                       size="xs"
@@ -862,12 +965,18 @@ export function PostDetailSheet({
                   )}
                 </div>
               )}
-              {post.archiveRelDir && post.assetsCompleted > 0 && (
+              {post.archiveRelDir && (
                 <div className="rounded-lg bg-muted/50 px-3 py-2 text-xs">
                   <div className="flex items-center justify-between gap-2 text-muted-foreground">
                     <span>归档目录</span>
                     <span>
-                      清单 {post.manifestState === "complete" ? "完整" : "部分"}
+                      {archiveLabel(post, roots) ||
+                        (post.manifestState === "complete" &&
+                        post.assetsCompleted === post.assetsTotal
+                          ? "清单完整"
+                          : post.assetsCompleted
+                            ? "部分保存"
+                            : "尚未保存")}
                       {post.manifestRevision
                         ? ` · v${post.manifestRevision}`
                         : ""}
@@ -875,7 +984,7 @@ export function PostDetailSheet({
                   </div>
                   <p className="mt-1 font-mono text-[11px] break-all text-foreground">
                     {rootPath
-                      ? `${rootPath.replace(/[\\/]+$/, "")}\\${post.archiveRelDir.replaceAll("/", "\\")}`
+                      ? `${rootPath.replace(/[\\/]+$/, "")}${rootPath.includes("\\") ? "\\" : "/"}${post.archiveRelDir.replaceAll("/", rootPath.includes("\\") ? "\\" : "/")}`
                       : post.archiveRelDir}
                   </p>
                 </div>
@@ -907,19 +1016,36 @@ export function PostDetailSheet({
                           <div className="flex min-w-0 items-center gap-1.5">
                             {a.state !== "done" && (
                               <>
-                                {!readOnly && canDownloadAsset(a) && (
-                                  <Checkbox
-                                    aria-label={`选择附件 ${a.order + 1}`}
-                                    checked={selected.includes(a.id)}
-                                    onCheckedChange={(v) =>
-                                      setChosen(
-                                        v
-                                          ? [...selected, a.id]
-                                          : selected.filter((id) => id !== a.id)
-                                      )
-                                    }
-                                  />
-                                )}
+                                {!readOnly &&
+                                  !post.activeJobId &&
+                                  canDownloadAsset(a) && (
+                                    <Checkbox
+                                      aria-label={`选择附件 ${a.order + 1}`}
+                                      checked={selected.includes(a.id)}
+                                      onCheckedChange={(v) => {
+                                        const ids = a.pairId
+                                          ? (post.assets
+                                              ?.filter(
+                                                (other) =>
+                                                  other.pairId === a.pairId &&
+                                                  canDownloadAsset(other)
+                                              )
+                                              .map((other) => other.id) ?? [
+                                              a.id,
+                                            ])
+                                          : [a.id]
+                                        setChosen(
+                                          v
+                                            ? Array.from(
+                                                new Set([...selected, ...ids])
+                                              )
+                                            : selected.filter(
+                                                (id) => !ids.includes(id)
+                                              )
+                                        )
+                                      }}
+                                    />
+                                  )}
                                 <MediaThumbnail
                                   post={post}
                                   assetId={a.id}
@@ -998,9 +1124,11 @@ export function PostDetailSheet({
 
 export function UnsubscribeAlertDialog({
   target,
+  impact,
   onOpenChange,
   onConfirm,
 }: {
+  impact?: React.ReactNode
   target: Subscription | null
   onOpenChange: (open: boolean) => void
   onConfirm: (sub: Subscription) => void
@@ -1016,6 +1144,7 @@ export function UnsubscribeAlertDialog({
             退订后停止未来同步任务，已记录的作品和本地归档文件会完整保留。
           </AlertDialogDescription>
         </AlertDialogHeader>
+        {impact}
         <AlertDialogFooter>
           <AlertDialogCancel>取消</AlertDialogCancel>
           <AlertDialogAction

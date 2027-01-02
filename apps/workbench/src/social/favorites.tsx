@@ -1,10 +1,11 @@
 "use client"
 
 import { useEffect, useState } from "react"
-import { Bookmark, FolderOpen } from "lucide-react"
+import { Checkbox } from "@/ui/checkbox"
+import { Bookmark } from "lucide-react"
 import { Button } from "@/ui/button"
 import { Badge } from "@/ui/badge"
-import { Checkbox } from "@/ui/checkbox"
+import { Input } from "@/ui/input"
 import {
   Dialog,
   DialogContent,
@@ -13,12 +14,6 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/ui/dialog"
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuGroup,
-  DropdownMenuTrigger,
-} from "@/ui/dropdown-menu"
 import { Skeleton } from "@/ui/skeleton"
 import { Tabs, TabsList, TabsTrigger } from "@/ui/tabs"
 import {
@@ -32,32 +27,22 @@ import {
   AlertDialogTitle,
 } from "@/ui/alert-dialog"
 import { notifyToast } from "@/workbench/plugin-client"
-import { MediaThumbnail, PostDetailSheet } from "./dialogs"
-import { useArchiveTransfer } from "./use-archive-transfer"
+import { useListScroll, useViewState, viewKey } from "./view-state"
+import { PostList, type PostActions } from "./post-list"
 import {
   api,
-  canDownloadPost,
   formatTime,
   PLATFORM_LABEL,
   STATE_LABEL,
   type Account,
   type Job,
   type Post,
-  type Root,
   rootStatus,
 } from "./types"
 
-type Props = {
-  accounts: Account[]
-  roots: Root[]
-  jobs: Job[]
-  refresh: () => Promise<void>
-  onLimits: (account: Account) => void
-  onJobs: () => void
+type Props = PostActions & {
   onAccounts: () => void
-  onRoots: () => void
-  onMedia: (post: Post, assetId?: string) => void
-  onCopy: (post: Post) => void
+  onLimits: (account: Account) => void
 }
 type Page = {
   posts: Post[]
@@ -72,7 +57,6 @@ const label = (a: Account) =>
   [PLATFORM_LABEL[a.platform], a.displayName, a.loginUid]
     .filter(Boolean)
     .join(" · ")
-const pending = canDownloadPost
 
 const liveJob = (j: Job) =>
   ["queued", "running", "waiting", "paused"].includes(j.state)
@@ -92,7 +76,11 @@ function HistorySync({
   )
   const status = (a: Account) => {
     const job = jobs.find(
-      (j) => j.kind === "sync_favorites" && j.accountId === a.id && liveJob(j)
+      (j) =>
+        j.kind === "sync_favorites" &&
+        !j.businessKey?.endsWith(":latest") &&
+        j.accountId === a.id &&
+        liveJob(j)
     )
     if (job) return STATE_LABEL[job.state] || job.state
     if (!["ready", "rate_limited"].includes(a.state))
@@ -105,33 +93,19 @@ function HistorySync({
     if (busy || !targets.length) return
     setBusy(true)
     try {
-      const results = await Promise.allSettled(
-        targets.map((a) =>
-          api("/v1/accounts/" + a.id + "/favorites/sync", {
-            method: "POST",
-            body: JSON.stringify({ all: true }),
-          })
-        )
-      )
-      const failed: string[] = []
-      const messages: string[] = []
-      results.forEach((result, i) => {
-        if (result.status === "rejected") {
-          const a = targets[i]!
-          failed.push(a.id)
-          messages.push(
-            label(a) + " · " + (result.reason?.message || "提交失败")
-          )
-        }
+      await api("/v1/favorites/sync", {
+        method: "POST",
+        body: JSON.stringify({ accountIds: targets.map((a) => a.id) }),
       })
-      setErrors(messages)
-      setSelected(failed)
-      if (!failed.length) setOpen(false)
-      if (targets.length > failed.length)
-        notifyToast(
-          "已为 " + (targets.length - failed.length) + " 个账号排队同步历史收藏"
-        )
+      setErrors([])
+      setSelected([])
+      setOpen(false)
+      notifyToast(
+        "已将 " + targets.length + " 个账号的历史收藏同步加入同一批次"
+      )
       await refresh()
+    } catch (e) {
+      setErrors([e instanceof Error ? e.message : "提交失败，请刷新后核对任务"])
     } finally {
       setBusy(false)
     }
@@ -221,7 +195,14 @@ export function Favorites(props: Props) {
   const accounts = props.accounts.filter((a) =>
     ["x", "weibo", "douyin"].includes(a.platform)
   )
-  const [id, setId] = useState("")
+  const [lastAccount] = useState(() => {
+    try {
+      return localStorage.getItem("social.favoriteAccount") ?? ""
+    } catch {
+      return ""
+    }
+  })
+  const [id, setId] = useViewState("favorites", "account", lastAccount)
   const account = accounts.find((a) => a.id === id) ?? accounts[0]
   if (!account)
     return (
@@ -240,7 +221,12 @@ export function Favorites(props: Props) {
           aria-label="收藏账号"
           className={selectStyle}
           value={account.id}
-          onChange={(e) => setId(e.target.value)}
+          onChange={(e) => {
+            setId(e.target.value)
+            try {
+              localStorage.setItem("social.favoriteAccount", e.target.value)
+            } catch {}
+          }}
         >
           {accounts.map((a) => (
             <option key={a.id} value={a.id}>
@@ -261,11 +247,22 @@ export function Favorites(props: Props) {
         <Button variant="ghost" size="xs" onClick={props.onAccounts}>
           管理账号
         </Button>
+        {["auth_required", "risk_paused", "unverified"].includes(
+          account.state
+        ) && (
+          <Button
+            size="xs"
+            variant="outline"
+            onClick={() => props.onAccount(account)}
+          >
+            重新登录
+          </Button>
+        )}
         <HistorySync {...props} account={account} />
       </div>
       <AccountFavorites
         {...props}
-        key={account.id + ":" + account.generation}
+        key={viewKey(account.id, account.generation)}
         account={account}
       />
     </div>
@@ -273,25 +270,37 @@ export function Favorites(props: Props) {
 }
 
 function AccountFavorites({
-  onJobs,
+  onBatch,
+  onAccount,
+  accounts,
   account,
   roots,
   jobs,
   refresh,
   onMedia,
   onCopy,
+  onRelated,
+  runAction,
   onRoots,
 }: Props & { account: Account }) {
   const base = `/v1/accounts/${account.id}/favorites`
-  const [filter, setFilter] = useState("all")
-  const [offset, setOffset] = useState(0)
-  const [data, setData] = useState<Page>()
+  const source = viewKey("favorites", account.id, account.generation)
+  const [filter, setFilter] = useViewState(source, "filter", "all")
+  const [search, setSearch] = useViewState(source, "search", "")
+  const [query, setQuery] = useViewState(source, "query", "")
+  const scope = viewKey(source, filter, query)
+  const [offset, setOffset] = useViewState(scope, "offset", 0)
+  const [result, setResult] = useState<{ path: string; page: Page }>()
   const [version, setVersion] = useState(0)
   const [issue, setIssue] = useState("")
   const [busy, setBusy] = useState(false)
-  const [selected, setSelected] = useState<string[]>([])
-  const [detail, setDetail] = useState("")
-  const [remove, setRemove] = useState<Post | null>(null)
+  const [selected, setSelected] = useViewState<string[]>(scope, "selected", [])
+  const [removal, setRemove] = useState<{
+    post: Post
+    generation: number
+  } | null>(null)
+  const remove =
+    removal?.generation === account.generation ? removal.post : null
   const [root, setRoot] = useState(() => {
     try {
       return localStorage.getItem("social.favoriteRoot." + account.id) || ""
@@ -299,31 +308,34 @@ function AccountFavorites({
       return ""
     }
   })
-  const target = root
-    ? roots.find((r) => r.id === root)
-    : (roots.find((r) => r.state === "online" && r.id.startsWith("lib_")) ??
-      roots.find((r) => r.state === "online"))
+  const target = roots.find((r) => r.id === root)
   const tasks = jobs.filter(
     (j) => j.accountId === account.id && j.kind.endsWith("_favorites")
   )
   const active = tasks.find(liveJob)
-  const syncActive = tasks.some(
-    (j) => j.kind === "sync_favorites" && liveJob(j)
+  const latest = tasks.find(
+    (j) => j.kind === "sync_favorites" && j.businessKey?.endsWith(":latest")
+  )
+  const history = tasks.find(
+    (j) => j.kind === "sync_favorites" && !j.businessKey?.endsWith(":latest")
   )
   const downloadActive = tasks.some(
     (j) => j.kind === "download_favorites" && liveJob(j)
   )
-  const sync = tasks.find((j) => j.kind === "sync_favorites")
   const downloading = tasks.find((j) => j.kind === "download_favorites")
   const removed = filter === "removed"
   const ready = account.state === "ready" || account.state === "rate_limited"
-  const transfer = useArchiveTransfer()
-  const rows = data?.posts ?? []
-  const ids = removed ? [] : rows.filter(pending).map((p) => p.id)
-  const all = ids.every((id) => selected.includes(id))
-  const post = rows.find((p) => p.id === detail)
   const path =
-    base + "?filter=" + (filter === "all" ? "" : filter) + "&offset=" + offset
+    base +
+    "?filter=" +
+    (filter === "all" ? "" : filter) +
+    "&offset=" +
+    offset +
+    "&q=" +
+    encodeURIComponent(query)
+  const data = result?.path === path ? result.page : undefined
+  const rows = data?.posts ?? []
+  const scrollRef = useListScroll(viewKey(scope, offset), !!data)
   useEffect(() => {
     let live = true
     api<Page>(path)
@@ -333,7 +345,7 @@ function AccountFavorites({
           setOffset(Math.max(0, offset - 20))
           return
         }
-        setData(page)
+        setResult({ path, page })
         setIssue("")
       })
       .catch((e) => {
@@ -342,25 +354,13 @@ function AccountFavorites({
     return () => {
       live = false
     }
-  }, [path, offset, version, jobs])
+  }, [path, offset, version, jobs, setOffset])
 
-  const changePage = (next: number) => {
-    setData(undefined)
-    setDetail("")
-    setOffset(next)
-  }
   const submit = async (action: string, body: object, message: string) => {
     if (busy) return
     setBusy(true)
     try {
       await api(base + action, { method: "POST", body: JSON.stringify(body) })
-      if (action === "/download" && target) {
-        try {
-          localStorage.setItem("social.favoriteRoot." + account.id, target.id)
-        } catch {}
-      }
-      setSelected([])
-      setDetail("")
       setVersion((v) => v + 1)
       notifyToast(message)
       await refresh()
@@ -372,18 +372,10 @@ function AccountFavorites({
       setBusy(false)
     }
   }
-  const download = (items: { postId: string; assetIds?: string[] }[]) => {
-    if (!target || target.state !== "online") {
-      onRoots()
-      return
-    }
-    void submit("/download", { items, rootId: target.id }, "已加入收藏下载队列")
-  }
   const locked = busy || !ready
   return (
-    <div className="relative min-h-0 flex-1 overflow-y-auto overscroll-contain">
+    <div ref={scrollRef} className="relative min-h-0 flex-1 overflow-y-auto overscroll-contain">
       <div className="sticky top-0 z-10 max-h-[45dvh] overflow-y-auto bg-card">
-        {transfer.status}
         {account.platform !== "weibo" && (
           <p className="px-4 pt-2 text-xs text-muted-foreground">
             {account.platform === "x"
@@ -392,21 +384,45 @@ function AccountFavorites({
           </p>
         )}
         <div className="flex flex-wrap items-center gap-2 border-b px-4 py-2">
+          <form
+            className="flex min-w-0 items-center gap-1"
+            onSubmit={(e) => {
+              e.preventDefault()
+              setQuery(search.trim())
+            }}
+          >
+            <Input
+              className="h-8 w-44 max-w-full text-xs"
+              placeholder="搜索标题、正文、作者或 ID"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+            />
+            <Button type="submit" size="xs" variant="outline">
+              搜索
+            </Button>
+            {query && (
+              <Button
+                type="button"
+                size="xs"
+                variant="ghost"
+                onClick={() => {
+                  setSearch("")
+                  setQuery("")
+                }}
+              >
+                清除
+              </Button>
+            )}
+          </form>
           <Tabs
             value={filter}
-            onValueChange={(v) => {
-              if (v !== filter) {
-                setFilter(v)
-                setSelected([])
-                changePage(0)
-              }
-            }}
+            onValueChange={setFilter}
           >
             <TabsList className="h-8">
               {Object.entries({
                 all: "全部",
-                pending: "待归档",
-                done: "已归档",
+                remaining: "待保存",
+                saved: "已保存",
                 removed: "已取消",
               }).map(([key, text]) => (
                 <TabsTrigger key={key} value={key} className="text-xs">
@@ -421,16 +437,13 @@ function AccountFavorites({
           <div className="flex flex-wrap items-center gap-2 sm:ml-auto">
             {data?.synced && (
               <span className="text-xs text-muted-foreground">
-                {formatTime(data.synced)} 同步
+                {formatTime(data.synced)} 同步最新
               </span>
             )}
             <Button
               size="sm"
-              disabled={locked || syncActive}
+              disabled={locked || (!!latest && liveJob(latest))}
               onClick={() => {
-                setFilter("all")
-                setOffset(0)
-                setSelected([])
                 void submit("/sync", { older: false }, "已排队同步最新收藏")
               }}
             >
@@ -440,12 +453,12 @@ function AccountFavorites({
               <Button
                 size="sm"
                 variant="outline"
-                disabled={locked || syncActive}
+                disabled={locked || (!!history && liveJob(history))}
                 onClick={() =>
                   void submit("/sync", { older: true }, "已排队加载更早收藏")
                 }
               >
-                加载更早收藏
+                从平台加载更早收藏（第 {data.next} 页）
               </Button>
             )}
           </div>
@@ -458,7 +471,7 @@ function AccountFavorites({
               value={target?.id || ""}
               onChange={(e) => setRoot(e.target.value)}
             >
-              {!target && <option value="">请选择保存位置</option>}
+              <option value="">下载时选择位置</option>
               {roots.map((r) => (
                 <option key={r.id} value={r.id} disabled={r.state !== "online"}>
                   {r.path}
@@ -470,58 +483,38 @@ function AccountFavorites({
             <Button size="xs" variant="ghost" onClick={onRoots}>
               管理目录
             </Button>
-            {!!ids.length && (
-              <Button
-                size="xs"
-                variant="outline"
-                onClick={() =>
-                  setSelected((prev) =>
-                    all
-                      ? prev.filter((id) => !ids.includes(id))
-                      : Array.from(new Set([...prev, ...ids])).slice(0, 200)
-                  )
-                }
-              >
-                {all ? "取消本页" : "全选本页"}
-              </Button>
-            )}
-            {!!selected.length && (
-              <>
-                <Button
-                  size="xs"
-                  disabled={locked || downloadActive}
-                  onClick={() => download(selected.map((postId) => ({ postId })))}
-                >
-                  下载所选 ({selected.length})
-                </Button>
-                <Button size="xs" variant="ghost" onClick={() => setSelected([])}>
-                  清空选择
-                </Button>
-              </>
-            )}
           </div>
         )}
       </div>
-      {[sync, downloading].map(
+      {[latest, history, downloading].map(
         (j) =>
           j &&
           j.state !== "cancelled" &&
-          (j === sync || j.state !== "succeeded") && (
+          (j !== downloading || j.state !== "succeeded") && (
             <p key={j.id} className="bg-muted/40 px-4 py-2 text-xs break-words">
-              {STATE_LABEL[j.state]} · {j.summary}
+              {j === latest
+                ? "最新收藏"
+                : j === history
+                  ? "历史收藏"
+                  : "收藏下载"}{" "}
+              · {STATE_LABEL[j.state]} · {j.summary}
               {j.state === "waiting" &&
                 j.dueAt &&
                 " · 下次尝试 " + formatTime(j.dueAt)}
               {j.state !== "succeeded" && (
-                <Button size="xs" variant="ghost" onClick={onJobs}>
+                <Button
+                  size="xs"
+                  variant="ghost"
+                  onClick={() => onBatch(j.batchId || j.id)}
+                >
                   管理任务
                 </Button>
               )}
             </p>
           )
       )}
-      {issue ? (
-        <div className="p-4 text-sm text-destructive">
+      {issue && (
+        <div role="alert" className="p-4 text-sm text-destructive">
           {issue}{" "}
           <Button
             variant="outline"
@@ -531,140 +524,51 @@ function AccountFavorites({
             重试
           </Button>
         </div>
-      ) : !data ? (
-        <Skeleton className="m-4 h-24" />
-      ) : !rows.length ? (
+      )}
+      {!data ? (
+        !issue && <Skeleton className="m-4 h-24" />
+      ) : !rows.length && !selected.length ? (
         <div className="p-10 text-center text-sm text-muted-foreground">
-          {data.synced
-            ? "当前筛选下没有收藏"
-            : "点击「同步收藏」读取当前账号的收藏，原件只在选择下载后保存。"}
+          {query
+            ? "没有匹配的收藏"
+            : data.synced
+              ? "当前筛选下没有收藏"
+              : "点击「同步最新」读取当前账号的收藏，原件只在选择下载后保存。"}
         </div>
       ) : (
-        <div className="divide-y">
-          {rows.map((p) => {
-            const cover =
-              p.assets?.find((a) => a.state === "done") ?? p.assets?.[0]
-            return (
-              <article
-                key={p.id}
-                className="flex flex-wrap items-center gap-3 px-4 py-3 hover:bg-muted/20"
-              >
-                <div className="relative w-4 shrink-0">
-                  {pending(p) && !removed && (
-                    <Checkbox
-                      aria-label={`选择收藏 ${p.remotePostId}`}
-                      checked={selected.includes(p.id)}
-                      disabled={
-                        selected.length >= 200 && !selected.includes(p.id)
-                      }
-                      onCheckedChange={(v) =>
-                        setSelected((prev) =>
-                          v ? [...prev, p.id] : prev.filter((id) => id !== p.id)
-                        )
-                      }
-                    />
-                  )}
-                </div>
-                <button
-                  className="flex min-w-0 flex-1 items-center gap-3 text-left"
-                  onClick={() => setDetail(p.id)}
-                >
-                  {cover && (
-                    <MediaThumbnail
-                      post={p}
-                      assetId={cover.id}
-                      favoriteAccount={account.id}
-                    />
-                  )}
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate text-sm font-medium">
-                      {p.authorName || p.authorUid}
-                    </span>
-                    <span className="line-clamp-2 text-xs break-words">
-                      {p.text || p.title || "无正文"}
-                    </span>
-                    <span className="text-xs text-muted-foreground">
-                      {formatTime(p.publishedAt)} ·{" "}
-                      {p.assetsTotal
-                        ? `已下载 ${p.assetsCompleted}/${p.assetsTotal}`
-                        : "无可下载附件"}
-                    </span>
-                  </span>
-                </button>
-                <div className="flex w-full flex-wrap items-center justify-end gap-2 sm:w-auto">
-                  {p.archiveRelDir && (
-                    <Button
-                      size="xs"
-                      variant="outline"
-                      disabled={busy}
-                      onClick={async () => {
-                        setBusy(true)
-                        try {
-                          await api("/v1/posts/" + p.id + "/check-archive", {
-                            method: "POST",
-                          })
-                          notifyToast("已核对现有附件与清单")
-                        } catch (e) {
-                          notifyToast((e as Error).message, { tone: "error" })
-                        } finally {
-                          setBusy(false)
-                          setVersion((v) => v + 1)
-                        }
-                      }}
-                    >
-                      检查并修复清单
-                    </Button>
-                  )}
-                  {p.assetsCompleted > 0 && (
-                    <Button
-                      size="icon-sm"
-                      variant="ghost"
-                      aria-label="打开归档"
-                      onClick={() => onMedia(p)}
-                    >
-                      <FolderOpen />
-                    </Button>
-                  )}
-                  {p.assetsTotal > 0 && p.assetsCompleted === p.assetsTotal && (
-                    <DropdownMenu>
-                      <DropdownMenuTrigger
-                        render={
-                          <Button size="xs" variant="outline" disabled={busy}>
-                            发送到
-                          </Button>
-                        }
-                      />
-                      <DropdownMenuContent align="end">
-                        <DropdownMenuGroup>
-                          {transfer.menuItems(p)}
-                        </DropdownMenuGroup>
-                      </DropdownMenuContent>
-                    </DropdownMenu>
-                  )}
-                  {!removed && pending(p) && (
-                    <Button
-                      size="xs"
-                      disabled={locked || downloadActive}
-                      onClick={() => download([{ postId: p.id }])}
-                    >
-                      下载
-                    </Button>
-                  )}
-                  {!removed && (
-                    <Button
-                      variant="outline"
-                      size="xs"
-                      disabled={locked || !!active}
-                      onClick={() => setRemove(p)}
-                    >
-                      取消平台收藏
-                    </Button>
-                  )}
-                </div>
-              </article>
-            )
-          })}
-        </div>
+        <PostList
+          key={scope}
+          scope={scope}
+          accounts={accounts}
+          posts={rows}
+          roots={roots}
+          jobs={jobs}
+          selected={selected}
+          setSelected={setSelected}
+          readOnly={removed || locked || downloadActive}
+          favoriteAccount={account.id}
+          defaultRoot={target?.id}
+          rememberRoot={(id) => {
+            setRoot(id)
+            try {
+              localStorage.setItem("social.favoriteRoot." + account.id, id)
+            } catch {}
+          }}
+          onMedia={onMedia}
+          onCopy={onCopy}
+          onRelated={onRelated}
+          onBatch={onBatch}
+          onAccount={onAccount}
+          onRoots={onRoots}
+          refresh={refresh}
+          runAction={runAction}
+          remove={
+            removed
+              ? undefined
+              : (post) => setRemove({ post, generation: account.generation })
+          }
+          removalLocked={locked || !!active}
+        />
       )}
       {(offset > 0 || data?.more) && (
         <div className="flex justify-center gap-3 border-t p-3">
@@ -672,7 +576,7 @@ function AccountFavorites({
             size="xs"
             variant="outline"
             disabled={!offset}
-            onClick={() => changePage(offset - 20)}
+            onClick={() => setOffset(offset - 20)}
           >
             上一页
           </Button>
@@ -680,23 +584,12 @@ function AccountFavorites({
             size="xs"
             variant="outline"
             disabled={!data?.more}
-            onClick={() => changePage(offset + 20)}
+            onClick={() => setOffset(offset + 20)}
           >
             下一页
           </Button>
         </div>
       )}
-      <PostDetailSheet
-        key={detail}
-        post={post ?? null}
-        roots={roots}
-        favoriteAccount={account.id}
-        readOnly={removed || locked || downloadActive}
-        onClose={() => setDetail("")}
-        onOpenMedia={onMedia}
-        onCopyPath={onCopy}
-        onDownload={(p, assetIds) => download([{ postId: p.id, assetIds }])}
-      />
       <AlertDialog
         open={!!remove}
         onOpenChange={(open) => {
@@ -713,7 +606,7 @@ function AccountFavorites({
               {remove?.authorName || remove?.authorUid} 的作品（
               {remove?.remotePostId}）。
               {remove &&
-                pending(remove) &&
+                remove.assetsTotal > remove.assetsCompleted &&
                 `还有 ${remove.assetsTotal - remove.assetsCompleted} 个附件未下载，取消后可能无法再获取。`}
               本地归档会保留。
             </AlertDialogDescription>

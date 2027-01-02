@@ -93,6 +93,7 @@ async function proxy(
       signal: AbortSignal.timeout(2500),
     })
     const info = await status.json()
+    const required = request.headers.get("X-Social-Require")
     if (!status.ok || info?.contract !== 1 || !rt.pid || info.pid !== rt.pid)
       return Response.json(
         {
@@ -103,6 +104,22 @@ async function proxy(
         },
         { status: 503 }
       )
+    // Older engines silently ignore unknown JSON fields. Check the live
+    // instance before forwarding a write that depends on a newer feature.
+    if (
+      required &&
+      (!Array.isArray(info.features) || !info.features.includes(required))
+    ) {
+      return Response.json(
+        {
+          error: {
+            code: "engine_feature_missing",
+            message: "当前 Social 引擎不支持此操作，请更新并重启社交插件。",
+          },
+        },
+        { status: 409 }
+      )
+    }
   } catch {
     return Response.json(
       {

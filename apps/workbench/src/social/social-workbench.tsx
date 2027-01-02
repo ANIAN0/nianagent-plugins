@@ -1,7 +1,8 @@
 "use client"
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 import {
+  Archive,
   AlertCircle,
   Bookmark,
   FolderOpen,
@@ -29,22 +30,35 @@ import { Separator } from "@/ui/separator"
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/ui/sheet"
 import { Skeleton } from "@/ui/skeleton"
 import { TransferDialog } from "./transfers"
+import { ViewStateProvider, useViewState, viewKey } from "./view-state"
 import { Favorites } from "./favorites"
 import { Publishing } from "./publishing"
-import { PostsView } from "./posts-view"
+import { PostsView, type PostStateFilter } from "./posts-view"
+import {
+  ArchiveRoots,
+  ArchiveView,
+  JobPosts,
+  RelatedJobs,
+} from "./archive-view"
+import type { PostActions } from "./post-list"
 import { SubscriptionsView } from "./subscriptions-view"
-import { AccountsView, JobsView } from "./jobs-accounts-view"
+import {
+  BatchImpact,
+  BatchesView,
+  type Batch,
+  type BatchIssue,
+  type BatchPage,
+} from "./batches-view"
+import { AccountsView } from "./jobs-accounts-view"
 import { notifyToast } from "@/workbench/plugin-client"
 import {
   AddAccountDialog,
-  PostDetailSheet,
   RootsDialog,
   SubscriptionDialog,
   UnsubscribeAlertDialog,
 } from "./dialogs"
 import {
   accountNeedsAttention,
-  canDownloadPost,
   api,
   PLATFORM_LABEL,
   type Account,
@@ -57,6 +71,14 @@ import {
 } from "./types"
 
 export function SocialWorkbench() {
+  return (
+    <ViewStateProvider>
+      <Workbench />
+    </ViewStateProvider>
+  )
+}
+
+function Workbench() {
   const [deliveryId, setDeliveryId] = useState<string>()
   const [view, setView] = useState<ViewId>(
     deliveryId === undefined ? "posts" : "publishing"
@@ -117,7 +139,39 @@ export function SocialWorkbench() {
   const [accounts, setAccounts] = useState<Account[]>([])
   const [roots, setRoots] = useState<Root[]>([])
   const [subs, setSubs] = useState<Subscription[]>([])
-  const [posts, setPosts] = useState<Post[]>([])
+
+  const [selectedSourceId, setSelectedSourceId] = useState("")
+  const source = viewKey("posts", selectedSourceId)
+  const [searchInput, setSearchInput] = useViewState(source, "search", "")
+  const [filters, setFilters] = useViewState(source, "filters", {
+    state: "" as PostStateFilter,
+    q: "",
+    opened: "",
+  })
+  const { state: postStateFilter, q: postQuery, opened } = filters
+  const scope = viewKey(source, filters)
+  const [pageStarts, changePage] = useViewState<string[]>(scope, "pages", [])
+  const [selected, setSelected] = useViewState<string[]>(scope, "selected", [])
+  const params = new URLSearchParams({ limit: "21" })
+  const before = pageStarts.at(-1)
+  if (before) params.set("before", before)
+  if (opened) params.set("opened", opened)
+  else if (!postStateFilter && !postQuery) params.set("feed", "stable")
+  if (selectedSourceId) params.set("sourceId", selectedSourceId)
+  if (postStateFilter) params.set("state", postStateFilter)
+  if (postQuery) params.set("q", postQuery)
+  const postPath = "/v1/posts?" + params.toString()
+  const [page, setPage] = useState<{
+    path: string
+    posts: Post[]
+    hasOlder: boolean
+    count: number
+    through: number
+  }>()
+  const currentPage = page?.path === postPath ? page : undefined
+  const posts = currentPage?.posts ?? []
+  const [failedPath, setFailedPath] = useState("")
+
   const [jobOffset, setJobOffset] = useState(0)
   const [jobCounts, setJobCounts] = useState({
     all: 0,
@@ -125,17 +179,21 @@ export function SocialWorkbench() {
     active: 0,
     done: 0,
   })
-  const [filteredJobs, setFilteredJobs] = useState<Job[]>([])
+  const [batches, setBatches] = useState<Batch[]>([])
+  const [issues, setIssues] = useState<BatchIssue[]>([])
+  const [batchDetail, setBatchDetail] = useState<string>()
+  const [batchPosts, setBatchPosts] = useState<Batch>()
   const [stale, setStale] = useState(false)
   type Resource = ViewId | "overview" | "roots"
   const loaded = useRef(new Set<Resource>())
   const [missing, setMissing] = useState<Resource[]>([])
   const unavailable =
     missing.includes(view) ||
+    (missing.includes("accounts") && view === "favorites") ||
     (missing.includes("accounts") &&
       (view === "subscriptions" || (view === "posts" && !posts.length))) ||
     (missing.includes("subscriptions") && view === "posts" && !posts.length) ||
-    (missing.includes("roots") && (view === "publishing" || view === "favorites"))
+    (missing.includes("roots") && view === "publishing")
   const rootWarning = useRef("")
   const loadSeq = useRef(0)
   const fetching = useRef(0)
@@ -145,15 +203,9 @@ export function SocialWorkbench() {
   const [loading, setLoading] = useState(true)
   const [refreshing, setRefreshing] = useState(false)
 
-  // Post filters
-  const [selectedSourceId, setSelectedSourceId] = useState("")
-  const [postStateFilter, setPostStateFilter] = useState<
-    "" | "complete" | "available" | "partial" | "restricted" | "text"
-  >("")
-  const [searchInput, setSearchInput] = useState("")
-  const [postQuery, setPostQuery] = useState("")
-  const [selected, setSelected] = useState<string[]>([])
-  const [detailPostId, setDetailPostId] = useState<string | null>(null)
+  const [archiveRoot, setArchiveRoot] = useState("")
+  const [related, setRelated] = useState<Post>()
+  const [jobPosts, setJobPosts] = useState<Job>()
 
   // Job filter
   const [jobTab, setJobTab] = useState<"all" | "attention" | "active" | "done">(
@@ -172,85 +224,72 @@ export function SocialWorkbench() {
   )
   const [unsubTarget, setUnsubTarget] = useState<Subscription | null>(null)
 
-  const [pageStarts, setPageStarts] = useState<string[]>([])
-  const [hasOlder, setHasOlder] = useState(false)
-  const pageRef = useRef<string[]>([])
   const postRequest = useRef(0)
-  const postFilterRef = useRef({ sourceId: "", state: "", q: "" })
-  useEffect(() => {
-    postFilterRef.current = {
-      sourceId: selectedSourceId,
-      state: postStateFilter,
-      q: postQuery,
-    }
-  }, [selectedSourceId, postStateFilter, postQuery])
+  const activePath = useRef(postPath)
+  const [opening, setOpening] = useState(false)
 
-  const loadPosts = useCallback(
-    async (
-      override?: { sourceId?: string; state?: string; q?: string },
-      wake = true
-    ) => {
-      if (override) setSelected([])
-      const requestId = ++postRequest.current
-      const f = postFilterRef.current
-      const sId = override?.sourceId ?? f.sourceId
-      const st = override?.state ?? f.state
-      const q = override?.q ?? f.q
-      const pages = override ? [] : pageRef.current
-      const params = new URLSearchParams({ limit: "21" })
-      const before = pages.at(-1)
-      if (before) params.set("before", before)
-      if (sId) params.set("sourceId", sId)
-      if (st) params.set("state", st)
-      if (q.trim()) params.set("q", q.trim())
-      if (override) {
-        setPosts([])
-        setHasOlder(false)
-        setPageStarts([])
-        pageRef.current = []
-        setDetailPostId(null)
-      }
-      const ps = await api<{ posts: Post[] }>(
-        `/v1/posts?${params.toString()}`,
-        undefined,
-        wake
-      )
-      if (requestId === postRequest.current) {
-        pageRef.current = pages
-        setPageStarts(pages)
-        setHasOlder((ps.posts?.length ?? 0) > 20)
-        const page = (ps.posts ?? []).slice(0, 20)
-        setPosts(page)
-        setSelected((prev) =>
-          prev.filter(
-            (id) => !page.some((p) => p.id === id && !canDownloadPost(p))
-          )
-        )
-      }
-    },
-    []
-  )
-
-  function filterPosts(next: {
-    sourceId?: string
-    state?: string
-    q?: string
-  }) {
-    if (next.q !== undefined) setSearchInput(next.q)
-    void loadPosts(next).catch((e) =>
-      notifyToast(e.message || "作品加载失败，请刷新", { tone: "error" })
-    )
-  }
-  const changePage = async (next: string[]) => {
-    pageRef.current = next
+  // Refreshes and late mutation receipts must always read the current page.
+  const loadPosts = useCallback(async (wake = true) => {
+    const requestId = ++postRequest.current
+    const path = activePath.current
     try {
-      await loadPosts()
-    } catch (err) {
-      pageRef.current = pageStarts
-      notifyToast(err instanceof Error ? err.message : "加载失败", {
+      const result = await api<{
+        posts: Post[]
+        newCount?: number
+        through?: number
+      }>(path, undefined, wake)
+      if (requestId !== postRequest.current) return
+      setPage({
+        path,
+        posts: (result.posts ?? []).slice(0, 20),
+        hasOlder: (result.posts?.length ?? 0) > 20,
+        count: result.newCount ?? 0,
+        through: result.through ?? 0,
+      })
+      setFailedPath("")
+    } catch (error) {
+      if (requestId !== postRequest.current) return
+      setFailedPath(path)
+      throw error
+    }
+  }, [])
+
+  useLayoutEffect(() => {
+    if (activePath.current === postPath) return
+    activePath.current = postPath
+    void loadPosts().catch(() => {})
+  }, [postPath, loadPosts])
+
+  async function openUpdates() {
+    if (opening || !currentPage?.through) return
+    setOpening(true)
+    try {
+      const result = await api<{ opened: string }>("/v1/posts/read", {
+        method: "POST",
+        body: JSON.stringify({
+          sourceId: selectedSourceId,
+          through: currentPage.through,
+        }),
+      })
+      if (activePath.current === postPath) {
+        setFilters({ ...filters, opened: result.opened })
+      }
+    } catch (e) {
+      notifyToast(e instanceof Error ? e.message : "无法读取新增动态", {
         tone: "error",
       })
+    } finally {
+      setOpening(false)
     }
+  }
+
+  function filterPosts(next: { state?: PostStateFilter; q?: string }) {
+    if (next.q !== undefined) setSearchInput(next.q)
+    setFilters({
+      state: next.state ?? postStateFilter,
+      q: next.q?.trim() ?? postQuery,
+      opened: "",
+    })
   }
 
   const loadAll = useCallback(
@@ -315,19 +354,23 @@ export function SocialWorkbench() {
           ),
           load(
             "jobs",
-            api<{ jobs: Job[]; live: Job[]; counts: typeof jobCounts }>(
-              "/v1/jobs?limit=60&filter=" + jobTab + "&offset=" + jobOffset,
+            api<BatchPage>(
+              "/v1/batches?live=1&limit=20&filter=" +
+                jobTab +
+                "&offset=" +
+                jobOffset,
               undefined,
               wake
             ),
             (v) => {
               setJobs(v.live ?? [])
               setJobCounts(v.counts)
-              setFilteredJobs(v.jobs ?? [])
+              setBatches(v.batches ?? [])
+              setIssues(v.issues ?? [])
               if (jobOffset && jobOffset >= v.counts[jobTab]) setJobOffset(0)
             }
           ),
-          load("posts", loadPosts(undefined, wake), () => {}),
+          load("posts", loadPosts(wake), () => {}),
         ])
         if (id !== loadSeq.current) return
         staleFlag.current = failed.length > 0
@@ -353,6 +396,8 @@ export function SocialWorkbench() {
 
   useEffect(() => {
     if (
+      view !== "posts" &&
+      view !== "jobs" &&
       !stale &&
       !hasActiveJobs &&
       !jobs.some((job) => job.state === "waiting")
@@ -360,12 +405,29 @@ export function SocialWorkbench() {
       return
     const timer = window.setInterval(
       () => {
+        if (
+          !stale &&
+          !hasActiveJobs &&
+          !jobs.some((j) => j.state === "waiting")
+        ) {
+          if (!document.hidden && !fetching.current) {
+            if (view === "jobs") void loadAll("poll")
+            else void loadPosts(false).catch(() => {})
+          }
+          return
+        }
         void loadAll("poll")
       },
-      stale ? 5000 : hasActiveJobs ? 2500 : 15000
+      stale
+        ? 5000
+        : hasActiveJobs
+          ? 2500
+          : jobs.some((j) => j.state === "waiting")
+            ? 10000
+            : 30000
     )
     return () => window.clearInterval(timer)
-  }, [hasActiveJobs, jobs, loadAll, stale])
+  }, [hasActiveJobs, jobs, loadAll, loadPosts, stale, view])
 
   const availablePlatforms =
     overview?.platforms.filter(
@@ -417,12 +479,6 @@ export function SocialWorkbench() {
     )
   }, [posts, postStateFilter, selectedSourceId])
 
-  const detailPost = useMemo(
-    () =>
-      detailPostId ? (posts.find((p) => p.id === detailPostId) ?? null) : null,
-    [detailPostId, posts]
-  )
-
   const activeSourceLabel = useMemo(() => {
     if (!selectedSourceId) return ""
     const hit = visibleSubs.find((s) => s.sourceId === selectedSourceId)
@@ -459,49 +515,75 @@ export function SocialWorkbench() {
   }
 
   const openMedia = (p: Post, assetId?: string) => {
+    const folder = !assetId && !p.rootId?.startsWith("lib_")
     void runAction(
       () =>
         api(
-          `/v1/posts/${p.id}/open-media${assetId ? "?assetId=" + encodeURIComponent(assetId) : ""}`,
+          `/v1/posts/${p.id}/open-media${folder ? "?folder=1" : assetId ? "?assetId=" + encodeURIComponent(assetId) : ""}`,
           { method: "POST" }
         ),
-      "已请求在独立媒体库打开"
+      folder ? "已请求打开作品目录" : "已请求在独立媒体库打开"
     )
   }
 
-  const author = visibleSubs.find((s) => s.sourceId === selectedSourceId)
-  const pageIds = filteredPosts.filter(canDownloadPost).map((p) => p.id)
-  const pageSelected = pageIds.every((id) => selected.includes(id))
-  const download = (items: { postId: string; assetIds?: string[] }[]) => {
-    void runAction(async () => {
-      await api("/v1/posts/download", {
-        method: "POST",
-        body: JSON.stringify({ items }),
-      })
-      setSelected((prev) =>
-        prev.filter((id) => !items.some((item) => item.postId === id))
+  const activeBySubscription = useMemo(() => {
+    const result = new Map<string, Job[]>()
+    for (const j of jobs) {
+      if (
+        !j.subscriptionId ||
+        ![
+          "queued",
+          "running",
+          "waiting",
+          "paused",
+          "blocked",
+          "failed",
+        ].includes(j.state)
       )
-      setDetailPostId(null)
-    }, "已加入下载队列")
+        continue
+      const group = result.get(j.subscriptionId) ?? []
+      group.push(j)
+      result.set(j.subscriptionId, group)
+    }
+    return result
+  }, [jobs])
+  const impact = (sub: Subscription | null) => {
+    const group = sub && activeBySubscription.get(sub.id)
+    return group ? (
+      <div className="space-y-1">
+        <BatchImpact jobs={group} onBatch={setBatchDetail} />
+        {(subDialogOpen || unsubTarget) && (
+          <p className="text-xs text-muted-foreground">
+            已有任务沿用原账号和保存位置。规则不再匹配时，相关任务会停止。
+          </p>
+        )}
+      </div>
+    ) : null
+  }
+  const author = visibleSubs.find((s) => s.sourceId === selectedSourceId)
+  const actions: PostActions = {
+    accounts,
+    roots,
+    jobs,
+    runAction,
+    onMedia: openMedia,
+    onCopy: copyArchivePath,
+    onRelated: setRelated,
+    onAccount: setAccountDialog,
+    onBatch: setBatchDetail,
+    onRoots: () => setRootsDialogOpen(true),
+    refresh: () => loadAll("refresh"),
   }
 
   const selectAuthor = (sourceId: string) => {
     setSelectedSourceId(sourceId)
     setView("posts")
     setMobileNavOpen(false)
-    filterPosts({ sourceId })
   }
 
-  const clearPostFilters = () => {
-    setSelectedSourceId("")
-    setPostStateFilter("")
-    setPostQuery("")
-    filterPosts({ sourceId: "", state: "", q: "" })
-  }
+  const clearPostFilters = () => filterPosts({ state: "", q: "" })
 
-  const hasPostFilters = Boolean(
-    selectedSourceId || postStateFilter || postQuery.trim()
-  )
+  const hasPostFilters = Boolean(postStateFilter || postQuery)
 
   const renderSidebarContent = () => (
     <div className="flex h-full min-h-0 flex-col overflow-y-auto overscroll-contain">
@@ -510,6 +592,7 @@ export function SocialWorkbench() {
           [
             { id: "posts", label: "动态", icon: Newspaper },
             { id: "favorites", label: "收藏", icon: Bookmark },
+            { id: "archive", label: "本地归档", icon: Archive },
             {
               id: "publishing",
               label: "发布中心",
@@ -583,72 +666,83 @@ export function SocialWorkbench() {
 
       <Separator />
 
-      <div className="flex flex-1 flex-col gap-1 p-2.5">
-        <div className="px-2 pb-1 text-[11px] font-medium text-muted-foreground">
-          关注作者
-        </div>
-        <button
-          type="button"
-          onClick={() => selectAuthor("")}
-          className={`flex h-7 w-full items-center gap-2 rounded-md px-2 text-left text-xs transition-colors ${
-            view === "posts" && !selectedSourceId
-              ? "bg-muted font-medium text-foreground"
-              : "text-muted-foreground hover:bg-muted/60 hover:text-foreground"
-          }`}
-        >
-          <Inbox className="size-3.5 shrink-0" />
-          <span className="truncate">全部作者</span>
-        </button>
-
-        {groupedAuthors.map(([platform, list]) => (
-          <div key={platform} className="mt-2 flex flex-col gap-0.5">
-            <div className="px-2 py-0.5 text-[11px] text-muted-foreground">
-              {PLATFORM_LABEL[platform] || platform}
-            </div>
-            {list.map((s) => {
-              const acc = accountById[s.accountId]
-              const dotClass = accountNeedsAttention(acc?.state)
-                ? "bg-destructive"
-                : s.coverageGap
-                  ? "bg-amber-500"
-                  : s.state === "paused"
-                    ? "bg-muted-foreground/40"
-                    : "bg-emerald-500/70"
-              const isSelected =
-                view === "posts" && selectedSourceId === s.sourceId
-              return (
-                <button
-                  key={s.id}
-                  type="button"
-                  onClick={() => selectAuthor(s.sourceId)}
-                  className={`flex h-7 w-full items-center gap-2 rounded-md px-2 text-left text-xs transition-colors ${
-                    isSelected
-                      ? "bg-muted font-medium text-foreground"
-                      : "text-muted-foreground hover:bg-muted/60 hover:text-foreground"
-                  }`}
-                >
-                  <span
-                    className={`size-1.5 shrink-0 rounded-full ${dotClass}`}
-                  />
-                  <span className="min-w-0 flex-1 truncate">
-                    {s.source?.name || s.source?.remoteUid}
-                  </span>
-                </button>
-              )
-            })}
+      {view === "archive" ? (
+        <ArchiveRoots
+          roots={roots}
+          selected={archiveRoot}
+          onSelect={(id) => {
+            setArchiveRoot(id)
+            setMobileNavOpen(false)
+          }}
+        />
+      ) : (
+        <div className="flex flex-1 flex-col gap-1 p-2.5">
+          <div className="px-2 pb-1 text-[11px] font-medium text-muted-foreground">
+            关注作者
           </div>
-        ))}
+          <button
+            type="button"
+            onClick={() => selectAuthor("")}
+            className={`flex h-7 w-full items-center gap-2 rounded-md px-2 text-left text-xs transition-colors ${
+              view === "posts" && !selectedSourceId
+                ? "bg-muted font-medium text-foreground"
+                : "text-muted-foreground hover:bg-muted/60 hover:text-foreground"
+            }`}
+          >
+            <Inbox className="size-3.5 shrink-0" />
+            <span className="truncate">全部作者</span>
+          </button>
 
-        {visibleSubs.length === 0 && !loading && (
-          <p className="px-2 py-2 text-xs text-muted-foreground">
-            {overview && !missing.includes("subscriptions")
-              ? "暂无订阅"
-              : loading || refreshing
-                ? "加载中…"
-                : "订阅未加载"}
-          </p>
-        )}
-      </div>
+          {groupedAuthors.map(([platform, list]) => (
+            <div key={platform} className="mt-2 flex flex-col gap-0.5">
+              <div className="px-2 py-0.5 text-[11px] text-muted-foreground">
+                {PLATFORM_LABEL[platform] || platform}
+              </div>
+              {list.map((s) => {
+                const acc = accountById[s.accountId]
+                const dotClass = accountNeedsAttention(acc?.state)
+                  ? "bg-destructive"
+                  : s.coverageGap
+                    ? "bg-amber-500"
+                    : s.state === "paused"
+                      ? "bg-muted-foreground/40"
+                      : "bg-emerald-500/70"
+                const isSelected =
+                  view === "posts" && selectedSourceId === s.sourceId
+                return (
+                  <button
+                    key={s.id}
+                    type="button"
+                    onClick={() => selectAuthor(s.sourceId)}
+                    className={`flex h-7 w-full items-center gap-2 rounded-md px-2 text-left text-xs transition-colors ${
+                      isSelected
+                        ? "bg-muted font-medium text-foreground"
+                        : "text-muted-foreground hover:bg-muted/60 hover:text-foreground"
+                    }`}
+                  >
+                    <span
+                      className={`size-1.5 shrink-0 rounded-full ${dotClass}`}
+                    />
+                    <span className="min-w-0 flex-1 truncate">
+                      {s.source?.name || s.source?.remoteUid}
+                    </span>
+                  </button>
+                )
+              })}
+            </div>
+          ))}
+
+          {visibleSubs.length === 0 && !loading && (
+            <p className="px-2 py-2 text-xs text-muted-foreground">
+              {overview && !missing.includes("subscriptions")
+                ? "暂无订阅"
+                : loading || refreshing
+                  ? "加载中…"
+                  : "订阅未加载"}
+            </p>
+          )}
+        </div>
+      )}
 
       {(attentionAccountsCount > 0 ||
         (overview && !overview.galleryDlAvailable)) && (
@@ -692,6 +786,7 @@ export function SocialWorkbench() {
   const viewTitle: Record<ViewId, string> = {
     posts: activeSourceLabel ? activeSourceLabel : "动态",
     favorites: "收藏",
+    archive: "本地归档",
     publishing: "发布中心",
     subscriptions: "订阅",
     jobs: "任务",
@@ -764,6 +859,12 @@ export function SocialWorkbench() {
                   新增订阅
                 </Button>
               </>
+            )}
+            {view === "archive" && (
+              <Button size="sm" variant="outline" onClick={actions.onRoots}>
+                <FolderOpen />
+                管理目录
+              </Button>
             )}
             {view === "accounts" && (
               <Button size="sm" onClick={() => setAccountDialog("new")}>
@@ -849,25 +950,32 @@ export function SocialWorkbench() {
               onRoots={() => setRootsDialogOpen(true)}
               refreshing={refreshing}
             />
+          ) : view === "archive" ? (
+            <ArchiveView
+              key={archiveRoot}
+              actions={actions}
+              location={{ id: archiveRoot, select: setArchiveRoot }}
+            />
           ) : view === "favorites" ? (
             <Favorites
+              {...actions}
               onLimits={(account) => setTransfer({ account })}
-              onJobs={() => {
-                setJobOffset(0)
-                setJobTab("all")
-                setView("jobs")
-              }}
-              accounts={accounts}
-              roots={roots}
-              jobs={jobs}
-              refresh={() => loadAll("poll")}
               onAccounts={() => setView("accounts")}
-              onRoots={() => setRootsDialogOpen(true)}
-              onMedia={openMedia}
-              onCopy={copyArchivePath}
             />
           ) : view === "posts" ? (
             <PostsView
+              scope={scope}
+              pending={!currentPage}
+              failed={failedPath === postPath}
+              updates={currentPage?.count ?? 0}
+              opening={opening}
+              onUpdates={() => void openUpdates()}
+              opened={!!opened}
+              onEdit={(sub) => {
+                setEditingSub(sub)
+                setSubDialogOpen(true)
+              }}
+              onHistory={(subscription) => setTransfer({ subscription })}
               posts={posts}
               filteredPosts={filteredPosts}
               accounts={accounts}
@@ -875,23 +983,16 @@ export function SocialWorkbench() {
               author={author}
               searchInput={searchInput}
               setSearchInput={setSearchInput}
-              setPostQuery={setPostQuery}
               postStateFilter={postStateFilter}
-              setPostStateFilter={setPostStateFilter}
               filterPosts={filterPosts}
               pageStarts={pageStarts}
-              hasOlder={hasOlder}
+              hasOlder={!!currentPage?.hasOlder}
               changePage={changePage}
-              pageIds={pageIds}
-              pageSelected={pageSelected}
+              actions={actions}
               selected={selected}
               setSelected={setSelected}
               hasPostFilters={hasPostFilters}
               clearPostFilters={clearPostFilters}
-              download={download}
-              openMedia={openMedia}
-              copyArchivePath={copyArchivePath}
-              setDetailPostId={setDetailPostId}
               setAccountDialog={setAccountDialog}
               openNewSubDialog={() => {
                 setEditingSub(null)
@@ -902,6 +1003,7 @@ export function SocialWorkbench() {
             />
           ) : view === "subscriptions" ? (
             <SubscriptionsView
+              impact={impact}
               visibleSubs={visibleSubs}
               roots={roots}
               accountById={accountById}
@@ -920,22 +1022,25 @@ export function SocialWorkbench() {
               runAction={runAction}
             />
           ) : view === "jobs" ? (
-            <JobsView
+            <BatchesView
+              batches={batches}
+              issues={issues}
+              onBatch={setBatchDetail}
+              onPosts={setBatchPosts}
+              onStart={() => setView("favorites")}
+              onHistory={(subscription) => setTransfer({ subscription })}
+              actions={actions}
               jobTab={jobTab}
               setJobTab={(next) => {
                 setJobOffset(0)
-                setFilteredJobs([])
+                if (next !== jobTab || jobOffset) setBatches([])
                 setJobTab(next)
               }}
               jobCounts={jobCounts}
-              attentionJobsCount={attentionJobsCount}
-              activeJobsCount={activeJobsCount}
               jobOffset={jobOffset}
               setJobOffset={setJobOffset}
               refreshing={refreshing}
-              filteredJobs={filteredJobs}
               subs={subs}
-              runAction={runAction}
             />
           ) : (
             <AccountsView
@@ -967,6 +1072,7 @@ export function SocialWorkbench() {
         />
       )}
       <SubscriptionDialog
+        impact={impact(editingSub)}
         platforms={availablePlatforms}
         open={subDialogOpen}
         onOpenChange={setSubDialogOpen}
@@ -1007,26 +1113,42 @@ export function SocialWorkbench() {
         onError={(msg) => notifyToast(msg, { tone: "error" })}
       />
 
-      <PostDetailSheet
-        key={detailPostId || "closed"}
-        post={detailPost}
-        roots={roots}
-        onClose={() => setDetailPostId(null)}
-        onOpenMedia={openMedia}
-        onCopyPath={(p) => void copyArchivePath(p)}
-        onDownload={(p, assetIds) => download([{ postId: p.id, assetIds }])}
-        onCheckAccess={(p) =>
-          void runAction(
-            () =>
-              api("/v1/posts/" + p.id + "/retry-assets?checkAccess=1", {
-                method: "POST",
-              }),
-            "已排队重新下载充电专属视频"
-          )
-        }
-      />
-
+      {batchPosts && (
+        <JobPosts
+          batch={batchPosts}
+          actions={actions}
+          close={() => setBatchPosts(undefined)}
+        />
+      )}
+      {batchDetail && (
+        <RelatedJobs
+          batchId={batchDetail}
+          actions={actions}
+          subs={subs}
+          close={() => setBatchDetail(undefined)}
+          onPosts={related ? undefined : setJobPosts}
+          issues={issues}
+        />
+      )}
+      {jobPosts && (
+        <JobPosts
+          job={jobPosts}
+          actions={actions}
+          close={() => setJobPosts(undefined)}
+        />
+      )}
+      {related && (
+        <RelatedJobs
+          issues={issues}
+          onBatch={batchDetail ? undefined : setBatchDetail}
+          post={related}
+          actions={actions}
+          subs={subs}
+          close={() => setRelated(undefined)}
+        />
+      )}
       <UnsubscribeAlertDialog
+        impact={impact(unsubTarget)}
         target={unsubTarget}
         onOpenChange={(open) => {
           if (!open) setUnsubTarget(null)
