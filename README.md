@@ -4,7 +4,7 @@
 
 ## 开发一个插件
 
-开发前先读 [Moon 插件开发规范的「应用开发选型」](https://github.com/ANIAN0/nianagent/blob/main/docs/plugin-spec.md#应用开发选型)。本地同时检出两个仓库时，见 `../nianagent/docs/plugin-spec.md`。
+开发前在 Moon「设置 → 应用开发规范」查看相关[正反示例](https://github.com/ANIAN0/nianagent/blob/main/src/features/settings/design-guidelines-data.ts)。
 
 ```sh
 pnpm install --frozen-lockfile
