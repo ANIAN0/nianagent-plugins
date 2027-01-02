@@ -94,6 +94,7 @@ type Root struct {
 
 // Subscription binds a Source, Account, schedule, scope, media filter, and archive Root.
 type Subscription struct {
+	BatchID       string   `json:"batchId,omitempty"`
 	InitialJobID  string   `json:"initialJobId,omitempty"`
 	ID            string   `json:"id"`
 	SourceID      string   `json:"sourceId"`
@@ -159,6 +160,9 @@ type Post struct {
 	RootID           string  `json:"rootId,omitempty"`
 	ArchiveRelDir    string  `json:"archiveRelDir,omitempty"`
 	ManifestState    string  `json:"manifestState,omitempty"` // "", pending, complete, partial, failed
+	SavedAt          string  `json:"savedAt,omitempty"`
+	ArchiveIssue     string  `json:"archiveIssue,omitempty"`
+	ActiveJobID      string  `json:"activeJobId,omitempty"`
 	ManifestDigest   string  `json:"-"`
 	ManifestRev      int64   `json:"manifestRevision,omitempty"`
 	AssetsTotal      int     `json:"assetsTotal"`
@@ -173,6 +177,10 @@ type Post struct {
 const AssetSupporterOnly = "supporter_only"
 
 type JobProgress struct {
+	Discovery  bool `json:"discovery,omitempty"`
+	RecordOnly bool `json:"recordOnly,omitempty"`
+	Enqueued   int  `json:"enqueued,omitempty"`
+	Selected   int  `json:"selected,omitempty"`
 	VisibleEnd bool `json:"visibleEnd,omitempty"`
 	Downloaded int  `json:"downloaded"`
 	Restricted int  `json:"restricted"`
@@ -184,6 +192,8 @@ type JobProgress struct {
 
 // Job records an async sync, download, identity check, or manifest commit task.
 type Job struct {
+	BatchID        string       `json:"batchId,omitempty"`
+	PostCount      int          `json:"postCount,omitempty"`
 	Progress       *JobProgress `json:"progress,omitempty"`
 	ID             string       `json:"id"`
 	Kind           string       `json:"kind"` // check_account, sync_incremental, sync_backfill, download_post, commit_manifest

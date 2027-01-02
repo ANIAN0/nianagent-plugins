@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -55,6 +56,7 @@ func (s *Server) handleBackfill(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		From, To    string
 		SingleBatch bool
+		RecordOnly  bool
 	}
 	if err != nil || json.Unmarshal(raw, &body) != nil {
 		writeErr(w, badRequest("请指定历史范围"))
@@ -78,7 +80,7 @@ func (s *Server) handleBackfill(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, err)
 		return
 	}
-	c := core.Checkpoint{SingleBatch: body.SingleBatch, Until: iso(time.Now())}
+	c := core.Checkpoint{RecordOnly: body.RecordOnly, SingleBatch: body.SingleBatch, Until: iso(time.Now())}
 	if body.To != "" {
 		t, e := time.ParseInLocation(time.DateOnly, body.To, time.Local)
 		if e != nil {
@@ -122,7 +124,14 @@ func (s *Server) accountReady(ctx context.Context, id string) error {
 		return e
 	}
 	if !accountCanSync(acc, iso(time.Now())) || acc.State != core.AccountReady && acc.State != core.AccountRateLimited {
-		return core.NewError(core.ErrCodeRiskPaused, 409, false, "account", "check_account", "账号未就绪，请检查授权或风险状态", nil)
+		if acc.State == core.AccountDisabled {
+			return conflict("账号已停用，请先启用原账号")
+		}
+		code := core.ErrCodeAuthRequired
+		if acc.State == core.AccountRiskPaused {
+			code = core.ErrCodeRiskPaused
+		}
+		return core.NewError(code, 409, false, "account", "check_account", "账号未就绪，请检查授权或风险状态", nil)
 	}
 	return nil
 }
@@ -141,9 +150,14 @@ func (s *Server) newTransfer(ctx context.Context, sub core.Subscription, kind, p
 	if c.Next < 1 {
 		c.Next = 1
 	}
-	if kind == "sync_backfill" && sub.RootID == "" {
+	if kind == "sync_backfill" && !c.RecordOnly && sub.RootID == "" {
 		return j, badRequest("请先设置订阅的保存位置")
 	}
+	account, err := s.store.GetAccount(ctx, sub.AccountID)
+	if err != nil {
+		return j, err
+	}
+	c.Generation = account.Generation
 	c.Root = sub.RootID
 	c.Mode = sub.Mode
 	c.Source = sub.SourceID
@@ -170,15 +184,30 @@ func (s *Server) enqueueDueSubscriptions(ctx context.Context, syncWait bool) int
 		}
 		_, _ = s.newTransfer(ctx, sub, "sync_incremental", "", core.Checkpoint{})
 	}
-	ids, _ := s.store.DueTransfers(ctx)
-	for _, id := range ids {
-		if syncWait {
-			s.runTransfer(ctx, id)
-		} else {
-			go s.runTransfer(ctx, id)
+	return s.dispatch(ctx, syncWait)
+}
+
+// Only one turn per account is eligible at a time. A CLI pass also drains newly committed work.
+func (s *Server) dispatch(ctx context.Context, syncWait bool) int {
+	count := 0
+	for ctx.Err() == nil {
+		ids, err := s.store.DueTransfers(ctx)
+		if err != nil || len(ids) == 0 {
+			break
+		}
+		for _, id := range ids {
+			if syncWait {
+				s.runTransfer(ctx, id)
+			} else {
+				go s.runTransfer(ctx, id)
+			}
+			count++
+		}
+		if !syncWait || count >= 100 {
+			break
 		}
 	}
-	return len(ids)
+	return count
 }
 
 func (s *Server) controlTransfer(w http.ResponseWriter, r *http.Request, j core.Job, action string) {
@@ -197,23 +226,28 @@ func (s *Server) controlTransfer(w http.ResponseWriter, r *http.Request, j core.
 			summary = "已取消，保留归档"
 		}
 	case "resume", "retry":
-		if j.State != "paused" && j.State != "blocked" && j.State != "failed" {
-			writeErr(w, conflict("当前任务不可继续"))
-			return
-		}
-		if err := s.accountReady(r.Context(), j.AccountID); err != nil {
+		list, err := s.store.RecoveryJobs(r.Context(), "", j.ID, true)
+		if err != nil {
 			writeErr(w, err)
 			return
 		}
-		s.mu.Lock()
-		busy := s.cancelByJob[j.ID] != nil
-		s.mu.Unlock()
-		if busy {
-			writeErr(w, conflict("正在保存进度，请稍后继续"))
+		if len(list) != 1 {
+			writeErr(w, conflict("当前任务不可继续"))
 			return
 		}
-		target = "queued"
-		summary = "等待续传"
+		if err = s.resumeJob(r.Context(), list[0], map[string]error{}); err != nil {
+			writeErr(w, err)
+			return
+		}
+		s.refreshTransferActivity()
+		go s.dispatch(context.Background(), false)
+		updated, e := s.store.GetJob(r.Context(), j.ID)
+		if e != nil {
+			writeErr(w, e)
+			return
+		}
+		writeJSON(w, 200, updated)
+		return
 	default:
 		writeErr(w, badRequest("任务操作无效"))
 		return
@@ -221,23 +255,12 @@ func (s *Server) controlTransfer(w http.ResponseWriter, r *http.Request, j core.
 	if c, e := s.store.Checkpoint(r.Context(), j.ID); e == nil {
 		summary += " · " + progress(c)
 	}
-	if err := s.store.Transition(r.Context(), j.ID, j.State, target, "", summary, ""); err != nil {
+	if err := s.store.Transition(r.Context(), j.ID, j.State, target, j.DueAt, summary, j.ErrorCode); err != nil {
 		writeErr(w, err)
 		return
 	}
-	if j.Kind == "sync_favorites" {
-		s.refreshFavoriteActivity()
-	}
-	if target == "queued" {
-		go s.runTransfer(context.Background(), j.ID)
-	} else {
-		s.mu.Lock()
-		cancel := s.cancelByJob[j.ID]
-		if cancel != nil {
-			cancel()
-		}
-		s.mu.Unlock()
-	}
+	s.refreshTransferActivity()
+	s.cancelWorkers([]string{j.ID})
 	updated, _ := s.store.GetJob(r.Context(), j.ID)
 	writeJSON(w, 200, updated)
 }
@@ -269,16 +292,22 @@ func (s *Server) runTransfer(parent context.Context, id string) {
 	if err != nil {
 		return
 	}
-	if !s.store.Claim(parent, id) {
+	// Reserve this worker before Claim. A quick pause/resume must not replace
+	// its cancellation handle while the last checkpoint is still being saved.
+	s.mu.Lock()
+	if s.cancelByJob[id] != nil {
+		s.mu.Unlock()
 		return
 	}
 	ctx, cancel := context.WithCancel(parent)
-	s.registerJobCancel(id, j.SubscriptionID, cancel)
-	defer func() { cancel(); s.unregisterJobCancel(id, j.SubscriptionID) }()
-	if j.Kind == "sync_favorites" {
-		s.refreshFavoriteActivity()
-		defer s.refreshFavoriteActivity()
+	s.cancelByJob[id] = cancel
+	s.reportActivityLocked()
+	s.mu.Unlock()
+	defer func() { cancel(); s.unregisterJobCancel(id) }()
+	if !s.store.Claim(ctx, id) {
+		return
 	}
+	defer s.refreshTransferActivity()
 	unlock := s.lockAccount(j.AccountID)
 	defer unlock()
 	current, e := s.store.GetJob(bg, id)
@@ -302,6 +331,15 @@ func (s *Server) runTransfer(parent context.Context, id string) {
 		return
 	}
 	state, summary, code, due := core.JobSucceeded, progress(c), "", ""
+	if errors.Is(err, errYieldDownload) {
+		err = nil
+	}
+	if err == nil && (!c.End || len(c.Pending) > 0) {
+		state = "queued"
+	}
+	if (j.Kind == "sync_incremental" || j.Kind == "sync_backfill" || j.Kind == "browse") && len(c.Pending) == 0 {
+		summary = fmt.Sprintf("已检查 %d 篇，已安排保存 %d 篇", c.Scanned, c.Enqueued)
+	}
 	if j.Kind == "sync_favorites" && c.AllFavorites {
 		if err == nil && !c.End {
 			state = "waiting"
@@ -325,12 +363,12 @@ func (s *Server) runTransfer(parent context.Context, id string) {
 	if c.VisibleEnd {
 		summary += " · 已到可见范围末尾"
 	}
-	if c.Uncertain {
+	if c.Uncertain && state == core.JobSucceeded {
 		state = core.JobPartial
 		code = core.ErrCodeCoverageUnknown
 		summary += " · 采集范围未能核实"
 	}
-	if c.Failed > 0 {
+	if c.Failed > 0 && state == core.JobSucceeded {
 		state = core.JobPartial
 		summary += fmt.Sprintf(" · %d 个附件需补全", c.Failed)
 	}
@@ -340,13 +378,15 @@ func (s *Server) runTransfer(parent context.Context, id string) {
 		code = ce.Code
 		summary = ce.Message + " · " + progress(c)
 		// If the remote cursor expired, a manual retry can relocate by page number.
-		if c.AllFavorites && c.FavoriteCursor != "" && ce.Code == core.ErrCodeCoverageUnknown {
+		if (c.AllFavorites || c.OlderFavorites) && c.FavoriteCursor != "" && ce.Code == core.ErrCodeCoverageUnknown {
 			c.FavoriteCursor = ""
 			if s.store.SaveCheckpoint(bg, id, c) == nil {
 				summary += " · 继续时将按页重新定位"
 			}
 		}
 		switch ce.Code {
+		case "interval_wait":
+			state, due = "waiting", ce.RetryAt
 		case "budget_wait", "download_wait":
 			state = "waiting"
 			due = ce.RetryAt
@@ -355,35 +395,71 @@ func (s *Server) runTransfer(parent context.Context, id string) {
 				summary = "单批结束，已暂停 · " + progress(c)
 			}
 		case core.ErrCodeRateLimited:
-			due = iso(now.Add(30 * time.Minute))
-			if ce.RetryAt > due {
-				due = ce.RetryAt
+			// Jobs reaching an existing cooldown must not extend it or mark an
+			// unverified replacement credential as usable when the timer expires.
+			if a, e := s.store.GetAccount(bg, j.AccountID); e == nil && a.BlockedUntil > iso(now) {
+				due = a.BlockedUntil
+			} else {
+				due = max(ce.RetryAt, iso(now.Add(30*time.Minute)))
+				if e == nil && (a.State == core.AccountReady || a.State == core.AccountRateLimited) && (c.Generation == 0 || c.Generation == a.Generation) {
+					_ = s.store.UpdateAccountState(bg, j.AccountID, core.AccountRateLimited, ce.Message, "", due, false)
+				}
 			}
-			_ = s.store.UpdateAccountState(bg, j.AccountID, core.AccountRateLimited, ce.Message, "", due, false)
 			state = "waiting"
 		case core.ErrCodeRiskPaused, core.ErrCodeAuthRequired:
-			_ = s.store.UpdateAccountState(bg, j.AccountID, ce.Code, ce.Message, "", "", false)
+			if acc, e := s.store.GetAccount(bg, j.AccountID); e == nil && (acc.State == core.AccountReady || acc.State == core.AccountRateLimited) && (c.Generation == 0 || c.Generation == acc.Generation) {
+				_ = s.store.UpdateAccountState(bg, j.AccountID, ce.Code, ce.Message, "", "", false)
+			}
 		case core.ErrCodeRootOffline:
 			state = "waiting"
 			due = iso(now.Add(5 * time.Minute))
 		}
 	}
-	if j.Kind == "sync_incremental" && state != "waiting" && state != "paused" && sub.ID != "" {
+	if j.Kind == "sync_incremental" && state != "queued" && state != "waiting" && state != "paused" && sub.ID != "" {
 		success, gap := "", ""
 		anchors := []string{}
 		if err == nil && !c.Uncertain {
 			success = iso(now)
 			anchors = c.Anchors
 		}
-		if c.Uncertain {
+		if c.Uncertain || code == core.ErrCodeCoverageUnknown {
 			gap = "本轮发现存在未核实区间"
 		}
-		_ = s.store.UpdateSubscriptionProgress(bg, sub.ID, success, iso(now), success, iso(now.Add(time.Duration(max(15, sub.IntervalMin))*time.Minute)), gap, anchors)
+		covered := success
+		if covered != "" && c.StartedAt != "" {
+			covered = c.StartedAt
+		}
+		if e := s.store.UpdateSubscriptionProgress(bg, j.ID, sub, covered, iso(now), success, iso(now.Add(time.Duration(max(15, sub.IntervalMin))*time.Minute)), gap, anchors); e != nil {
+			state, code, summary = core.JobBlocked, core.AsError(e).Code, "检查进度未更新，请核对订阅和任务状态"
+		}
 	}
 	_ = s.store.Transition(bg, id, "running", state, due, summary, code)
 }
 
+func matchesSubscription(sub core.Subscription, j core.Job, c *core.Checkpoint) bool {
+	if sub.Source == nil || sub.State != core.SubStateActive || sub.AccountID != j.AccountID || sub.SourceID != c.Source {
+		return false
+	}
+	// List-only history has no dependency on a writable archive or its media selection.
+	if c.Browse || c.RecordOnly {
+		return true
+	}
+	if (j.Kind == "sync_incremental" || j.Kind == "download_auto") && sub.Mode != c.Mode {
+		return false
+	}
+	return sub.RootID == c.Root && sub.IncludeImages == c.Images && sub.IncludeVideos == c.Videos
+}
+
 func (s *Server) validateTransfer(ctx context.Context, j core.Job, c *core.Checkpoint) error {
+	if c.Generation != 0 {
+		acc, e := s.store.GetAccount(ctx, j.AccountID)
+		if e != nil {
+			return e
+		}
+		if acc.Generation != c.Generation {
+			return conflict("登录态已变化，请核对原账号后继续")
+		}
+	}
 	if j.Kind == "download_favorites" {
 		if len(c.Pending) == 0 {
 			return conflict("没有待下载收藏")
@@ -401,13 +477,13 @@ func (s *Server) validateTransfer(ctx context.Context, j core.Job, c *core.Check
 	if err != nil {
 		return err
 	}
-	if sub.State != core.SubStateActive || sub.AccountID != j.AccountID || sub.SourceID != c.Source || sub.RootID != c.Root || (j.Kind == "sync_incremental" && sub.Mode != c.Mode) || sub.IncludeImages != c.Images || sub.IncludeVideos != c.Videos {
+	if !matchesSubscription(sub, j, c) {
 		return conflict("订阅已暂停或规则已变更，请检查订阅")
 	}
 	return s.accountReady(ctx, j.AccountID)
 }
 func (s *Server) transfer(ctx context.Context, j core.Job, sub core.Subscription, c *core.Checkpoint) error {
-	if sub.Source == nil || sub.State != core.SubStateActive || sub.AccountID != j.AccountID || sub.SourceID != c.Source || sub.RootID != c.Root || (j.Kind == "sync_incremental" && sub.Mode != c.Mode) || sub.IncludeImages != c.Images || sub.IncludeVideos != c.Videos {
+	if !matchesSubscription(sub, j, c) {
 		return conflict("订阅已暂停或规则已变更，请检查订阅")
 	}
 	if err := s.accountReady(ctx, j.AccountID); err != nil {
@@ -417,102 +493,104 @@ func (s *Server) transfer(ctx context.Context, j core.Job, sub core.Subscription
 	if !ok {
 		return badRequest("平台不可用")
 	}
-	secret, _, err := s.store.LoadAccountSecret(ctx, j.AccountID)
+	secret, gen, err := s.store.LoadAccountSecret(ctx, j.AccountID)
 	if err != nil {
 		return err
 	}
 	defer clear(secret)
-	var root core.Root
+	if c.Generation != 0 && c.Generation != gen {
+		return conflict("登录态已变化，请核对原账号后继续")
+	}
+	c.Generation = gen
+	if len(c.Pending) == 0 {
+		if c.End {
+			return nil
+		}
+		page := *c
+		if page.StartedAt == "" {
+			page.StartedAt = iso(time.Now())
+		}
+		if err := s.discover(ctx, j, sub, &page, adapter, secret); err != nil {
+			return err
+		}
+		*c = page
+		return nil
+	}
+	var defaultRoot core.Root
 	download := !c.Browse && (sub.Mode == core.SubModeArchive || j.Kind != "sync_incremental")
-	if download && sub.RootID != "" {
-		root, err = s.resolveRoot(ctx, sub.RootID)
+	if download && sub.RootID != "" && c.Destinations == nil {
+		defaultRoot, err = s.resolveRoot(ctx, sub.RootID)
 		if err != nil {
 			return err
 		}
-		if root.State != "online" {
+		if defaultRoot.State != "online" {
 			return core.NewError(core.ErrCodeRootOffline, 409, true, "root", "check", "归档目录离线", nil)
 		}
 	}
-	for !c.End || len(c.Pending) > 0 {
-		if ctx.Err() != nil {
-			return ctx.Err()
+	// Legacy checkpoints may still carry pending downloads on the discovery job.
+	err = func() error {
+		unlock := s.lockPost(c.Pending[0])
+		defer unlock()
+		p, err := s.store.GetPost(ctx, c.Pending[0])
+		if err != nil {
+			return err
 		}
-		if len(c.Pending) == 0 {
-			if err := s.discover(ctx, j, sub, c, adapter, secret, root); err != nil {
+		if p.SourceID != sub.SourceID {
+			return conflict("作品来源不匹配")
+		}
+		root := defaultRoot
+		if c.Destinations != nil {
+			if e := s.validateTransfer(ctx, j, c); e != nil {
+				return e
+			}
+			target := c.Destinations[p.ID]
+			if target == "" || p.RootID != "" && target != p.RootID {
+				return conflict("作品保存位置已变更，请重新选择")
+			}
+			root, err = s.resolveRoot(ctx, target)
+			if err != nil {
 				return err
 			}
-		} else {
-			err := func() error {
-				unlock := s.lockPost(c.Pending[0])
-				defer unlock()
-				p, err := s.store.GetPost(ctx, c.Pending[0])
+			if root.State != "online" {
+				return core.NewError(core.ErrCodeRootOffline, 409, true, "root", "check", "归档目录离线", nil)
+			}
+		}
+		eligible := c.Selected != nil || slices.ContainsFunc(p.Assets, func(a core.Asset) bool { return a.Kind == "video" && c.Videos || a.Kind != "video" && c.Images })
+		if download && eligible && p.RootID == "" {
+			if root.ID == "" {
+				return conflict("缺少下载位置")
+			}
+			p, err = s.store.AttachArchive(ctx, p, root.ID)
+			if err != nil {
+				return err
+			}
+		}
+		if c.Destinations != nil && p.RootID != root.ID {
+			return conflict("作品保存位置已变更，请重新选择")
+		}
+		if p.RootID != "" && download && eligible {
+			target := root
+			if p.RootID != root.ID {
+				target, err = s.resolveRoot(ctx, p.RootID)
 				if err != nil {
 					return err
 				}
-				if p.SourceID != sub.SourceID {
-					return conflict("作品来源不匹配")
+				if target.State != "online" {
+					return conflict("原归档位置不可用")
 				}
-				eligible := c.Selected != nil || slices.ContainsFunc(p.Assets, func(a core.Asset) bool { return a.Kind == "video" && c.Videos || a.Kind != "video" && c.Images })
-				if download && eligible && p.RootID == "" {
-					if root.ID == "" {
-						return conflict("缺少下载位置")
-					}
-					p, err = s.store.AttachArchive(ctx, p, root.ID)
-					if err != nil {
-						return err
-					}
-				}
-				if p.RootID != "" && download && eligible {
-					target := root
-					if p.RootID != root.ID {
-						target, err = s.resolveRoot(ctx, p.RootID)
-						if err != nil {
-							return err
-						}
-						if target.State != "online" {
-							return conflict("原归档位置不可用")
-						}
-					}
-					if err := s.commit(ctx, j, c, adapter, secret, target, p); err != nil {
-						return err
-					}
-				}
-				return nil
-			}()
-			if err != nil {
-				// Allow one bounded page of lookahead during a file quota wait.
-				// Never delay already queued work for a later collection window.
-				if core.AsError(err).Code == "download_wait" && !c.SingleBatch && !c.End && c.Selected == nil && len(c.Pending) < discoveryWindowSize {
-					next := *c
-					next.Pending = slices.Clone(c.Pending)
-					next.Overlap = slices.Clone(c.Overlap)
-					next.Anchors = slices.Clone(c.Anchors)
-					// Selected is nil here. Discovery never touches favorite history.
-					if e := s.discover(ctx, j, sub, &next, adapter, secret, root); e != nil {
-						if ctx.Err() != nil {
-							return ctx.Err()
-						}
-						switch core.AsError(e).Code {
-						case core.ErrCodeAuthRequired, core.ErrCodeRiskPaused, core.ErrCodeRateLimited:
-							return e
-						}
-					} else {
-						if e := s.save(ctx, j.ID, next); e != nil {
-							return e
-						}
-						*c = next
-					}
-				}
+			}
+			if err := s.commit(ctx, j, c, adapter, secret, target, p); err != nil {
 				return err
 			}
-			c.Completed++
-			c.Pending = c.Pending[1:]
 		}
-		if err := s.save(ctx, j.ID, *c); err != nil {
-			return err
-		}
+		return nil
+	}()
+	if err != nil {
+		return err
 	}
-	return nil
+	c.Completed++
+	c.Pending = c.Pending[1:]
+	return s.save(ctx, j.ID, *c)
 }
 
 func (s *Server) save(ctx context.Context, id string, c core.Checkpoint) error {
@@ -522,7 +600,7 @@ func (s *Server) save(ctx context.Context, id string, c core.Checkpoint) error {
 	return s.store.Transition(ctx, id, "running", "running", "", progress(c), "")
 }
 
-func (s *Server) discover(ctx context.Context, j core.Job, sub core.Subscription, c *core.Checkpoint, adapter platforms.Adapter, secret []byte, root core.Root) error {
+func (s *Server) discover(ctx context.Context, j core.Job, sub core.Subscription, c *core.Checkpoint, adapter platforms.Adapter, secret []byte) error {
 	seconds, err := s.store.Reserve(ctx, j.AccountID, core.CollectPosts)
 	if err != nil {
 		return err
@@ -564,11 +642,14 @@ func (s *Server) discover(ctx context.Context, j core.Job, sub core.Subscription
 		}
 	}
 	if !overlap {
-		if c.Browse {
-			_ = s.store.SaveBrowsePosition(ctx, sub.ID, 1, core.PageBoundary{})
-		}
 		return core.NewError(core.ErrCodeCoverageUnknown, 409, true, "feed", "retry", "翻页未衔接，暂停以免遗漏", nil)
 	}
+	fingerprint := fmt.Sprintf("%x", sha256.Sum256([]byte(strings.Join(ids, "\x00"))))
+	if slices.Contains(c.SeenPages, fingerprint) || usesCursor && nextCursor != 0 && nextCursor == c.Cursor {
+		return core.NewError(core.ErrCodeCoverageUnknown, 409, true, "feed", "retry", "重复页或游标未前进，已保留上次进度", nil)
+	}
+	c.SeenPages = append(c.SeenPages, fingerprint)
+	var items []core.Discovery
 	hits := 0
 	older := false
 	newCount := 0
@@ -585,9 +666,9 @@ func (s *Server) discover(ctx context.Context, j core.Job, sub core.Subscription
 			} else if !dp.Pinned {
 				older = true
 			}
-			if _, e := s.persist(ctx, dp, *sub.Source, nil); e != nil {
-				return e
-			}
+			item := discovered(dp, *sub.Source, nil)
+			item.Fresh = sub.LastSuccessAt != "" && known && !dp.Pinned && iso(date) >= sub.BaselineAt
+			items = append(items, item)
 			continue
 		}
 		if !known && (c.From != "" || c.Until != "") {
@@ -614,19 +695,10 @@ func (s *Server) discover(ctx context.Context, j core.Job, sub core.Subscription
 		if !dp.Pinned && known && (c.Oldest == "" || iso(date) < c.Oldest) {
 			c.Oldest = iso(date)
 		}
-		p, err := s.persist(ctx, dp, *sub.Source, nil)
-		if err != nil {
-			return err
-		}
-		if root.ID == "" {
-			c.Completed++
-			continue
-		}
-		if p.RootID != "" && p.ManifestRev > 0 && p.ManifestState == "complete" && p.AssetsCompleted == p.AssetsTotal && root.ID == p.RootID && intact(root, p) {
-			c.Skipped++
-			continue
-		}
-		c.Pending = append(c.Pending, p.ID)
+		item := discovered(dp, *sub.Source, nil)
+		item.Fresh = !history && sub.LastSuccessAt != "" && known && !dp.Pinned
+		item.Save = !c.Browse && !c.RecordOnly && (history || sub.Mode == core.SubModeArchive)
+		items = append(items, item)
 	}
 	c.Overlap = ids
 	c.Next = end - (discoveryWindowSize - discoveryStep) + 1
@@ -636,36 +708,30 @@ func (s *Server) discover(ctx context.Context, j core.Job, sub core.Subscription
 		c.Cursor = nextCursor
 		exhausted = nextCursor == 0
 	}
-	boundary := core.PageBoundary{IDs: ids, Cursor: c.Cursor}
-	if c.Browse {
-		c.End = true
-		if exhausted || newCount == 0 {
-			c.VisibleEnd = exhausted
-			c.Uncertain = c.Uncertain || !exhausted
-			return s.store.SaveBrowsePosition(ctx, sub.ID, 0, core.PageBoundary{})
-		}
-		return s.store.SaveBrowsePosition(ctx, sub.ID, c.Next, boundary)
+	if newCount == 0 {
+		return core.NewError(core.ErrCodeCoverageUnknown, 409, true, "feed", "retry", "翻页未发现新作品，已保留上次进度", nil)
 	}
-	if first == 1 && !history {
-		pos, _, e := s.store.BrowsePosition(ctx, sub.ID)
-		if e == nil && pos == 1 && !exhausted {
-			if e = s.store.SaveBrowsePosition(ctx, sub.ID, c.Next, boundary); e != nil {
-				return e
-			}
-		}
+	var boundary *core.PageBoundary
+	if c.Browse || first == 1 && !history && !exhausted {
+		boundary = &core.PageBoundary{IDs: ids, Cursor: c.Cursor}
 	}
 	switch {
+	case c.Browse:
+		c.End = true
+		if exhausted {
+			c.Next = 0
+			c.VisibleEnd = true
+		}
 	case older || !history && hits >= anchorHitThreshold:
 		c.End = true
-	case exhausted || newCount == 0:
+	case exhausted:
 		c.End = true
 		c.VisibleEnd = history && exhausted
-		c.Uncertain = c.Uncertain || !exhausted || !history && newCount == 0
 	case !history && (usesCursor && c.Next > discoveryMaxPosts || !usesCursor && end >= discoveryMaxPosts):
 		c.End = true
 		c.Uncertain = true
 	}
-	return nil
+	return s.store.CommitPage(ctx, j, sub, c, items, boundary)
 }
 
 func intact(root core.Root, p core.Post) bool {
@@ -696,6 +762,8 @@ func verified(dir string, a core.Asset) bool {
 	return err == nil && digest == a.SHA256
 }
 
+var errYieldDownload = errors.New("download turn completed")
+
 func (s *Server) commit(ctx context.Context, j core.Job, c *core.Checkpoint, adapter platforms.Adapter, secret []byte, root core.Root, p core.Post) error {
 	dir, err := archiveDir(root, p)
 	if err != nil {
@@ -710,6 +778,7 @@ func (s *Server) commit(ctx context.Context, j core.Job, c *core.Checkpoint, ada
 	}
 	// Count restrictions once when the post leaves Pending, even across budget pauses.
 	restricted := 0
+	attempts := 0
 	for _, a := range p.Assets {
 		if c.Selected != nil {
 			if !slices.Contains(c.Selected[p.ID], a.ID) {
@@ -718,7 +787,10 @@ func (s *Server) commit(ctx context.Context, j core.Job, c *core.Checkpoint, ada
 		} else if (a.Kind == "video" && !c.Videos) || (a.Kind != "video" && !c.Images) {
 			continue
 		}
-		if a.State == core.AssetSupporterOnly && !c.CheckAccess {
+		if c.Unavailable[a.ID] {
+			continue
+		}
+		if c.Denied[a.ID] || a.State == core.AssetSupporterOnly && !c.CheckAccess {
 			restricted++
 			continue
 		}
@@ -727,6 +799,9 @@ func (s *Server) commit(ctx context.Context, j core.Job, c *core.Checkpoint, ada
 		}
 		if err := s.accountReady(ctx, j.AccountID); err != nil {
 			return err
+		}
+		if attempts >= 4 {
+			return errYieldDownload
 		}
 		seconds, err := s.store.ReserveDownload(ctx, j.AccountID, p.ID)
 		if err != nil {
@@ -748,6 +823,7 @@ func (s *Server) commit(ctx context.Context, j core.Job, c *core.Checkpoint, ada
 				return err
 			}
 		}
+		attempts++
 		var res core.DownloadResult
 		if download != nil {
 			res, err = download(a)
@@ -760,6 +836,13 @@ func (s *Server) commit(ctx context.Context, j core.Job, c *core.Checkpoint, ada
 				if e := s.store.UpdateAssetResult(bg, a.ID, "", "", 0, "", core.AssetSupporterOnly, ce.Message); e != nil {
 					return e
 				}
+				if c.Denied == nil {
+					c.Denied = map[string]bool{}
+				}
+				c.Denied[a.ID] = true
+				if e := s.store.SaveCheckpoint(bg, j.ID, *c); e != nil {
+					return e
+				}
 				restricted++
 				continue
 			}
@@ -770,11 +853,20 @@ func (s *Server) commit(ctx context.Context, j core.Job, c *core.Checkpoint, ada
 				_ = s.store.UpdateAssetResult(bg, a.ID, "", "", 0, "", "pending", "等待续传")
 				return err
 			}
-			_ = s.store.UpdateAssetResult(bg, a.ID, "", "", 0, "", "failed", ce.Message)
+			if e := s.store.UpdateAssetResult(bg, a.ID, "", "", 0, "", "failed", ce.Message); e != nil {
+				return e
+			}
 			if ce.Code != core.ErrCodeSourceUnavailable {
 				return err
 			}
 			c.Failed++
+			if c.Unavailable == nil {
+				c.Unavailable = map[string]bool{}
+			}
+			c.Unavailable[a.ID] = true
+			if e := s.store.SaveCheckpoint(bg, j.ID, *c); e != nil {
+				return e
+			}
 			continue
 		}
 		if err := s.store.UpdateAssetResult(bg, a.ID, res.Filename, res.RelPath, res.Bytes, res.SHA256, "done", ""); err != nil {
@@ -796,13 +888,14 @@ func (s *Server) commit(ctx context.Context, j core.Job, c *core.Checkpoint, ada
 		}
 	}
 	c.Restricted += restricted
+	c.Denied, c.Unavailable = nil, nil
 	return nil
 }
 func (s *Server) publish(ctx context.Context, dir string, fresh core.Post) error {
 	rev := fresh.ManifestRev + 1
 	digest, err := core.WritePostManifest(dir, fresh, fresh.Assets, rev)
 	if err != nil {
-		if e := s.store.UpdatePostManifest(context.Background(), fresh.ID, "partial", fresh.ManifestRev, fresh.ManifestDigest); e != nil {
+		if e := s.store.UpdatePostManifest(context.Background(), fresh.ID, "partial", fresh.ManifestRev, fresh.ManifestDigest, "manifest"); e != nil {
 			return e
 		}
 		return err
@@ -811,10 +904,10 @@ func (s *Server) publish(ctx context.Context, dir string, fresh core.Post) error
 	if fresh.AssetsCompleted != fresh.AssetsTotal {
 		state = "partial"
 	}
-	if err := s.store.UpdatePostManifest(context.Background(), fresh.ID, "partial", rev, digest); err != nil {
-		return err
-	}
 	if strings.HasPrefix(fresh.RootID, "lib_") {
+		if err := s.store.UpdatePostManifest(context.Background(), fresh.ID, "partial", rev, digest, "index"); err != nil {
+			return err
+		}
 		exe, err := core.ResolveMediaExe(ctx, s.mediaExePath)
 		if err != nil {
 			return err
@@ -823,7 +916,7 @@ func (s *Server) publish(ctx context.Context, dir string, fresh core.Post) error
 			return err
 		}
 	}
-	return s.store.UpdatePostManifest(context.Background(), fresh.ID, state, rev, digest)
+	return s.store.UpdatePostManifest(context.Background(), fresh.ID, state, rev, digest, "")
 }
 
 func archiveDir(root core.Root, p core.Post) (string, error) {
@@ -867,8 +960,26 @@ func (s *Server) checkArchive(ctx context.Context, id string, repair bool) error
 	if st, e := os.Stat(root.Path); e != nil || !st.IsDir() {
 		return conflict("磁盘离线，请重新连接")
 	}
-	if len(invalid) > 0 || !core.ValidManifest(dir, p) || p.ManifestState != "complete" && p.AssetsCompleted == p.AssetsTotal {
-		if e := s.store.UpdatePostManifest(ctx, id, "partial", p.ManifestRev, p.ManifestDigest); e != nil {
+	valid := core.ValidManifest(dir, p)
+	if len(invalid) == 0 && valid && p.ArchiveIssue == "index" {
+		if !repair {
+			return conflict("原件已保存，请重建媒体库索引")
+		}
+		exe, e := core.ResolveMediaExe(ctx, s.mediaExePath)
+		if e != nil {
+			return e
+		}
+		if e = core.IndexPost(ctx, exe, p); e != nil {
+			return e
+		}
+		state := "partial"
+		if p.AssetsCompleted == p.AssetsTotal {
+			state = "complete"
+		}
+		return s.store.UpdatePostManifest(ctx, id, state, p.ManifestRev, p.ManifestDigest, "")
+	}
+	if len(invalid) > 0 || !valid || p.ArchiveIssue != "" || p.ManifestState != "complete" && p.AssetsCompleted == p.AssetsTotal {
+		if e := s.store.UpdatePostManifest(ctx, id, "partial", p.ManifestRev, p.ManifestDigest, "manifest"); e != nil {
 			return e
 		}
 		for _, key := range invalid {
@@ -879,7 +990,7 @@ func (s *Server) checkArchive(ctx context.Context, id string, repair bool) error
 		if len(invalid) > 0 {
 			return conflict("原件缺失或内容变化，请保留并移开冲突文件，再重新下载")
 		}
-		if !repair {
+		if !repair || p.AssetsCompleted == 0 {
 			return conflict("清单异常，请检查并修复归档")
 		}
 		return s.publish(ctx, dir, p)

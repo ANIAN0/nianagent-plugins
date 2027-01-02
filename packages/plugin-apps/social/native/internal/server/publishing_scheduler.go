@@ -64,11 +64,11 @@ func (s *Server) startPublisherJob(key string, run func(context.Context) string)
 	rt.mu.Unlock()
 	ctx, cancel := context.WithTimeout(rt.ctx, 30*time.Minute)
 	id := "publisher:" + key
-	s.registerJobCancel(id, "", cancel)
+	s.registerJobCancel(id, cancel)
 	go func() {
 		defer cancel()
 		message := run(ctx)
-		s.unregisterJobCancel(id, "")
+		s.unregisterJobCancel(id)
 		rt.mu.Lock()
 		delete(rt.busy, key)
 		if message != "" {

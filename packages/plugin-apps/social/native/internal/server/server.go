@@ -8,6 +8,8 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"os/exec"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -39,14 +41,13 @@ type Server struct {
 	requestLocks     [64]sync.Mutex
 	activeRequests   int
 	publishing       publicationRuntime
-	waitingFavorites int
+	waitingTransfers int
 	libraryMu        sync.Mutex
 	libraryTime      time.Time
 	libraryExe       string
 	libraries        []core.Root
 	activityMu       sync.Mutex
 	cancelByJob      map[string]context.CancelFunc
-	activeSubJobs    map[string]string // subID -> jobID
 }
 
 func New(store *core.Store, registry *platforms.Registry, token, galleryDLPath, mediaExePath string) *Server {
@@ -59,7 +60,6 @@ func New(store *core.Store, registry *platforms.Registry, token, galleryDLPath, 
 		mediaExePath:  mediaExePath,
 		accountLocks:  make(map[string]*sync.Mutex),
 		cancelByJob:   make(map[string]context.CancelFunc),
-		activeSubJobs: make(map[string]string),
 	}
 }
 
@@ -94,11 +94,15 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /v1/subscriptions/{id}/browse", s.auth(s.handleBrowse))
 	mux.HandleFunc("GET /v1/accounts/{id}/favorites", s.auth(s.handleFavorites))
 	mux.HandleFunc("POST /v1/accounts/{id}/favorites/sync", s.auth(s.handleFavoriteSync))
-	mux.HandleFunc("POST /v1/accounts/{id}/favorites/download", s.auth(s.handleFavoriteDownload))
+	mux.HandleFunc("POST /v1/accounts/{id}/favorites/download", s.auth(s.handleDownload))
 	mux.HandleFunc("POST /v1/accounts/{id}/favorites/{post}/remove", s.auth(s.handleFavoriteRemove))
+	mux.HandleFunc("POST /v1/posts/download/preview", s.auth(s.handleDownload))
+	mux.HandleFunc("POST /v1/accounts/{id}/favorites/download/preview", s.auth(s.handleDownload))
+	mux.HandleFunc("GET /v1/archives", s.auth(s.handleListPosts))
 	mux.HandleFunc("POST /v1/posts/download", s.auth(s.handleDownload))
 	// Posts & media library bridge
 	mux.HandleFunc("GET /v1/posts/{id}/thumbnail/{asset}", s.auth(s.handleThumbnail))
+	mux.HandleFunc("POST /v1/posts/read", s.auth(s.handleOpenFeed))
 	mux.HandleFunc("GET /v1/posts", s.auth(s.handleListPosts))
 	mux.HandleFunc("GET /v1/posts/{id}", s.auth(s.handleGetPost))
 	mux.HandleFunc("POST /v1/posts/{id}/check-archive", s.auth(s.handleCheckArchive))
@@ -106,6 +110,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /v1/posts/{id}/retry-assets", s.auth(s.handleRetryPostAssets))
 
 	// Jobs
+	mux.HandleFunc("GET /v1/batches", s.auth(s.handleBatches))
+	mux.HandleFunc("POST /v1/batches/control", s.auth(s.handleBatchControl))
+	mux.HandleFunc("POST /v1/favorites/sync", s.auth(s.handleFavoriteBatch))
 	mux.HandleFunc("GET /v1/jobs", s.auth(s.handleListJobs))
 	mux.HandleFunc("POST /v1/jobs/{id}/control", s.auth(s.handleJobControl))
 
@@ -116,14 +123,18 @@ func (s *Server) Handler() http.Handler {
 func (s *Server) StartScheduler(ctx context.Context) {
 	s.startPublishing(ctx)
 	s.store.MarkActiveJobsInterrupted(ctx)
-	s.refreshFavoriteActivity()
+	s.refreshTransferActivity()
 	go func() {
 		ticker := time.NewTicker(30 * time.Second)
 		defer ticker.Stop()
+		turns := time.NewTicker(2 * time.Second)
+		defer turns.Stop()
 		for {
 			select {
 			case <-ctx.Done():
 				return
+			case <-turns.C:
+				s.dispatch(ctx, false)
 			case <-ticker.C:
 				s.enqueueDueSubscriptions(ctx, false)
 			}
@@ -173,18 +184,18 @@ func (s *Server) accountMutex(accountID string) *sync.Mutex {
 	return m
 }
 
-func (s *Server) refreshFavoriteActivity() {
+func (s *Server) refreshTransferActivity() {
 	if os.Getenv("MOON_SOCIAL_SCOPED") != "1" {
 		return
 	}
 	s.activityMu.Lock()
 	defer s.activityMu.Unlock()
-	n, e := s.store.WaitingFavorites(context.Background())
+	n, e := s.store.WaitingTransfers(context.Background())
 	if e != nil {
 		return
 	}
 	s.mu.Lock()
-	s.waitingFavorites = n
+	s.waitingTransfers = n
 	s.reportActivityLocked()
 	s.mu.Unlock()
 }
@@ -192,35 +203,22 @@ func (s *Server) refreshFavoriteActivity() {
 // The scoped process writes activity events after its startup handshake.
 func (s *Server) reportActivityLocked() {
 	if os.Getenv("MOON_SOCIAL_SCOPED") == "1" {
-		_ = json.NewEncoder(os.Stdout).Encode(map[string]int{"activeJobs": len(s.cancelByJob) + s.activeRequests + s.waitingFavorites})
+		_ = json.NewEncoder(os.Stdout).Encode(map[string]int{"activeJobs": len(s.cancelByJob) + s.activeRequests + s.waitingTransfers})
 	}
 }
 
-func (s *Server) registerJobCancel(jobID, subID string, cancel context.CancelFunc) {
+func (s *Server) registerJobCancel(jobID string, cancel context.CancelFunc) {
 	s.mu.Lock()
 	s.cancelByJob[jobID] = cancel
-	if subID != "" {
-		s.activeSubJobs[subID] = jobID
-	}
 	s.reportActivityLocked()
 	s.mu.Unlock()
 }
 
-func (s *Server) unregisterJobCancel(jobID, subID string) {
+func (s *Server) unregisterJobCancel(jobID string) {
 	s.mu.Lock()
 	delete(s.cancelByJob, jobID)
-	if subID != "" && s.activeSubJobs[subID] == jobID {
-		delete(s.activeSubJobs, subID)
-	}
 	s.reportActivityLocked()
 	s.mu.Unlock()
-}
-
-func (s *Server) isSubRunning(subID string) bool {
-	s.mu.Lock()
-	_, ok := s.activeSubJobs[subID]
-	s.mu.Unlock()
-	return ok
 }
 
 func (s *Server) auth(next http.HandlerFunc) http.HandlerFunc {
@@ -282,7 +280,10 @@ func (s *Server) checkIdempotency(w http.ResponseWriter, r *http.Request, op, re
 }
 
 func (s *Server) handleHealth(w http.ResponseWriter, _ *http.Request) {
-	writeJSON(w, 200, map[string]any{"ok": true, "version": core.AppVersion, "contract": 1, "pid": os.Getpid()})
+	writeJSON(w, 200, map[string]any{
+		"ok": true, "version": core.AppVersion, "contract": 1, "pid": os.Getpid(),
+		"features": []string{"recordOnlyBackfill"},
+	})
 }
 
 func (s *Server) handleOverview(w http.ResponseWriter, r *http.Request) {
@@ -350,6 +351,7 @@ func (s *Server) handleAddAccount(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, core.NewError(core.ErrCodeRiskPaused, 403, false, "account", "manual_review", adapter.Capabilities().StatusNote, nil))
 		return
 	}
+	defer s.lockAccount(core.AccountID(body.Platform, body.LoginUID))()
 	acc, err := s.store.UpsertAccount(r.Context(), body.Platform, body.LoginUID, body.DisplayName, core.AccountUnverified, []byte(body.CookieText))
 	if err != nil {
 		writeErr(w, err)
@@ -401,6 +403,10 @@ func (s *Server) handleOpenCLIAccount(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, err)
 			return
 		}
+		if existing.BlockedUntil > iso(time.Now()) {
+			writeErr(w, core.NewError(core.ErrCodeRateLimited, 429, true, "account", "wait", "账号冷却中，请到期后重试", nil))
+			return
+		}
 		if existing.Platform != plat {
 			writeErr(w, core.NewError(core.ErrCodeRequestConflict, 409, false, "account", "check_platform", "原账号平台不匹配", nil))
 			return
@@ -438,6 +444,7 @@ func (s *Server) handleOpenCLIAccount(w http.ResponseWriter, r *http.Request) {
 		}
 		name = existing.DisplayName
 	}
+	defer s.lockAccount(core.AccountID(plat, ver.LoginUID))()
 	acc, err := s.store.UpsertAccount(r.Context(), plat, ver.LoginUID, name, core.AccountReady, rawCookie)
 	if err != nil {
 		writeErr(w, err)
@@ -475,6 +482,7 @@ func (s *Server) handleCheckAccount(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, err)
 		return
 	}
+	defer clear(secret)
 	res, verr := adapter.VerifySession(r.Context(), secret)
 	if verr != nil {
 		writeErr(w, verr)
@@ -483,17 +491,27 @@ func (s *Server) handleCheckAccount(w http.ResponseWriter, r *http.Request) {
 	verifiedAt := ""
 	blockedUntil := ""
 	if res.State == core.AccountReady {
-		if res.LoginUID != "" && res.LoginUID != acc.LoginUID {
+		if res.LoginUID == "" || res.LoginUID != acc.LoginUID {
 			_ = s.store.UpdateAccountState(r.Context(), id, core.AccountAuthRequired, "登录身份与绑定 UID 不一致", "", "", false)
 			writeErr(w, core.NewError(core.ErrCodeAuthRequired, 409, false, "account", "relogin", "登录身份与绑定 UID 不一致，已保留原绑定", nil))
 			return
 		}
 		verifiedAt = time.Now().UTC().Format(time.RFC3339)
 	} else if res.State == core.AccountRateLimited {
+		if acc.LastVerifiedAt == "" {
+			res.State = core.AccountUnverified
+		}
 		blockedUntil = time.Now().UTC().Add(30 * time.Minute).Format(time.RFC3339)
 	}
-	_ = s.store.UpdateAccountState(r.Context(), id, res.State, res.Message, verifiedAt, blockedUntil, false)
-	updated, _ := s.store.GetAccount(r.Context(), id)
+	if e := s.store.UpdateAccountState(r.Context(), id, res.State, res.Message, verifiedAt, blockedUntil, false); e != nil {
+		writeErr(w, e)
+		return
+	}
+	updated, e := s.store.GetAccount(r.Context(), id)
+	if e != nil {
+		writeErr(w, e)
+		return
+	}
 	writeJSON(w, 200, map[string]any{"account": updated, "message": res.Message})
 }
 
@@ -636,38 +654,40 @@ func (s *Server) handleListSubscriptions(w http.ResponseWriter, r *http.Request)
 }
 
 func (s *Server) handleSaveSubscription(w http.ResponseWriter, r *http.Request) {
-	raw, _ := readBody(r)
+	raw, err := readBody(r)
 	var body struct {
-		RequestID        string `json:"requestId"`
-		ID               string `json:"id"`
-		Platform         string `json:"platform"`
-		ExpectedUID      string `json:"expectedUid"`
-		ProfileURL       string `json:"profileUrl"`
-		SourceName       string `json:"sourceName"`
-		AccountID        string `json:"accountId"`
-		RootID           string `json:"rootId"`
-		Mode             string `json:"mode"`
-		IntervalMinutes  int    `json:"intervalMinutes"`
-		HistoryScope     string `json:"historyScope"`
-		InitialDownload  string `json:"initialDownload"`
-		Since            string `json:"since"`
-		RecentDays       int    `json:"recentDays"`
-		IncludeImages    *bool  `json:"includeImages"`
-		IncludeVideos    *bool  `json:"includeVideos"`
-		ExpectedRevision int64  `json:"expectedRevision"`
+		RequestID        string  `json:"requestId"`
+		ID               string  `json:"id"`
+		Platform         string  `json:"platform"`
+		ExpectedUID      string  `json:"expectedUid"`
+		ProfileURL       string  `json:"profileUrl"`
+		SourceName       *string `json:"sourceName"`
+		AccountID        string  `json:"accountId"`
+		RootID           string  `json:"rootId"`
+		Mode             string  `json:"mode"`
+		IntervalMinutes  int     `json:"intervalMinutes"`
+		HistoryScope     string  `json:"historyScope"`
+		InitialDownload  string  `json:"initialDownload"`
+		Since            string  `json:"since"`
+		RecentDays       int     `json:"recentDays"`
+		IncludeImages    *bool   `json:"includeImages"`
+		IncludeVideos    *bool   `json:"includeVideos"`
+		ExpectedRevision int64   `json:"expectedRevision"`
 	}
-	if err := json.NewDecoder(bytes.NewReader(raw)).Decode(&body); err != nil {
+	if err == nil {
+		err = json.Unmarshal(raw, &body)
+	}
+	if err != nil {
 		writeErr(w, core.NewError(core.ErrCodeInvalidArgument, 400, false, "subscription", "check_json", "请求 JSON 无效", err))
 		return
 	}
 	reqID := requestID(r, body.RequestID)
-	if ref, handled := s.checkIdempotency(w, r, "save_sub", reqID, raw); handled {
+	if saved, found, err := s.store.SubscriptionReceipt(r.Context(), reqID, raw); err != nil {
+		writeErr(w, err)
 		return
-	} else if ref != "" {
-		if sub, err := s.store.GetSubscription(r.Context(), ref); err == nil {
-			writeJSON(w, 200, sub)
-			return
-		}
+	} else if found {
+		writeJSON(w, 200, saved)
+		return
 	}
 
 	adapter, ok := s.registry.Get(strings.ToLower(strings.TrimSpace(body.Platform)))
@@ -714,7 +734,7 @@ func (s *Server) handleSaveSubscription(w http.ResponseWriter, r *http.Request) 
 		body.HistoryScope = core.ScopeFromNow
 		body.RecentDays = 0
 	}
-	if body.RootID == "" && (body.Mode == core.SubModeArchive || initial != nil) {
+	if body.RootID == "" && (body.Mode == core.SubModeArchive || initial != nil && !initial.RecordOnly) {
 		writeErr(w, badRequest("请选择保存位置"))
 		return
 	}
@@ -729,24 +749,11 @@ func (s *Server) handleSaveSubscription(w http.ResponseWriter, r *http.Request) 
 			return
 		}
 	}
-	if strings.TrimSpace(body.SourceName) != "" {
-		resolved.Name = strings.TrimSpace(body.SourceName)
-	}
-	src, err := s.store.UpsertSource(r.Context(), resolved.Platform, resolved.RemoteUID, resolved.ProfileURL, resolved.Name, "")
-	if err != nil {
-		writeErr(w, err)
-		return
-	}
-	if body.ID != "" {
-		original, e := s.store.GetSubscription(r.Context(), body.ID)
-		if e != nil {
-			writeErr(w, e)
-			return
-		}
-		if original.SourceID != src.ID {
-			writeErr(w, conflict("不能更换订阅作者"))
-			return
-		}
+	if body.SourceName == nil && body.ID != "" {
+		// Updating rules without a name must preserve the author's existing remark.
+		resolved.Name = ""
+	} else if body.SourceName != nil && strings.TrimSpace(*body.SourceName) != "" {
+		resolved.Name = strings.TrimSpace(*body.SourceName)
 	}
 	incImg := true
 	if body.IncludeImages != nil {
@@ -768,10 +775,10 @@ func (s *Server) handleSaveSubscription(w http.ResponseWriter, r *http.Request) 
 		}
 		next = iso(now.Add(time.Duration(max(15, interval)) * time.Minute))
 	}
-	sub, err := s.store.SaveSubscription(r.Context(), core.Subscription{
+	draft := core.Subscription{
 		BaselineAt: iso(now), NextRunAt: next,
 		ID:            body.ID,
-		SourceID:      src.ID,
+		Source:        &resolved,
 		AccountID:     body.AccountID,
 		RootID:        body.RootID,
 		Mode:          body.Mode,
@@ -781,23 +788,23 @@ func (s *Server) handleSaveSubscription(w http.ResponseWriter, r *http.Request) 
 		RecentDays:    body.RecentDays,
 		IncludeImages: incImg,
 		IncludeVideos: incVid,
-	}, body.ExpectedRevision, initial)
+	}
+	start := core.SubscriptionStart{AccountGeneration: account.Generation, History: initial, RequestID: reqID, Body: raw}
+	if body.ID == "" && (initial != nil || s.accountReady(r.Context(), account.ID) == nil) {
+		start.Incremental = &core.Checkpoint{}
+		if from := computeLowerBound(draft); !from.IsZero() {
+			start.Incremental.From = iso(from)
+		}
+	}
+	sub, committed, err := s.store.SaveSubscription(r.Context(), draft, body.ExpectedRevision, start)
 	if err != nil {
 		writeErr(w, err)
 		return
 	}
 
-	if e := s.store.SaveRequest(context.Background(), "save_sub", reqID, string(raw), sub.ID); e != nil {
-		writeErr(w, conflict("操作已受理，回执保存失败，请刷新核对结果后再操作"))
-		return
-	}
-	if sub.InitialJobID != "" {
-		go s.runTransfer(context.Background(), sub.InitialJobID)
-	} else if body.ID == "" {
-		// Discover the first page immediately. The scheduler retries if the account isn't ready yet.
-		if j, e := s.newTransfer(r.Context(), sub, "sync_incremental", "", core.Checkpoint{}); e == nil {
-			go s.runTransfer(context.Background(), j.ID)
-		}
+	if committed && sub.BatchID != "" {
+		s.refreshTransferActivity()
+		go s.runTransfer(context.Background(), sub.BatchID)
 	}
 	writeJSON(w, 200, sub)
 }
@@ -855,10 +862,7 @@ func (s *Server) handleSyncNow(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, core.NewError(core.ErrCodeNotFound, 404, false, "sync", "check_sub", "订阅缺少来源信息", nil))
 		return
 	}
-	if s.isSubRunning(sub.ID) {
-		writeErr(w, core.NewError(core.ErrCodeRequestConflict, 409, true, "sync", "wait", "该订阅已有正在执行的同步任务", nil))
-		return
-	}
+
 	acc, err := s.store.GetAccount(r.Context(), sub.AccountID)
 	if err != nil {
 		writeErr(w, err)
@@ -893,7 +897,7 @@ func (s *Server) handleSyncNow(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 202, job)
 }
 
-func (s *Server) persist(ctx context.Context, dp platforms.DiscoveredPost, source core.Source, favorite *core.FavoriteRef) (core.Post, error) {
+func discovered(dp platforms.DiscoveredPost, source core.Source, favorite *core.FavoriteRef) core.Discovery {
 	assets := make([]core.Asset, 0, len(dp.Assets))
 	for _, da := range dp.Assets {
 
@@ -910,7 +914,7 @@ func (s *Server) persist(ctx context.Context, dp platforms.DiscoveredPost, sourc
 		})
 	}
 
-	return s.store.UpsertPostWithAssets(ctx, core.Post{
+	return core.Discovery{Source: source, Post: core.Post{
 		Platform:     source.Platform,
 		RemotePostID: dp.RemotePostID,
 		SourceID:     source.ID,
@@ -921,13 +925,17 @@ func (s *Server) persist(ctx context.Context, dp platforms.DiscoveredPost, sourc
 		PublishedAt:  dp.PublishedAt,
 		URL:          dp.URL,
 		Pinned:       dp.Pinned,
-	}, assets, favorite)
+	}, Assets: assets, Favorite: favorite}
 }
 func (s *Server) handleRetryPostAssets(w http.ResponseWriter, r *http.Request) {
 	postID := r.PathValue("id")
 	post, err := s.store.GetPost(r.Context(), postID)
 	if err != nil {
 		writeErr(w, err)
+		return
+	}
+	if post.ActiveJobID != "" {
+		writeErr(w, conflict("已有相关任务，请查看进度"))
 		return
 	}
 	if post.RootID == "" || post.ArchiveRelDir == "" {
@@ -951,7 +959,7 @@ func (s *Server) handleRetryPostAssets(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, core.NewError(core.ErrCodeNotFound, 404, false, "account", "check_sub", "未找到该作品关联的订阅账号", nil))
 		return
 	}
-	var c core.Checkpoint
+	c := core.Checkpoint{Destinations: map[string]string{post.ID: post.RootID}}
 	if r.URL.Query().Get("checkAccess") == "1" {
 		var ids []string
 		for _, a := range post.Assets {
@@ -978,15 +986,48 @@ func (s *Server) handleRetryPostAssets(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 202, job)
 }
 
-func (s *Server) handleListPosts(w http.ResponseWriter, r *http.Request) {
-	q := r.URL.Query()
-	limit, _ := strconv.Atoi(q.Get("limit"))
-	list, err := s.store.ListPosts(r.Context(), q.Get("sourceId"), q.Get("state"), q.Get("q"), q.Get("before"), limit)
+func (s *Server) handleOpenFeed(w http.ResponseWriter, r *http.Request) {
+	var input struct {
+		SourceID string
+		Through  int64
+	}
+	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 2048)).Decode(&input) != nil || input.Through <= 0 {
+		writeErr(w, badRequest("请选择有效的新增范围"))
+		return
+	}
+	key, err := s.store.OpenFeed(r.Context(), input.SourceID, input.Through)
 	if err != nil {
 		writeErr(w, err)
 		return
 	}
-	writeJSON(w, 200, map[string]any{"posts": list})
+	writeJSON(w, 200, map[string]string{"opened": key})
+}
+
+func (s *Server) handleListPosts(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	limit, _ := strconv.Atoi(q.Get("limit"))
+	stable := q.Get("feed") == "stable" && r.URL.Path == "/v1/posts" && q.Get("jobId") == "" && q.Get("batchId") == "" && q.Get("opened") == ""
+	list, err := s.store.ListPosts(r.Context(), core.PostFilter{
+		BatchID: q.Get("batchId"), Stable: stable, Opened: q.Get("opened"), Archive: r.URL.Path == "/v1/archives",
+		JobID: q.Get("jobId"), SourceID: q.Get("sourceId"), State: q.Get("state"),
+		Keyword: q.Get("q"), Before: q.Get("before"), Limit: limit,
+		RootID: q.Get("rootId"), Platform: q.Get("platform"), Kind: q.Get("kind"),
+	})
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+	reply := map[string]any{"posts": list}
+	if stable {
+		count, through, e := s.store.NewFeed(r.Context(), q.Get("sourceId"))
+		if e != nil {
+			writeErr(w, e)
+			return
+		}
+		reply["newCount"] = count
+		reply["through"] = through
+	}
+	writeJSON(w, 200, reply)
 }
 
 func (s *Server) handleGetPost(w http.ResponseWriter, r *http.Request) {
@@ -1049,6 +1090,32 @@ func (s *Server) handleOpenMedia(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, err)
 		return
 	}
+	if r.URL.Query().Get("folder") == "1" {
+		dir, e := archiveDir(root, post)
+		if e != nil {
+			writeErr(w, e)
+			return
+		}
+		if st, e := os.Lstat(dir); e != nil || !st.IsDir() {
+			writeErr(w, conflict("找不到作品目录，请检查磁盘或归档"))
+			return
+		}
+		program := "xdg-open"
+		switch runtime.GOOS {
+		case "windows":
+			program = "explorer.exe"
+		case "darwin":
+			program = "open"
+		}
+		cmd := exec.Command(program, dir)
+		if e := cmd.Start(); e != nil {
+			writeErr(w, conflict("无法打开目录，请复制归档路径"))
+			return
+		}
+		go func() { _ = cmd.Wait() }()
+		writeJSON(w, 200, map[string]string{"state": "launched"})
+		return
+	}
 	key := ""
 	if id := r.URL.Query().Get("assetId"); id != "" {
 		for _, a := range post.Assets {
@@ -1082,7 +1149,9 @@ func (s *Server) handleListJobs(w http.ResponseWriter, r *http.Request) {
 	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
 	filter := r.URL.Query().Get("filter")
 	offset, _ := strconv.Atoi(r.URL.Query().Get("offset"))
-	counts, err := s.store.JobCounts(r.Context())
+	postID := r.URL.Query().Get("postId")
+	batchID := r.URL.Query().Get("batchId")
+	counts, err := s.store.JobCounts(r.Context(), postID, batchID)
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -1094,12 +1163,12 @@ func (s *Server) handleListJobs(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, badRequest("任务分页参数无效"))
 		return
 	}
-	live, err := s.store.ListJobs(r.Context(), 0, 0, "live")
+	live, err := s.store.ListJobs(r.Context(), 0, 0, "live", postID, batchID)
 	if err != nil {
 		writeErr(w, err)
 		return
 	}
-	list, err := s.store.ListJobs(r.Context(), limit, offset, filter)
+	list, err := s.store.ListJobs(r.Context(), limit, offset, filter, postID, batchID)
 	if err != nil {
 		writeErr(w, err)
 		return

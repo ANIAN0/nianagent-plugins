@@ -208,6 +208,12 @@ func (s *Store) reserve(ctx context.Context, id, post string, download bool) (in
 			return 0, NewError(ErrCodeInvalidArgument, 400, false, "account", "limits", "未知采集操作", nil)
 		}
 		if delay := time.Until(time.UnixMilli(*last).Add(time.Duration(seconds) * time.Second)); delay > 0 {
+			// Queue turns must not hold the account lock while waiting for a request interval.
+			// Detail fetches belong to an in-flight download and keep their reservation.
+			if download || post == CollectPosts || post == CollectFavorites {
+				code = "interval_wait"
+				return wait(now.Add(delay).Add(time.Second-time.Nanosecond), "等待账号请求间隔")
+			}
 			select {
 			case <-ctx.Done():
 				return 0, ctx.Err()
@@ -225,6 +231,19 @@ func (s *Store) reserve(ctx context.Context, id, post string, download bool) (in
 
 // Checkpoint contains no credentials or signed URLs. Pending IDs resolve via the asset store.
 type Checkpoint struct {
+	// Terminal outcomes on the current post must survive a yield between attachments.
+	Unavailable     map[string]bool `json:",omitempty"`
+	Denied          map[string]bool `json:",omitempty"`
+	RecordOnly      bool            `json:",omitempty"`
+	Enqueued        int             `json:",omitempty"`
+	LatestFavorites bool            `json:",omitempty"`
+	OlderFavorites  bool            `json:",omitempty"`
+	StartedAt       string          `json:",omitempty"`
+	HistoryDownload bool            `json:",omitempty"`
+	SeenPages       []string        `json:",omitempty"`
+	// The subscription's Root remains a rule snapshot. Destinations never edit that rule.
+	Destinations                                    map[string]string `json:",omitempty"`
+	Generation                                      int64             `json:",omitempty"`
 	AllFavorites                                    bool
 	FavoriteCursor                                  string   `json:",omitempty"`
 	FavoriteHistory                                 []string `json:",omitempty"`
@@ -264,7 +283,8 @@ func (s *Store) Checkpoint(ctx context.Context, id string) (Checkpoint, error) {
 	return c, err
 }
 func (s *Store) Claim(ctx context.Context, id string) bool {
-	r, err := s.db.ExecContext(ctx, `UPDATE jobs SET state='running',updated_at=? WHERE id=? AND state IN ('queued','waiting') AND due_at<=?`, nowISO(), id, nowISO())
+	r, err := s.db.ExecContext(ctx, `UPDATE jobs SET state='running',updated_at=? WHERE id=? AND state IN ('queued','waiting') AND due_at<=?
+ AND NOT EXISTS (SELECT 1 FROM jobs busy JOIN transfers t ON t.job_id=busy.id WHERE busy.account_id=jobs.account_id AND busy.state='running')`, nowISO(), id, nowISO())
 	if err != nil {
 		return false
 	}
@@ -272,7 +292,17 @@ func (s *Store) Claim(ctx context.Context, id string) bool {
 	return n == 1
 }
 func (s *Store) DueTransfers(ctx context.Context) ([]string, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT id FROM jobs JOIN transfers ON job_id=id WHERE state IN ('waiting','queued') AND due_at<=? ORDER BY kind='sync_backfill',due_at LIMIT 50`, nowISO())
+	// Promote overdue background work to avoid starvation under continuous manual use.
+	rows, err := s.db.QueryContext(ctx, `WITH ready AS (
+	SELECT id,account_id,due_at,CASE
+	 WHEN due_at<=? THEN 0
+	 WHEN kind IN ('download_post','download_selection','download_favorites','sync_incremental') OR business_key LIKE '%:latest' THEN 1
+	 WHEN kind='browse' OR (kind='download_auto' AND coalesce(json_extract(CASE WHEN json_valid(checkpoint) THEN checkpoint ELSE '{}' END,'$.HistoryDownload'),0)=0) THEN 2
+	 ELSE 3 END AS priority
+	FROM jobs JOIN transfers ON job_id=id WHERE state IN ('waiting','queued') AND due_at<=?
+	AND NOT EXISTS(SELECT 1 FROM jobs busy JOIN transfers t ON t.job_id=busy.id WHERE busy.account_id=jobs.account_id AND busy.state='running'))
+	SELECT id FROM (SELECT *,row_number() OVER(PARTITION BY account_id ORDER BY priority,due_at,id) AS turn FROM ready)
+	WHERE turn=1 ORDER BY priority,due_at LIMIT 50`, time.Now().UTC().Add(-2*time.Minute).Format(time.RFC3339), nowISO())
 	if err != nil {
 		return nil, err
 	}

@@ -9,10 +9,13 @@ const num = { type: "integer", minimum: 0 }
 const key = { ...text, pattern: "^[A-Za-z0-9_][A-Za-z0-9_.:-]{0,255}$" }
 const alias = { ...text, pattern: "^[a-zA-Z0-9_][a-zA-Z0-9_-]{0,47}$" }
 const choice = (...values) => ({ ...text, enum: values })
-const selected = array(object({ postId: key, assetIds: array(key, { minItems: 1 }) }, ["postId"]), {
-  minItems: 1,
-  maxItems: 200,
-})
+const selected = array(
+  object({ postId: key, assetIds: array(key, { minItems: 1 }), proof: text }, ["postId"]),
+  {
+    minItems: 1,
+    maxItems: 200,
+  }
+)
 const limits = {
   posts: num,
   assets: num,
@@ -120,22 +123,75 @@ export const business = businessTools({
         limits: get("accounts/:id/limits", "读取账号传输限额及用量。"),
         list_roots: get("roots", "列出归档根目录。"),
         list_subscriptions: get("subscriptions", "列出订阅、来源、版本。"),
-        list_posts: get("posts", "筛选作品，before 续页。", {
-          sourceId: text,
-          state: text,
-          q: text,
-          before: text,
-          limit: num,
-        }),
+        list_posts: get(
+          "posts",
+          "筛选作品，before 续页。feed=stable 暂存新动态，返回 newCount 和 through。opened 查看本次新增。",
+          {
+            batchId: key,
+            jobId: key,
+            sourceId: text,
+            feed: choice("stable"),
+            opened: key,
+            state: text,
+            q: text,
+            before: text,
+            limit: num,
+          }
+        ),
+        archives: get(
+          "archives",
+          "按最近保存时间查本地归档，state 可选 saved、partial、review，before 续页。",
+          {
+            rootId: key,
+            platform: text,
+            kind: text,
+            state: text,
+            q: text,
+            before: text,
+            limit: num,
+          }
+        ),
+        preview_download: post(
+          "posts/download/preview",
+          "只读核对所选作品、实际目录和可用账号。仅提交 ready 项，逐项沿用 proof。",
+          { rootId: key, items: selected },
+          ["items"]
+        ),
+        preview_favorites: post(
+          "accounts/:id/favorites/download/preview",
+          "只读核对收藏下载。仅提交 ready 项，逐项沿用 proof。",
+          { rootId: key, items: selected },
+          ["items"]
+        ),
         get_post: get("posts/:id", "作品详情和附件。"),
         thumbnail: get("posts/:id/thumbnail/:asset", "查看指定附件缩略图。", {
           favoriteAccount: key,
         }),
         favorites: get("accounts/:id/favorites", "分页列出账号收藏。", {
+          q: text,
           offset: num,
-          filter: choice("pending", "done", "removed"),
+          filter: choice("pending", "done", "remaining", "saved", "removed"),
         }),
-        list_jobs: get("jobs", "分页查询任务及数量。", { limit: num, filter: text, offset: num }),
+        list_batches: get(
+          "batches",
+          "按批次查进度，可按作品、订阅或账号定位。未限定范围时返回共用故障及恢复标识。",
+          {
+            batchId: key,
+            postId: key,
+            subscriptionId: key,
+            accountId: key,
+            filter: choice("all", "active", "attention", "done"),
+            limit: num,
+            offset: num,
+          }
+        ),
+        list_jobs: get("jobs", "分页查询任务及数量。", {
+          batchId: key,
+          postId: key,
+          limit: num,
+          filter: text,
+          offset: num,
+        }),
       },
     ],
     sources: [
@@ -156,7 +212,7 @@ export const business = businessTools({
       {
         save_subscription: post(
           "subscriptions",
-          "新增或更新订阅。先解析作者，归档或首次下载需 rootId，修改时提供 id、expectedRevision，since 使用 YYYY-MM-DD。",
+          "新增或更新订阅。先解析作者，归档或首次下载需 rootId，initialDownload 可选 list 或 list_since 仅记录历史，修改时提供 id、expectedRevision，since 使用 YYYY-MM-DD。",
           {
             id: key,
             expectedRevision: revision,
@@ -168,7 +224,7 @@ export const business = businessTools({
             rootId: key,
             mode: choice("archive", "record_only"),
             intervalMinutes: num,
-            initialDownload: choice("none", "all", "since"),
+            initialDownload: choice("none", "all", "since", "list", "list_since"),
             since: text,
             includeImages: flag,
             includeVideos: flag,
@@ -184,6 +240,12 @@ export const business = businessTools({
           ["action"]
         ),
         sync: post("subscriptions/:id/sync", "立即同步订阅，可能触发归档。"),
+        open_feed: post(
+          "posts/read",
+          "按 list_posts 返回的 through 和同一 sourceId 打开新增动态，返回 opened。省略 sourceId 将标记全部作者。",
+          { sourceId: text, through: { type: "integer", minimum: 1 } },
+          ["through"]
+        ),
         browse: post(
           "subscriptions/:id/browse",
           "浏览并记录历史作品，restart=1 从头开始。",
@@ -191,9 +253,15 @@ export const business = businessTools({
           [],
           ["restart"]
         ),
+        sync_favorite_batch: post(
+          "favorites/sync",
+          "将所选本人账号的历史收藏同步加入同一批次，不下载附件。",
+          { accountIds: array(key, { minItems: 1, maxItems: 200 }) },
+          ["accountIds"]
+        ),
         sync_favorites: post(
           "accounts/:id/favorites/sync",
-          "同步收藏，all 全量或 older 继续历史。",
+          "默认同步最新收藏，保留历史续读位置。all 从头同步全部，older 继续历史。",
           { all: flag, older: flag }
         ),
       },
@@ -217,21 +285,26 @@ export const business = businessTools({
       {
         download: post(
           "posts/download",
-          "下载所选作品，省略 assetIds 表示全部附件。",
-          { items: selected },
+          "下载所选作品。rootId 仅用于新归档，省略 assetIds 表示全部附件。",
+          { rootId: key, items: selected },
           ["items"]
         ),
         download_favorites: post(
           "accounts/:id/favorites/download",
           "下载收藏到指定归档根目录。",
           { rootId: key, items: selected },
-          ["rootId", "items"]
+          ["items"]
         ),
-        backfill: post("subscriptions/:id/backfill", "补采历史作品，日期格式 YYYY-MM-DD。", {
-          from: text,
-          to: text,
-          singleBatch: flag,
-        }),
+        backfill: post(
+          "subscriptions/:id/backfill",
+          "补采历史作品，日期格式 YYYY-MM-DD。recordOnly 为 true 只记录列表，省略则同时下载。",
+          {
+            from: text,
+            to: text,
+            singleBatch: flag,
+            recordOnly: flag,
+          }
+        ),
         retry_assets: post("posts/:id/retry-assets", "重试失败附件。"),
         check_archive: post("posts/:id/check-archive", "核对作品归档并更新状态。"),
       },
@@ -242,10 +315,10 @@ export const business = businessTools({
       {
         open_media: post(
           "posts/:id/open-media",
-          "在本机打开作品或指定附件。",
-          { assetId: key },
+          "在本机打开作品或指定附件。folder=1 打开普通归档目录。",
+          { assetId: key, folder: choice("1") },
           [],
-          ["assetId"]
+          ["assetId", "folder"]
         ),
       },
     ],
@@ -258,6 +331,12 @@ export const business = businessTools({
       "write",
       "任务控制",
       {
+        control_batch: post(
+          "batches/control",
+          "按 batchId 暂停、继续或取消整批。recover 只传 issueId，核对后恢复受影响的任务，保留主动暂停项。",
+          { batchId: key, issueId: key, action: choice("pause", "resume", "cancel", "recover") },
+          ["action"]
+        ),
         control: post(
           "jobs/:id/control",
           "按当前状态暂停、恢复、取消、重试或核对任务。",

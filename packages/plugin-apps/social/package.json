@@ -379,12 +379,65 @@
           },
           {
             "name": "list_posts",
-            "description": "筛选作品，before 续页。",
+            "description": "筛选作品，before 续页。feed=stable 暂存新动态，返回 newCount 和 through。opened 查看本次新增。",
             "effect": "read",
             "inputSchema": {
               "type": "object",
               "properties": {
+                "batchId": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9_][A-Za-z0-9_.:-]{0,255}$"
+                },
+                "jobId": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9_][A-Za-z0-9_.:-]{0,255}$"
+                },
                 "sourceId": {
+                  "type": "string"
+                },
+                "feed": {
+                  "type": "string",
+                  "enum": [
+                    "stable"
+                  ]
+                },
+                "opened": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9_][A-Za-z0-9_.:-]{0,255}$"
+                },
+                "state": {
+                  "type": "string"
+                },
+                "q": {
+                  "type": "string"
+                },
+                "before": {
+                  "type": "string"
+                },
+                "limit": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              },
+              "required": [],
+              "additionalProperties": false
+            }
+          },
+          {
+            "name": "archives",
+            "description": "按最近保存时间查本地归档，state 可选 saved、partial、review，before 续页。",
+            "effect": "read",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "rootId": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9_][A-Za-z0-9_.:-]{0,255}$"
+                },
+                "platform": {
+                  "type": "string"
+                },
+                "kind": {
                   "type": "string"
                 },
                 "state": {
@@ -402,6 +455,113 @@
                 }
               },
               "required": [],
+              "additionalProperties": false
+            }
+          },
+          {
+            "name": "preview_download",
+            "description": "只读核对所选作品、实际目录和可用账号。仅提交 ready 项，逐项沿用 proof。",
+            "effect": "read",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "rootId": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9_][A-Za-z0-9_.:-]{0,255}$"
+                },
+                "items": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "postId": {
+                        "type": "string",
+                        "pattern": "^[A-Za-z0-9_][A-Za-z0-9_.:-]{0,255}$"
+                      },
+                      "assetIds": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "pattern": "^[A-Za-z0-9_][A-Za-z0-9_.:-]{0,255}$"
+                        },
+                        "minItems": 1
+                      },
+                      "proof": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "postId"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "minItems": 1,
+                  "maxItems": 200
+                },
+                "requestId": {
+                  "type": "string",
+                  "pattern": "^[a-zA-Z0-9_][a-zA-Z0-9_-]{0,47}$"
+                }
+              },
+              "required": [
+                "items"
+              ],
+              "additionalProperties": false
+            }
+          },
+          {
+            "name": "preview_favorites",
+            "description": "只读核对收藏下载。仅提交 ready 项，逐项沿用 proof。",
+            "effect": "read",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9_][A-Za-z0-9_.:-]{0,255}$"
+                },
+                "rootId": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9_][A-Za-z0-9_.:-]{0,255}$"
+                },
+                "items": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "postId": {
+                        "type": "string",
+                        "pattern": "^[A-Za-z0-9_][A-Za-z0-9_.:-]{0,255}$"
+                      },
+                      "assetIds": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "pattern": "^[A-Za-z0-9_][A-Za-z0-9_.:-]{0,255}$"
+                        },
+                        "minItems": 1
+                      },
+                      "proof": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "postId"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "minItems": 1,
+                  "maxItems": 200
+                },
+                "requestId": {
+                  "type": "string",
+                  "pattern": "^[a-zA-Z0-9_][a-zA-Z0-9_-]{0,47}$"
+                }
+              },
+              "required": [
+                "id",
+                "items"
+              ],
               "additionalProperties": false
             }
           },
@@ -461,6 +621,9 @@
                   "type": "string",
                   "pattern": "^[A-Za-z0-9_][A-Za-z0-9_.:-]{0,255}$"
                 },
+                "q": {
+                  "type": "string"
+                },
                 "offset": {
                   "type": "integer",
                   "minimum": 0
@@ -470,6 +633,8 @@
                   "enum": [
                     "pending",
                     "done",
+                    "remaining",
+                    "saved",
                     "removed"
                   ]
                 }
@@ -481,12 +646,65 @@
             }
           },
           {
+            "name": "list_batches",
+            "description": "按批次查进度，可按作品、订阅或账号定位。未限定范围时返回共用故障及恢复标识。",
+            "effect": "read",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "batchId": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9_][A-Za-z0-9_.:-]{0,255}$"
+                },
+                "postId": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9_][A-Za-z0-9_.:-]{0,255}$"
+                },
+                "subscriptionId": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9_][A-Za-z0-9_.:-]{0,255}$"
+                },
+                "accountId": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9_][A-Za-z0-9_.:-]{0,255}$"
+                },
+                "filter": {
+                  "type": "string",
+                  "enum": [
+                    "all",
+                    "active",
+                    "attention",
+                    "done"
+                  ]
+                },
+                "limit": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "offset": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              },
+              "required": [],
+              "additionalProperties": false
+            }
+          },
+          {
             "name": "list_jobs",
             "description": "分页查询任务及数量。",
             "effect": "read",
             "inputSchema": {
               "type": "object",
               "properties": {
+                "batchId": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9_][A-Za-z0-9_.:-]{0,255}$"
+                },
+                "postId": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9_][A-Za-z0-9_.:-]{0,255}$"
+                },
                 "limit": {
                   "type": "integer",
                   "minimum": 0
@@ -636,7 +854,7 @@
         "commands": [
           {
             "name": "save_subscription",
-            "description": "新增或更新订阅。先解析作者，归档或首次下载需 rootId，修改时提供 id、expectedRevision，since 使用 YYYY-MM-DD。",
+            "description": "新增或更新订阅。先解析作者，归档或首次下载需 rootId，initialDownload 可选 list 或 list_since 仅记录历史，修改时提供 id、expectedRevision，since 使用 YYYY-MM-DD。",
             "effect": "write",
             "inputSchema": {
               "type": "object",
@@ -685,7 +903,9 @@
                   "enum": [
                     "none",
                     "all",
-                    "since"
+                    "since",
+                    "list",
+                    "list_since"
                   ]
                 },
                 "since": {
@@ -771,6 +991,31 @@
             }
           },
           {
+            "name": "open_feed",
+            "description": "按 list_posts 返回的 through 和同一 sourceId 打开新增动态，返回 opened。省略 sourceId 将标记全部作者。",
+            "effect": "write",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "sourceId": {
+                  "type": "string"
+                },
+                "through": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "requestId": {
+                  "type": "string",
+                  "pattern": "^[a-zA-Z0-9_][a-zA-Z0-9_-]{0,47}$"
+                }
+              },
+              "required": [
+                "through"
+              ],
+              "additionalProperties": false
+            }
+          },
+          {
             "name": "browse",
             "description": "浏览并记录历史作品，restart=1 从头开始。",
             "effect": "write",
@@ -799,8 +1044,35 @@
             }
           },
           {
+            "name": "sync_favorite_batch",
+            "description": "将所选本人账号的历史收藏同步加入同一批次，不下载附件。",
+            "effect": "write",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "accountIds": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9_][A-Za-z0-9_.:-]{0,255}$"
+                  },
+                  "minItems": 1,
+                  "maxItems": 200
+                },
+                "requestId": {
+                  "type": "string",
+                  "pattern": "^[a-zA-Z0-9_][a-zA-Z0-9_-]{0,47}$"
+                }
+              },
+              "required": [
+                "accountIds"
+              ],
+              "additionalProperties": false
+            }
+          },
+          {
             "name": "sync_favorites",
-            "description": "同步收藏，all 全量或 older 继续历史。",
+            "description": "默认同步最新收藏，保留历史续读位置。all 从头同步全部，older 继续历史。",
             "effect": "write",
             "inputSchema": {
               "type": "object",
@@ -879,11 +1151,15 @@
           },
           {
             "name": "download",
-            "description": "下载所选作品，省略 assetIds 表示全部附件。",
+            "description": "下载所选作品。rootId 仅用于新归档，省略 assetIds 表示全部附件。",
             "effect": "write",
             "inputSchema": {
               "type": "object",
               "properties": {
+                "rootId": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9_][A-Za-z0-9_.:-]{0,255}$"
+                },
                 "items": {
                   "type": "array",
                   "items": {
@@ -900,6 +1176,9 @@
                           "pattern": "^[A-Za-z0-9_][A-Za-z0-9_.:-]{0,255}$"
                         },
                         "minItems": 1
+                      },
+                      "proof": {
+                        "type": "string"
                       }
                     },
                     "required": [
@@ -952,6 +1231,9 @@
                           "pattern": "^[A-Za-z0-9_][A-Za-z0-9_.:-]{0,255}$"
                         },
                         "minItems": 1
+                      },
+                      "proof": {
+                        "type": "string"
                       }
                     },
                     "required": [
@@ -969,7 +1251,6 @@
               },
               "required": [
                 "id",
-                "rootId",
                 "items"
               ],
               "additionalProperties": false
@@ -977,7 +1258,7 @@
           },
           {
             "name": "backfill",
-            "description": "补采历史作品，日期格式 YYYY-MM-DD。",
+            "description": "补采历史作品，日期格式 YYYY-MM-DD。recordOnly 为 true 只记录列表，省略则同时下载。",
             "effect": "write",
             "inputSchema": {
               "type": "object",
@@ -993,6 +1274,9 @@
                   "type": "string"
                 },
                 "singleBatch": {
+                  "type": "boolean"
+                },
+                "recordOnly": {
                   "type": "boolean"
                 },
                 "requestId": {
@@ -1052,7 +1336,7 @@
           },
           {
             "name": "open_media",
-            "description": "在本机打开作品或指定附件。",
+            "description": "在本机打开作品或指定附件。folder=1 打开普通归档目录。",
             "effect": "write",
             "inputSchema": {
               "type": "object",
@@ -1064,6 +1348,12 @@
                 "assetId": {
                   "type": "string",
                   "pattern": "^[A-Za-z0-9_][A-Za-z0-9_.:-]{0,255}$"
+                },
+                "folder": {
+                  "type": "string",
+                  "enum": [
+                    "1"
+                  ]
                 },
                 "requestId": {
                   "type": "string",
@@ -1093,6 +1383,41 @@
               },
               "required": [
                 "path"
+              ],
+              "additionalProperties": false
+            }
+          },
+          {
+            "name": "control_batch",
+            "description": "按 batchId 暂停、继续或取消整批。recover 只传 issueId，核对后恢复受影响的任务，保留主动暂停项。",
+            "effect": "write",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "batchId": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9_][A-Za-z0-9_.:-]{0,255}$"
+                },
+                "issueId": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9_][A-Za-z0-9_.:-]{0,255}$"
+                },
+                "action": {
+                  "type": "string",
+                  "enum": [
+                    "pause",
+                    "resume",
+                    "cancel",
+                    "recover"
+                  ]
+                },
+                "requestId": {
+                  "type": "string",
+                  "pattern": "^[a-zA-Z0-9_][a-zA-Z0-9_-]{0,47}$"
+                }
+              },
+              "required": [
+                "action"
               ],
               "additionalProperties": false
             }

@@ -39,28 +39,45 @@ func (s *Store) FavoritePosition(ctx context.Context, id string) (int, string, e
 	return next, at, e
 }
 
-// Posts are idempotent. Advance both cursors only after the entire page was persisted.
-func (s *Store) FinishFavorites(ctx context.Context, j Job, c Checkpoint) error {
-	raw, e := json.Marshal(c)
-	if e != nil {
-		return e
+// Refreshing the head can seed the first continuation, never rewind an existing one.
+func finishFavorites(ctx context.Context, tx *sql.Tx, j Job, c Checkpoint) error {
+	now := nowISO()
+	var exists bool
+	if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM favorite_pages WHERE account_id=?)", j.AccountID).Scan(&exists); err != nil {
+		return err
 	}
-	tx, e := s.db.BeginTx(ctx, nil)
-	if e != nil {
-		return e
+	if c.LatestFavorites && exists {
+		_, err := tx.ExecContext(ctx, "UPDATE favorite_pages SET synced=? WHERE account_id=?", now, j.AccountID)
+		return err
 	}
-	defer tx.Rollback()
-	res, e := tx.ExecContext(ctx, "UPDATE transfers SET checkpoint=? WHERE job_id=? AND EXISTS(SELECT 1 FROM jobs WHERE id=? AND state='running')", string(raw), j.ID, j.ID)
-	if e != nil {
-		return e
+	var latest string
+	if c.LatestFavorites || c.AllFavorites && c.Completed <= 1 || !exists {
+		latest = now
 	}
-	if n, _ := res.RowsAffected(); n != 1 {
-		return context.Canceled
+	if _, err := tx.ExecContext(ctx, `INSERT INTO favorite_pages VALUES(?,?,?) ON CONFLICT(account_id) DO UPDATE SET next=excluded.next,
+ synced=CASE WHEN excluded.synced!='' THEN excluded.synced ELSE favorite_pages.synced END`, j.AccountID, c.Next, latest); err != nil {
+		return err
 	}
-	if _, e = tx.ExecContext(ctx, "INSERT INTO favorite_pages VALUES(?,?,?) ON CONFLICT(account_id) DO UPDATE SET next=excluded.next,synced=excluded.synced", j.AccountID, c.Next, nowISO()); e != nil {
-		return e
+	hashes, err := json.Marshal(c.FavoriteHistory)
+	if err != nil {
+		return err
 	}
-	return tx.Commit()
+	_, err = tx.ExecContext(ctx, `INSERT INTO favorite_history VALUES(?,?,?,?) ON CONFLICT(account_id) DO UPDATE SET
+ cursor=excluded.cursor,fingerprints=excluded.fingerprints,updated_at=excluded.updated_at`, j.AccountID, c.FavoriteCursor, string(hashes), now)
+	return err
+}
+
+func (s *Store) LoadFavoriteHistory(ctx context.Context, id string, c *Checkpoint) error {
+	var hashes string
+	err := s.db.QueryRowContext(ctx, `SELECT next,coalesce(cursor,''),coalesce(fingerprints,'[]') FROM favorite_pages LEFT JOIN favorite_history USING(account_id) WHERE account_id=?`, id).Scan(&c.Next, &c.FavoriteCursor, &hashes)
+	if err == sql.ErrNoRows {
+		c.Next = 1
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return json.Unmarshal([]byte(hashes), &c.FavoriteHistory)
 }
 func (s *Store) HasFavorite(ctx context.Context, id, post string) (bool, error) {
 	var yes bool
@@ -80,9 +97,12 @@ func (s *Store) RemoveFavorite(ctx context.Context, id, post string) error {
 	if _, e = tx.ExecContext(ctx, "UPDATE favorite_pages SET next=max(1,next-1) WHERE account_id=? AND next>0", id); e != nil {
 		return e
 	}
+	if _, e = tx.ExecContext(ctx, "DELETE FROM favorite_history WHERE account_id=?", id); e != nil {
+		return e
+	}
 	return tx.Commit()
 }
-func (s *Store) Favorites(ctx context.Context, id, filter string, offset int) (FavoritePage, error) {
+func (s *Store) Favorites(ctx context.Context, id, filter string, offset int, keyword string) (FavoritePage, error) {
 	page := FavoritePage{Posts: []Post{}}
 	var err error
 	page.Next, page.Synced, err = s.FavoritePosition(ctx, id)
@@ -91,6 +111,10 @@ func (s *Store) Favorites(ctx context.Context, id, filter string, offset int) (F
 	}
 	where := " FROM favorites f JOIN posts p ON f.post_id=p.id WHERE f.account_id=? AND f.removed=0"
 	switch filter {
+	case "remaining":
+		where += " AND EXISTS(SELECT 1 FROM assets WHERE post_id=p.id AND state!='done')"
+	case "saved":
+		where += " AND EXISTS(SELECT 1 FROM assets WHERE post_id=p.id AND state='done') AND NOT EXISTS(SELECT 1 FROM assets WHERE post_id=p.id AND state!='done')"
 	case "pending":
 		where += " AND EXISTS(SELECT 1 FROM assets WHERE post_id=p.id) AND (p.manifest_state!='complete' OR EXISTS(SELECT 1 FROM assets WHERE post_id=p.id AND state!='done'))"
 	case "done":
@@ -98,10 +122,16 @@ func (s *Store) Favorites(ctx context.Context, id, filter string, offset int) (F
 	case "removed":
 		where = " FROM favorites f JOIN posts p ON f.post_id=p.id WHERE f.account_id=? AND f.removed=1"
 	}
-	if err = s.db.QueryRowContext(ctx, "SELECT COUNT(*)"+where, id).Scan(&page.Total); err != nil {
+	args := []any{id}
+	if keyword != "" {
+		like := "%" + keyword + "%"
+		where += " AND (p.title LIKE ? OR p.text LIKE ? OR p.author_name LIKE ? OR p.remote_post_id LIKE ?)"
+		args = append(args, like, like, like, like)
+	}
+	if err = s.db.QueryRowContext(ctx, "SELECT COUNT(*)"+where, args...).Scan(&page.Total); err != nil {
 		return page, err
 	}
-	rows, err := s.db.QueryContext(ctx, "SELECT f.post_id"+where+" ORDER BY f.position,f.rowid DESC LIMIT 20 OFFSET ?", id, offset)
+	rows, err := s.db.QueryContext(ctx, "SELECT f.post_id"+where+" ORDER BY f.position,f.rowid DESC LIMIT 20 OFFSET ?", append(args, offset)...)
 	if err != nil {
 		return page, err
 	}
@@ -129,9 +159,26 @@ func (s *Store) Favorites(ctx context.Context, id, filter string, offset int) (F
 	return page, nil
 }
 
-// A scheduled list sync still needs the engine between batches.
-func (s *Store) WaitingFavorites(ctx context.Context) (int, error) {
+// Keep the scoped engine alive between scheduled turns.
+func (s *Store) WaitingTransfers(ctx context.Context) (int, error) {
 	var n int
-	e := s.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM jobs WHERE kind='sync_favorites' AND state IN ('queued','waiting')").Scan(&n)
+	e := s.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM jobs JOIN transfers ON job_id=id WHERE state IN ('queued','waiting')").Scan(&n)
 	return n, e
+}
+
+func (s *Store) FavoriteAccounts(ctx context.Context, postID string) ([]string, error) {
+	rows, err := s.db.QueryContext(ctx, "SELECT account_id FROM favorites WHERE post_id=? AND removed=0", postID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var ids []string
+	for rows.Next() {
+		var id string
+		if e := rows.Scan(&id); e != nil {
+			return nil, e
+		}
+		ids = append(ids, id)
+	}
+	return ids, rows.Err()
 }
