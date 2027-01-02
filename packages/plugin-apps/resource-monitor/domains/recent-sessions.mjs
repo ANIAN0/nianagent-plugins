@@ -236,7 +236,11 @@ export function createRecentSessionsDomain({ host, bubbles, reportFailure, isClo
       if (typeof sessionId !== "string" || !SESSION_ID_RE.test(sessionId)) {
         throw new Error("会话标识无效。")
       }
-      await host.overlayPanel("session.open", { id: sessionId })
+      await host.overlayPanel("page.open", {
+        capability: "sessions.observe",
+        pageId: "workbench",
+        context: { sessionId },
+      })
       if (bubbleId) bubbles.dismiss(bubbleId)
     } catch (error) {
       reportFailure(error)

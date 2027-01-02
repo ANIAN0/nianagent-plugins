@@ -3,7 +3,6 @@ import { deployArgs } from "./workbench-deploy.mjs";
 import { spawnSync } from "node:child_process";
 import { cp, lstat, mkdir, mkdtemp, realpath, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from "node:path";
-import { USER_VERSION } from "./src/server/notes/schema.mjs";
 import { portableLauncher, portableServerFiles } from "./portable-launcher.mjs";
 
 const app = import.meta.dirname;
@@ -141,6 +140,11 @@ try {
     });
   } else {
     const sourceManifest = JSON.parse(await readFile(join(import.meta.dirname, "package.json"), "utf8")).moon;
+    const service = sourceManifest.services.workbench;
+    await cp(join(app, "inspect.mjs"), join(payload, service.inspect));
+    await cp(join(app, "src/server/notes/schema.mjs"), join(payload, "src/server/notes/schema.mjs"));
+    if ((await readFile(join(runtime, ".next/BUILD_ID"), "utf8")).trim() !== buildId)
+      throw new Error("工作台构建标识与发布目录不一致。");
     const metadata = {
       name: id,
       version,
@@ -148,10 +152,6 @@ try {
       moon: {
         ...sourceManifest,
         buildId,
-        dataSchemaVersion: USER_VERSION,
-        writableDataRange: [USER_VERSION, USER_VERSION],
-        readableDataRange: [USER_VERSION, USER_VERSION],
-        services: { workbench: { protocol: 1, entry: "app/server.js" } },
       },
     };
     await writeFile(join(payload, "package.json"), JSON.stringify(metadata, null, 2));

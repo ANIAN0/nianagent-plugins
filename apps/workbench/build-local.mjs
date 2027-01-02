@@ -146,7 +146,8 @@ async function intact(id) {
   try {
     return (
       (await readFile(join(dir, "app/.next/BUILD_ID"), "utf8")).trim() === id &&
-      (await lstat(join(dir, "app/server.js"))).isFile()
+      (await lstat(join(dir, manifest.moon.services.workbench.entry))).isFile() &&
+      (await lstat(join(dir, manifest.moon.services.workbench.inspect))).isFile()
     );
   } catch (error) {
     if (error.code === "ENOENT") return false;

@@ -1,23 +1,8 @@
+import { decodeMoonContext } from "@/server/page-context"
 import { SkillLibrary } from "@/skills/library-page"
 import { SkillWorkbench } from "@/skills/skill-workbench"
 
 export const metadata = { title: "Skill 工作台 · Moon" }
-
-function decodeMoonContext(
-  raw: string | string[] | undefined
-): Record<string, unknown> | null {
-  if (typeof raw !== "string" || !raw.trim()) return null
-  try {
-    const parsed = JSON.parse(
-      Buffer.from(raw, "base64url").toString("utf8")
-    ) as unknown
-    return parsed && typeof parsed === "object" && !Array.isArray(parsed)
-      ? (parsed as Record<string, unknown>)
-      : null
-  } catch {
-    return null
-  }
-}
 
 export default async function SkillsPage({
   searchParams,

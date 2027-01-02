@@ -56,7 +56,20 @@
     "id": "moon-workbench",
     "hostRange": "^1",
     "schemaVersion": 2,
-    "minHostVersion": "0.3.21",
+    "minHostVersion": "0.3.29",
+    "requires": { "host": { "service.shared": "^2" } },
+    "services": {
+      "workbench": {
+        "protocol": 2,
+        "entry": "app/server.js",
+        "inspect": "inspect.mjs",
+        "stores": {
+          "notes": "notes-workbench",
+          "skills": "skill-workbench",
+          "sessions": "session-workbench"
+        }
+      }
+    },
     "name": "Next.js 工作台",
     "version": "0.3.3",
     "ui": {

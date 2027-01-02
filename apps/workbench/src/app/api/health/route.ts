@@ -1,6 +1,7 @@
 import { createHmac } from "node:crypto"
 import manifest from "../../../../package.json"
 import { NextResponse } from "next/server"
+import { inspectStores } from "@/server/notes/schema.mjs"
 import { getSharedCore } from "@/server/core"
 import { moduleForPath, workbenchModules } from "@/server/workbench-modules"
 import { activeWorkbenchWrites } from "@/server/workbench-requests"
@@ -20,10 +21,11 @@ export async function GET(request: Request) {
       : undefined
     return NextResponse.json({
       ok: true,
-      skillManagementVersion: 1,
+      stores: manifest.moon.services.workbench.stores,
+      ...(identity && { data: await inspectStores(core.dataDirs) }),
       projectDataRoot: core.projectDataRoot,
       app: "moon-workbench",
-      protocol: 1,
+      protocol: manifest.moon.services.workbench.protocol,
       modules: workbenchModules.map(({ id }) => id),
       ...activeWorkbenchWrites(workbenchModules, moduleForPath),
       developmentId: identity,
