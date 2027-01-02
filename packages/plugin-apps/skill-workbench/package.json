@@ -4541,6 +4541,18 @@
       "repository": "https://github.com/ANIAN0/nianagent-plugins/tree/main/packages/plugin-apps/skill-workbench"
     },
     "capabilities": {
+      "provides": [
+        {
+          "capability": "skill.library",
+          "operations": {
+            "listProjectSkills": "listProjectSkills",
+            "listInstallations": "listInstallations",
+            "previewInstall": "previewInstall",
+            "applyInstall": "applyInstall",
+            "installResult": "installResult"
+          }
+        }
+      ],
       "backend": [
         "workbench.host"
       ]

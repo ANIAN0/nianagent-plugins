@@ -43,43 +43,12 @@ export async function activate(host) {
   const agents = createAgentsService(host, ensureOpen)
 
   async function skills(operation, payload, signal) {
-    if (typeof host.intents?.dispatch === "function") {
-      const dispatched = await host.intents.dispatch(
-        {
-          capability: "skill.library",
-          action: operation,
-          payload,
-        },
-        signal
-      )
-      if (!dispatched?.ok) {
-        if (dispatched?.status === "provider_disabled") {
-          throw new Error("请在「插件 → Skill 工作台」启用后重试。")
-        }
-        throw new Error(
-          dispatched?.message || "未找到提供 skill.library 能力的插件。"
-        )
-      }
-      const data = dispatched.data
-      return data && typeof data === "object" && Object.hasOwn(data, "value")
-        ? data.value
-        : data
-    }
-    let response
-    try {
-      response = await host.dispatch(
-        "pluginCall",
-        { id: "skill-workbench", operation, payload: JSON.stringify(payload) },
-        signal
-      )
-    } catch (error) {
-      if (error.message === "请先启用插件。")
-        throw new Error("请在「插件 → Skill 工作台」启用后重试。", {
-          cause: error,
-        })
-      throw error
-    }
-    return JSON.parse(response.payload).value
+    const result = await host.intents.dispatch(
+      { capability: "skill.library", action: operation, payload },
+      signal
+    )
+    if (!result.ok) throw new Error(result.message)
+    return result.data.value
   }
 
   const mcpChanges = createMcpChanges(host, project)

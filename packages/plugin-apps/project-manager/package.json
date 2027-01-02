@@ -5713,6 +5713,7 @@
       "category": "workspace",
       "repository": "https://github.com/ANIAN0/nianagent-plugins/tree/main/packages/plugin-apps/project-manager"
     },
+    "requires": { "host": { "intents.dispatch": "^1" } },
     "capabilities": {
       "backend": [
         "processes",
@@ -5721,9 +5722,6 @@
         "projects.write",
         "workspaces.pickDirectory",
         "mcp.manage"
-      ],
-      "interPluginCall": [
-        "skill-workbench"
       ],
       "consumes": [
         "skill.library"
