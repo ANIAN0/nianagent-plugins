@@ -1,3 +1,4 @@
+import { createServiceLifecycle } from "@moon/plugin-app-kit/service.mjs";
 import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -87,7 +88,6 @@ export async function activate(host) {
   let closed = false,
     frozen = false,
     daemon,
-    starting,
     management,
     control,
     job = null,
@@ -262,6 +262,11 @@ export async function activate(host) {
               : business),
     };
   };
+  const daemonService = createServiceLifecycle({
+    ownership: "managed",
+    start: ({ info, explicit }) => launch(info, explicit),
+    stop: () => daemon.stop(),
+  });
   const ensure = async (info, explicit = false) => {
     if (closed) throw new Error("OpenCLI插件已停用。");
     runnable(info);
@@ -271,48 +276,46 @@ export async function activate(host) {
         throw new Error("后台与安装版本不一致，请在详情中停止并重新启动后台。");
       return live;
     }
-    if (starting) return starting;
+    if (daemonService.pending) return daemonService.pending.ready;
     if (await occupied()) {
-      if (starting) return starting;
+      if (daemonService.pending) return daemonService.pending.ready;
       throw new Error("19825由无法识别的程序占用，未替换或停止它。");
     }
-    if (starting) return starting;
-    starting = (async () => {
-      if (!info.daemonPath) throw new Error("当前官方包缺少可用后台入口，请修复或升级安装。");
-      const child = await host.processes.supervise({
-        name: "daemon",
-        binary: info.nodePath,
-        args: [info.daemonPath],
-        cwd: host.directory,
-        requireManaged: true,
-        onQuiesce: "keep",
-      });
-      child.stdout.resume();
-      daemon = child;
-      explicitDaemonPid = undefined;
-      try {
-        const deadline = Date.now() + 6000;
-        while (Date.now() < deadline && child.state === "running" && !closed) {
-          const current = await status();
-          if (current) {
-            if (current.pid !== child.pid || current.daemonVersion !== info.version)
-              throw new Error("实际后台与本次官方程序不一致，未接管其他进程。");
-            if (explicit) explicitDaemonPid = current.pid;
-            return current;
-          }
-          await pause(100);
-        }
-        throw new Error("官方OpenCLI后台未能实际启动。");
-      } catch (error) {
-        await child.stop();
-        await bounded(child.done, 10000, "自身后台回收未确认。");
-        throw error;
-      }
-    })().finally(() => {
-      starting = undefined;
-    });
-    return starting;
+    if (daemonService.pending) return daemonService.pending.ready;
+    return daemonService.start({ info, explicit }).ready;
   };
+  async function launch(info, explicit) {
+    if (!info.daemonPath) throw new Error("当前官方包缺少可用后台入口，请修复或升级安装。");
+    const child = await host.processes.supervise({
+      name: "daemon",
+      binary: info.nodePath,
+      args: [info.daemonPath],
+      cwd: host.directory,
+      requireManaged: true,
+      onQuiesce: "keep",
+    });
+    child.stdout.resume();
+    daemon = child;
+    explicitDaemonPid = undefined;
+    try {
+      const deadline = Date.now() + 6000;
+      while (Date.now() < deadline && child.state === "running" && !closed) {
+        const current = await status();
+        if (current) {
+          if (current.pid !== child.pid || current.daemonVersion !== info.version)
+            throw new Error("实际后台与本次官方程序不一致，未接管其他进程。");
+          if (explicit) explicitDaemonPid = current.pid;
+          return current;
+        }
+        await pause(100);
+      }
+      throw new Error("官方OpenCLI后台未能实际启动。");
+    } catch (error) {
+      await child.stop();
+      await bounded(child.done, 10000, "自身后台回收未确认。");
+      throw error;
+    }
+  }
   async function releaseOwned(session, resource, live, releaseDeadline, signal, retry = false) {
     if (!resource || used.get(session) !== resource) return;
     try {
@@ -787,7 +790,7 @@ export async function activate(host) {
       const deadline = Date.now() + 3600;
       const remaining = (reserve = 850) => Math.max(1, deadline - Date.now() - reserve);
       try {
-        const active = [...tools, ...queues.values(), management, starting].filter(Boolean);
+        const active = [...tools, ...queues.values(), management, daemonService.pending?.ready].filter(Boolean);
         await bounded(
           Promise.allSettled(active),
           Math.min(1200, remaining()),
@@ -807,7 +810,7 @@ export async function activate(host) {
       } finally {
         if (daemon && daemon.state === "running") {
           try {
-            await bounded(daemon.stop(), remaining(0), "自身后台停止未确认。");
+            await bounded(daemonService.stop(), remaining(0), "自身后台停止未确认。");
             await bounded(daemon.done, remaining(0), "自身后台保护器回收未确认。");
           } catch (error) {
             failures.push(error);

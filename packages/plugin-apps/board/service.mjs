@@ -1,3 +1,4 @@
+import { createServiceLifecycle } from "@moon/plugin-app-kit/service.mjs";
 import { createHash } from "node:crypto";
 import { createConnection } from "node:net";
 import { join } from "node:path";
@@ -36,7 +37,11 @@ export function boardService(host, config, { onStateChange } = {}) {
   const directory = external ? "" : join(host.directory, "instances", key);
   const origin = "http://127.0.0.1:" + port;
   const url = origin + "/api/board";
-  let child, starting, lastExitDetail = "";
+  let child, lastExitDetail = "";
+  const lifecycle = createServiceLifecycle({
+    ownership: external ? "external" : "managed",
+    start: launch, connect: identify, stop,
+  });
 
   async function identify(info, signal, input = {}) {
     const me = await invoke(host, info, url, config, "whoami", input, signal);
@@ -111,13 +116,9 @@ export function boardService(host, config, { onStateChange } = {}) {
 
   async function ensure(info, signal) {
     if (!info.version) throw new Error("尚未安装官方 Board，请先在「插件详情与设置」中安装。");
-    while (starting || !child) {
+    while (lifecycle.pending || !child) {
       signal.throwIfAborted();
-      if (!starting) {
-        const ready = external ? identify(info, signal) : launch(info, signal);
-        starting = { signal, ready: ready.finally(() => { starting = undefined; }) };
-      }
-      const attempt = starting;
+      const attempt = lifecycle.start(info, signal);
       try {
         await attempt.ready;
       } catch (error) {
@@ -139,8 +140,8 @@ export function boardService(host, config, { onStateChange } = {}) {
     });
     if (connect) {
       if (await ensure(info, signal)) return describe("running", "", true);
-    } else if (starting) {
-      await starting.ready;
+    } else if (lifecycle.pending) {
+      await lifecycle.pending.ready;
     } else if (!child) {
       if (!info.version) return describe("missing");
       if (!(await listening(port))) {
@@ -162,7 +163,7 @@ export function boardService(host, config, { onStateChange } = {}) {
 
   return {
     status,
-    stop,
+    stop: lifecycle.stop,
     isRunning: () => Boolean(child),
     async requireIdle() {
       if (child || await listening(port))
