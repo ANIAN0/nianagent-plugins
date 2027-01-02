@@ -49,13 +49,18 @@ test("同名 MCP 按来源预览，拒绝过期版本，落盘保留变量引用
 
 test("翻译历史默认开启，串行写入，清空后不回填旧请求", async t => {
   const data = new Map([["preferences.json",{provider:"deeplx",deeplxUrl:"http://127.0.0.1/translate",fallbackToFree:false}]]);
-  const plugin=await activate({storage:{
-    readJson:async(k,d)=>data.get(k)??d,
-    writeJson:async(k,v)=>data.set(k,v)
-  },secrets:{
-    getGroup:async id=>data.get("secret:"+id)??{},
-    setGroup:async(id,value)=>data.set("secret:"+id,value)
-  }});
+  const plugin=await activate({
+    onDesktopInput: () => () => {},
+    scope: { onDispose: (dispose) => t.after(dispose) },
+    storage: {
+      readJson:async(k,d)=>data.get(k)??d,
+      writeJson:async(k,v)=>data.set(k,v)
+    },
+    secrets: {
+      getGroup:async id=>data.get("secret:"+id)??{},
+      setGroup:async(id,value)=>data.set("secret:"+id,value)
+    },
+  });
   t.after(()=>plugin.close());
   const o=plugin.operations;
   const translate=text=>o.testTranslate.execute({text});
