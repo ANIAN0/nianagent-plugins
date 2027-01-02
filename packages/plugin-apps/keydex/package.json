@@ -35,26 +35,19 @@
           "title": "请求超时（秒）",
           "minimum": 5,
           "maximum": 120
-        },
-        "readOnly": {
-          "type": "boolean",
-          "title": "只读模式",
-          "description": "开启后拒绝所有创建、修改、状态流转、评论及其他写入接口调用。"
         }
       },
       "required": [
         "installDir",
         "baseUrl",
-        "timeoutSeconds",
-        "readOnly"
+        "timeoutSeconds"
       ],
       "additionalProperties": false
     },
     "defaultConfiguration": {
       "installDir": "D:\\tool\\Keydex",
       "baseUrl": "",
-      "timeoutSeconds": 30,
-      "readOnly": false
+      "timeoutSeconds": 30
     },
     "contributions": {
       "pages": [
@@ -106,10 +99,6 @@
                   "minimum": 5,
                   "maximum": 120
                 },
-                "readOnly": {
-                  "type": "boolean",
-                  "description": "是否处于只读模式"
-                },
                 "connection": {
                   "type": "object",
                   "properties": {
@@ -276,10 +265,6 @@
                           ],
                           "additionalProperties": false
                         }
-                      },
-                      "enabled": {
-                        "type": "boolean",
-                        "description": "当前模式下是否允许执行"
                       }
                     },
                     "required": [
@@ -287,8 +272,7 @@
                       "description",
                       "effect",
                       "destructive",
-                      "commands",
-                      "enabled"
+                      "commands"
                     ],
                     "additionalProperties": false
                   },
@@ -299,7 +283,6 @@
                 "installDir",
                 "baseUrl",
                 "timeoutSeconds",
-                "readOnly",
                 "connection",
                 "tools"
               ],
@@ -331,10 +314,6 @@
                   "minimum": 5,
                   "maximum": 120
                 },
-                "readOnly": {
-                  "type": "boolean",
-                  "description": "是否处于只读模式"
-                },
                 "connection": {
                   "type": "object",
                   "properties": {
@@ -501,10 +480,6 @@
                           ],
                           "additionalProperties": false
                         }
-                      },
-                      "enabled": {
-                        "type": "boolean",
-                        "description": "当前模式下是否允许执行"
                       }
                     },
                     "required": [
@@ -512,8 +487,7 @@
                       "description",
                       "effect",
                       "destructive",
-                      "commands",
-                      "enabled"
+                      "commands"
                     ],
                     "additionalProperties": false
                   },
@@ -524,7 +498,6 @@
                 "installDir",
                 "baseUrl",
                 "timeoutSeconds",
-                "readOnly",
                 "connection",
                 "tools"
               ],
@@ -1835,7 +1808,7 @@
           },
           {
             "name": "api_write",
-            "description": "调用 Keydex 本地写入 HTTP 接口（用于专用工具未覆盖的写入/变更操作，可跨模块修改数据，包括删除和账号操作，允许 /api/... 的 POST/PUT/PATCH/DELETE，受只读模式限制）。",
+            "description": "调用 Keydex 本地写入 HTTP 接口（用于专用工具未覆盖的写入/变更操作，可跨模块修改数据，包括删除和账号操作，允许 /api/... 的 POST/PUT/PATCH/DELETE）。",
             "effect": "write",
             "inputSchema": {
               "type": "object",
@@ -1882,8 +1855,7 @@
               "additionalProperties": false
             }
           }
-        ],
-        "disabledWhenReadOnly": true
+        ]
       }
     ],
     "schemaVersion": 2,

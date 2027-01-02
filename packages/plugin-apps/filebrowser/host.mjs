@@ -18,7 +18,6 @@ export async function activate(host) {
     defaultShareExpires: Number(host.configuration?.defaultShareExpires) || 24,
     defaultShareUnit: host.configuration?.defaultShareUnit || "hours",
     timeoutSeconds: Number(host.configuration?.timeoutSeconds) || 60,
-    readOnly: Boolean(host.configuration?.readOnly),
   };
 
   let instance = "",
@@ -177,11 +176,6 @@ export async function activate(host) {
           let combined;
           try {
             ensureAvailable();
-            if (!readOnly && config.readOnly) {
-              return formatToolError(
-                new Error("FileBrowser 插件当前处于只读模式，已拒绝写入操作。"),
-              );
-            }
             combined = requestSignal(signal);
             const data = await spec.run(input || {}, context || {}, combined);
             combined.throwIfAborted();
@@ -214,9 +208,8 @@ export async function activate(host) {
     credentialSummary: hasCredentials() ? `${credentials.username}（密码已安全保存）` : "",
     instanceUrl: config.instanceUrl,
     rootPrefix: config.rootPrefix,
-    readOnly: config.readOnly,
     connection: { ...connection },
-    tools: agentTools.describeTools(config.readOnly),
+    tools: agentTools.describeTools(),
   });
 
   const businessState = () => {
@@ -225,11 +218,10 @@ export async function activate(host) {
     if (!hasCredentials()) return "未配置登录凭据";
     if (!bound()) return "请确认凭据是否用于当前实例";
     if (connection.state === "connected") {
-      const suffix = config.readOnly ? "（只读）" : "";
-      return `已连接 ${config.instanceUrl}${connection.user ? ` · ${connection.user}` : ""}${suffix}`;
+      return `已连接 ${config.instanceUrl}${connection.user ? ` · ${connection.user}` : ""}`;
     }
     if (connection.state === "error") return `连接异常：${connection.error.slice(0, 60)}`;
-    return `已配置 ${config.instanceUrl}${config.readOnly ? "（只读）" : ""}`;
+    return `已配置 ${config.instanceUrl}`;
   };
 
   const operation = (name, action) => ({

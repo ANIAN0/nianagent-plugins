@@ -30,8 +30,7 @@ const settings = {
   external: { type: "boolean" },
 };
 export const settingsSchema = {
-  ...object({ ...settings, readOnly: { type: "boolean", deprecated: true } },
-    ["boardName", "defaultChannel", "defaultActor"]),
+  ...object(settings, ["boardName", "defaultChannel", "defaultActor"]),
   if: { required: ["port"] },
   then: { properties: { defaultChannel: channel } },
 };

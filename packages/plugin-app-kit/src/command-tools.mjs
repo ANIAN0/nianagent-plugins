@@ -47,7 +47,6 @@ export function createCommandTools(
     guide,
     scopes = {},
     splitRead = true,
-    respectReadOnly = false,
     standalone = [],
     prefix = "",
     groups,
@@ -148,7 +147,6 @@ export function createCommandTools(
         inputSchema: input,
       }));
     }
-    if (respectReadOnly && tool.effect === "write") tool.disabledWhenReadOnly = true;
   }
 
   function directory(entry, group) {
@@ -223,13 +221,12 @@ export function createCommandTools(
     delete bound.sharedTools;
     return bound;
   }
-  function describeTools(readOnly) {
+  function describeTools() {
     return contract.piTools.map((tool) => ({
       name: tool.sharedName,
       description: tool.description,
       effect: tool.effect,
       destructive: tool.annotations?.destructiveHint === true,
-      enabled: tool.effect === "read" || !readOnly,
     }));
   }
   return {
@@ -245,7 +242,6 @@ export function createCommandTools(
         guide,
         scopes,
         splitRead,
-        respectReadOnly,
         standalone,
         prefix,
         groups,

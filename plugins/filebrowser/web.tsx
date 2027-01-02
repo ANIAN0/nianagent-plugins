@@ -29,7 +29,6 @@ export default function createPlugin(sdk: PluginWebSDK): PluginWebModule {
     defaultShareExpires: number;
     defaultShareUnit: ShareUnit;
     timeoutSeconds: number;
-    readOnly: boolean;
   };
 
   type FileBrowserStatus = {
@@ -42,7 +41,6 @@ export default function createPlugin(sdk: PluginWebSDK): PluginWebModule {
     credentialRevision: string;
     instanceUrl: string;
     rootPrefix: string;
-    readOnly: boolean;
     connection: {
       state: "unconfigured" | "unknown" | "connected" | "error";
       user: string | null;
@@ -64,7 +62,6 @@ export default function createPlugin(sdk: PluginWebSDK): PluginWebModule {
     defaultShareExpires: 24,
     defaultShareUnit: "hours",
     timeoutSeconds: 60,
-    readOnly: false,
   };
 
   const normalizeConfig = (raw: unknown): FileBrowserConfig => {
@@ -101,7 +98,6 @@ export default function createPlugin(sdk: PluginWebSDK): PluginWebModule {
         record.timeoutSeconds <= 300
           ? Math.trunc(record.timeoutSeconds)
           : 60,
-      readOnly: Boolean(record.readOnly),
     };
   };
 
@@ -134,7 +130,6 @@ export default function createPlugin(sdk: PluginWebSDK): PluginWebModule {
     const [defaultShareExpires, setDefaultShareExpires] = useState("24");
     const [defaultShareUnit, setDefaultShareUnit] = useState<ShareUnit>("hours");
     const [timeoutSeconds, setTimeoutSeconds] = useState("60");
-    const [readOnly, setReadOnly] = useState(false);
     const [usernameInput, setUsernameInput] = useState("");
     const [passwordInput, setPasswordInput] = useState("");
     const [reusePassword, setReusePassword] = useState(false);
@@ -171,7 +166,6 @@ export default function createPlugin(sdk: PluginWebSDK): PluginWebModule {
       setDefaultShareExpires(String(cfg.defaultShareExpires));
       setDefaultShareUnit(cfg.defaultShareUnit);
       setTimeoutSeconds(String(cfg.timeoutSeconds));
-      setReadOnly(cfg.readOnly);
       setUsernameInput(nextStatus.username || "");
       setPasswordInput(nextStatus.password || "");
       setStatus(nextStatus);
@@ -296,7 +290,6 @@ export default function createPlugin(sdk: PluginWebSDK): PluginWebModule {
       defaultShareExpires: Number(defaultShareExpires) || savedConfig.defaultShareExpires,
       defaultShareUnit,
       timeoutSeconds: Number(timeoutSeconds) || savedConfig.timeoutSeconds,
-      readOnly,
     };
 
     const configDirty =
@@ -304,8 +297,7 @@ export default function createPlugin(sdk: PluginWebSDK): PluginWebModule {
       nextConfig.rootPrefix !== savedConfig.rootPrefix ||
       nextConfig.defaultShareExpires !== savedConfig.defaultShareExpires ||
       nextConfig.defaultShareUnit !== savedConfig.defaultShareUnit ||
-      nextConfig.timeoutSeconds !== savedConfig.timeoutSeconds ||
-      nextConfig.readOnly !== savedConfig.readOnly;
+      nextConfig.timeoutSeconds !== savedConfig.timeoutSeconds;
     const savedUsername = status?.username || "";
     const savedPassword = status?.password || "";
     const trimmedUsername = usernameInput.trim();
@@ -454,7 +446,7 @@ export default function createPlugin(sdk: PluginWebSDK): PluginWebModule {
             : status?.hasCredentials
               ? "待确认凭据"
               : "未配置";
-    const stateMeta = [conn?.user, status?.readOnly ? "只读" : ""].filter(Boolean).join(" · ");
+    const stateMeta = conn?.user || "";
 
     return (
       <div className="flex min-w-0 flex-col gap-4" aria-label="FileBrowser 服务配置">
@@ -658,15 +650,6 @@ export default function createPlugin(sdk: PluginWebSDK): PluginWebModule {
                     </span>
                   </label>
                 )}
-                <span className="text-xs font-medium whitespace-nowrap text-muted-foreground">
-                  只读模式
-                </span>
-                <div className="flex items-center justify-between gap-3">
-                  <span className="text-xs text-muted-foreground">
-                    开启后拒绝所有创建、修改、删除、上传、下载和分享写入
-                  </span>
-                  <Switch aria-label="只读模式" checked={readOnly} onCheckedChange={setReadOnly} />
-                </div>
               </div>
 
               <div className="flex items-center justify-end gap-2 border-t pt-3">

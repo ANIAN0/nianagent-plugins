@@ -59,7 +59,6 @@ function normalizeConfig(raw = {}) {
   return {
     scrcpyPath: typeof raw.scrcpyPath === "string" ? raw.scrcpyPath.trim() : "",
     defaultSerial: typeof raw.defaultSerial === "string" ? raw.defaultSerial.trim() : "",
-    readOnly: Boolean(raw.readOnly),
     allowClipboard: Boolean(raw.allowClipboard),
     allowAppLifecycle: raw.allowAppLifecycle === undefined ? true : Boolean(raw.allowAppLifecycle),
     allowApkInstall: Boolean(raw.allowApkInstall),
@@ -426,7 +425,7 @@ export async function activate(host) {
     }
     const serial = await resolveTargetSerial(input.serial, signal);
     const mode = input.virtualDisplay ? "virtual-display" : "mirror";
-    const readOnly = config.readOnly || config.mirrorReadOnly;
+    const readOnly = config.mirrorReadOnly;
     if (input.startApp) {
       validatePackage(input.startApp);
       if (readOnly || !config.allowAppLifecycle) throw new Error("当前策略禁止投屏时启动应用。");
@@ -1079,7 +1078,6 @@ export async function activate(host) {
     ],
     status: () => {
       if (job?.state === "running") return job.phase;
-      if (config.readOnly) return "只读模式";
       return "就绪";
     },
     async quiesce() {

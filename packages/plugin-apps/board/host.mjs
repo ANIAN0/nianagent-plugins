@@ -7,8 +7,9 @@ import { commands } from "./tool-catalog.mjs";
 const maintenance = new Set(["install", "upgrade", "uninstall", "stop", "restart"]);
 
 export async function activate(host) {
-  const { readOnly: pendingConsent, ...saved } = host.configuration ?? {};
-  const settings = { ...defaults, ...saved };
+  const settings = Object.fromEntries(
+    Object.entries(defaults).map(([key, fallback]) => [key, host.configuration?.[key] ?? fallback]),
+  );
   const program = software(host);
   const service = boardService(host, settings);
   const lifetime = new AbortController();
@@ -73,7 +74,6 @@ export async function activate(host) {
     name,
     async execute(input, context, signal) {
       try {
-        if (!read && pendingConsent) throw new Error("请先在 Board 管理页确认旧版写入授权。");
         // vb stores the local claim by URL, normalized profile and task ID.
         const id = input.id ?? input.taskId;
         const key = !read && id ? (input.actor ?? settings.defaultActor).toLowerCase() + ":" + id : undefined;

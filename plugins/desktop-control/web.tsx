@@ -31,7 +31,6 @@ export default function createPlugin(sdk: PluginWebSDK): PluginWebModule {
   const id = "desktop-control";
 
   type DesktopControlConfig = {
-    readOnly: boolean;
     allowHeaded: boolean;
     allowClipboard: boolean;
     allowAppLifecycle: boolean;
@@ -47,7 +46,6 @@ export default function createPlugin(sdk: PluginWebSDK): PluginWebModule {
   };
 
   const defaultConfig: DesktopControlConfig = {
-    readOnly: false,
     allowHeaded: false,
     allowClipboard: false,
     allowAppLifecycle: true,
@@ -474,7 +472,6 @@ export default function createPlugin(sdk: PluginWebSDK): PluginWebModule {
     const statusMeta = [
       installation?.version ? `v${installation.version}` : "",
       env?.platform ? platformName(env.platform) : "",
-      configState?.config.readOnly ? "只读" : "",
     ]
       .filter(Boolean)
       .join(" · ");
@@ -636,14 +633,6 @@ export default function createPlugin(sdk: PluginWebSDK): PluginWebModule {
                 <Skeleton className="h-32 w-full" />
               ) : (
                 <div className="divide-y border-t pt-4">
-                  <PolicyRow
-                    id="desktop-read-only"
-                    title="只读模式"
-                    hint="禁止交互，仍可读取窗口文本、通知和屏幕内容"
-                    checked={configState?.config.readOnly ?? false}
-                    disabled={!configState || busy}
-                    onCheckedChange={(readOnly) => void updateConfig({ readOnly })}
-                  />
                   <PolicyRow
                     id="desktop-allow-headed"
                     title="物理键鼠输入"

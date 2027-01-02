@@ -163,9 +163,6 @@ export function validateCommandPolicy({ mode, args, config, stdinText }) {
   if (!(observation ? OBSERVE_COMMANDS : ACT_COMMANDS).has(command)) {
     throw new Error(observation ? "观察工具仅接受只读命令。" : "交互工具仅接受已声明的桌面操作。");
   }
-  if (!observation && config.readOnly) {
-    throw new Error("桌面控制当前处于只读模式，已拒绝写入与交互操作。");
-  }
 
   const files = [];
   const optionValues = (flag) =>

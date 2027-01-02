@@ -77,7 +77,6 @@ export async function activate(host) {
   let desktopRevision = 0;
 
   const config = {
-    readOnly: Boolean(host.configuration?.readOnly),
     allowHeaded: Boolean(host.configuration?.allowHeaded),
     allowClipboard: Boolean(host.configuration?.allowClipboard),
     allowAppLifecycle:
@@ -761,7 +760,6 @@ export async function activate(host) {
     },
     status: () => {
       if (job?.state === "running") return job.phase;
-      if (config.readOnly) return "只读模式";
       return "就绪";
     },
     quiesce() {

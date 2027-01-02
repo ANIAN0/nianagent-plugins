@@ -25,7 +25,6 @@ const toolItem = object({
   effect: str("读写分类", { enum: ["read", "write"] }),
   destructive: bool("是否属于破坏性操作"),
   commands: { type: "array", items: object({ name: str("操作名"), description: str("操作说明") }) },
-  enabled: bool("当前模式下是否允许执行"),
 });
 
 const projectSummary = object({
@@ -53,7 +52,6 @@ export const keydexStatus = object({
   installDir: str("配置的 Keydex 安装目录"),
   baseUrl: str("配置的固定覆盖地址；空表示自动发现"),
   timeoutSeconds: int("请求超时（秒）", 5, 120),
-  readOnly: bool("是否处于只读模式"),
   connection: connectionState,
   tools: { type: "array", items: toolItem, maxItems: 64 },
 });

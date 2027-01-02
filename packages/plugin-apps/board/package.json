@@ -46,10 +46,6 @@
         },
         "external": {
           "type": "boolean"
-        },
-        "readOnly": {
-          "type": "boolean",
-          "deprecated": true
         }
       },
       "required": [
@@ -1611,8 +1607,7 @@
               "additionalProperties": false
             }
           }
-        ],
-        "disabledWhenReadOnly": true
+        ]
       }
     ],
     "schemaVersion": 2,

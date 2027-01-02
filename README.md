@@ -113,7 +113,7 @@ memos-cli whoami --json
 memos-cli memo list --json
 ```
 
-其他插件按命令名调用，使用参数数组传入业务参数，读取 JSON 结果。无需 Moon 运行、应用清单或额外的配置参数。CLI 直调使用服务端授予 Token 的权限。Moon 的只读开关仅限制经过 Moon 的调用。若 PATH 中存在更靠前的同名程序，或 `MEMOS_CLI_CONFIG`、程序目录及其上级的 `config.yaml` 覆盖了用户配置，应先核对来源。
+其他插件按命令名调用，使用参数数组传入业务参数，读取 JSON 结果。无需 Moon 运行、应用清单或额外的配置参数。CLI 直调使用服务端授予 Token 的权限。通过 Moon 对外共享的工具由 MCP 共享设置授权。若 PATH 中存在更靠前的同名程序，或 `MEMOS_CLI_CONFIG`、程序目录及其上级的 `config.yaml` 覆盖了用户配置，应先核对来源。
 
 - `.\manage.ps1 upgrade` 升级至当前发行包锁定的版本，保留已有的更新版本。
 - `.\manage.ps1 uninstall` 明确卸载工具，移除程序和脚本添加的 PATH 项，保留连接配置。

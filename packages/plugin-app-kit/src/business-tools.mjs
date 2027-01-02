@@ -11,7 +11,6 @@ export function businessTools({
   groups,
   operations = {},
   prefix = "",
-  respectReadOnly = false,
 }) {
   const specs = []
   const readDesc = []
@@ -60,7 +59,6 @@ export function businessTools({
     splitRead: true,
     scopes,
     prefix,
-    respectReadOnly,
   })
   for (const definition of Object.values(contract.operations)) definition.timeoutMs = 120000
   function attachHandlers(app, service) {
@@ -101,7 +99,6 @@ export function businessTools({
       scopes,
       specs,
       source,
-      respectReadOnly,
       attachHandlers,
     },
   }
@@ -191,14 +188,12 @@ export function combineTools(base, extra) {
   }
   const readScopes = []
   const writeScopes = []
-  let respectReadOnly = false
   let maxTimeoutMs = 0
   const attachers = []
 
   for (const part of parts) {
     if (part._businessMeta) {
       const m = part._businessMeta
-      respectReadOnly ||= m.respectReadOnly
       if (m.summary && !summaries.includes(m.summary)) summaries.push(m.summary)
       addGuide(m.guide)
       for (const [k, v] of Object.entries(m.scopes)) {
@@ -215,7 +210,6 @@ export function combineTools(base, extra) {
       attachers.push({ kind: "business", fn: m.attachHandlers })
     } else if (part._commandMeta) {
       const { source, options } = part._commandMeta
-      respectReadOnly ||= Boolean(options.respectReadOnly)
       for (const s of options.standalone ?? []) {
         if (!standalone.includes(s)) standalone.push(s)
       }
@@ -260,7 +254,6 @@ export function combineTools(base, extra) {
       guide: { read: [...guides.read].join(" "), run: [...guides.run].join(" ") },
       scopes,
       splitRead: true,
-      respectReadOnly,
       standalone,
     }
   )
@@ -383,15 +376,12 @@ export function workbenchCommand(description, input, request) {
 export function collectDeclaredTools(exported) {
   const root = exported.agentTools ?? exported.tools ?? exported.business ?? exported
   const parts = root._mergedMeta?.parts ?? [root]
-  const respectReadOnly = parts.some(part =>
-    part._businessMeta?.respectReadOnly || part._commandMeta?.options.respectReadOnly
-  )
   const declarations = new Map()
   function add(spec) {
     if (spec.shareable === false) return
     const name = spec.sharedName ?? spec.name
     if (!name || declarations.has(name)) throw new Error("无效或重复的工具名：" + name)
-    declarations.set(name, { ...spec, name, respectReadOnly })
+    declarations.set(name, { ...spec, name })
   }
   for (const part of parts) {
     if (part._businessMeta) {

@@ -177,12 +177,6 @@ export function validateAndroidPolicy({ mode, input, config }) {
     throw new Error(`不支持的控制动作：${action}`);
   }
 
-  if (config.readOnly) {
-    throw new Error(
-      "安卓控制当前处于「只读模式」，已禁止所有控制与写入操作。如需操作设备，请在插件详情页关闭只读模式。",
-    );
-  }
-
   if ((action === "clipboard-get" || action === "clipboard-set") && !config.allowClipboard) {
     throw new Error(
       "当前安全策略禁止访问手机剪贴板（allowClipboard=false）。如需读写剪贴板，请在插件详情页开启。",

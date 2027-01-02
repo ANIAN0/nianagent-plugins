@@ -5,7 +5,6 @@ import { link, mkdir, readFile, unlink, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 import { workbenchDataRoot } from "./core"
 import {
-  businessReadOnly,
   desktopOperation,
   executeBusinessOperation,
   executeBusinessTool,
@@ -98,7 +97,6 @@ type Spec = {
   inputSchema: Data
   timeoutMs?: number
   maxChars?: number
-  respectReadOnly: boolean
   project?: (value: unknown) => unknown
   execute?: (
     client: typeof service,
@@ -164,14 +162,8 @@ async function catalog(requested?: string) {
       continue
     }
     const specs = await toolsFor(id)
-    const readOnly =
-      specs.some((s) => s.respectReadOnly) && (await businessReadOnly(id))
     for (const spec of specs) {
-      if (
-        desktopOperation(id, spec.target) ||
-        (readOnly && !spec.annotations.readOnlyHint)
-      )
-        continue
+      if (desktopOperation(id, spec.target)) continue
       const name = nameFor(id, spec)
       if (entries.has(name)) throw new Error("重复的工具名 " + name)
       entries.set(name, { id, spec })
@@ -238,15 +230,7 @@ async function execute(
     return tool.execute(args, context, signal)
   }
   if (command) return executeBusinessTool(id, spec.name, args, signal)
-  return wrap(
-    await executeBusinessOperation(
-      id,
-      target,
-      args,
-      signal,
-      spec.respectReadOnly && !spec.annotations.readOnlyHint
-    )
-  )
+  return wrap(await executeBusinessOperation(id, target, args, signal))
 }
 
 function resultOf(value: unknown) {

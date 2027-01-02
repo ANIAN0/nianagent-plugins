@@ -458,16 +458,11 @@ export default function Page() {
       ) : (
         <>
           {activeTab !== "settings" &&
-            (status.readOnly || !status.ghAvailable || !status.ghAuthenticated) && (
+            (!status.ghAvailable || !status.ghAuthenticated) && (
               <div className="text-xs text-muted-foreground">
-                {[
-                  status.readOnly && "Agent 只读",
-                  !status.ghAvailable
-                    ? "未检测到 GitHub CLI"
-                    : !status.ghAuthenticated && "GitHub CLI 未登录",
-                ]
-                  .filter(Boolean)
-                  .join(" · ")}
+                {!status.ghAvailable
+                  ? "未检测到 GitHub CLI"
+                  : "GitHub CLI 未登录"}
               </div>
             )}
           {cloneTasks.map((task) => (

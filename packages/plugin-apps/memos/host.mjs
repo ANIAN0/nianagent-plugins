@@ -34,7 +34,6 @@ export async function activate(host) {
     defaultVisibility: host.configuration?.defaultVisibility || "PRIVATE",
     defaultPageSize: Number(host.configuration?.defaultPageSize) || 20,
     timeoutSeconds: Number(host.configuration?.timeoutSeconds) || 30,
-    readOnly: Boolean(host.configuration?.readOnly),
   };
 
   let instanceKey = instanceKeyFor(config.instanceUrl);
@@ -90,7 +89,7 @@ export async function activate(host) {
     });
   async function checkTarget(context, signal) {
     await ensureAvailable();
-    if (!context.task || config.readOnly || !accessToken || !instanceKey)
+    if (!context.task || !accessToken || !instanceKey)
       throw taskError("请检查 Memos 连接与写入权限。");
     const active = AbortSignal.any([
       signal, lifecycle.signal, credentialLifetime.signal, AbortSignal.timeout(config.timeoutSeconds * 1000),
@@ -207,9 +206,6 @@ export async function activate(host) {
         async execute(input, context, signal) {
           try {
             await ensureAvailable();
-            if (!readOnly && config.readOnly) {
-              return formatToolError(new Error("Memos 插件当前处于只读模式，已拒绝写入操作。"));
-            }
             const combined = AbortSignal.any([
               lifecycle.signal,
               credentialLifetime.signal,
@@ -246,20 +242,18 @@ export async function activate(host) {
     credentialRevision,
     credentialSummary: host.secrets.mask(accessToken),
     instanceUrl: config.instanceUrl,
-    readOnly: config.readOnly,
     connection: { ...connection },
-    tools: agentTools.describeTools(config.readOnly),
+    tools: agentTools.describeTools(),
   });
 
   const businessState = () => {
     if (!config.instanceUrl) return "未配置 Memos 服务地址";
     if (!accessToken) return "未配置 Access Token";
     if (connection.state === "connected") {
-      const suffix = config.readOnly ? "（只读）" : "";
-      return `已连接 ${config.instanceUrl}${connection.user ? ` · ${connection.user}` : ""}${suffix}`;
+      return `已连接 ${config.instanceUrl}${connection.user ? ` · ${connection.user}` : ""}`;
     }
     if (connection.state === "error") return `连接异常：${connection.error.slice(0, 60)}`;
-    return `已配置 ${config.instanceUrl}${config.readOnly ? "（只读）" : ""}`;
+    return `已配置 ${config.instanceUrl}`;
   };
 
   const operation = (name, action) => ({

@@ -4,7 +4,7 @@ import type { PluginWebModule, PluginWebSDK } from "@moon/plugin-sdk";
 import "./scope.css";
 
 export default function createPlugin(sdk: PluginWebSDK): PluginWebModule {
-  const { Alert, AlertDescription, AlertTitle, Badge, Button, Input, Skeleton, Switch } = sdk.ui;
+  const { Alert, AlertDescription, AlertTitle, Badge, Button, Input, Skeleton } = sdk.ui;
 
   const id = "keydex";
 
@@ -12,7 +12,6 @@ export default function createPlugin(sdk: PluginWebSDK): PluginWebModule {
     installDir: string;
     baseUrl: string;
     timeoutSeconds: number;
-    readOnly: boolean;
   };
 
   type KeydexToolItem = {
@@ -20,7 +19,6 @@ export default function createPlugin(sdk: PluginWebSDK): PluginWebModule {
     description: string;
     effect: "read" | "write";
     destructive: boolean;
-    enabled: boolean;
     commands: { name: string; description: string }[];
   };
 
@@ -33,7 +31,6 @@ export default function createPlugin(sdk: PluginWebSDK): PluginWebModule {
     installDir: string;
     baseUrl: string;
     timeoutSeconds: number;
-    readOnly: boolean;
     connection: {
       state: "unknown" | "connected" | "error";
       baseUrl: string;
@@ -82,7 +79,6 @@ export default function createPlugin(sdk: PluginWebSDK): PluginWebModule {
     installDir: "D:\\tool\\Keydex",
     baseUrl: "",
     timeoutSeconds: 30,
-    readOnly: false,
   };
 
   const normalizeConfig = (raw: unknown): KeydexConfig => {
@@ -106,7 +102,6 @@ export default function createPlugin(sdk: PluginWebSDK): PluginWebModule {
         record.timeoutSeconds <= 120
           ? Math.trunc(record.timeoutSeconds)
           : 30,
-      readOnly: Boolean(record.readOnly),
     };
   };
 
@@ -135,7 +130,6 @@ export default function createPlugin(sdk: PluginWebSDK): PluginWebModule {
     const [installDir, setInstallDir] = useState(defaultConfig.installDir);
     const [baseUrl, setBaseUrl] = useState("");
     const [timeoutSeconds, setTimeoutSeconds] = useState("30");
-    const [readOnly, setReadOnly] = useState(false);
     const [error, setError] = useState("");
     const [copied, setCopied] = useState(false);
     const [pending, setPending] = useState(false);
@@ -158,7 +152,6 @@ export default function createPlugin(sdk: PluginWebSDK): PluginWebModule {
       setInstallDir(cfg.installDir);
       setBaseUrl(cfg.baseUrl);
       setTimeoutSeconds(String(cfg.timeoutSeconds));
-      setReadOnly(cfg.readOnly);
       setStatus(nextStatus);
     };
 
@@ -231,14 +224,12 @@ export default function createPlugin(sdk: PluginWebSDK): PluginWebModule {
       installDir: installDir.trim(),
       baseUrl: baseUrl.trim(),
       timeoutSeconds: Number(timeoutSeconds) || savedConfig.timeoutSeconds,
-      readOnly,
     };
 
     const dirty =
       nextConfig.installDir !== savedConfig.installDir ||
       nextConfig.baseUrl !== savedConfig.baseUrl ||
-      nextConfig.timeoutSeconds !== savedConfig.timeoutSeconds ||
-      nextConfig.readOnly !== savedConfig.readOnly;
+      nextConfig.timeoutSeconds !== savedConfig.timeoutSeconds;
 
     dirtyRef.current = dirty;
     const reload = () =>
@@ -339,7 +330,6 @@ export default function createPlugin(sdk: PluginWebSDK): PluginWebModule {
           : "待探测";
     const stateMeta = [
       conn?.state === "connected" ? pmLabel(conn.pmState) : "",
-      status?.readOnly ? "只读" : "",
       conn?.pmUser || conn?.identityUser,
       conn?.baseUrl,
     ]
@@ -465,24 +455,6 @@ export default function createPlugin(sdk: PluginWebSDK): PluginWebModule {
                 </div>
 
                 <label
-                  htmlFor="keydex-readonly"
-                  className="text-xs font-medium whitespace-nowrap text-muted-foreground"
-                >
-                  只读模式
-                </label>
-                <div className="flex items-center gap-2">
-                  <Switch
-                    id="keydex-readonly"
-                    disabled={pending}
-                    checked={readOnly}
-                    onCheckedChange={setReadOnly}
-                  />
-                  <span className="text-xs text-muted-foreground">
-                    开启后拒绝创建、修改、状态流转和评论等写入操作
-                  </span>
-                </div>
-
-                <label
                   htmlFor="keydex-timeout"
                   className="text-xs font-medium whitespace-nowrap text-muted-foreground"
                 >
@@ -539,10 +511,7 @@ export default function createPlugin(sdk: PluginWebSDK): PluginWebModule {
 
             <details className="group rounded-xl border bg-card">
               <summary className="flex cursor-pointer items-center justify-between px-4 py-3 text-xs font-medium text-muted-foreground select-none">
-                <span>
-                  当前模式允许的工具入口（{status.tools.filter((tool) => tool.enabled).length}/
-                  {status.tools.length}）
-                </span>
+                <span>工具入口（{status.tools.length}）</span>
                 <ChevronRight className="size-3.5 transition-transform group-open:rotate-90" />
               </summary>
               <div className="flex flex-col divide-y border-t px-4">
@@ -569,17 +538,12 @@ export default function createPlugin(sdk: PluginWebSDK): PluginWebModule {
                         </details>
                       )}
                     </div>
-                    <Badge
-                      variant={tool.enabled ? "secondary" : "outline"}
-                      className="shrink-0 text-[11px]"
-                    >
+                    <Badge variant="secondary" className="shrink-0 text-[11px]">
                       {tool.effect === "read"
                         ? "只读"
-                        : tool.enabled
-                          ? tool.destructive
-                            ? "可删除"
-                            : "写入"
-                          : "只读模式禁用"}
+                        : tool.destructive
+                          ? "可删除"
+                          : "写入"}
                     </Badge>
                   </div>
                 ))}

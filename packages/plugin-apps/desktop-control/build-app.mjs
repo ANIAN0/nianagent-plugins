@@ -21,12 +21,11 @@ export const desktopTools = [
   },
   {
     name: "desktop_act",
-    disabledWhenReadOnly: true,
     summaryCommands: [...ACT_COMMANDS],
     shareable: true,
     annotations: { readOnlyHint: false, destructiveHint: true },
     description:
-      "先用 desktop_observe 定位当前窗口与元素，界面变化后重新观察。对桌面应用执行受控交互（click / set-value / type / press / scroll / launch / focus-window / wait / batch 等）。受插件安全策略（只读模式、--headed 物理输入、剪贴板、应用启停）守卫。优先使用当前控件引用或明确窗口 ID。1.4.1 支持 Windows 无头 type 和窗口内 mouse-click --window-id 配合 --window-xy。敏感文本单独用 --stdin 和 stdinText，勿放入 batch 或命令行。输入可能未完整送达。批量非事务，逐项核对。提交、删除、发送等操作后重新观察确认，超时、部分成功或未验证时禁止直接重放。",
+      "先用 desktop_observe 定位当前窗口与元素，界面变化后重新观察。对桌面应用执行受控交互（click / set-value / type / press / scroll / launch / focus-window / wait / batch 等）。受插件安全策略（--headed 物理输入、剪贴板、应用启停）守卫。优先使用当前控件引用或明确窗口 ID。1.4.1 支持 Windows 无头 type 和窗口内 mouse-click --window-id 配合 --window-xy。敏感文本单独用 --stdin 和 stdinText，勿放入 batch 或命令行。输入可能未完整送达。批量非事务，逐项核对。提交、删除、发送等操作后重新观察确认，超时、部分成功或未验证时禁止直接重放。",
     inputSchema: actInputSchema,
     label: "桌面控制（交互）",
   },

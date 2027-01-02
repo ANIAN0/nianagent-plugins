@@ -24,7 +24,6 @@ export function declareNamedTools(resource, specs) {
         shareable,
         pi,
         sharedName,
-        disabledWhenReadOnly,
         summaryCommands,
       }) => ({
         name,
@@ -35,7 +34,6 @@ export function declareNamedTools(resource, specs) {
         shareable,
         pi,
         sharedName,
-        ...(disabledWhenReadOnly && { disabledWhenReadOnly: true }),
         ...(summaryCommands && { summaryCommands }),
         effect: annotations.readOnlyHint === true ? "read" : "write",
         operation: `tool_${name}`,

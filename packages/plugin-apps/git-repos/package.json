@@ -28,22 +28,15 @@
           "description": "添加扫描根目录时默认向下递归的最大目录层级（1-6）。",
           "minimum": 1,
           "maximum": 6
-        },
-        "readOnly": {
-          "type": "boolean",
-          "title": "Agent 只读模式",
-          "description": "仅允许 Agent 查询仓库、扫描目录与标签，禁止克隆、登记、扫描和修改。"
         }
       },
       "required": [
-        "defaultScanDepth",
-        "readOnly"
+        "defaultScanDepth"
       ],
       "additionalProperties": false
     },
     "defaultConfiguration": {
-      "defaultScanDepth": 3,
-      "readOnly": false
+      "defaultScanDepth": 3
     },
     "contributions": {
       "pages": [
@@ -206,10 +199,6 @@
                   "minimum": 1,
                   "maximum": 6
                 },
-                "readOnly": {
-                  "type": "boolean",
-                  "description": "Agent 工具是否处于只读模式"
-                },
                 "ghAvailable": {
                   "type": "boolean",
                   "description": "本机是否已安装 GitHub CLI（gh）"
@@ -504,18 +493,13 @@
                       "destructive": {
                         "type": "boolean",
                         "description": "是否属于破坏性操作"
-                      },
-                      "enabled": {
-                        "type": "boolean",
-                        "description": "当前模式下是否允许执行"
                       }
                     },
                     "required": [
                       "name",
                       "description",
                       "effect",
-                      "destructive",
-                      "enabled"
+                      "destructive"
                     ],
                     "additionalProperties": false
                   },
@@ -525,7 +509,6 @@
               "required": [
                 "tasks",
                 "defaultScanDepth",
-                "readOnly",
                 "ghAvailable",
                 "ghAuthenticated",
                 "ghVersion",
@@ -673,10 +656,6 @@
                   "minimum": 1,
                   "maximum": 6
                 },
-                "readOnly": {
-                  "type": "boolean",
-                  "description": "Agent 工具是否处于只读模式"
-                },
                 "ghAvailable": {
                   "type": "boolean",
                   "description": "本机是否已安装 GitHub CLI（gh）"
@@ -971,18 +950,13 @@
                       "destructive": {
                         "type": "boolean",
                         "description": "是否属于破坏性操作"
-                      },
-                      "enabled": {
-                        "type": "boolean",
-                        "description": "当前模式下是否允许执行"
                       }
                     },
                     "required": [
                       "name",
                       "description",
                       "effect",
-                      "destructive",
-                      "enabled"
+                      "destructive"
                     ],
                     "additionalProperties": false
                   },
@@ -992,7 +966,6 @@
               "required": [
                 "tasks",
                 "defaultScanDepth",
-                "readOnly",
                 "ghAvailable",
                 "ghAuthenticated",
                 "ghVersion",
@@ -4786,8 +4759,7 @@
               "additionalProperties": false
             }
           }
-        ],
-        "disabledWhenReadOnly": true
+        ]
       }
     ],
     "schemaVersion": 2,

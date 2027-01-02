@@ -5,7 +5,6 @@ export const business = businessTools({
   id: "desktop-control",
   label: "桌面控制",
   operations: desktopControlOperations,
-  respectReadOnly: true,
   guide: {
     read: "查看桌面控制服务和窗口探测结果。",
     run: "导出跟踪记录前核对目标会话。",

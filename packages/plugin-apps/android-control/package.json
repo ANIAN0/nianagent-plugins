@@ -17,7 +17,6 @@
     "defaultConfiguration": {
       "scrcpyPath": "",
       "defaultSerial": "",
-      "readOnly": false,
       "allowClipboard": false,
       "allowAppLifecycle": true,
       "allowApkInstall": false,
@@ -39,11 +38,6 @@
           "type": "string",
           "title": "默认设备序列号",
           "description": "已指定的默认设备离线时停止自动选择；未指定且只有一台在线时自动选中。"
-        },
-        "readOnly": {
-          "type": "boolean",
-          "title": "只读模式",
-          "description": "仅允许观察与截图，禁止所有触控、输入、按键、应用启停、剪贴板写入与文件传输。"
         },
         "allowClipboard": {
           "type": "boolean",
@@ -89,7 +83,6 @@
       "required": [
         "scrcpyPath",
         "defaultSerial",
-        "readOnly",
         "allowClipboard",
         "allowAppLifecycle",
         "allowApkInstall",
@@ -2061,7 +2054,6 @@
           "readOnlyHint": false
         },
         "resource": "android",
-        "disabledWhenReadOnly": true,
         "effect": "write",
         "operation": "tool_android_act"
       },
@@ -2239,8 +2231,7 @@
               "additionalProperties": false
             }
           }
-        ],
-        "disabledWhenReadOnly": true
+        ]
       }
     ],
     "appCloseMs": 10000,

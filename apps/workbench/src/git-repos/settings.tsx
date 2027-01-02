@@ -1,12 +1,11 @@
 import { useState } from "react";
 import { Button } from "@/ui/button";
 import { Input } from "@/ui/input";
-import { Switch } from "@/ui/switch";
 import { notifyToast } from "@/workbench/plugin-client";
 import { invoke } from "./use-catalog";
 import type { GitReposStatus } from "./types";
-function draftOf({ revision, managed, defaultScanDepth, readOnly }: GitReposStatus) {
-  return { revision, managed, depth: String(defaultScanDepth), readOnly };
+function draftOf({ revision, managed, defaultScanDepth }: GitReposStatus) {
+  return { revision, managed, depth: String(defaultScanDepth) };
 }
 export function Settings({
   status,
@@ -21,7 +20,7 @@ export function Settings({
   const [busy, pending] = useState(false);
   const [error, fail] = useState("");
   const current = draft ?? draftOf(status);
-  const { revision, managed, depth, readOnly } = current;
+  const { revision, managed, depth } = current;
   const stale = revision !== status.revision || managed !== status.managed;
   const invalid = !/^[1-6]$/.test(depth);
   async function save() {
@@ -31,7 +30,7 @@ export function Settings({
       await invoke("saveWorkbenchConfiguration", {
         managed,
         revision,
-        configuration: { defaultScanDepth: Number(depth), readOnly },
+        configuration: { defaultScanDepth: Number(depth) },
       });
       set(null);
       notifyToast("插件配置已保存", { tone: "success" });
@@ -57,19 +56,6 @@ export function Settings({
           onChange={(e) => set({ ...current, depth: e.target.value })}
         />
         层（1–6）
-      </label>
-      <label className="flex items-center justify-between gap-3">
-        <span>
-          Agent 只读模式
-          <span className="block text-xs text-muted-foreground">
-            仅允许 Agent 查询，不限制你在页面上的操作。
-          </span>
-        </span>
-        <Switch
-          disabled={busy}
-          checked={readOnly}
-          onCheckedChange={(v) => set({ ...current, readOnly: v })}
-        />
       </label>
       <div className="break-all">GitHub CLI · {cli}</div>
       {(stale || error) && (

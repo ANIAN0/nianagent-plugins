@@ -51,11 +51,6 @@
           "title": "请求超时（秒）",
           "minimum": 5,
           "maximum": 300
-        },
-        "readOnly": {
-          "type": "boolean",
-          "title": "只读模式",
-          "description": "开启后拒绝所有创建、修改、删除、上传、下载和分享写入操作。"
         }
       },
       "required": [
@@ -63,8 +58,7 @@
         "rootPrefix",
         "defaultShareExpires",
         "defaultShareUnit",
-        "timeoutSeconds",
-        "readOnly"
+        "timeoutSeconds"
       ],
       "additionalProperties": false
     },
@@ -73,8 +67,7 @@
       "rootPrefix": "/",
       "defaultShareExpires": 24,
       "defaultShareUnit": "hours",
-      "timeoutSeconds": 60,
-      "readOnly": false
+      "timeoutSeconds": 60
     },
     "contributions": {
       "pages": [
@@ -148,10 +141,6 @@
                   "type": "string",
                   "description": "远程根路径沙箱前缀"
                 },
-                "readOnly": {
-                  "type": "boolean",
-                  "description": "是否处于只读模式"
-                },
                 "connection": {
                   "type": "object",
                   "properties": {
@@ -224,18 +213,13 @@
                       "destructive": {
                         "type": "boolean",
                         "description": "是否属于破坏性操作"
-                      },
-                      "enabled": {
-                        "type": "boolean",
-                        "description": "当前模式下是否允许执行"
                       }
                     },
                     "required": [
                       "name",
                       "description",
                       "effect",
-                      "destructive",
-                      "enabled"
+                      "destructive"
                     ],
                     "additionalProperties": false
                   },
@@ -252,7 +236,6 @@
                 "credentialSummary",
                 "instanceUrl",
                 "rootPrefix",
-                "readOnly",
                 "connection",
                 "tools"
               ],
@@ -306,10 +289,6 @@
                   "type": "string",
                   "description": "远程根路径沙箱前缀"
                 },
-                "readOnly": {
-                  "type": "boolean",
-                  "description": "是否处于只读模式"
-                },
                 "connection": {
                   "type": "object",
                   "properties": {
@@ -382,18 +361,13 @@
                       "destructive": {
                         "type": "boolean",
                         "description": "是否属于破坏性操作"
-                      },
-                      "enabled": {
-                        "type": "boolean",
-                        "description": "当前模式下是否允许执行"
                       }
                     },
                     "required": [
                       "name",
                       "description",
                       "effect",
-                      "destructive",
-                      "enabled"
+                      "destructive"
                     ],
                     "additionalProperties": false
                   },
@@ -410,7 +384,6 @@
                 "credentialSummary",
                 "instanceUrl",
                 "rootPrefix",
-                "readOnly",
                 "connection",
                 "tools"
               ],
@@ -505,10 +478,6 @@
                   "type": "string",
                   "description": "远程根路径沙箱前缀"
                 },
-                "readOnly": {
-                  "type": "boolean",
-                  "description": "是否处于只读模式"
-                },
                 "connection": {
                   "type": "object",
                   "properties": {
@@ -581,18 +550,13 @@
                       "destructive": {
                         "type": "boolean",
                         "description": "是否属于破坏性操作"
-                      },
-                      "enabled": {
-                        "type": "boolean",
-                        "description": "当前模式下是否允许执行"
                       }
                     },
                     "required": [
                       "name",
                       "description",
                       "effect",
-                      "destructive",
-                      "enabled"
+                      "destructive"
                     ],
                     "additionalProperties": false
                   },
@@ -609,7 +573,6 @@
                 "credentialSummary",
                 "instanceUrl",
                 "rootPrefix",
-                "readOnly",
                 "connection",
                 "tools"
               ],
@@ -663,10 +626,6 @@
                   "type": "string",
                   "description": "远程根路径沙箱前缀"
                 },
-                "readOnly": {
-                  "type": "boolean",
-                  "description": "是否处于只读模式"
-                },
                 "connection": {
                   "type": "object",
                   "properties": {
@@ -739,18 +698,13 @@
                       "destructive": {
                         "type": "boolean",
                         "description": "是否属于破坏性操作"
-                      },
-                      "enabled": {
-                        "type": "boolean",
-                        "description": "当前模式下是否允许执行"
                       }
                     },
                     "required": [
                       "name",
                       "description",
                       "effect",
-                      "destructive",
-                      "enabled"
+                      "destructive"
                     ],
                     "additionalProperties": false
                   },
@@ -767,7 +721,6 @@
                 "credentialSummary",
                 "instanceUrl",
                 "rootPrefix",
-                "readOnly",
                 "connection",
                 "tools"
               ],
@@ -853,10 +806,6 @@
                   "type": "string",
                   "description": "远程根路径沙箱前缀"
                 },
-                "readOnly": {
-                  "type": "boolean",
-                  "description": "是否处于只读模式"
-                },
                 "connection": {
                   "type": "object",
                   "properties": {
@@ -929,18 +878,13 @@
                       "destructive": {
                         "type": "boolean",
                         "description": "是否属于破坏性操作"
-                      },
-                      "enabled": {
-                        "type": "boolean",
-                        "description": "当前模式下是否允许执行"
                       }
                     },
                     "required": [
                       "name",
                       "description",
                       "effect",
-                      "destructive",
-                      "enabled"
+                      "destructive"
                     ],
                     "additionalProperties": false
                   },
@@ -957,7 +901,6 @@
                 "credentialSummary",
                 "instanceUrl",
                 "rootPrefix",
-                "readOnly",
                 "connection",
                 "tools"
               ],
@@ -1011,10 +954,6 @@
                   "type": "string",
                   "description": "远程根路径沙箱前缀"
                 },
-                "readOnly": {
-                  "type": "boolean",
-                  "description": "是否处于只读模式"
-                },
                 "connection": {
                   "type": "object",
                   "properties": {
@@ -1087,18 +1026,13 @@
                       "destructive": {
                         "type": "boolean",
                         "description": "是否属于破坏性操作"
-                      },
-                      "enabled": {
-                        "type": "boolean",
-                        "description": "当前模式下是否允许执行"
                       }
                     },
                     "required": [
                       "name",
                       "description",
                       "effect",
-                      "destructive",
-                      "enabled"
+                      "destructive"
                     ],
                     "additionalProperties": false
                   },
@@ -1115,7 +1049,6 @@
                 "credentialSummary",
                 "instanceUrl",
                 "rootPrefix",
-                "readOnly",
                 "connection",
                 "tools"
               ],
@@ -1767,8 +1700,7 @@
               "additionalProperties": false
             }
           }
-        ],
-        "disabledWhenReadOnly": true
+        ]
       }
     ],
     "schemaVersion": 2,

@@ -28,7 +28,6 @@ const fields = {
 };
 const confirmText = {
   uninstall: ["卸载全局 Board", "本机其他使用这个 npm 包的工具也会受到影响。看板数据和附件会保留。"],
-  authorize: ["确认沿用 Moon 授权", "已授权的 Agent 将可以写入看板。若曾共享 board__run，外部客户端也会恢复写入。请先在 MCP 共享设置中核对授权。"],
   upgrade: ["更新全局 Board", "将通过 npm 更新到最新稳定版。请先停止其他正在使用该全局包的 Board 服务。"],
 };
 type Confirm = keyof typeof confirmText;
@@ -40,7 +39,7 @@ export default function createPlugin(sdk: PluginWebSDK): PluginWebModule {
 
   function Page() {
     const [status, setStatus] = useState<Status>();
-    const [saved, setSaved] = useState<{ revision: number; enabled: boolean; settings: Settings; pendingConsent: boolean }>();
+    const [saved, setSaved] = useState<{ revision: number; enabled: boolean; settings: Settings }>();
     const [draft, setDraft] = useState<Settings>();
     const [pending, setPending] = useState("status");
     const [error, setError] = useState("");
@@ -59,9 +58,7 @@ export default function createPlugin(sdk: PluginWebSDK): PluginWebModule {
       try {
         const item = change ? await sdk.host.configure({
           revision: change.revision, enabled: change.enabled,
-          configuration: JSON.stringify({
-            ...change.settings, ...(change.pendingConsent && action !== "authorize" && { readOnly: true }),
-          }),
+          configuration: JSON.stringify(change.settings),
         }, signal) : action === "status" ? await sdk.host.readConfiguration(signal) : undefined;
         if (change) sdk.host.refresh();
         if ((action === "status" || change) && !item) throw new Error("无法读取插件配置。");
@@ -71,8 +68,7 @@ export default function createPlugin(sdk: PluginWebSDK): PluginWebModule {
         const { value, settings } = await sdk.call<{ value: Status; settings?: Settings }>(op, input, undefined, signal);
         if (signal.aborted) return;
         if (item && settings) {
-          setSaved({ revision: item.revision, enabled: item.enabled, settings,
-            pendingConsent: JSON.parse(item.configuration).readOnly === true });
+          setSaved({ revision: item.revision, enabled: item.enabled, settings });
           setDraft(settings);
         }
         setStatus(value);
@@ -145,11 +141,6 @@ export default function createPlugin(sdk: PluginWebSDK): PluginWebModule {
         {status && (
           <section className="space-y-3 rounded-lg border p-4">
             {status.detail && <p role="status">{status.detail}</p>}
-            {saved?.pendingConsent && <Alert><AlertDescription>
-              旧版暂停的写入授权尚未恢复。
-              <Button size="sm" variant="outline" disabled={blocked}
-                onClick={() => setConfirm({ action: "authorize", status })}>核对授权</Button>
-            </AlertDescription></Alert>}
             <div className="flex flex-wrap gap-2">
               {!status.version && !running && <Button disabled={blocked} onClick={() => void perform("install")}>
                 安装官方 Board
@@ -219,7 +210,7 @@ export default function createPlugin(sdk: PluginWebSDK): PluginWebModule {
               <AlertDialogTitle>{confirm && confirmText[confirm.action][0]}</AlertDialogTitle>
               <AlertDialogDescription>
                 {confirm && confirmText[confirm.action][1]}
-                {confirm && confirm.action !== "authorize" && <span className="mt-2 block break-all font-mono">
+                {confirm && <span className="mt-2 block break-all font-mono">
                   {confirm.action === "upgrade" ? confirm.status.version + " → " + confirm.status.latest :
                       "@vercel/board@" + confirm.status.version}
                 </span>}
@@ -228,8 +219,7 @@ export default function createPlugin(sdk: PluginWebSDK): PluginWebModule {
             <AlertDialogFooter>
               <AlertDialogCancel>取消</AlertDialogCancel>
               <AlertDialogAction disabled={blocked}
-                onClick={() => confirm && void perform(confirm.action,
-                  confirm.action === "authorize" ? saved : undefined, confirm.status)}>确认</AlertDialogAction>
+                onClick={() => confirm && void perform(confirm.action, undefined, confirm.status)}>确认</AlertDialogAction>
             </AlertDialogFooter>
           </AlertDialogContent>
         </AlertDialog>

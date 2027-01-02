@@ -17,7 +17,6 @@ export const agentTools = combineTools(
       run: "新建远程目录、移动或复制文件、上传及下载到本机、永久删除文件或目录、创建或撤销外部分享",
     },
     splitRead: true,
-    respectReadOnly: true,
   }),
   business,
 );

@@ -71,7 +71,6 @@ async function activate(id, settings) {
   return {
     operations: application.operations,
     sharedTools: new Map((application.sharedTools ?? []).map(tool => [tool.name, tool])),
-    readOnly: Boolean(configuration?.readOnly),
     storage,
     close() {
       closed = true
@@ -87,10 +86,6 @@ async function resolveSettings(id) {
   const settings = await businessSettings(id)
   const domain = await loaders.get(id)()
   return domain.resolveSettings ? domain.resolveSettings(settings) : settings
-}
-
-export async function businessReadOnly(id) {
-  return Boolean((await resolveSettings(id)).configuration?.readOnly)
 }
 
 function instance(id, refreshOnly = false) {
@@ -137,14 +132,13 @@ if (!globalThis.__moonBusinessWatching) {
   }
 }
 
-export async function executeBusinessOperation(id, operation, input, signal, writing = false) {
+export async function executeBusinessOperation(id, operation, input, signal) {
   if (desktopOperation(id, operation) ||
     (id === "project-manager" && operation === "previewChange" &&
       String(input?.change?.kind).startsWith("mcp.")))
     throw problem("此操作需要连接 Moon 桌面端。", 424)
   if (await workbenchIsUpdating(id)) throw problem("工作台正在更新。", 503)
-  const { operations, storage, readOnly } = await instance(id)
-  if (writing && readOnly) throw problem("应用处于只读模式。", 403)
+  const { operations, storage } = await instance(id)
   const spec = Object.hasOwn(operations, operation) && operations[operation]
   if (!spec || spec.toolOnly) throw problem("未知的应用操作。", 404)
   if (!ajv.validate(spec.input, input))
@@ -182,10 +176,9 @@ export function desktopOperation(id, operation) {
 // Only the MCP dispatcher can reach shared tools. HTTP remains operation-only.
 export async function executeBusinessTool(id, name, input, signal) {
   if (await workbenchIsUpdating(id)) throw problem("工作台正在更新。", 503)
-  const { sharedTools, readOnly } = await instance(id)
+  const { sharedTools } = await instance(id)
   const tool = sharedTools.get(name)
   if (!tool || tool.shareable === false) throw problem("未知的共享工具。", 404)
-  if (readOnly && !tool.annotations?.readOnlyHint) throw problem("应用处于只读模式。", 403)
   signal.throwIfAborted()
   return tool.execute(input, { source: "mcp", actorId: "workbench-mcp", signal }, signal)
 }

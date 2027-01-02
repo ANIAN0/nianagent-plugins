@@ -24,7 +24,6 @@ const toolItem = object({
   description: str("工具说明"),
   effect: str("读写分类", { enum: ["read", "write"] }),
   destructive: bool("是否属于破坏性操作"),
-  enabled: bool("当前模式下是否允许执行"),
 });
 
 const connectionState = object({
@@ -43,7 +42,6 @@ export const memosStatus = object({
   credentialRevision: str("本机凭据修订标识"),
   credentialSummary: str("脱敏后的凭据摘要"),
   instanceUrl: str("已配置的 Memos 实例地址"),
-  readOnly: bool("是否处于只读模式"),
   connection: connectionState,
   tools: { type: "array", items: toolItem, maxItems: 64 },
 });

@@ -358,7 +358,6 @@ export function createKeydexClient({ config, exec }) {
       if (query)
         for (const [key, value] of new URLSearchParams(buildQueryString(query).slice(1)))
           url.searchParams.append(key, value);
-      if (write && config.readOnly) throw new Error("只读模式拒绝写入。");
       signal.throwIfAborted();
       try {
         const response = await fetch(url, {

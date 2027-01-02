@@ -69,7 +69,6 @@ const toolItem = object({
   description: str("工具说明"),
   effect: str("读写分类", { enum: ["read", "write"] }),
   destructive: bool("是否属于破坏性操作"),
-  enabled: bool("当前模式下是否允许执行"),
 });
 
 const cloneInput = object(
@@ -110,7 +109,6 @@ const task = object({
 export const gitReposStatus = object({
   tasks: { type: "array", items: task },
   defaultScanDepth: int("默认扫描深度", 1, 6),
-  readOnly: bool("Agent 工具是否处于只读模式"),
   ghAvailable: bool("本机是否已安装 GitHub CLI（gh）"),
   ghAuthenticated: bool("本机 GitHub CLI 是否已登录"),
   ghVersion: str("本机 gh 版本说明；未安装时为空"),

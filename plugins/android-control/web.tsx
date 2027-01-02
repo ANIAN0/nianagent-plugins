@@ -18,7 +18,6 @@ export default function createPlugin(sdk: PluginWebSDK): PluginWebModule {
   type AndroidControlConfig = {
     scrcpyPath: string;
     defaultSerial: string;
-    readOnly: boolean;
     allowClipboard: boolean;
     allowAppLifecycle: boolean;
     allowApkInstall: boolean;
@@ -38,7 +37,6 @@ export default function createPlugin(sdk: PluginWebSDK): PluginWebModule {
   const defaultConfig: AndroidControlConfig = {
     scrcpyPath: "",
     defaultSerial: "",
-    readOnly: false,
     allowClipboard: false,
     allowAppLifecycle: true,
     allowApkInstall: false,
@@ -66,7 +64,6 @@ export default function createPlugin(sdk: PluginWebSDK): PluginWebModule {
     return {
       scrcpyPath: typeof r.scrcpyPath === "string" ? r.scrcpyPath.trim() : "",
       defaultSerial: typeof r.defaultSerial === "string" ? r.defaultSerial.trim() : "",
-      readOnly: Boolean(r.readOnly),
       allowClipboard: Boolean(r.allowClipboard),
       allowAppLifecycle: r.allowAppLifecycle === undefined ? true : Boolean(r.allowAppLifecycle),
       allowApkInstall: Boolean(r.allowApkInstall),
@@ -904,23 +901,22 @@ export default function createPlugin(sdk: PluginWebSDK): PluginWebModule {
             <PolicyRow
               id="android-mirror-screen-off"
               title="投屏时关闭手机屏幕（--turn-screen-off）"
-              checked={!cfg.readOnly && !cfg.mirrorReadOnly && cfg.mirrorScreenOff}
-              disabled={busy || cfg.readOnly || cfg.mirrorReadOnly}
+              checked={!cfg.mirrorReadOnly && cfg.mirrorScreenOff}
+              disabled={busy || cfg.mirrorReadOnly}
               onCheckedChange={(checked) => void updateConfig({ mirrorScreenOff: checked })}
             />
             <PolicyRow
               id="android-mirror-stay-awake"
               title="投屏期间保持唤醒（--stay-awake）"
-              checked={!cfg.readOnly && !cfg.mirrorReadOnly && cfg.mirrorStayAwake}
-              disabled={busy || cfg.readOnly || cfg.mirrorReadOnly}
+              checked={!cfg.mirrorReadOnly && cfg.mirrorStayAwake}
+              disabled={busy || cfg.mirrorReadOnly}
               onCheckedChange={(checked) => void updateConfig({ mirrorStayAwake: checked })}
             />
             <PolicyRow
               id="android-mirror-readonly"
               title="投屏窗口默认只读（--no-control）"
-              hint={cfg.readOnly ? "已随全局只读模式强制启用" : undefined}
-              checked={cfg.readOnly || cfg.mirrorReadOnly}
-              disabled={busy || cfg.readOnly}
+              checked={cfg.mirrorReadOnly}
+              disabled={busy}
               onCheckedChange={(checked) => void updateConfig({ mirrorReadOnly: checked })}
             />
           </div>
@@ -931,33 +927,25 @@ export default function createPlugin(sdk: PluginWebSDK): PluginWebModule {
           <div className="border-b pb-3 font-medium text-foreground">安全边界</div>
           <div className="divide-y pt-1">
             <PolicyRow
-              id="android-readonly"
-              title="只读模式"
-              hint="Agent 仅允许观察与截图，禁止触控、输入、应用启停与文件写入"
-              checked={cfg.readOnly}
-              disabled={busy}
-              onCheckedChange={(checked) => void updateConfig({ readOnly: checked })}
-            />
-            <PolicyRow
               id="android-clipboard"
               title="允许访问剪贴板"
               hint="允许 Agent 读写剪贴板及原生投屏自动同步。关闭后仍可在投屏窗口手动操作。"
               checked={cfg.allowClipboard}
-              disabled={busy || cfg.readOnly}
+              disabled={busy}
               onCheckedChange={(checked) => void updateConfig({ allowClipboard: checked })}
             />
             <PolicyRow
               id="android-app-lifecycle"
               title="允许启动与停止应用"
               checked={cfg.allowAppLifecycle}
-              disabled={busy || cfg.readOnly}
+              disabled={busy}
               onCheckedChange={(checked) => void updateConfig({ allowAppLifecycle: checked })}
             />
             <PolicyRow
               id="android-apk-install"
               title="允许 Agent 安装 APK"
               checked={cfg.allowApkInstall}
-              disabled={busy || cfg.readOnly}
+              disabled={busy}
               onCheckedChange={(checked) => void updateConfig({ allowApkInstall: checked })}
             />
             <PolicyRow
@@ -965,7 +953,7 @@ export default function createPlugin(sdk: PluginWebSDK): PluginWebModule {
               title="允许 Agent 传输文件"
               hint="向设备推送或从设备拉取文件"
               checked={cfg.allowFileTransfer}
-              disabled={busy || cfg.readOnly}
+              disabled={busy}
               onCheckedChange={(checked) => void updateConfig({ allowFileTransfer: checked })}
             />
           </div>

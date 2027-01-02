@@ -1,6 +1,5 @@
 export type GitReposConfig = {
   defaultScanDepth: number;
-  readOnly: boolean;
 };
 
 export type RootItem = {
@@ -51,7 +50,6 @@ export type ToolItem = {
   description: string;
   effect: "read" | "write";
   destructive: boolean;
-  enabled: boolean;
 };
 
 export type RepoTask = {
@@ -79,7 +77,6 @@ export type GitReposStatus = {
   revision: number;
   tasks: RepoTask[];
   defaultScanDepth: number;
-  readOnly: boolean;
   ghAvailable: boolean;
   ghAuthenticated: boolean;
   ghVersion: string;
@@ -116,7 +113,6 @@ export type AddRootResult = {
 
 export const DEFAULT_CONFIG: GitReposConfig = {
   defaultScanDepth: 3,
-  readOnly: false,
 };
 
 export function normalizeConfig(raw: unknown): GitReposConfig {
@@ -138,7 +134,6 @@ export function normalizeConfig(raw: unknown): GitReposConfig {
       : 3;
   return {
     defaultScanDepth: depth,
-    readOnly: Boolean(record.readOnly),
   };
 }
 

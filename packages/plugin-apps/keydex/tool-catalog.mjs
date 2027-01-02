@@ -421,7 +421,7 @@ export const toolSpecifications = [
     shareable: true,
     name: "api_write",
     description:
-      "调用 Keydex 本地写入 HTTP 接口（用于专用工具未覆盖的写入/变更操作，可跨模块修改数据，包括删除和账号操作，允许 /api/... 的 POST/PUT/PATCH/DELETE，受只读模式限制）。",
+      "调用 Keydex 本地写入 HTTP 接口（用于专用工具未覆盖的写入/变更操作，可跨模块修改数据，包括删除和账号操作，允许 /api/... 的 POST/PUT/PATCH/DELETE）。",
     inputSchema: object(
       {
         method: str("HTTP 方法", {

@@ -34,7 +34,6 @@ function toCompactRepo(repo) {
 export async function activate(host) {
   const config = {
     defaultScanDepth: clampDepth(host.configuration?.defaultScanDepth, DEFAULT_SCAN_DEPTH),
-    readOnly: Boolean(host.configuration?.readOnly),
   };
 
   const store = createRepoStore(host.directory, readProjects);
@@ -393,9 +392,6 @@ export async function activate(host) {
         execute: async (input, ctx, signal) => {
           try {
             ensureAvailable();
-            if (!readOnly && config.readOnly) {
-              throw new Error("本地 Git 仓库插件当前处于只读模式，已拒绝写入操作。");
-            }
             const combined = signal ? AbortSignal.any([lifecycle.signal, signal]) : lifecycle.signal;
             combined.throwIfAborted();
             const payload = await spec.run(input || {}, ctx || {}, combined);
@@ -439,7 +435,6 @@ export async function activate(host) {
     };
     return {
       defaultScanDepth: config.defaultScanDepth,
-      readOnly: config.readOnly,
       tasks: Array.from(tasks.values(), (entry) => ({ ...entry.view })),
       ghAvailable: gh.available,
       ghAuthenticated: gh.authenticated,
@@ -467,7 +462,7 @@ export async function activate(host) {
         ],
       })),
       projectsError,
-      tools: agentTools.describeTools(config.readOnly),
+      tools: agentTools.describeTools(),
     };
   };
 
@@ -513,11 +508,10 @@ export async function activate(host) {
   }
 
   const businessState = () => {
-    const suffix = config.readOnly ? "（只读）" : "";
     if (cachedSummary.repoCount === 0 && cachedSummary.rootCount === 0) {
-      return `尚未配置扫描目录${suffix}`;
+      return "尚未配置扫描目录";
     }
-    return `已索引 ${cachedSummary.repoCount} 个仓库 · ${cachedSummary.tagCount} 个标签${suffix}`;
+    return `已索引 ${cachedSummary.repoCount} 个仓库 · ${cachedSummary.tagCount} 个标签`;
   };
 
   const operation = (name, action) => ({

@@ -10,10 +10,9 @@ export const business = declareOperationTools("service", [
     description: "Memos · 读取服务运行状态。",
     inputSchema: memosOperations.status.input,
     annotations: { readOnlyHint: true, destructiveHint: false },
-    project: ({ value: { configured, hasCredentials, readOnly } }) => ({
+    project: ({ value: { configured, hasCredentials } }) => ({
       configured,
       hasCredentials,
-      readOnly,
     }),
   },
   {

@@ -29,7 +29,6 @@ export const agentTools = combineTools(
       run: "创建或编辑 Memos（Evework）备忘录、用标签组织专题、修改可见性、发表评论、上传和下载附件、永久删除备忘录或附件",
     },
     splitRead: true,
-    respectReadOnly: true,
   }),
   business,
 );

@@ -37,7 +37,6 @@ export default function createPlugin(sdk: PluginWebSDK): PluginWebModule {
     defaultVisibility: Visibility;
     defaultPageSize: number;
     timeoutSeconds: number;
-    readOnly: boolean;
   };
 
   type MemosStatus = {
@@ -47,7 +46,6 @@ export default function createPlugin(sdk: PluginWebSDK): PluginWebModule {
     credentialRevision: string;
     credentialSummary: string;
     instanceUrl: string;
-    readOnly: boolean;
     connection: {
       state: "unconfigured" | "unknown" | "connected" | "error";
       user: string | null;
@@ -82,7 +80,6 @@ export default function createPlugin(sdk: PluginWebSDK): PluginWebModule {
     defaultVisibility: "PRIVATE",
     defaultPageSize: 20,
     timeoutSeconds: 30,
-    readOnly: false,
   };
 
   const normalizeConfig = (raw: unknown): MemosConfig => {
@@ -115,7 +112,6 @@ export default function createPlugin(sdk: PluginWebSDK): PluginWebModule {
         record.timeoutSeconds <= 120
           ? Math.trunc(record.timeoutSeconds)
           : 30,
-      readOnly: Boolean(record.readOnly),
     };
   };
 
@@ -150,7 +146,6 @@ export default function createPlugin(sdk: PluginWebSDK): PluginWebModule {
     const [defaultVisibility, setDefaultVisibility] = useState<Visibility>("PRIVATE");
     const [defaultPageSize, setDefaultPageSize] = useState("20");
     const [timeoutSeconds, setTimeoutSeconds] = useState("30");
-    const [readOnly, setReadOnly] = useState(false);
     const [tokenInput, setTokenInput] = useState("");
     const [reuseToken, setReuseToken] = useState(false);
     const [showToken, setShowToken] = useState(false);
@@ -183,7 +178,6 @@ export default function createPlugin(sdk: PluginWebSDK): PluginWebModule {
       setDefaultVisibility(cfg.defaultVisibility);
       setDefaultPageSize(String(cfg.defaultPageSize));
       setTimeoutSeconds(String(cfg.timeoutSeconds));
-      setReadOnly(cfg.readOnly);
       if (credentialRef.current !== nextStatus.credentialRevision) setShowToken(false);
       credentialRef.current = nextStatus.credentialRevision;
       setTokenInput(nextStatus.accessToken || "");
@@ -329,14 +323,12 @@ export default function createPlugin(sdk: PluginWebSDK): PluginWebModule {
       defaultVisibility,
       defaultPageSize: Number(defaultPageSize) || savedConfig.defaultPageSize,
       timeoutSeconds: Number(timeoutSeconds) || savedConfig.timeoutSeconds,
-      readOnly,
     };
 
     const configDirty =
       nextConfig.defaultVisibility !== savedConfig.defaultVisibility ||
       nextConfig.defaultPageSize !== savedConfig.defaultPageSize ||
-      nextConfig.timeoutSeconds !== savedConfig.timeoutSeconds ||
-      nextConfig.readOnly !== savedConfig.readOnly;
+      nextConfig.timeoutSeconds !== savedConfig.timeoutSeconds;
     const savedToken = status?.accessToken || "";
     const trimmedToken = tokenInput.trim();
     const addressChanged = nextConfig.instanceUrl !== savedConfig.instanceUrl;
@@ -740,12 +732,6 @@ export default function createPlugin(sdk: PluginWebSDK): PluginWebModule {
                     </span>
                   </label>
                 )}
-              </div>
-              <div className="flex items-center justify-between gap-3">
-                <label htmlFor="memos-read-only" className="text-sm font-medium">
-                  Moon 只读模式
-                </label>
-                <Switch id="memos-read-only" checked={readOnly} onCheckedChange={setReadOnly} />
               </div>
               <p className="text-xs text-muted-foreground">
                 直接调用 memos-cli 的权限由 Token 决定。连接信息保存在当前用户的 memos-cli/config.yaml 中。

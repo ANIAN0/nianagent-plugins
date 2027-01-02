@@ -24,7 +24,6 @@ const toolItem = object({
   description: str("工具说明"),
   effect: str("读写分类", { enum: ["read", "write"] }),
   destructive: bool("是否属于破坏性操作"),
-  enabled: bool("当前模式下是否允许执行"),
 });
 
 const connectionState = object({
@@ -46,7 +45,6 @@ export const filebrowserStatus = object({
   credentialSummary: str("脱敏后的账号摘要"),
   instanceUrl: str("已配置的 FileBrowser 实例地址"),
   rootPrefix: str("远程根路径沙箱前缀"),
-  readOnly: bool("是否处于只读模式"),
   connection: connectionState,
   tools: { type: "array", items: toolItem, maxItems: 64 },
 });

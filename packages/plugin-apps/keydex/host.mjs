@@ -22,7 +22,6 @@ export async function activate(host) {
     installDir: String(host.configuration?.installDir ?? "D:\\tool\\Keydex").trim(),
     baseUrl: String(host.configuration?.baseUrl || "").trim(),
     timeoutSeconds: Number(host.configuration?.timeoutSeconds) || 30,
-    readOnly: Boolean(host.configuration?.readOnly),
   };
 
   let closed = false;
@@ -113,9 +112,6 @@ export async function activate(host) {
         async execute(input, context, signal) {
           try {
             ensureAvailable();
-            if (!readOnly && config.readOnly) {
-              return formatToolError(new Error("Keydex 插件当前处于只读模式，已拒绝写入操作。"));
-            }
             const combined = signal
               ? AbortSignal.any([lifecycle.signal, signal])
               : lifecycle.signal;
@@ -145,12 +141,11 @@ export async function activate(host) {
     installDir: config.installDir,
     baseUrl: config.baseUrl,
     timeoutSeconds: config.timeoutSeconds,
-    readOnly: config.readOnly,
     connection: {
       ...connection,
       projects: [...connection.projects],
     },
-    tools: agentTools.describeTools(config.readOnly).map((tool) => ({
+    tools: agentTools.describeTools().map((tool) => ({
       ...tool,
       commands: (
         agentTools.piTools.find((entry) => entry.sharedName === tool.name)?.commands ?? []
@@ -159,18 +154,17 @@ export async function activate(host) {
   });
 
   const businessState = () => {
-    const suffix = config.readOnly ? "（只读）" : "";
     if (connection.state === "connected") {
       const user = connection.pmUser || connection.identityUser;
-      return `${connection.error ? "部分可用" : "已连接"} ${connection.baseUrl}${user ? ` · ${user}` : ""}${suffix}`;
+      return `${connection.error ? "部分可用" : "已连接"} ${connection.baseUrl}${user ? ` · ${user}` : ""}`;
     }
     if (connection.state === "error") {
       return `连接异常：${connection.error.slice(0, 60)}`;
     }
     if (config.baseUrl) {
-      return `已配置 ${config.baseUrl}${suffix}`;
+      return `已配置 ${config.baseUrl}`;
     }
-    return `自动发现本机 Keydex${suffix}`;
+    return "自动发现本机 Keydex";
   };
 
   const operation = (name, action) => ({

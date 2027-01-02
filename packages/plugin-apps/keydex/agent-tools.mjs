@@ -17,7 +17,6 @@ export const agentTools = combineTools(
       run: "创建或更新 Keydex 工单、变更状态、添加评论，或调用跨模块原始写入 API（含删除和账号操作）",
     },
     splitRead: true,
-    respectReadOnly: true,
   }),
   business,
 );

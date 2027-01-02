@@ -14,7 +14,7 @@ const commands = createCommandTools(toolContract, {
     read: "查询本地 Git 仓库、标签和扫描根目录",
     run: "扫描和登记本地 Git 仓库、添加根目录、维护标签与备注、克隆仓库",
   },
-  splitRead: true, respectReadOnly: true,
+  splitRead: true,
 });
 
 export const tools = combineTools(commands, business);

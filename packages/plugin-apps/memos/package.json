@@ -46,26 +46,19 @@
           "title": "请求超时（秒）",
           "minimum": 5,
           "maximum": 120
-        },
-        "readOnly": {
-          "type": "boolean",
-          "title": "只读模式",
-          "description": "限制通过 Moon 发起的写操作。直接调用 CLI 的权限由服务端凭据决定。"
         }
       },
       "required": [
         "defaultVisibility",
         "defaultPageSize",
-        "timeoutSeconds",
-        "readOnly"
+        "timeoutSeconds"
       ],
       "additionalProperties": false
     },
     "defaultConfiguration": {
       "defaultVisibility": "PRIVATE",
       "defaultPageSize": 20,
-      "timeoutSeconds": 30,
-      "readOnly": false
+      "timeoutSeconds": 30
     },
     "contributions": {
       "pages": [
@@ -169,10 +162,6 @@
                   "type": "string",
                   "description": "已配置的 Memos 实例地址"
                 },
-                "readOnly": {
-                  "type": "boolean",
-                  "description": "是否处于只读模式"
-                },
                 "connection": {
                   "type": "object",
                   "properties": {
@@ -245,18 +234,13 @@
                       "destructive": {
                         "type": "boolean",
                         "description": "是否属于破坏性操作"
-                      },
-                      "enabled": {
-                        "type": "boolean",
-                        "description": "当前模式下是否允许执行"
                       }
                     },
                     "required": [
                       "name",
                       "description",
                       "effect",
-                      "destructive",
-                      "enabled"
+                      "destructive"
                     ],
                     "additionalProperties": false
                   },
@@ -270,7 +254,6 @@
                 "credentialRevision",
                 "credentialSummary",
                 "instanceUrl",
-                "readOnly",
                 "connection",
                 "tools"
               ],
@@ -312,10 +295,6 @@
                   "type": "string",
                   "description": "已配置的 Memos 实例地址"
                 },
-                "readOnly": {
-                  "type": "boolean",
-                  "description": "是否处于只读模式"
-                },
                 "connection": {
                   "type": "object",
                   "properties": {
@@ -388,18 +367,13 @@
                       "destructive": {
                         "type": "boolean",
                         "description": "是否属于破坏性操作"
-                      },
-                      "enabled": {
-                        "type": "boolean",
-                        "description": "当前模式下是否允许执行"
                       }
                     },
                     "required": [
                       "name",
                       "description",
                       "effect",
-                      "destructive",
-                      "enabled"
+                      "destructive"
                     ],
                     "additionalProperties": false
                   },
@@ -413,7 +387,6 @@
                 "credentialRevision",
                 "credentialSummary",
                 "instanceUrl",
-                "readOnly",
                 "connection",
                 "tools"
               ],
@@ -489,10 +462,6 @@
                   "type": "string",
                   "description": "已配置的 Memos 实例地址"
                 },
-                "readOnly": {
-                  "type": "boolean",
-                  "description": "是否处于只读模式"
-                },
                 "connection": {
                   "type": "object",
                   "properties": {
@@ -565,18 +534,13 @@
                       "destructive": {
                         "type": "boolean",
                         "description": "是否属于破坏性操作"
-                      },
-                      "enabled": {
-                        "type": "boolean",
-                        "description": "当前模式下是否允许执行"
                       }
                     },
                     "required": [
                       "name",
                       "description",
                       "effect",
-                      "destructive",
-                      "enabled"
+                      "destructive"
                     ],
                     "additionalProperties": false
                   },
@@ -590,7 +554,6 @@
                 "credentialRevision",
                 "credentialSummary",
                 "instanceUrl",
-                "readOnly",
                 "connection",
                 "tools"
               ],
@@ -632,10 +595,6 @@
                   "type": "string",
                   "description": "已配置的 Memos 实例地址"
                 },
-                "readOnly": {
-                  "type": "boolean",
-                  "description": "是否处于只读模式"
-                },
                 "connection": {
                   "type": "object",
                   "properties": {
@@ -708,18 +667,13 @@
                       "destructive": {
                         "type": "boolean",
                         "description": "是否属于破坏性操作"
-                      },
-                      "enabled": {
-                        "type": "boolean",
-                        "description": "当前模式下是否允许执行"
                       }
                     },
                     "required": [
                       "name",
                       "description",
                       "effect",
-                      "destructive",
-                      "enabled"
+                      "destructive"
                     ],
                     "additionalProperties": false
                   },
@@ -733,7 +687,6 @@
                 "credentialRevision",
                 "credentialSummary",
                 "instanceUrl",
-                "readOnly",
                 "connection",
                 "tools"
               ],
@@ -806,10 +759,6 @@
                   "type": "string",
                   "description": "已配置的 Memos 实例地址"
                 },
-                "readOnly": {
-                  "type": "boolean",
-                  "description": "是否处于只读模式"
-                },
                 "connection": {
                   "type": "object",
                   "properties": {
@@ -882,18 +831,13 @@
                       "destructive": {
                         "type": "boolean",
                         "description": "是否属于破坏性操作"
-                      },
-                      "enabled": {
-                        "type": "boolean",
-                        "description": "当前模式下是否允许执行"
                       }
                     },
                     "required": [
                       "name",
                       "description",
                       "effect",
-                      "destructive",
-                      "enabled"
+                      "destructive"
                     ],
                     "additionalProperties": false
                   },
@@ -907,7 +851,6 @@
                 "credentialRevision",
                 "credentialSummary",
                 "instanceUrl",
-                "readOnly",
                 "connection",
                 "tools"
               ],
@@ -949,10 +892,6 @@
                   "type": "string",
                   "description": "已配置的 Memos 实例地址"
                 },
-                "readOnly": {
-                  "type": "boolean",
-                  "description": "是否处于只读模式"
-                },
                 "connection": {
                   "type": "object",
                   "properties": {
@@ -1025,18 +964,13 @@
                       "destructive": {
                         "type": "boolean",
                         "description": "是否属于破坏性操作"
-                      },
-                      "enabled": {
-                        "type": "boolean",
-                        "description": "当前模式下是否允许执行"
                       }
                     },
                     "required": [
                       "name",
                       "description",
                       "effect",
-                      "destructive",
-                      "enabled"
+                      "destructive"
                     ],
                     "additionalProperties": false
                   },
@@ -1050,7 +984,6 @@
                 "credentialRevision",
                 "credentialSummary",
                 "instanceUrl",
-                "readOnly",
                 "connection",
                 "tools"
               ],
@@ -2253,8 +2186,7 @@
               "additionalProperties": false
             }
           }
-        ],
-        "disabledWhenReadOnly": true
+        ]
       }
     ],
     "schemaVersion": 2,

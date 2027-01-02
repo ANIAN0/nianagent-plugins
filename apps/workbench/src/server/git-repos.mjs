@@ -39,7 +39,6 @@ export async function activate(host) {
           revision: { type: "integer", minimum: 0 },
           configuration: object({
             defaultScanDepth: { type: "integer", minimum: 1, maximum: 6 },
-            readOnly: { type: "boolean" },
           }),
         }),
         async execute(data, ctx, signal) {
