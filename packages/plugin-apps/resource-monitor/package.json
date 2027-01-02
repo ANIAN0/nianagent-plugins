@@ -15,7 +15,8 @@
     "id": "resource-monitor",
     "apiVersion": 1,
     "hostRange": "^1",
-    "minHostVersion": "0.3.20",
+    "minHostVersion": "0.3.29",
+    "requires": { "host": {"desktop.hotkey": "^1", "desktop.overlay": "^1", "desktop.clipboard": "^1"} },
     "artifactPlatform": "win32-x64",
     "app": "app.mjs",
     "appRuntime": "on-demand-process",
@@ -27,6 +28,10 @@
       "additionalProperties": false
     },
     "contributions": {
+      "hotkeys": [
+        {"id": "pet.panel", "title": "唤起 / 收起浮窗面板", "default": "Alt+Space", "operation": "pet.panel"},
+        {"id": "pet.shape", "title": "切换按钮 / 桌宠形态", "operation": "pet.shape"}
+      ],
       "piTools": [
         "moon_ext__resource-monitor__read",
         "moon_ext__resource-monitor__run"
@@ -2748,7 +2753,9 @@
       "backend": [
         "storage",
         "processes",
-        "desktop.petOverlay"
+        "desktop.hotkey",
+        "desktop.overlay",
+        "desktop.clipboard"
       ],
       "consumes": [
         "sessions.observe"

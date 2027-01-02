@@ -56,10 +56,6 @@ export async function activate(host) {
       return
     }
     if (paused) return
-    if (msg.operation === "$petOverlayClipboard") {
-      efficiency.captureClipboard(msg.text)
-      return
-    }
     if (msg.operation === "$petOverlayTyping") {
       if (msg.visible) bubbles.setTyping(msg.revision, Boolean(msg.committed))
       else bubbles.dismiss("typing")
@@ -79,10 +75,6 @@ export async function activate(host) {
     }
     if (msg.action === "bubbleDismiss") {
       bubbles.dismiss(typeof msg.id === "string" ? msg.id : undefined)
-      return
-    }
-    if (msg.action === "pet.panel" || msg.action === "pet.shape") {
-      void gateway.hotkey(msg.action).catch(reportFailure)
       return
     }
     if (msg.action === "panelShown" || msg.action === "panelHidden") {
@@ -105,6 +97,12 @@ export async function activate(host) {
   })
 
   host.scope.onDispose(stopActions)
+  host.scope.onDispose(host.onClipboardText((text) => {
+    if (!closed && !paused) efficiency.captureClipboard(text)
+  }))
+  host.scope.onDispose(host.onHotkey((operation) => {
+    if (!closed && !paused) void gateway.hotkey(operation).catch(reportFailure)
+  }))
   try {
     await gateway.start()
     paused = false

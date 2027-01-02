@@ -971,7 +971,7 @@ export async function activate(host) {
   }
 
   let active
-  const stopTranslation = host.onTranslationRequest?.(
+  const stopTranslation = host.onDesktopInput(
     async (req) => {
       const release = host.keepAlive?.()
       try {
@@ -979,8 +979,7 @@ export async function activate(host) {
       } finally {
         release?.()
       }
-    },
-    { capturePlan: true }
+    }
   )
   async function handleDesktop(req) {
     if (req.sourceKind === "cancel") {

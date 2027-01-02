@@ -164,8 +164,9 @@ export async function activate(host) {
     lastError = ""
   }
 
-  const unsubscribe = host.onScreenPinHotkey((action) => {
-    if (!closed) enqueue(() => dispatch(action))
+  const actions = { region: 1, paste: 2, visibility: 3, "disable-pass-through": 4, restore: "restore" }
+  const unsubscribe = host.onHotkey((operation) => {
+    if (!closed) enqueue(() => dispatch(actions[operation]))
   })
   host.scope.onDispose(unsubscribe)
 

@@ -15,7 +15,8 @@
     "id": "selection-translate",
     "apiVersion": 1,
     "hostRange": "^1",
-    "minHostVersion": "0.3.20",
+    "minHostVersion": "0.3.29",
+    "requires": { "host": {"desktop.hotkey": "^1", "desktop.selection": "^1", "desktop.capture": "^1"} },
     "app": "app.mjs",
     "appRuntime": "on-demand-process",
     "desktopActivation": "host",
@@ -26,6 +27,10 @@
       "additionalProperties": false
     },
     "contributions": {
+      "hotkeys": [
+        {"id": "translate.selection", "title": "划词翻译", "default": "Alt+1", "input": "selection"},
+        {"id": "translate.screenshot", "title": "截图翻译", "default": "Alt+2", "input": "capture"}
+      ],
       "pages": [
         {
           "id": "settings",
@@ -642,7 +647,9 @@
     "capabilities": {
       "backend": [
         "processes",
-        "desktop.translation",
+        "desktop.hotkey",
+        "desktop.selection",
+        "desktop.capture",
         "storage",
         "secrets"
       ]

@@ -12,7 +12,8 @@
     "id": "screen-pin",
     "apiVersion": 1,
     "hostRange": "^1",
-    "minHostVersion": "0.3.20",
+    "minHostVersion": "0.3.29",
+    "requires": { "host": {"desktop.hotkey": "^1"} },
     "app": "app.mjs",
     "artifactPlatform": "win32-x64",
     "appRuntime": "on-demand-process",
@@ -23,7 +24,15 @@
       "properties": {},
       "additionalProperties": false
     },
-    "contributions": {},
+    "contributions": {
+      "hotkeys": [
+        {"id": "capture.region", "title": "截图标注", "default": "F1", "operation": "region"},
+        {"id": "capture.paste", "title": "剪贴板贴图，无图片时恢复最近关闭的贴图", "default": "F3", "operation": "paste"},
+        {"id": "capture.visibility", "title": "显示 / 隐藏贴图", "default": "Shift+F3", "operation": "visibility"},
+        {"id": "capture.disable-pass-through", "title": "关闭全部贴图的点击穿透", "default": "Ctrl+Alt+F3", "operation": "disable-pass-through"}
+      ],
+      "restore": { "marker": "desktop-restore.json", "operation": "restore" }
+    },
     "effects": [
       "快捷键统一在 Moon 设置中管理，默认 F1 截图，F3 贴图（无图片时恢复最近关闭的贴图），Shift+F3 显隐，Ctrl+Alt+F3 解除鼠标穿透",
       "复制到剪贴板的截图也会写入本地历史。贴图及布局保存在插件数据目录。清理历史会删除截图历史及已关闭贴图，保留打开的贴图和手动、自动保存的外部文件。"
@@ -311,7 +320,7 @@
     "capabilities": {
       "backend": [
         "processes",
-        "desktop.screenPin"
+        "desktop.hotkey"
       ]
     },
     "dependencies": [],

@@ -43,8 +43,8 @@ for (const path of backends) {
     const host = {
       directory, configuration: moon.defaultConfiguration ?? {},
       scope: { guard: noop, onDispose: fn => t.after(fn) },
-      emit: noop, onScreenPinHotkey: () => noop, onOverlayAction: () => noop,
-      overlayPanel: async () => {}, onTranslationRequest: () => noop,
+      emit: noop, onHotkey: () => noop, onClipboardText: () => noop, onOverlayAction: () => noop,
+      overlayPanel: async () => {}, onDesktopInput: () => noop,
       storage: { readJson: async (_, fallback) => fallback, writeJson: noop },
       secrets: { migrateGroupOnce: async () => ({}), getGroup: async () => null },
       processes: { supervise: socialProcess },
