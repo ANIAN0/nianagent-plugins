@@ -1,9 +1,8 @@
 import { resolveWorkbenchDataRoot } from "@moon/workbench-shared/data-root.mjs"
+import { registerDevelopment } from "./src/server/development-registration.mjs"
 import { randomBytes } from "node:crypto"
 import { rmSync } from "node:fs"
-import { homedir } from "node:os"
-import { mkdir, writeFile } from "node:fs/promises"
-import { join, resolve } from "node:path"
+import { resolve } from "node:path"
 import { createRequire } from "node:module"
 
 const require = createRequire(import.meta.url)
@@ -20,16 +19,17 @@ const identity = /^workbench-dev-[a-f0-9]{32}$/.test(managedId ?? "")
   ? managedId
   : `workbench-dev-${randomBytes(16).toString("hex")}`
 const token = randomBytes(32).toString("base64url")
-const directory = join(homedir(), ".moon", "workbench-dev")
-const registration = join(directory, `${identity}.key`)
-try {
-  await mkdir(directory, { recursive: true, mode: 0o700 })
-  await writeFile(registration, token, { flag: "wx", mode: 0o600 })
-  process.once("exit", () => {
-    try { rmSync(registration, { force: true }) } catch { /* Process is exiting. */ }
-  })
-} catch {
-  console.warn("无法登记本机工作台实例，仍可独立使用。")
+// For managed starts Moon waits for this file before probing /api/health.
+// Next binds its port before initialization, so let instrumentation publish it.
+if (identity !== managedId) {
+  try {
+    const registration = await registerDevelopment(identity, token)
+    process.once("exit", () => {
+      try { rmSync(registration, { force: true }) } catch { /* Process is exiting. */ }
+    })
+  } catch {
+    console.warn("无法登记本机工作台实例，仍可独立使用。")
+  }
 }
 process.env.MOON_WORKBENCH_DEV_ID = identity
 process.env.MOON_WORKBENCH_LINK_TOKEN = token
