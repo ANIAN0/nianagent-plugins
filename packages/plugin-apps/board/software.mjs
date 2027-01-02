@@ -3,7 +3,6 @@ import { readFile, realpath, stat } from "node:fs/promises";
 import { formatCliFailure, resolveNpmRuntime } from "@moon/plugin-app-kit/software.mjs";
 
 const name = "@vercel/board";
-const registry = "--registry=https://registry.npmjs.org";
 const release = /^\d+\.\d+\.\d+$/;
 function inside(root, path) {
   const part = relative(root, path);
@@ -13,8 +12,8 @@ function inside(root, path) {
 export function software(host) {
   let latest = "";
   let discovery;
-  async function npm(runtime, args, signal, timeoutMs = 15000) {
-    const result = await host.processes.exec({
+  async function npm(runtime, args, signal, timeoutMs = 15000, exec = host.processes.exec) {
+    const result = await exec({
       binary: runtime.node, args: [runtime.script, ...args], cwd: host.directory,
       label: "npm · Board", requireManaged: true, signal, timeoutMs,
     });
@@ -79,15 +78,17 @@ export function software(host) {
     return { version: manifest.version, entry };
   }
 
-  async function manage(action, info, signal, expectedLatest) {
+  async function manage(action, info, signal, expectedLatest, { exec, report } = {}) {
     if (action === "uninstall") {
       if (!info.version) throw new Error("尚未安装 Board。");
-      await npm(info.runtime, ["uninstall", "--global", "--ignore-scripts", name], signal, 125000);
+      report?.("正在卸载全局 @vercel/board…");
+      await npm(info.runtime, ["uninstall", "--global", "--ignore-scripts", name], signal, 125000, exec);
       const actual = await detect(signal, true);
       if (actual.version) throw new Error("卸载未完成，请刷新安装状态。");
       return actual;
     }
-    const target = await npm(info.runtime, ["view", name + "@latest", "version", registry], signal);
+    report?.("正在查询 npm 最新版本…");
+    const target = await npm(info.runtime, ["view", name + "@latest", "version"], signal, 30000, exec);
     if (!release.test(target)) throw new Error("无法确认 Board 最新稳定版本。");
     if (info.version && target.localeCompare(info.version, "en", { numeric: true }) < 0)
       throw new Error("已安装版本高于 npm 最新稳定版本，已跳过降级。");
@@ -98,8 +99,9 @@ export function software(host) {
     if (action === "install" && info.version) throw new Error("已安装 Board，请使用更新。");
     if (action === "upgrade" && !info.version) throw new Error("请先安装 Board。");
     if (info.version === target) return { ...info, latest };
+    report?.(`正在${action === "upgrade" ? "更新" : "安装"} @vercel/board@${target}…`);
     await npm(info.runtime, ["install", "--global", "--ignore-scripts", "--no-audit", "--no-fund",
-      registry, name + "@" + target], signal, 125000);
+      name + "@" + target], signal, 180000, exec);
     const actual = await detect(signal, true);
     if (actual.version !== target) throw new Error("实际版本与目标版本不一致，请刷新核对。");
     return actual;
